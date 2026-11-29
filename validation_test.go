@@ -153,6 +153,14 @@ func (b *ByteSizeUnitsRangeMismatchCLI) Run(ctx context.Context, session *conga.
 	return nil
 }
 
+type ByteSizeDecimalBoundOverflowCLI struct {
+	Memory conga.OptionalFlag[conga.ByteSize] `range:"1B..10000PB" units:"decimal"`
+}
+
+func (b *ByteSizeDecimalBoundOverflowCLI) Run(ctx context.Context, session *conga.Session) error {
+	return nil
+}
+
 type RangeTextDialectCLI struct {
 	Temperature conga.OptionalFlag[Celsius] `range:"10C..30C"`
 }
@@ -432,6 +440,16 @@ func TestUnitsRangeValidation(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct ByteSizeUnitsRangeMismatchCLI field Memory: invalid byte size min bound "1MB"`, err.Error())
 		assert.Equal(t, `the field accepts binary units only`, errlines.Note(err))
+	})
+
+	t.Run("bytesize bound past int64 on a decimal field names the decimal ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[ByteSizeDecimalBoundOverflowCLI]().Args([]string{}).RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `struct ByteSizeDecimalBoundOverflowCLI field Memory: invalid byte size max bound "10000PB"`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
 	})
 }
 

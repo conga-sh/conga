@@ -38,7 +38,7 @@ func TestAnalyzer_LeadingZeroBoundReportsNoteAndHintAsRelatedLines(t *testing.T)
 
 	assert.Equal(t, []string{
 		"note: a leading zero is ambiguous",
-		"hint: write 0o10 for octal or 10 for decimal",
+		"hint: write 0o10 for octal, 10 for decimal or 0x10 for hex",
 	}, related)
 }
 
@@ -67,7 +67,7 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 		`struct RangeNotesApp field Duration: invalid duration min bound "1x"`:  {},
 		`struct RangeNotesApp field Zero: invalid integer min bound "07"`: {
 			"note: a leading zero is ambiguous",
-			"hint: write 0o7 for octal or 7 for decimal",
+			"hint: write 0o7 for octal, 7 for decimal or 0x7 for hex",
 		},
 		`struct RangeNotesApp field Huge: invalid integer min bound "99999999999999999999"`: {
 			"note: is out of range",

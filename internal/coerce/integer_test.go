@@ -94,9 +94,9 @@ func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 		signedOnly   bool
 		unsignedOnly bool
 	}{
-		{raw: "0755", note: "a leading zero is ambiguous", hint: "write 0o755 for octal or 755 for decimal"},
-		{raw: "00", note: "a leading zero is ambiguous", hint: "write 0o0 for octal or 0 for decimal"},
-		{raw: "-07", note: "a leading zero is ambiguous", hint: "write -0o7 for octal or -7 for decimal", signedOnly: true},
+		{raw: "0755", note: "a leading zero is ambiguous", hint: "write 0o755 for octal, 755 for decimal or 0x755 for hex"},
+		{raw: "00", note: "a leading zero is ambiguous", hint: "write 0o0 for octal, 0 for decimal or 0x0 for hex"},
+		{raw: "-07", note: "a leading zero is ambiguous", hint: "write -0o7 for octal, -7 for decimal or -0x7 for hex", signedOnly: true},
 		{raw: "-07", unsignedOnly: true},
 		{raw: "-0", unsignedOnly: true},
 		{raw: "+5", unsignedOnly: true},

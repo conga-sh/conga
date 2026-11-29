@@ -1552,7 +1552,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			Args([]string{}).
 			RunContext(t.Context())
 
-		assertSurfaces(t, err, "app: error: cannot parse config file \""+path+"\": line 1, column 1: block \"server\" has labels [\"web\"]\n  note: labeled blocks are not supported\n  hint: use an unlabeled block\n", "labeled blocks are not supported", "use an unlabeled block")
+		assertSurfaces(t, err, "app: error: cannot parse config file \""+path+"\": line 1, column 1: block \"server\" has labels [\"web\"]\n  note: labeled blocks are not supported\n", "labeled blocks are not supported", "")
 	})
 
 	t.Run("an HCL syntax error's detail as the note", func(t *testing.T) {

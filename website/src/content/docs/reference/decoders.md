@@ -62,7 +62,7 @@ An unlabeled block decodes as a nested section keyed by its block type, so `serv
 
 | HCL input | Error |
 |---|---|
-| A labeled block, `server "web" { port = 1 }` | `block "server" has labels ["web"]`, with `note: labeled blocks are not supported` and `hint: use an unlabeled block` lines |
+| A labeled block, `server "web" { port = 1 }` | `block "server" has labels ["web"]`, with a `note: labeled blocks are not supported` line |
 | A second `server { }` block | `duplicate block "server", first declared at line 1, column 1` |
 | An attribute `server = 1` and a block `server { }` | `block "server" conflicts with the attribute of the same name at line 1, column 1` |
 

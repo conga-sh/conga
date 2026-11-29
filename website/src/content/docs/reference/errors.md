@@ -39,7 +39,7 @@ An error that stands for several errors (an `errors.Join` of them, or a primary 
 tool: error: invalid unsigned integer value "0755" for flag --mode
   from: environment variable TOOL_MODE
   note: a leading zero is ambiguous
-  hint: write 0o755 for octal or 755 for decimal
+  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex
 ```
 
 - `from:` says where the value came from. It shows `environment variable TOOL_MODE`, `config key "mode" in config file "/home/alice/.config/tool/config.yaml"`, `config key "mode" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. A command-line value has no `from:` line.

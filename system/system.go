@@ -506,7 +506,7 @@ func (e *pidSyntaxError) Error() string {
 
 // Note says what a PID must be.
 func (e *pidSyntaxError) Note() string {
-	return "must be an integer"
+	return "expected a numeric process ID"
 }
 
 func (e *pidSyntaxError) Unwrap() error {
