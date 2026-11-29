@@ -60,7 +60,7 @@ Non-literal or computed arguments degrade conservatively, and the analyzer suppr
 
 ## Output
 
-A report run prints each finding as `file:line:column: message`, with the file path relative to the working directory, or absolute when the file lies outside it. A schema finding that carries a note or a hint follows with a `file:line:column: \tnote: …` line, then a `file:line:column: \thint: …` line, at the same position. `-json` lists them as the finding's related entries. It exits 0 when there are no findings, 3 when there are, and 1 when packages fail to load or analysis fails. `-json`, `-c`, and `-fix` (with or without `-diff`) use the standard `golang.org/x/tools` driver output, which prints absolute paths. With `-json` the exit code is always 0. Under `go vet -vettool`, `go vet` prints the findings and exits 1 when there are any.
+A report run prints each finding as `file:line:column: message`, with the file path relative to the working directory, or absolute when the file lies outside it. A schema finding that carries a note or a hint follows with a `file:line:column: \tnote: …` line, then a `file:line:column: \thint: …` line. Both lines carry the finding's position, except an `already declared by …` note, which carries the position of the earlier declaration. `-json` lists them as the finding's related entries. It exits 0 when there are no findings, 3 when there are, and 1 when packages fail to load or analysis fails. `-json`, `-c`, and `-fix` (with or without `-diff`) use the standard `golang.org/x/tools` driver output, which prints absolute paths. With `-json` the exit code is always 0. Under `go vet -vettool`, `go vet` prints the findings and exits 1 when there are any.
 
 ## Relationship to runtime errors
 

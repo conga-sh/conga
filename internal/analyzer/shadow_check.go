@@ -8,13 +8,16 @@ import (
 	"github.com/conga-sh/conga/internal/spec"
 )
 
-// shadowOwner is a flag declaration in the shadow maps: the struct and field
-// the message names, and the command node that declares it, so a same-command
-// duplicate is told apart from an ancestor by node, never by command name.
+// shadowOwner is a flag declaration in the shadow maps. FlagOwner holds the
+// struct and field the message names. node is the declaring command, which
+// tells a same-command duplicate apart from an ancestor by node, never by
+// command name. field is the declaring field, whose position the "already
+// declared by" note points at.
 type shadowOwner struct {
 	spec.FlagOwner
 
-	node *commandNode
+	node  *commandNode
+	field types.Object
 }
 
 // checkAndCollectFlag mirrors the runtime ancestor shadowing contract: the
@@ -80,7 +83,7 @@ func (w *walker) checkVersionJSONShadows(node *commandNode, branchNames map[stri
 
 		position := w.fieldReportPos(node, versionField)
 
-		w.reportError(position, spec.VersionJSONShadowError(flagOwner(node, versionField).FlagOwner, owner.FlagOwner))
+		w.reportErrorAt(position, owner.field.Pos(), spec.VersionJSONShadowError(flagOwner(node, versionField).FlagOwner, owner.FlagOwner))
 	}
 }
 
@@ -92,12 +95,12 @@ func (w *walker) checkVersionJSONShadows(node *commandNode, branchNames map[stri
 // tree is built, so descendant census diagnostics stay reportable.
 func (w *walker) reportFlagShadow(node *commandNode, fieldObject types.Object, position token.Pos, declared, owner shadowOwner, declaration spec.FlagDeclaration) {
 	if owner.node == node {
-		w.reportFieldError(node, fieldObject, spec.DuplicateFlagError(declaration, owner.Field))
+		w.reportFieldErrorAt(node, fieldObject, owner.field.Pos(), spec.DuplicateFlagError(declaration, owner.Field))
 
 		return
 	}
 
-	w.reportError(position, spec.AncestorShadowError(declared.FlagOwner, declaration, owner.FlagOwner))
+	w.reportErrorAt(position, owner.field.Pos(), spec.AncestorShadowError(declared.FlagOwner, declaration, owner.FlagOwner))
 }
 
 // flagOwner names the declaration of a flag field on node for shadowing
@@ -105,7 +108,8 @@ func (w *walker) reportFlagShadow(node *commandNode, fieldObject types.Object, p
 func flagOwner(node *commandNode, fieldObject types.Object) shadowOwner {
 	return shadowOwner{
 		Struct: node.named.Obj().Name(), Field: fieldObject.Name(),
-		node: node,
+		node:  node,
+		field: fieldObject,
 	}
 }
 

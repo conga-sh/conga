@@ -125,13 +125,13 @@ func (w *walker) checkImplicitCommand(node *commandNode, fieldObject types.Objec
 
 	w.reportFieldError(node, fieldObject, spec.ValidateImplicitFeature(tag))
 
-	if node.implicitFieldName != "" {
-		w.reportFieldError(node, fieldObject, spec.ImplicitCommandAlreadyDeclaredError(node.implicitFieldName))
+	if node.implicitField != nil {
+		w.reportFieldErrorAt(node, fieldObject, node.implicitField.Pos(), spec.ImplicitCommandAlreadyDeclaredError(node.implicitField.Name()))
 
 		return
 	}
 
-	node.implicitFieldName = fieldObject.Name()
+	node.implicitField = fieldObject
 }
 
 // checkFeatureExpression mirrors the runtime feature-tag handling: a declared
@@ -205,13 +205,13 @@ func (w *walker) checkConfigFileField(node *commandNode, fieldObject types.Objec
 		return
 	}
 
-	if node.configFileFieldName != "" {
-		w.reportFieldError(node, fieldObject, spec.ContainerAlreadyDeclaredError("ConfigFile", node.configFileFieldName))
+	if node.configFileField != nil {
+		w.reportFieldErrorAt(node, fieldObject, node.configFileField.Pos(), spec.ContainerAlreadyDeclaredError("ConfigFile", node.configFileField.Name()))
 
 		return
 	}
 
-	node.configFileFieldName = fieldObject.Name()
+	node.configFileField = fieldObject
 
 	w.reportFieldError(node, fieldObject, spec.ValidateConfigFileConfigTag(tag))
 
@@ -252,8 +252,8 @@ func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object,
 		return
 	}
 
-	if node.featuresDeclared {
-		w.reportFieldError(node, fieldObject, spec.FeaturesAlreadyDeclaredError(node.featureFlagName))
+	if node.featuresField != nil {
+		w.reportFieldErrorAt(node, fieldObject, node.featuresField.Pos(), spec.FeaturesAlreadyDeclaredError(node.featureFlagName))
 
 		return
 	}
@@ -284,7 +284,7 @@ func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object,
 		flagName = casing.Kebab(fieldObject.Name())
 	}
 
-	node.featuresDeclared = true
+	node.featuresField = fieldObject
 	node.featureFlagName = flagName
 
 	if !noCLI {
@@ -320,7 +320,7 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 	)
 
 	// seen maps each feature name to the field that declared it first.
-	seen := make(map[string]string)
+	seen := make(map[string]types.Object)
 
 	// stagedFields accumulates the fields that survived validation so the
 	// all-or-nothing stage guard can report the first stage-less field after
@@ -369,14 +369,14 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		if firstField, ok := seen[name]; ok {
-			reportFeatureFieldError(innerField, spec.DuplicateFeatureError(name, firstField))
+			w.reportFieldErrorAt(node, innerField, firstField.Pos(), spec.WithOwner(spec.DuplicateFeatureError(name, firstField.Name()), innerStructName, innerField.Name()))
 
 			valid = false
 
 			continue
 		}
 
-		seen[name] = innerField.Name()
+		seen[name] = innerField
 		field.Name = name
 
 		if err := spec.ValidateFeatureFieldTags(field, innerTag); err != nil {

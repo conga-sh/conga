@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,9 @@ func TestDriverDiagnostics(t *testing.T) {
 		arguments   []string
 		wantExit    int
 		wantMessage string
+		// wantPattern is a regular expression the output must match, for
+		// positions whose column depends on how the package was loaded.
+		wantPattern string
 	}{
 		{name: "invalid fixture reports a hint on its own line", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:13:6: struct MissingRunner: runner not implemented\ninvalid/invalid.go:13:6: \thint: implement conga.Runner: Run(context.Context, *conga.Session) error\n"},
 		{name: "invalid fixture reports value-receiver lifecycle hook with hint", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:1060:6: struct ValueReceiverLeaf: lifecycle hook Run must use a pointer receiver\ninvalid/invalid.go:1060:6: \thint: change func (ValueReceiverLeaf) Run to func (*ValueReceiverLeaf) Run\n"},
@@ -37,6 +41,8 @@ func TestDriverDiagnostics(t *testing.T) {
 		{name: "invalid fixture reports unknown tags by default", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "unknown struct tag"},
 		{name: "filterable type without a predict import is matched", arguments: []string{"./enumtarget"}, wantExit: 3, wantMessage: `tag "enum" is not supported on enumtarget.FileFilter`},
 		{name: "enum next to path rules is clean", arguments: []string{"./enumtargetclean"}, wantExit: 0},
+		{name: "already declared note points at the earlier declaration", arguments: []string{"./earlierdeclaration"}, wantExit: 3, wantMessage: "earlierdeclaration/earlierdeclaration.go:53:2: struct DashArgsApp field Second: duplicate DashArgs field\nearlierdeclaration/earlierdeclaration.go:52:2: \tnote: already declared by field First\n"},
+		{name: "already declared note points at a cross-package ancestor", arguments: []string{"./shadowanchor"}, wantExit: 3, wantPattern: `shadowanchor/shadowanchor\.go:12:9: struct Child field Verbose: duplicate flag --verbose\nshadowlib/shadowlib\.go:14:\d+: \tnote: already declared by struct Root field Verbose on an ancestor command\n`},
 		{name: "valid fixture is clean", arguments: []string{"./valid"}, wantExit: 0},
 	}
 
@@ -64,6 +70,10 @@ func TestDriverDiagnostics(t *testing.T) {
 
 			if testCase.wantMessage != "" && !strings.Contains(string(output), testCase.wantMessage) {
 				t.Fatalf("output missing %q:\n%s", testCase.wantMessage, output)
+			}
+
+			if testCase.wantPattern != "" && !regexp.MustCompile(testCase.wantPattern).Match(output) {
+				t.Fatalf("output does not match %q:\n%s", testCase.wantPattern, output)
 			}
 		})
 	}
