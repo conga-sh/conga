@@ -1,7 +1,6 @@
 package spec
 
 import (
-	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
@@ -224,9 +223,9 @@ func FeatureEnvModeConflictError() error {
 // precedence between them. The runtime schema builder and the static
 // analyzer share it as the single source of truth.
 func FeatureFieldEnvWithContainerEnvError(fieldName string) error {
-	return schemaErrorf("feature field %s declares env while the Features container declares env", fieldName).
-		withNote("the container's env tag names the combined map variable").
-		withHint("declare one env surface per container")
+	return schemaErrorf("feature field %s tag \"env\" conflicts with the Features container's \"env\" tag", fieldName).
+		withNote("a container \"env\" tag binds all features through one combined map variable").
+		withHint("use \"envprefix\" on the Features container for per-feature variables")
 }
 
 // ConfigEnvSide names the config side of a config env collision: the root
@@ -279,7 +278,7 @@ func FeatureEnvCollisionError(envVar string, first string, second string) error 
 // required flag: a feature-gated flag must be optional. The runtime schema
 // builder and the static analyzer share it as the single source of truth.
 func FeatureOnRequiredFlagError() error {
-	return schemaError(`tag "feature" cannot be used on required flags`).withNote("feature-gated flags must be optional")
+	return schemaError(`tag "feature" cannot be used on required flags`)
 }
 
 // DeprecatedOnRequiredFlagError builds the schema error for a deprecated tag
@@ -287,8 +286,7 @@ func FeatureOnRequiredFlagError() error {
 // forced to supply. The runtime schema builder and the static analyzer share
 // it as the single source of truth.
 func DeprecatedOnRequiredFlagError() error {
-	return schemaError(`tag "deprecated" cannot be used on required flags`).
-		withHint("make the flag optional before deprecating it so callers can migrate without error")
+	return schemaError(`tag "deprecated" cannot be used on required flags`)
 }
 
 // GroupTagOnRequiredFlagError builds the schema error for an xor or oneof
@@ -298,8 +296,7 @@ func DeprecatedOnRequiredFlagError() error {
 // analyzer share it as the single source of truth.
 func GroupTagOnRequiredFlagError(tag string) error {
 	return schemaErrorf("tag %q cannot be used on required flags", tag).
-		withNote("required flags are individually mandatory").
-		withHint("declare xor/oneof groups on optional flags, and use oneof when exactly one must be supplied")
+		withHint("use OptionalFlag[T] for xor/oneof groups")
 }
 
 // DefaultOnRequiredFlagError builds the schema error for a default tag on a
@@ -318,8 +315,7 @@ func DefaultOnRequiredFlagError() error {
 // builder and the static analyzer share it as the single source of truth.
 func DefaultOnOneOfFlagError() error {
 	return schemaError(`tag "default" cannot be used on oneof flags`).
-		withNote("a default sets the flag's value and marks it as set in --why without satisfying the exactly-one group").
-		withHint("remove the default or the oneof tag")
+		withNote("a default value does not satisfy a oneof group")
 }
 
 // SingleMemberGroupError builds the schema error for a group with only one
@@ -328,28 +324,16 @@ func DefaultOnOneOfFlagError() error {
 // legal and never reaches this constructor. The runtime schema builder and the
 // static analyzer share it as the single source of truth.
 func SingleMemberGroupError(kind, group, flagName, suggestion string) error {
-	var note, hint string
+	var hint string
 
-	switch kind {
-	case "oneof":
-		note = "exactly-one groups need at least two members"
+	switch {
+	case suggestion != "":
+		hint = levenshtein.QuotedHint(suggestion)
+	case kind == "oneof":
 		hint = "use RequiredFlag for a single mandatory flag"
-	case "xor", "and":
-		note = fmt.Sprintf("a one-member %s group has no effect", kind)
-		hint = "remove the tag or add another member"
-	default:
-		note = "groups need at least two members"
 	}
 
-	if suggestion != "" {
-		if hint != "" {
-			hint += "; "
-		}
-
-		hint += levenshtein.QuotedHint(suggestion)
-	}
-
-	return schemaErrorf("%s group %q has only one member (--%s)", kind, group, flagName).withNote(note).withHint(hint)
+	return schemaErrorf("%s group %q has only one member (--%s)", kind, group, flagName).withHint(hint)
 }
 
 // OneOfAndOverlapError builds the schema error for two members of the same
@@ -358,8 +342,7 @@ func SingleMemberGroupError(kind, group, flagName, suggestion string) error {
 // builder and the static analyzer share it as the single source of truth.
 func OneOfAndOverlapError(oneOfGroup, andGroup, firstFlag, secondFlag string) error {
 	return schemaErrorf(`flags --%s and --%s belong to oneof group %q and share "and" group %q`, firstFlag, secondFlag, oneOfGroup, andGroup).
-		withNote("selecting either flag forces the other, so the exactly-one group can never be satisfied").
-		withHint("remove one of the group tags")
+		withNote("selecting either flag forces the other, so the exactly-one group can never be satisfied")
 }
 
 // XorAndOverlapError builds the schema error for two members of the same xor
@@ -368,8 +351,7 @@ func OneOfAndOverlapError(oneOfGroup, andGroup, firstFlag, secondFlag string) er
 // builder and the static analyzer share it as the single source of truth.
 func XorAndOverlapError(xorGroup, andGroup, firstFlag, secondFlag string) error {
 	return schemaErrorf(`flags --%s and --%s belong to xor group %q and share "and" group %q`, firstFlag, secondFlag, xorGroup, andGroup).
-		withNote("supplying either flag forces the other, so the mutually-exclusive group can never be satisfied").
-		withHint("remove one of the group tags")
+		withNote("supplying either flag forces the other, so the mutually-exclusive group can never be satisfied")
 }
 
 // BuiltinShortConflictError builds the schema error for a user-declared short
@@ -378,8 +360,7 @@ func XorAndOverlapError(xorGroup, andGroup, firstFlag, secondFlag string) error 
 // advertises the rune for the built-in. The runtime schema builder and the
 // static analyzer share it as the single source of truth.
 func BuiltinShortConflictError(builtin string, short rune, flagName string) error {
-	return schemaErrorf("built-in --%s short flag -%c collides with --%s", builtin, short, flagName).
-		withHint("assign a different rune to one of them")
+	return schemaErrorf("built-in --%s short flag -%c collides with --%s", builtin, short, flagName)
 }
 
 // BuiltinShortPairError builds the schema error for app.HelpShortFlag and
@@ -388,7 +369,7 @@ func BuiltinShortConflictError(builtin string, short rune, flagName string) erro
 // while both flag rows still advertise it. The runtime schema builder and the
 // static analyzer share it as the single source of truth.
 func BuiltinShortPairError(short rune) error {
-	return schemaErrorf("built-in --help and --version both claim short flag -%c", short).withHint("assign a different rune to one of them")
+	return schemaErrorf("built-in --help and --version both claim short flag -%c", short)
 }
 
 // ConfigExplicitConflictError builds the error when ConfigExplicit is combined with ConfigPaths or ConfigCascading.
@@ -417,7 +398,7 @@ func CascadingRequiresMultiError(flagName string) error {
 // single source of truth.
 func CompletionRequiresEnableError() error {
 	return schemaError("completion command declared without completion enabled").
-		withHint("call app.EnableCompletion() when constructing the app, or remove the field")
+		withHint("call app.EnableCompletion()")
 }
 
 // BootstrapRequiresBootstrapperError builds the schema error for a
@@ -426,7 +407,7 @@ func CompletionRequiresEnableError() error {
 // it as the single source of truth.
 func BootstrapRequiresBootstrapperError() error {
 	return schemaError(`tag "bootstrap" requires the command or an ancestor command to implement conga.Bootstrapper`).
-		withHint("implement Bootstrap(ctx context.Context, b *conga.Bootstrap) error or remove the tag")
+		withHint("implement Bootstrap(ctx context.Context, b *conga.Bootstrap) error")
 }
 
 // BootstrapFeatureConflictError builds the schema error for a bootstrap field
@@ -440,7 +421,7 @@ func BootstrapFeatureConflictError() error {
 // type is not a pure scalar value. Restricting bootstrap fields to scalar,
 // slice, and map shapes keeps the second coercion cheap and free of I/O.
 func BootstrapFieldTypeError() error {
-	return schemaError("bootstrap fields must be scalars, slices of scalars, or maps of scalars").withNote("structs and pointers are not supported")
+	return schemaError("bootstrap fields must be scalars, slices of scalars, or maps of scalars")
 }
 
 // BootstrapReadsWhileParsingError builds the schema error for a bootstrap
@@ -791,24 +772,21 @@ func pathPredictorName(tag reflect.StructTag) string {
 // conga.File without executable or symlink accepts glob, so only that field
 // gets the glob hint.
 func enumOnPathTypeError(tag reflect.StructTag, pathSubject string) error {
-	const stringFieldHint = `a string field with tag "enum" to accept a fixed set of names`
-
 	_, hasExecutable := tag.Lookup("executable")
 	_, hasSymlink := tag.Lookup("symlink")
 
+	err := schemaErrorf(`tag "enum" is not supported on %s`, pathSubject)
 	if pathSubject == "conga.File" && !hasExecutable && !hasSymlink {
-		return schemaErrorf(`tag "enum" is not supported on %s`, pathSubject).
-			withHintf(`use tag "glob" to filter completion candidates, or %s`, stringFieldHint)
+		return err.withHint(`use tag "glob" to filter completion candidates, or a string field with tag "enum" to accept a fixed set of names`)
 	}
 
-	return schemaErrorf(`tag "enum" is not supported on %s`, pathSubject).withHint("use " + stringFieldHint)
+	return err.withHint(`use a string field with tag "enum" to accept a fixed set of names`)
 }
 
 // enumWithPathPredictorError builds the enum rejection for a path predictor
 // tag, named canonically.
 func enumWithPathPredictorError(predictorName string) error {
-	err := schemaErrorf(`tag "enum" cannot be combined with predictor:%q`, predictorName).
-		withHint(`remove tag "enum", or remove the predictor tag to complete the enum values`)
+	err := schemaErrorf(`tag "enum" cannot be combined with predictor:%q`, predictorName)
 	if predictorName == "file" {
 		return err.withNote(`predictor:"file:<patterns>" filters completion candidates`)
 	}

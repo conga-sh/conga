@@ -803,7 +803,7 @@ func TestParseBootstrapTag(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, IsSchemaError(err))
 		assert.Equal(t, `tag "bootstrap" requires the command or an ancestor command to implement conga.Bootstrapper`, err.Error())
-		assert.Equal(t, `implement Bootstrap(ctx context.Context, b *conga.Bootstrap) error or remove the tag`, errlines.Hint(err))
+		assert.Equal(t, `implement Bootstrap(ctx context.Context, b *conga.Bootstrap) error`, errlines.Hint(err))
 	})
 
 	t.Run("rejects feature combination", func(t *testing.T) {
@@ -1154,7 +1154,7 @@ func TestCountBoundError_KeepsItsCause(t *testing.T) {
 		err := ValidateCountRangeSpec(&Range{MaxStr: "-1", HasMax: true}, "items")
 
 		assert.Equal(t, `invalid items max bound "-1"`, err.Error())
-		assert.Equal(t, "must be non-negative integer", errlines.Note(err))
+		assert.Equal(t, "must be a non-negative integer", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.IsError(t, err, strconv.ErrSyntax)
 	})

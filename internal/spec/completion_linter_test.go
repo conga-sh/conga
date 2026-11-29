@@ -123,6 +123,14 @@ type MalformedDirWithPatternsCLI struct {
 	Dir mockFlag[string] `help:"Directory" predictor:"dir:*.tmp"`
 }
 
+type MalformedSymlinkWithParamsCLI struct {
+	Link mockFlag[string] `help:"Link" predictor:"symlink:x"`
+}
+
+type MalformedExecWithParamsCLI struct {
+	Run mockFlag[string] `help:"Run" predictor:"exec:x"`
+}
+
 type MalformedNoneWithParamsCLI struct {
 	None mockFlag[string] `help:"None" predictor:"none:true"`
 }
@@ -203,7 +211,7 @@ func TestStrictPredictorLinter_TypoDetection(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoPredictorFlagCLI field Image: unknown struct tag "predictro"`, err.Error())
-		assert.Equal(t, `did you mean "predictor"? Use app.AllowTags("predictro") to permit external tags`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "predictor"?`, errlines.Hint(err))
 	})
 
 	t.Run("typo in flag pridictor tag suggests predictor", func(t *testing.T) {
@@ -216,7 +224,7 @@ func TestStrictPredictorLinter_TypoDetection(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoPredictorAltFlagCLI field Config: unknown struct tag "pridictor"`, err.Error())
-		assert.Equal(t, `did you mean "predictor"? Use app.AllowTags("pridictor") to permit external tags`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "predictor"?`, errlines.Hint(err))
 	})
 
 	t.Run("typo in positional arg pedictor tag suggests predictor", func(t *testing.T) {
@@ -229,7 +237,7 @@ func TestStrictPredictorLinter_TypoDetection(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoPredictorArgCLI field Target: unknown struct tag "pedictor"`, err.Error())
-		assert.Equal(t, `did you mean "predictor"? Use app.AllowTags("pedictor") to permit external tags`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "predictor"?`, errlines.Hint(err))
 	})
 
 	t.Run("empty predictor tag on flag errors", func(t *testing.T) {
@@ -369,7 +377,7 @@ func TestStrictPredictorLinter_ContextValidation(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct InvalidTrailingRawPredictorCLI field Raw: invalid predictor "dir:*.png": directories predictor does not accept filter patterns`, err.Error())
-		assert.Equal(t, `use predictor:"dir"`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("empty predictor on dash args errors", func(t *testing.T) {
@@ -511,7 +519,7 @@ func TestStrictPredictorLinter_BuiltinGrammar(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct MalformedDirWithPatternsCLI field Dir: invalid predictor "dir:*.tmp": directories predictor does not accept filter patterns`, err.Error())
-		assert.Equal(t, `use predictor:"dir"`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("malformed none predictor with params errors", func(t *testing.T) {
@@ -524,7 +532,7 @@ func TestStrictPredictorLinter_BuiltinGrammar(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct MalformedNoneWithParamsCLI field None: invalid predictor "none:true": none predictor does not accept parameters`, err.Error())
-		assert.Equal(t, `use predictor:"none"`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("misspelled files:*.ext prefix errors suggesting file", func(t *testing.T) {
@@ -674,6 +682,41 @@ func TestPredictorInference_RequiresHook(t *testing.T) {
 	})
 }
 
+func TestStrictPredictorLinter_ParameterlessPredictors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		target func() any
+		want   string
+	}{
+		{
+			name:   "symlink with parameters",
+			target: func() any { return new(MalformedSymlinkWithParamsCLI) },
+			want:   `struct MalformedSymlinkWithParamsCLI field Link: invalid predictor "symlink:x": symlink predictor does not accept parameters`,
+		},
+		{
+			name:   "exec with parameters",
+			target: func() any { return new(MalformedExecWithParamsCLI) },
+			want:   `struct MalformedExecWithParamsCLI field Run: invalid predictor "exec:x": exec predictor does not accept parameters`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := buildSchema(test.target(), "app", spec.Options{})
+
+			assert.Error(t, err)
+			assert.True(t, spec.IsSchemaError(err))
+			assert.Equal(t, test.want, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
+}
+
 func TestStrictPredictorLinter_UnregisteredPredictors(t *testing.T) {
 	t.Parallel()
 
@@ -704,7 +747,7 @@ func TestStrictPredictorLinter_UnregisteredPredictors(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct CustomPredictorTypoCLI field Branch: unregistered predictor "brnaches"`, err.Error())
-		assert.Equal(t, `did you mean "branches"? Register it with app.Predictor("brnaches", action)`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "branches"?`, errlines.Hint(err))
 	})
 
 	t.Run("equidistant registered predictors suggest the lexicographically first", func(t *testing.T) {
@@ -722,7 +765,7 @@ func TestStrictPredictorLinter_UnregisteredPredictors(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct CustomPredictorTieCLI field Branch: unregistered predictor "alpha-3"`, err.Error())
-		assert.Equal(t, `did you mean "alpha-1"? Register it with app.Predictor("alpha-3", action)`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "alpha-1"?`, errlines.Hint(err))
 	})
 
 	t.Run("unregistered custom predictor close to built-in errors suggesting built-in", func(t *testing.T) {
@@ -735,7 +778,7 @@ func TestStrictPredictorLinter_UnregisteredPredictors(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct CustomPredictorCloseToBuiltinCLI field Image: unregistered predictor "fiel"`, err.Error())
-		assert.Equal(t, `did you mean "file"? Register it with app.Predictor("fiel", action)`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "file"?`, errlines.Hint(err))
 	})
 
 	t.Run("custom predictor with invalid characters errors", func(t *testing.T) {

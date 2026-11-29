@@ -63,7 +63,7 @@ $ go tool conga-lint ./...
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
 main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
 main.go:19:2: struct DeployCmd field Replicas: unknown struct tag "hlep"
-main.go:19:2: 	hint: did you mean "help"? Use app.AllowTags("hlep") to permit external tags
+main.go:19:2: 	hint: did you mean "help"?
 main.go:28:6: struct StatusCmd: runner not implemented
 main.go:28:6: 	hint: implement conga.Runner: Run(context.Context, *conga.Session) error
 ```
@@ -73,7 +73,7 @@ Running the program shows only the first mistake:
 ```sh error={2} wrap
 $ cloudctl status
 cloudctl: error: struct DeployCmd field Replicas: unknown struct tag "hlep"
-  hint: did you mean "help"? Use app.AllowTags("hlep") to permit external tags
+  hint: did you mean "help"?
 ```
 
 Go's `./...` pattern skips directories that start with `_`, such as `_examples/`, so name those paths explicitly.
@@ -92,7 +92,7 @@ main.go:33:3: builder call order violation: Name (rank 1) called after EnableCom
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
 main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
 main.go:19:2: struct DeployCmd field Replicas: unknown struct tag "hlep"
-main.go:19:2: 	hint: did you mean "help"? Use app.AllowTags("hlep") to permit external tags
+main.go:19:2: 	hint: did you mean "help"?
 main.go:28:6: struct StatusCmd: runner not implemented
 main.go:28:6: 	hint: implement conga.Runner: Run(context.Context, *conga.Session) error
 ```

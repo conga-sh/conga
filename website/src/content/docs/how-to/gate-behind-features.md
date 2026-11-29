@@ -82,7 +82,6 @@ The `feature` tag works on `OptionalFlag`, `Counter`, `ConfigFile`, and `Command
 
 ```text no-copy error={1} wrap
 feature-toggles: error: struct CLI field QUIC: tag "feature" cannot be used on required flags
-  note: feature-gated flags must be optional
 ```
 
 ## Gate a subcommand

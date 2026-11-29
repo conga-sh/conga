@@ -316,7 +316,7 @@ func TestOneOf_SingleMemberRejected(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct OneOfSingleCLI field JSON: oneof group "format" has only one member (--json)`, err.Error())
-	assert.Equal(t, `exactly-one groups need at least two members`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `use RequiredFlag for a single mandatory flag`, errlines.Hint(err))
 }
 

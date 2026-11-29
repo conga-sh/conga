@@ -127,7 +127,7 @@ func TestStrictTagLinter_TypoDetection(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoTagFlagCLI field Verbose: unknown struct tag "shrot"`, err.Error())
-		assert.Equal(t, `did you mean "short"? Use app.AllowTags("shrot") to permit external tags`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "short"?`, errlines.Hint(err))
 	})
 
 	t.Run("typo in default tag suggests default", func(t *testing.T) {
@@ -141,7 +141,7 @@ func TestStrictTagLinter_TypoDetection(t *testing.T) {
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoTagDefaultCLI field Port: unknown struct tag "defualt"`, err.Error()) //nolint:misspell // intentionally misspelled in expected test error
 		assert.Equal(t, "", errlines.Note(err))
-		assert.Equal(t, `did you mean "default"? Use app.AllowTags("defualt") to permit external tags`, errlines.Hint(err)) //nolint:misspell // intentionally misspelled in expected test error
+		assert.Equal(t, `did you mean "default"?`, errlines.Hint(err))
 	})
 
 	t.Run("typo in help tag suggests help", func(t *testing.T) {
@@ -154,7 +154,7 @@ func TestStrictTagLinter_TypoDetection(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct TypoTagHelpCLI field Debug: unknown struct tag "hlepp"`, err.Error())
-		assert.Equal(t, `did you mean "help"? Use app.AllowTags("hlepp") to permit external tags`, errlines.Hint(err))
+		assert.Equal(t, `did you mean "help"?`, errlines.Hint(err))
 	})
 }
 

@@ -422,7 +422,7 @@ func TestCompletionScript_DigitLeadingExplicitEnvPrefixRejected(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `completion environment prefix "2FA_" begins with a digit`, err.Error())
 	assert.Equal(t, `shell variable names cannot begin with a digit`, errlines.Note(err))
-	assert.Equal(t, `pass conga.CompletionEnvPrefix with a prefix beginning with a letter`, errlines.Hint(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestCompletionScript_EnvPrefixResolvedAfterBuilderChain(t *testing.T) {

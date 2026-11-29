@@ -625,7 +625,7 @@ func TestApp_CompletionOffByDefault_RejectsCompletionCommand(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "struct CLI field Completion: completion command declared without completion enabled", err.Error())
-		assert.Equal(t, "call app.EnableCompletion() when constructing the app, or remove the field", errlines.Hint(err))
+		assert.Equal(t, "call app.EnableCompletion()", errlines.Hint(err))
 	})
 
 	t.Run("multi command app fails schema build", func(t *testing.T) {
@@ -649,7 +649,7 @@ func TestApp_CompletionOffByDefault_RejectsCompletionCommand(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "struct CLI field Completion: completion command declared without completion enabled", err.Error())
-		assert.Equal(t, "call app.EnableCompletion() when constructing the app, or remove the field", errlines.Hint(err))
+		assert.Equal(t, "call app.EnableCompletion()", errlines.Hint(err))
 	})
 }
 

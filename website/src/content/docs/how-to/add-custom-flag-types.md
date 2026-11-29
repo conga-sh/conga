@@ -174,7 +174,7 @@ A misspelled tag stops it the same way:
 
 ```text no-copy error={1} wrap
 relay: error: struct Relay field Route: unknown struct tag "patern"
-  hint: did you mean "pattern"? Use app.AllowTags("patern") to permit external tags
+  hint: did you mean "pattern"?
 ```
 
 ## Register a parser with `RegisterType`

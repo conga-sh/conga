@@ -192,20 +192,21 @@ func ValueTypeHookError(structName, methodName string) error {
 	return schemaErrorf("lifecycle hook %s is callable on a value of %s", methodName, structName).
 		ownedBy(structName, "").
 		withNote("a value receiver, an embedded pointer, or an embedded interface provides it").
-		withHintf("declare %s on a pointer receiver, or embed the mixin by value. Run conga-lint for the exact cause", methodName)
+		withHint("run conga-lint for the exact cause")
 }
 
 // ValueReceiverHookError builds the error for a command struct whose lifecycle
-// hook uses a value receiver rather than a pointer receiver. Used by
-// conga-lint.
+// hook uses a value receiver rather than a pointer receiver. When the hook is
+// promoted from a value-embedded type (receiverName differs from structName),
+// the note names that type. Used by conga-lint.
 func ValueReceiverHookError(structName, receiverName, methodName string) error {
-	if receiverName == "" {
-		receiverName = structName
+	err := schemaErrorf("lifecycle hook %s must use a pointer receiver", methodName).
+		ownedBy(structName, "")
+	if receiverName == "" || receiverName == structName {
+		return err
 	}
 
-	return schemaErrorf("lifecycle hook %s must use a pointer receiver", methodName).
-		ownedBy(structName, "").
-		withHintf("change func (%s) %s to func (*%s) %s", receiverName, methodName, receiverName, methodName)
+	return err.withNotef("declared on embedded %s", receiverName)
 }
 
 // EmbeddedPointerHookError builds the error for a command struct whose
@@ -238,13 +239,12 @@ func EmbeddedInterfaceHookError(structName, ifaceName, methodName string) error 
 }
 
 // VersionJSONShadowError builds the shadowing error for the built-in version
-// command's --json selector, which the user cannot rename, with a migration
-// hint. descendant names the VersionCommand field.
+// command's --json selector, whose name is fixed.
+// descendant names the VersionCommand field.
 func VersionJSONShadowError(descendant FlagOwner, ancestor FlagOwner) error {
 	return schemaErrorf("duplicate flag --%s", VersionJSONFlagName).
 		ownedBy(descendant.Struct, descendant.Field).
-		withNotef("already declared by struct %s field %s on an ancestor command; the built-in version command owns --%s", ancestor.Struct, ancestor.Field, VersionJSONFlagName).
-		withHint("rename the ancestor flag or remove the VersionCommand field")
+		withNotef("already declared by struct %s field %s on an ancestor command; the built-in version command owns --%s", ancestor.Struct, ancestor.Field, VersionJSONFlagName)
 }
 
 // ValidateImplicitFeature rejects a feature tag on an implicit command. An

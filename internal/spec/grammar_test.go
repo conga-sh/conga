@@ -237,6 +237,54 @@ func TestValidateTrailingGrammar(t *testing.T) {
 	})
 }
 
+func TestValueReceiverHookError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		structName   string
+		receiverName string
+		methodName   string
+		wantMessage  string
+		wantNote     string
+	}{
+		{
+			name:         "receiver is the struct",
+			structName:   "Leaf",
+			receiverName: "Leaf",
+			methodName:   "Run",
+			wantMessage:  `struct Leaf: lifecycle hook Run must use a pointer receiver`,
+		},
+		{
+			name:        "receiver unknown",
+			structName:  "Leaf",
+			methodName:  "Run",
+			wantMessage: `struct Leaf: lifecycle hook Run must use a pointer receiver`,
+		},
+		{
+			name:         "promoted from embedded type",
+			structName:   "Cmd",
+			receiverName: "ValueMixin",
+			methodName:   "Validate",
+			wantMessage:  `struct Cmd: lifecycle hook Validate must use a pointer receiver`,
+			wantNote:     `declared on embedded ValueMixin`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := spec.ValueReceiverHookError(test.structName, test.receiverName, test.methodName)
+
+			assert.True(t, spec.IsSchemaError(err))
+			assert.Equal(t, test.wantMessage, err.Error())
+			assert.Equal(t, test.wantNote, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
+}
+
 func TestBuild_RawArgsGrammar(t *testing.T) {
 	t.Parallel()
 
