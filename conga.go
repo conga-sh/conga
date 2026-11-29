@@ -1837,7 +1837,6 @@ func (a *App[T]) prepareNonBuiltinExecution(ctx context.Context, session *Sessio
 		Stdin:               session.stdin,
 		Stdout:              session.stdout,
 		StdinClaim:          &session.stdinClaim,
-		SkipRequiredFlags:   whyReport,
 	}
 
 	err := resolveFlags(invocation.cmdChain, invocation.flagValues, state)
@@ -1863,10 +1862,17 @@ func (a *App[T]) prepareNonBuiltinExecution(ctx context.Context, session *Sessio
 		return nil
 	}
 
-	return validateFlagGroupConstraints(invocation.cmdChain, flagGroupNaming{
+	err = validateFlagGroupConstraints(invocation.cmdChain, flagGroupNaming{
 		spellings: invocation.flagSpellings,
 		origins:   state.Origins,
 	})
+	if err != nil {
+		return err
+	}
+
+	// Missing inputs come last, so an invalid or conflicting flag value
+	// fails before a missing input.
+	return missingInputsError(invocation.cmdChain, invocation.posTokens)
 }
 
 func (a *App[T]) prepare(ctx context.Context) (*Session, bool, error) {

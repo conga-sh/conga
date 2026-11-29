@@ -3,7 +3,7 @@
 
 # 1. Missing mandatory <channel> argument
 exit-status 2 positional-args
-stderr 'missing required positional argument <channel>'
+stderr 'argument <channel> is required'
 
 # 2. Invalid enum value for positional argument <channel>
 exit-status 2 positional-args discord

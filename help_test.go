@@ -214,7 +214,7 @@ func TestHelpCommand_PrecedingFlags(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "flag requires an argument: --format", err.Error())
+		assert.Equal(t, "flag --format=STRING requires a value", err.Error())
 	})
 
 	t.Run("valid flag before help still renders help", func(t *testing.T) {

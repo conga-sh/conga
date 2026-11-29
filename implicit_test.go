@@ -840,7 +840,7 @@ func TestImplicitCommand_ChildFlagMissingRequiredArgument(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Equal(t, "missing required positional argument <file>", err.Error())
+	assert.Equal(t, "argument <file> is required", err.Error())
 
 	usage := assertUsageError(t, err)
 	assert.Equal(t, "tool run", usage.CommandPath())
@@ -1440,7 +1440,7 @@ func TestImplicitCommand_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "missing required positional argument <file>", err.Error())
+		assert.Equal(t, "argument <file> is required", err.Error())
 
 		usage := assertUsageError(t, err)
 		assert.Equal(t, "tool mid run", usage.CommandPath())
@@ -1457,7 +1457,7 @@ func TestImplicitCommand_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "missing required positional argument <file>", err.Error())
+		assert.Equal(t, "argument <file> is required", err.Error())
 
 		usage := assertUsageError(t, err)
 		assert.Equal(t, "tool mid run", usage.CommandPath())

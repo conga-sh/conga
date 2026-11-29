@@ -46,7 +46,34 @@ tool: error: invalid unsigned integer value "0755" for flag --mode
 - `note:` gives more detail on the issue line 1 states, such as the accepted values or units.
 - `hint:` says what to do about it, as an imperative or a "did you mean" suggestion.
 
-Unknown flag, shorthand and command errors, `unexpected argument` errors, and the errors for a value given to a flag that takes none, quote the text the user typed (a shorthand flag's rune is in single quotes), truncated after 50 characters with a trailing `…`, as in `unknown flag "--prot"`. A "did you mean" suggestion is double-quoted too, and a flag suggestion keeps its dashes, as in `did you mean "--port"?`.
+### Line 1 grammar
+
+Command-line errors state line 1 in one of three shapes.
+
+| Shape | Form | Examples |
+|---|---|---|
+| A wrong value | `<problem> for <subject>` | `invalid integer value "abc" for flag --port`, `invalid value "xml" for flag --why` |
+| An input's state or a relation | `<subject> <predicate>` | `flag --port is required`, `flag --replicas=INT requires a value`, `flag --verbose does not take a value`, `command "deploy" requires a subcommand` |
+| An unrecognized token | `unknown\|unexpected <kind> "<token>"` | `unknown flag "--prot"`, `unknown command "zzzzz"`, `unexpected argument "extra"` |
+
+A flag and an argument keep their kind word (`flag`, `argument`). A delimited name (`--port`, `-p`, `<source>`) is written bare, and a word-like name, a value, or a token the user typed is in double quotes. Text the user typed is truncated after 50 characters with a trailing `…`, as in `unknown flag "--prot"`. The one single-quoted item is the rune of an unknown shorthand flag (`unknown shorthand flag 'x' in "-xyz"`). A "did you mean" suggestion is double-quoted too, and a flag suggestion keeps its dashes, as in `did you mean "--port"?`.
+
+A flag that takes no value (a counter, a negated flag such as `--no-color`, and `--why` without `conga.WhyOptionJSON()`) fails with `flag <name> does not take a value` when given one, naming the flag as typed (`--verbose`, and `-v` for `-v=2`, `-vv=2` and `-av=2`). A flag that takes a value and gets none fails with `flag --name=PLACEHOLDER requires a value`, or `flag -n PLACEHOLDER requires a value` for a short flag. The placeholder is the field's `placeholder` tag, then `KEY=VALUE` for a map, `PATH` for the config file flag, then the name of the value's type (`INT`, `STRING`, `DURATION`, `FILE`). The placeholder omits default values, and omits the `,...` that the usage line adds to slices and maps. Operands after the `--` terminator and extra operands on a leaf command fail with `unexpected argument`.
+
+### Report every missing input
+
+Missing input errors come after value-constraint and group-conflict errors, so a flag value the user passed that is wrong or in conflict fails first. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
+
+| Missing | Message |
+|---|---|
+| One required flag | `flag --host is required` |
+| Several required flags | `flags --host, --user and --database are required` |
+| A `oneof` group of two members | `one of --json or --yaml is required` |
+| A `oneof` group of three or more members | `one of --json, --yaml or --toml is required` |
+| One required argument | `argument <source> is required` |
+| Several required arguments | `arguments <source> and <target> are required` |
+
+A `oneof` group with one visible member (a single-member group, or one narrowed by `hidden`, `deprecated` or a feature gate) counts as that flag being required and joins the flag list, in the order the command chain declares the flags. A required argument with a `default` tag is satisfied by it and never reported. No positional argument is converted while a flag or group is missing, so none reads a file or standard input. `--why` reports nothing as missing.
 
 A flag group conflict has one `from:` line per member that did not come from the command line, flag first:
 

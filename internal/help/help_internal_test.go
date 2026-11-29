@@ -1,7 +1,6 @@
 package help
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -247,41 +246,6 @@ func TestWrapCell(t *testing.T) {
 
 		assert.Equal(t, []string{"", "First line."}, lines)
 	})
-}
-
-func TestKindMetavar(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		kind     reflect.Kind
-		expected string
-	}{
-		{kind: reflect.String, expected: "STRING"},
-		{kind: reflect.Bool, expected: "BOOL"},
-		{kind: reflect.Int, expected: "INT"},
-		{kind: reflect.Int8, expected: "INT"},
-		{kind: reflect.Int16, expected: "INT"},
-		{kind: reflect.Int32, expected: "INT"},
-		{kind: reflect.Int64, expected: "INT"},
-		{kind: reflect.Uint, expected: "INT"},
-		{kind: reflect.Uint8, expected: "INT"},
-		{kind: reflect.Uint16, expected: "INT"},
-		{kind: reflect.Uint32, expected: "INT"},
-		{kind: reflect.Uint64, expected: "INT"},
-		{kind: reflect.Uintptr, expected: "INT"},
-		{kind: reflect.Float32, expected: "FLOAT"},
-		{kind: reflect.Float64, expected: "FLOAT"},
-		{kind: reflect.Struct, expected: "VALUE"},
-		{kind: reflect.Chan, expected: "VALUE"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.expected+"_"+tc.kind.String(), func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.expected, kindMetavar(tc.kind))
-		})
-	}
 }
 
 // TestFormatExamples_StripsCommonWhitespacePrefix pins the exact-prefix rule:

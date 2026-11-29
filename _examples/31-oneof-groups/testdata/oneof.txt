@@ -3,7 +3,7 @@
 
 # 1. Neither member supplied: missing group
 exit-status 2 oneof-groups
-stderr 'missing required flag: one of --input-file, --input-url'
+stderr 'one of --input-file or --input-url is required'
 stderr 'Usage:'
 stderr 'oneof-groups \(--input-file=PATH \| --input-url=URL\)'
 

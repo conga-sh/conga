@@ -14,7 +14,7 @@ stdout 'Validated Constraints: format=default env=dev port=8080 timeout=2s memor
 
 # 2. Missing required flag fails with exit code 2 and renders the full help screen
 exit-status 2 flag-constraints
-stderr 'missing required flag: --api-key'
+stderr 'flag --api-key is required'
 stderr '-k, --api-key=STRING'
 stderr 'Usage:'
 stderr 'Port number \[1\.\.65535\]'

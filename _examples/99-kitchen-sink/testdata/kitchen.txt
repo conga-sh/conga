@@ -113,7 +113,7 @@ stdout 'Advanced: name=web-api message="hello" extras=2 passthrough=\[pass1 pass
 
 # 8. Missing required flag still exits 2 even with a config file present
 exit-status 2 kitchen-sink --config-file config.toml advanced required
-stderr 'missing required flag: --api-key'
+stderr 'flag --api-key is required'
 
 # 9. Provenance: programmatic Changed/Source/SourceDetail reporting
 exec kitchen-sink --config-file config.toml advanced provenance
@@ -270,7 +270,7 @@ stdout '"schemaVersion":1'
 stdout '"name":"http3"'
 
 exit-status 2 kitchen-sink --why=xml
-stderr 'invalid value "xml" for --why'
+stderr 'invalid value "xml" for flag --why'
 stderr 'note: accepted values: text, json'
 
 -- run.sh --

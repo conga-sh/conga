@@ -1,4 +1,4 @@
-clustermgr: error: subcommand required for "clustermgr"
+clustermgr: error: command "clustermgr" requires a subcommand
 
 Usage:
   clustermgr <command>

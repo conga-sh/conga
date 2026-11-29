@@ -76,7 +76,7 @@ deploying web.yaml with 3 replicas
 
 ```sh error={2}
 $ cloudctl
-cloudctl: error: subcommand required for "cloudctl"
+cloudctl: error: command "cloudctl" requires a subcommand
 
 Usage:
   cloudctl <command> [flags]
@@ -225,7 +225,7 @@ An operand that starts with `-` goes after `--`, so `cloudctl -- -web.yaml` depl
 | A subcommand declares a flag its parent already declares | Startup | `struct DeployCmd field Verbose: duplicate flag --verbose`, with a `note: already declared by struct CLI field Verbose on an ancestor command` line, exit 1 |
 | Two subcommands of one parent are tagged `implicit:"true"` | Startup | `struct CLI field List: only one implicit command is allowed per command`, with a `note: already declared by field Deploy` line, exit 1 |
 | With `deploy` implicit, a flag only `list` declares comes before `list` (`cloudctl --format json list`) | Run | `unknown flag "--format"`, exit 2; the line routes to `deploy` |
-| With `deploy` implicit, the user runs `cloudctl` alone | Run | `missing required positional argument <manifest>`, exit 2 |
+| With `deploy` implicit, the user runs `cloudctl` alone | Run | `argument <manifest> is required`, exit 2 |
 
 A missing `Run` passes startup and fails only when a user invokes that subcommand. `conga-lint` reports it before you build, and [How to lint schemas](/how-to/lint-schemas/) sets it up.
 

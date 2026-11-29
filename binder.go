@@ -3,6 +3,7 @@ package conga
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -61,9 +62,6 @@ type bindingState struct {
 	// canonical defaults plus valid provided keys. Builtin requests set it so
 	// rendering never fails on resolution errors.
 	TolerateFeatureErrors bool
-	// SkipRequiredFlags suppresses required flag validation so --why can display
-	// unset flags instead of aborting execution.
-	SkipRequiredFlags bool
 	// StdinClaim records the first value of this binding pass that reads
 	// standard input, so a second one is rejected before it reads. Nil skips
 	// the check (completion pruning).
@@ -306,7 +304,7 @@ func (parser *tokenParser) parseLongFlag(tok tokenizer.Token) error {
 	if flagSpec.IsCounter {
 		// A counter counts occurrences and takes no value on the command line.
 		if tok.HasAttachedValue {
-			return flagDoesNotTakeValueError(parser.cmdChain, tok.Raw)
+			return flagDoesNotTakeValueError(parser.cmdChain, "--"+name)
 		}
 
 		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "1")
@@ -320,7 +318,7 @@ func (parser *tokenParser) parseLongFlag(tok tokenizer.Token) error {
 
 	if flagSpec.IsBool {
 		if isNegated && tok.HasAttachedValue {
-			return usageErrorf(parser.cmdChain, "negated flag does not take a value: %q", truncateForDisplay(tok.Raw))
+			return flagDoesNotTakeValueError(parser.cmdChain, "--"+name)
 		}
 
 		if isNegated {
@@ -350,7 +348,7 @@ func (parser *tokenParser) parseLongFlag(tok tokenizer.Token) error {
 		return parser.handleCompletionFlag(flagSpec)
 	}
 
-	return parser.consumeNextValue(flagSpec, "--"+flagSpec.Name)
+	return parser.consumeNextValue(flagSpec, "--"+name)
 }
 
 func (parser *tokenParser) parseWhyFlag(tok tokenizer.Token) error {
@@ -361,7 +359,7 @@ func (parser *tokenParser) parseWhyFlag(tok tokenizer.Token) error {
 	}
 
 	if !parser.cmdChain[0].WhyJSONEnabled {
-		return flagDoesNotTakeValueError(parser.cmdChain, tok.Raw)
+		return flagDoesNotTakeValueError(parser.cmdChain, "--"+tok.Name)
 	}
 
 	if tok.Value == spec.WhyFormatText || tok.Value == spec.WhyFormatJSON {
@@ -372,7 +370,7 @@ func (parser *tokenParser) parseWhyFlag(tok tokenizer.Token) error {
 
 	shown := truncateForDisplay(tok.Value)
 	invalid := &inputError{
-		msg:  fmt.Sprintf("invalid value %q for --why", shown),
+		msg:  fmt.Sprintf("invalid value %q for flag --why", shown),
 		note: "accepted values: text, json",
 	}
 
@@ -410,7 +408,7 @@ func (parser *tokenParser) consumeNextValue(flagSpec *spec.Flag, flagName string
 	// flag-shaped token such as --help stays in the stream for the parser.
 	nextTok, ok := parser.scanner.Peek()
 	if !ok || !nextTok.CanBindAsFlagValue() {
-		return usageError(parser.cmdChain, "flag requires an argument: "+flagName)
+		return missingFlagValueError(parser.cmdChain, flagSpec, flagName)
 	}
 
 	parser.scanner.Next()
@@ -457,7 +455,7 @@ func (parser *tokenParser) bindClusterRune(tok tokenizer.Token, index int, flagS
 		// A counter takes no value (see the long-flag path), so a cluster
 		// cannot end in one with an attached value.
 		if tok.HasAttachedValue && last {
-			return true, flagDoesNotTakeValueError(parser.cmdChain, tok.Raw)
+			return true, flagDoesNotTakeValueError(parser.cmdChain, "-"+string(runes[index]))
 		}
 
 		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "1")
@@ -493,9 +491,7 @@ func (parser *tokenParser) bindClusterRune(tok tokenizer.Token, index int, flagS
 		return true, nil
 	}
 
-	flagName := fmt.Sprintf("-%c", runes[index])
-
-	return true, parser.consumeNextValue(flagSpec, flagName)
+	return true, parser.consumeNextValue(flagSpec, "-"+string(runes[index]))
 }
 
 // unknownShorthandError reports the cluster rune r that names no flag.
@@ -1425,7 +1421,19 @@ type argResolver struct {
 func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error {
 	tokenIdx := 0
 
+	missingChecked := false
+
 	for _, arg := range cmd.Args {
+		// Once the tokens run out, every required argument left without a
+		// default is reported together, before any default is bound.
+		if tokenIdx >= len(posTokens) && !missingChecked {
+			missingChecked = true
+
+			if missing := missingRequiredArgs(cmd.Args, len(posTokens)); len(missing) > 0 {
+				return missingArgsError(resolver.cmdChain, missing)
+			}
+		}
+
 		if arg.IsSlice {
 			if err := resolver.slice(arg, posTokens[tokenIdx:]); err != nil {
 				return err
@@ -1462,7 +1470,7 @@ func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error
 
 	// Check for unexpected extra positional arguments
 	if tokenIdx < len(posTokens) {
-		return handleUnexpectedPositional(cmd, resolver.cmdChain, posTokens[tokenIdx])
+		return handleUnexpectedPositional(resolver.cmdChain, posTokens[tokenIdx])
 	}
 
 	return nil
@@ -1506,14 +1514,10 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 	return nil
 }
 
-// emptySlice binds a slice argument that received no tokens: a required one
-// is missing, an optional one takes its default. decodeContext is used as
-// given.
+// emptySlice binds a slice argument that received no tokens from its default,
+// if it has one (resolve has already reported a required one without a
+// default). decodeContext is used as given.
 func (resolver argResolver) emptySlice(arg *spec.Arg, decodeContext coerce.DecodeContext) error {
-	if arg.Required {
-		return resolver.missing(arg)
-	}
-
 	if arg.Default != "" {
 		typedSlice, err := coerce.SliceWith([]string{arg.Default}, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
 		if err != nil {
@@ -1570,10 +1574,6 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 		return nil
 	}
 
-	if arg.Required {
-		return resolver.missing(arg)
-	}
-
 	return nil
 }
 
@@ -1627,21 +1627,12 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 		return false, nil
 	}
 
-	if arg.Required {
-		return false, resolver.missing(arg)
-	}
-
 	return false, nil
 }
 
 // check is the valueCheck for one of arg's values from source.
 func (resolver argResolver) check(arg *spec.Arg, source ValueSource) valueCheck {
 	return valueCheck{arg: arg, origin: valueOrigin{source: source}}
-}
-
-// missing reports a required argument that received no value.
-func (resolver argResolver) missing(arg *spec.Arg) error {
-	return usageError(resolver.cmdChain, "missing required positional argument "+arg.Name)
 }
 
 // customValueFailure is the first SelfValidator failure in a value. err is nil
@@ -1746,15 +1737,29 @@ func newStdinReadTwiceError(first, second string, source ValueSource) error {
 
 	return &inputError{
 		origin: valueOrigin{source: source},
-		msg:    fmt.Sprintf("stdin can only be read once (%s)", detail),
+		msg:    "stdin can only be read once",
+		note:   detail,
 	}
 }
 
 // flagDoesNotTakeValueError reports a value attached to a flag that takes none
 // on the command line (such as a counter --verbose=2, -v=2, -vv=2, or --why=foo
-// when JSON output is disabled).
-func flagDoesNotTakeValueError(cmdChain []*spec.Command, raw string) error {
-	return usageErrorf(cmdChain, "flag does not take a value: %q", truncateForDisplay(raw))
+// when JSON output is disabled). flagName is the flag as typed, with its dashes.
+func flagDoesNotTakeValueError(cmdChain []*spec.Command, flagName string) error {
+	return usageErrorf(cmdChain, "flag %s does not take a value", flagName)
+}
+
+// missingFlagValueError reports a value-taking flag with no value. flagName is
+// the flag as typed, with its dashes, and the message shows the flag's
+// placeholder in the form the usage line uses: --name=PLACEHOLDER for a long
+// flag, -n PLACEHOLDER for a short one.
+func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagName string) error {
+	separator := " "
+	if strings.HasPrefix(flagName, "--") {
+		separator = "="
+	}
+
+	return usageErrorf(cmdChain, "flag %s%s%s requires a value", flagName, separator, spec.FlagMetavar(flagSpec))
 }
 
 // registerBuiltinShort maps a configured built-in short rune onto its shared
@@ -1788,7 +1793,7 @@ func validateRunnableContract(leaf *spec.Command, cmdChain []*spec.Command) erro
 
 	if !isRunner(leafTarget) {
 		if leaf.HasUserSubcommands() {
-			return usageErrorf(cmdChain, "subcommand required for %q", leaf.Name).withShape(usageShapeFullHelp)
+			return usageErrorf(cmdChain, "command %q requires a subcommand", leaf.Name).withShape(usageShapeFullHelp)
 		}
 
 		return newNoRunnerError(leaf)
@@ -2398,55 +2403,48 @@ func applyFlagValue(binding flagBinding) error {
 	return nil
 }
 
-func resolveRequiredFlags(cmdChain []*spec.Command) error {
-	leaf := cmdChain[len(cmdChain)-1]
-	if leaf.IsBuiltin() {
-		return nil
+// missingFlagInputs returns the flag names that need a value and the
+// exactly-one groups with no supplied member, in command-chain declaration
+// order. A group down to one named member counts as that flag being required,
+// so it joins the flag names. A leaf that is a built-in command has none.
+func missingFlagInputs(cmdChain []*spec.Command) ([]string, [][]string) {
+	if cmdChain[len(cmdChain)-1].IsBuiltin() {
+		return nil, nil
 	}
 
+	var (
+		flagNames []string
+		groups    [][]string
+	)
+
 	for _, cmd := range cmdChain {
+		oneOfs := collectFlagGroups(cmd.Flags, oneOfGroupName)
+		sole := make(map[*spec.Flag]bool, len(oneOfs.order))
+
+		for _, group := range oneOfs.order {
+			members := oneOfs.members[group]
+			if slices.ContainsFunc(members, func(member *spec.Flag) bool { return flagStateOf(member.Handle).Changed() }) {
+				continue
+			}
+
+			named := oneOfNamedMembers(members)
+			if len(named) > 1 {
+				groups = append(groups, slicex.Map(named, flagDisplayName))
+
+				continue
+			}
+
+			sole[named[0]] = true
+		}
+
 		for _, flagSpec := range cmd.Flags {
-			if flagSpec.Required && !flagStateOf(flagSpec.Handle).IsSet() {
-				return usageError(cmdChain, "missing required flag: --"+flagSpec.Name)
+			if sole[flagSpec] || (flagSpec.Required && !flagStateOf(flagSpec.Handle).IsSet()) {
+				flagNames = append(flagNames, flagDisplayName(flagSpec))
 			}
 		}
 	}
 
-	return nil
-}
-
-// resolveOneOfGroups enforces exactly-one groups: every oneof group on the
-// command chain must have at least one explicitly supplied member. The check
-// shares required-flag enforcement's skip switch (notably --why), while the
-// more-than-one conflict remains in validateFlagGroupConstraints.
-func resolveOneOfGroups(cmdChain []*spec.Command) error {
-	leaf := cmdChain[len(cmdChain)-1]
-	if leaf.IsBuiltin() {
-		return nil
-	}
-
-	for _, cmd := range cmdChain {
-		groups := collectFlagGroups(cmd.Flags, oneOfGroupName)
-
-		for _, group := range groups.order {
-			members := groups.members[group]
-			supplied := false
-
-			for _, member := range members {
-				if flagStateOf(member.Handle).Changed() {
-					supplied = true
-
-					break
-				}
-			}
-
-			if !supplied {
-				return missingOneOfError(cmdChain, members)
-			}
-		}
-	}
-
-	return nil
+	return flagNames, groups
 }
 
 // collectFlagGroups groups flags by the name returned by groupOf, skipping
@@ -2478,26 +2476,100 @@ func collectFlagGroups(flags []*spec.Flag, groupOf func(*spec.Flag) string) orde
 	return groups
 }
 
-// missingOneOfError builds the usage error for an exactly-one group with no
-// supplied member. It names the members the usage line shows. When every
-// member is hidden, the usage line shows none, so it names the hidden ones.
-// Either way, deprecated members are left out unless all of them are.
-func missingOneOfError(cmdChain []*spec.Command, members []*spec.Flag) error {
+// oneOfNamedMembers returns the members of an exactly-one group that its
+// error names: the ones the usage line shows. When every member is hidden, the
+// usage line shows none, so it names the hidden ones. Either way, deprecated
+// members are left out unless all of them are.
+func oneOfNamedMembers(members []*spec.Flag) []*spec.Flag {
 	named := slicex.Filter(members, func(member *spec.Flag) bool { return !member.Hidden })
 	if len(named) == 0 {
 		named = members
 	}
 
-	names := slicex.Map(spec.PreferNonDeprecated(named), func(member *spec.Flag) string {
-		return "--" + member.Name
-	})
+	return spec.PreferNonDeprecated(named)
+}
 
-	msg := "missing required flag: " + names[0]
-	if len(names) > 1 {
-		msg = "missing required flag: one of " + strings.Join(names, ", ")
+// flagDisplayName is flagSpec's long spelling with its dashes.
+func flagDisplayName(flagSpec *spec.Flag) string {
+	return "--" + flagSpec.Name
+}
+
+// missingRequiredArgs returns the required positional arguments of args that
+// receive no value when tokenCount positional tokens are given and have no
+// default. A slice or map argument takes every remaining token, so it ends the
+// list.
+func missingRequiredArgs(args []*spec.Arg, tokenCount int) []*spec.Arg {
+	var missing []*spec.Arg
+
+	for index, arg := range args {
+		if index >= tokenCount && arg.Required && arg.Default == "" {
+			missing = append(missing, arg)
+		}
+
+		if arg.IsSlice || arg.IsMap {
+			break
+		}
 	}
 
-	return usageError(cmdChain, msg)
+	return missing
+}
+
+// missingFlagsError reports required flags with no value.
+func missingFlagsError(cmdChain []*spec.Command, names []string) error {
+	if len(names) == 1 {
+		return usageErrorf(cmdChain, "flag %s is required", names[0])
+	}
+
+	return usageErrorf(cmdChain, "flags %s are required", joinNaturalList(names, "and"))
+}
+
+// missingOneOfError reports an exactly-one group with no supplied member.
+func missingOneOfError(cmdChain []*spec.Command, names []string) error {
+	return usageErrorf(cmdChain, "one of %s is required", joinNaturalList(names, "or"))
+}
+
+// missingArgsError reports required positional arguments with no value.
+func missingArgsError(cmdChain []*spec.Command, missing []*spec.Arg) error {
+	names := slicex.Map(missing, func(arg *spec.Arg) string { return arg.Name })
+
+	if len(names) == 1 {
+		return usageErrorf(cmdChain, "argument %s is required", names[0])
+	}
+
+	return usageErrorf(cmdChain, "arguments %s are required", joinNaturalList(names, "and"))
+}
+
+// missingInputsError reports the flags and exactly-one groups the command line
+// left without a value: one error for all the flags and one for each group,
+// plus one for the missing positional arguments when any flag or group is
+// missing. It returns nil when only positional arguments are missing, and
+// argResolver.resolve reports them. It reads only the state flag binding left, so
+// it runs before any positional value is coerced.
+func missingInputsError(cmdChain []*spec.Command, posTokens []string) error {
+	flagNames, groups := missingFlagInputs(cmdChain)
+	if len(flagNames) == 0 && len(groups) == 0 {
+		return nil
+	}
+
+	var errs []error
+
+	if len(flagNames) > 0 {
+		errs = append(errs, missingFlagsError(cmdChain, flagNames))
+	}
+
+	for _, names := range groups {
+		errs = append(errs, missingOneOfError(cmdChain, names))
+	}
+
+	if missing := missingRequiredArgs(cmdChain[len(cmdChain)-1].Args, len(posTokens)); len(missing) > 0 {
+		errs = append(errs, missingArgsError(cmdChain, missing))
+	}
+
+	if len(errs) == 1 {
+		return errs[0]
+	}
+
+	return errors.Join(errs...)
 }
 
 func resolveFlags(cmdChain []*spec.Command, cliValues map[*spec.Flag][]string, state *bindingState) error {
@@ -2516,15 +2588,7 @@ func resolveFlags(cmdChain []*spec.Command, cliValues map[*spec.Flag][]string, s
 		}
 	}
 
-	if state.SkipRequiredFlags {
-		return nil
-	}
-
-	if err := resolveRequiredFlags(cmdChain); err != nil {
-		return err
-	}
-
-	return resolveOneOfGroups(cmdChain)
+	return nil
 }
 
 // scanBuiltinRequest inspects the raw CLI flag values for builtin flag requests.
@@ -2811,8 +2875,8 @@ func validateAndGroups(andGroups orderedFlagGroups, naming flagGroupNaming) erro
 
 		if len(setFlags) > 0 && len(unsetFlags) > 0 {
 			noun := cond.If(len(setFlags) == 1, "flag", "flags")
-			setList := joinNaturalList(setFlags)
-			unsetList := joinNaturalList(unsetFlags)
+			setList := joinNaturalList(setFlags, "and")
+			unsetList := joinNaturalList(unsetFlags, "and")
 
 			return &inputError{
 				origin:  valueOrigin{source: source},
@@ -2916,11 +2980,7 @@ func oneOfGroupName(flagSpec *spec.Flag) string { return flagSpec.OneOfGroup }
 // andGroupName returns a flag's and group name for collectFlagGroups.
 func andGroupName(flagSpec *spec.Flag) string { return flagSpec.AndGroup }
 
-func handleUnexpectedPositional(cmd *spec.Command, cmdChain []*spec.Command, unexpected string) error {
-	if suggestion, feature := suggestSubcommand(cmd, unexpected); suggestion != "" {
-		return unknownCommandError(cmdChain, unexpected, suggestion, feature)
-	}
-
+func handleUnexpectedPositional(cmdChain []*spec.Command, unexpected string) error {
 	return usageErrorf(cmdChain, "unexpected argument %q", truncateForDisplay(unexpected))
 }
 
@@ -3746,12 +3806,12 @@ func parseMapTokens(rawValues []string, targetType reflect.Type, sep string, par
 	return merged.Interface(), nil
 }
 
-// joinNaturalList joins items as an English list: "a", "a and b",
-// "a, b and c".
-func joinNaturalList(items []string) string {
+// joinNaturalList joins items as an English list with conjunction: "a",
+// "a and b", "a, b and c".
+func joinNaturalList(items []string, conjunction string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
 
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+	return strings.Join(items[:len(items)-1], ", ") + " " + conjunction + " " + items[len(items)-1]
 }

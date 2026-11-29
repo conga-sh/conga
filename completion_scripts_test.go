@@ -935,7 +935,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		assert.Contains(t, output, "Supported shells:")
 		assert.Contains(t, output, "bash")
 		assert.Contains(t, output, "zsh")
-		assert.NotContains(t, output, "flag requires an argument")
+		assert.NotContains(t, output, "requires a value")
 	})
 
 	t.Run("bare completion flag with help renders generic completion help", func(t *testing.T) {

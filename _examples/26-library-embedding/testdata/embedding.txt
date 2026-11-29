@@ -22,7 +22,7 @@ stdout '\[host\] captured exit code: 2'
 
 # 3. Missing required positional argument (a usage error)
 exit-status 2 library-embedding
-stdout '\[host\] run error: missing required positional argument <job>'
+stdout '\[host\] run error: argument <job> is required'
 stdout '\[host\] usage error exit code: 2'
 stdout '\[host\] captured exit code: 2'
 

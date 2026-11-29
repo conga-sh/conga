@@ -1,4 +1,4 @@
-app: error: missing required flag: --port
+app: error: flag --port is required
 
 Usage:
   app --port=INT

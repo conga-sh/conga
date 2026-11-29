@@ -179,7 +179,7 @@ func TestOneOf_MissingGroupOmitsDeprecatedMember(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: --count", err.Error())
+	assert.Equal(t, "flag --count is required", err.Error())
 	assertUsageError(t, err)
 }
 
@@ -191,7 +191,7 @@ func TestOneOf_MissingGroupNamesEveryMemberWhenAllDeprecated(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: one of --replicas, --count", err.Error())
+	assert.Equal(t, "one of --replicas or --count is required", err.Error())
 	assertUsageError(t, err)
 }
 
@@ -210,7 +210,7 @@ func TestOneOf_MissingGroupNamesOnlyDeprecatedMemberWhenReplacementHidden(t *tes
 	app.Exit(err)
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: --legacy", err.Error())
+	assert.Equal(t, "flag --legacy is required", err.Error())
 	assert.Contains(t, buffer.String(), "Usage:\n  app --legacy\n")
 }
 
@@ -222,7 +222,7 @@ func TestOneOf_MissingGroup(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: one of --json, --yaml", err.Error())
+	assert.Equal(t, "one of --json or --yaml is required", err.Error())
 	assertUsageError(t, err)
 }
 
@@ -278,7 +278,7 @@ func TestOneOf_GatedMembers(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, "missing required flag: --json", err.Error())
+		assert.Equal(t, "flag --json is required", err.Error())
 	})
 
 	t.Run("enabling the gate restores the alternation", func(t *testing.T) {
@@ -291,7 +291,7 @@ func TestOneOf_GatedMembers(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, "missing required flag: one of --json, --yaml", err.Error())
+		assert.Equal(t, "one of --json or --yaml is required", err.Error())
 	})
 
 	t.Run("all members pruned skips the group", func(t *testing.T) {
@@ -331,7 +331,7 @@ func TestOneOf_SingleMemberCounterRequiresOccurrence(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, "missing required flag: --verbose", err.Error())
+		assert.Equal(t, "flag --verbose is required", err.Error())
 		assertUsageError(t, err)
 	})
 
@@ -420,7 +420,7 @@ func TestOneOf_MissingLeavesOutHiddenMembers(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: one of --json, --yaml", err.Error())
+	assert.Equal(t, "one of --json or --yaml is required", err.Error())
 }
 
 func TestOneOf_MissingNamesHiddenMembersWhenAllHidden(t *testing.T) {
@@ -431,7 +431,7 @@ func TestOneOf_MissingNamesHiddenMembersWhenAllHidden(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: one of --json, --yaml", err.Error())
+	assert.Equal(t, "one of --json or --yaml is required", err.Error())
 }
 
 func TestOneOf_MissingLeavesOutDeprecatedMemberWhenAllHidden(t *testing.T) {
@@ -442,7 +442,7 @@ func TestOneOf_MissingLeavesOutDeprecatedMemberWhenAllHidden(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: --json", err.Error())
+	assert.Equal(t, "flag --json is required", err.Error())
 }
 
 func TestOneOf_AncestorGroupEnforced(t *testing.T) {
@@ -453,7 +453,7 @@ func TestOneOf_AncestorGroupEnforced(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: one of --json, --yaml", err.Error())
+	assert.Equal(t, "one of --json or --yaml is required", err.Error())
 	assertUsageError(t, err)
 }
 
@@ -488,7 +488,7 @@ func TestOneOf_GroupsScopedPerCommand(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, "missing required flag: one of --leaf-json, --leaf-yaml", err.Error())
+		assert.Equal(t, "one of --leaf-json or --leaf-yaml is required", err.Error())
 	})
 
 	t.Run("root group conflict does not involve leaf members", func(t *testing.T) {
@@ -514,7 +514,7 @@ func TestOneOf_GroupsScopedPerCommand(t *testing.T) {
 	})
 }
 
-func TestOneOf_RequiredFlagErrorPrecedesGroupError(t *testing.T) {
+func TestOneOf_RequiredFlagAndGroupErrorsAreReportedTogether(t *testing.T) {
 	t.Parallel()
 
 	app := conga.New[OneOfRequiredCLI]().Args([]string{})
@@ -522,7 +522,7 @@ func TestOneOf_RequiredFlagErrorPrecedesGroupError(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, "missing required flag: --key", err.Error())
+	assert.Equal(t, "flag --key is required\none of --json or --yaml is required", err.Error())
 }
 
 func TestOneOf_WhySkipsMissingGroup(t *testing.T) {
