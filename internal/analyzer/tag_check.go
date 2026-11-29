@@ -310,14 +310,8 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 
 	// Feature field errors name the feature struct and its field, mirroring
 	// the runtime schema builder.
-	// reportFeatureFieldErrorAt places the note at notePos (see
-	// reportErrorAt).
-	reportFeatureFieldErrorAt := func(featureField types.Object, notePos token.Pos, err error) {
-		w.reportFieldErrorAt(node, featureField, notePos, spec.WithOwner(err, innerStructName, featureField.Name()))
-	}
-
 	reportFeatureFieldError := func(featureField types.Object, err error) {
-		reportFeatureFieldErrorAt(featureField, token.NoPos, err)
+		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.Name()))
 	}
 
 	var (
@@ -375,7 +369,7 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		if firstField, ok := seen[name]; ok {
-			reportFeatureFieldErrorAt(innerField, firstField.Pos(), spec.DuplicateFeatureError(name, firstField.Name()))
+			w.reportFieldErrorAt(node, innerField, firstField.Pos(), spec.WithOwner(spec.DuplicateFeatureError(name, firstField.Name()), innerStructName, innerField.Name()))
 
 			valid = false
 

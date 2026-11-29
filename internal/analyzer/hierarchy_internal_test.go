@@ -271,7 +271,7 @@ func TestReportErrorAt_UnresolvableNotePositionFallsBackToDiagnostic(t *testing.
 
 			var diagnostics []analysis.Diagnostic
 
-			w := &walker{
+			reporter := &walker{
 				pass: &analysis.Pass{
 					Fset:   fileSet,
 					Report: func(diagnostic analysis.Diagnostic) { diagnostics = append(diagnostics, diagnostic) },
@@ -279,7 +279,7 @@ func TestReportErrorAt_UnresolvableNotePositionFallsBackToDiagnostic(t *testing.
 				reported: map[string]bool{},
 			}
 
-			w.reportErrorAt(position, testCase.notePos, spec.DuplicateFlagError(spec.FlagNameDeclaration("mode"), "First"))
+			reporter.reportErrorAt(position, testCase.notePos, spec.DuplicateFlagError(spec.FlagNameDeclaration("mode"), "First"))
 
 			assert.Equal(t, []analysis.Diagnostic{{
 				Pos:     position,
