@@ -175,7 +175,7 @@ func TestErrorTypesByFailure(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "flag requires an argument: --port", err.Error())
+		assert.Equal(t, "flag --port=INT requires a value", err.Error())
 	})
 
 	t.Run("mutually exclusive flags", func(t *testing.T) {
@@ -197,7 +197,7 @@ func TestErrorTypesByFailure(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "missing required flag: --api-key", err.Error())
+		assert.Equal(t, "flag --api-key is required", err.Error())
 	})
 
 	t.Run("invalid enum value", func(t *testing.T) {
@@ -737,7 +737,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp().Args([]string{"--no-verbose=true"}))
 			},
-			message:    `negated flag does not take a value: "--no-verbose=true"`,
+			message:    `flag --no-verbose does not take a value`,
 			causeType:  "",
 			usage:      true,
 			exitCode:   2,
@@ -1688,7 +1688,7 @@ func TestSubcommandRequired_Issue11(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Contains(t, err.Error(), `subcommand required for "clustermgr"`)
+	assert.Contains(t, err.Error(), `command "clustermgr" requires a subcommand`)
 }
 
 func TestSliceEnumValidation_Issue03(t *testing.T) {
@@ -2152,7 +2152,7 @@ func TestOptionTerminatorLookahead_Issue02(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Contains(t, err.Error(), "flag requires an argument: --name")
+		assert.Contains(t, err.Error(), "flag --name=STRING requires a value")
 	})
 
 	t.Run("short value flag before double dash", func(t *testing.T) {
@@ -2163,7 +2163,7 @@ func TestOptionTerminatorLookahead_Issue02(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Contains(t, err.Error(), "flag requires an argument: -o")
+		assert.Contains(t, err.Error(), "flag -o STRING requires a value")
 	})
 
 	t.Run("attached value flag before double dash", func(t *testing.T) {

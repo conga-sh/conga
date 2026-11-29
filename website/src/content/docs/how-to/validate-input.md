@@ -41,7 +41,7 @@ func main() {
 
 ```sh error={2}
 $ export
-export: error: missing required flag: --token
+export: error: flag --token is required
 
 Usage:
   export --token=STRING [flags]
@@ -208,7 +208,20 @@ Leaving both out fails:
 
 ```sh error={2}
 $ export --token abc
-export: error: missing required flag: one of --to-file, --to-url
+export: error: one of --to-file or --to-url is required
+
+Usage:
+  export --token=STRING (--to-file=PATH | --to-url=URL) [flags]
+
+Run 'export --help' for more information.
+```
+
+Leaving out a required flag as well reports both, one `error:` line each, and prints the usage block once:
+
+```sh error={2-3}
+$ export
+export: error: flag --token is required
+export: error: one of --to-file or --to-url is required
 
 Usage:
   export --token=STRING (--to-file=PATH | --to-url=URL) [flags]
@@ -362,7 +375,8 @@ export: error: invalid date "2026/02/01" for --since
 
 | What the user does | Result |
 |---|---|
-| Leaves out a required flag | `missing required flag: --token`, then usage, exit 2 |
+| Leaves out a required flag | `flag --token is required`, then usage, exit 2 |
+| Leaves out several required flags | One error names them all, in the form `flags --a and --b are required`, then usage, exit 2 |
 | Sets the required flag in the environment only | Works |
 | Gives a value outside the `enum` list | `invalid value "xml" for flag --format`, with a `note: accepted values: json, csv, yaml` line, exit 2 |
 | Gives a value outside a bound | `value 0 is out of range [1..1000] for flag --limit`, exit 2 |
@@ -371,7 +385,7 @@ export: error: invalid date "2026/02/01" for --since
 | Gives `--gzip=false` with `--zstd` | The same error, because `--gzip` counts as given |
 | Sets one `xor` flag in the environment and gives the other on the command line | `flags --gzip and --zstd are mutually exclusive`, with a `from: --gzip: environment variable EXPORT_GZIP` line, then usage, exit 2 |
 | Sets both `xor` flags in the environment | `flags --gzip and --zstd are mutually exclusive` with a `from: …` line per variable, exit 1 |
-| Gives no flag from a `oneof` group | `missing required flag: one of --to-file, --to-url`, then usage, exit 2 |
+| Gives no flag from a `oneof` group | `one of --to-file or --to-url is required`, then usage, exit 2 |
 | Sets one `oneof` flag in the environment and gives the other on the command line | `flags --to-file and --to-url are mutually exclusive`, with a `from: --to-url: environment variable EXPORT_TO_URL` line, then usage, exit 2 |
 | Sets both `oneof` flags in the environment | `flags --to-file and --to-url are mutually exclusive` with a `from: …` line per variable, exit 1 |
 | Gives only part of an `and` group | `flag --username must be given together with --password`, then usage, exit 2 |

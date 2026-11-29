@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/conga-sh/conga/internal/appname"
-	"github.com/conga-sh/conga/internal/casing"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -499,24 +498,6 @@ func formatUsageFlag(flagSpec *spec.Flag) string {
 	return "--" + name + "=" + value
 }
 
-// kindMetavar returns the Go-kind metavar for anonymous primitive types, so
-// unnamed values never fall back to echoing the flag name.
-func kindMetavar(kind reflect.Kind) string {
-	switch kind {
-	case reflect.String:
-		return "STRING"
-	case reflect.Bool:
-		return "BOOL"
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return "INT"
-	case reflect.Float32, reflect.Float64:
-		return "FLOAT"
-	default:
-		return "VALUE"
-	}
-}
-
 // resolveWidth normalizes a configured wrap width: zero (or negative) follows
 // the termwidth resolution — a COLUMNS override when set, else the default.
 func resolveWidth(width int) int {
@@ -930,41 +911,16 @@ func flagValueSlot(flagSpec *spec.Flag) string {
 // help tag references {{default}}), then the smart-cased name of the resolved
 // type, then the Go kind for anonymous primitives.
 func formatFlagValue(flagSpec *spec.Flag) string {
-	if flagSpec.IsMap {
-		return "KEY=VALUE"
+	hasFormattedDefault := flagSpec.Placeholder == "" && !flagSpec.IsMap && flagSpec.Default != "" && flagSpec.Handle != nil && !flagSpec.HelpVars.Default
+	if !hasFormattedDefault {
+		return spec.FlagMetavar(flagSpec)
 	}
 
-	if flagSpec.Default != "" && flagSpec.Handle != nil && !flagSpec.HelpVars.Default {
-		if flagSpec.TargetType != nil && flagSpec.TargetType.Kind() == reflect.String {
-			return strconv.Quote(flagSpec.Default)
-		}
-
-		return flagSpec.Default
+	if flagSpec.TargetType != nil && flagSpec.TargetType.Kind() == reflect.String {
+		return strconv.Quote(flagSpec.Default)
 	}
 
-	if flagSpec.IsConfigFile {
-		return "PATH"
-	}
-
-	return metavarForType(flagSpec.TargetType)
-}
-
-// metavarForType returns the metavar for a flag's resolved value type,
-// unwrapping pointers and slices so the metavar describes the repeated value.
-func metavarForType(targetType reflect.Type) string {
-	if targetType == nil {
-		return "VALUE"
-	}
-
-	for targetType.Kind() == reflect.Pointer || (targetType.Kind() == reflect.Slice && spec.IsCollection(targetType)) {
-		targetType = targetType.Elem()
-	}
-
-	if name := targetType.Name(); name != "" {
-		return casing.UppercaseWords(name)
-	}
-
-	return kindMetavar(targetType.Kind())
+	return flagSpec.Default
 }
 
 // typeHelpFor returns the default help text contributed by a flag's value

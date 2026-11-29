@@ -1,4 +1,4 @@
-app: error: missing required flag: one of --json, --yaml
+app: error: one of --json or --yaml is required
 
 Usage:
   app (--json | --yaml)

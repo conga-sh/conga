@@ -362,7 +362,7 @@ func (w *astCompletionWalker) consumePendingFlagValueToken(tok tokenizer.Token) 
 	}
 
 	// binder.go consumeNextValue refuses this token as a flag value and
-	// reports "flag requires an argument"; the walker stays tolerant: the
+	// reports "flag ... requires a value"; the walker stays tolerant: the
 	// flag is left unfilled and the token is processed on its own shape.
 	// The built-in --completion flag takes an empty value instead
 	// (handleCompletionFlag) and keeps parsing.

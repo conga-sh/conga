@@ -11,6 +11,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type stdioWriterCLI struct {
@@ -306,12 +307,13 @@ func TestStdio_SecondStdinConsumerRejected(t *testing.T) {
 		name    string
 		args    []string
 		message string
+		note    string
 	}{
-		{name: "two FileContent flags", args: []string{"--first", "-", "--second", "-"}, message: `stdin can only be read once (--first and --second both use "-")`},
-		{name: "File slice with two dashes", args: []string{"--input=-,-"}, message: `stdin can only be read once (--input uses "-" twice)`},
-		{name: "stdin File and FileContent", args: []string{"--source", "-", "--first", "-"}, message: `stdin can only be read once (--first and --source both use "-")`},
-		{name: "flag and positional", args: []string{"--first", "-", "-"}, message: `stdin can only be read once (--first and argument <input> both use "-")`},
-		{name: "overridden stdin File and FileContent", args: []string{"--source", "-", "--source", "a.txt", "--first", "-"}, message: `stdin can only be read once (--first and --source both use "-")`},
+		{name: "two FileContent flags", args: []string{"--first", "-", "--second", "-"}, message: `stdin can only be read once`, note: `--first and --second both use "-"`},
+		{name: "File slice with two dashes", args: []string{"--input=-,-"}, message: `stdin can only be read once`, note: `--input uses "-" twice`},
+		{name: "stdin File and FileContent", args: []string{"--source", "-", "--first", "-"}, message: `stdin can only be read once`, note: `--first and --source both use "-"`},
+		{name: "flag and positional", args: []string{"--first", "-", "-"}, message: `stdin can only be read once`, note: `--first and argument <input> both use "-"`},
+		{name: "overridden stdin File and FileContent", args: []string{"--source", "-", "--source", "a.txt", "--first", "-"}, message: `stdin can only be read once`, note: `--first and --source both use "-"`},
 	}
 
 	for _, testCase := range testCases {
@@ -326,6 +328,7 @@ func TestStdio_SecondStdinConsumerRejected(t *testing.T) {
 
 			assertUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 		})
 	}
 }
@@ -340,7 +343,8 @@ func TestStdio_EnvStdinConsumerConflictsWithPositional(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `stdin can only be read once (--first and argument <input> both use "-")`, err.Error())
+	assert.Equal(t, `stdin can only be read once`, err.Error())
+	assert.Equal(t, `--first and argument <input> both use "-"`, errlines.Note(err))
 }
 
 func TestStdio_ConfigStdinConsumerConflictsWithPositional(t *testing.T) {
@@ -355,7 +359,8 @@ func TestStdio_ConfigStdinConsumerConflictsWithPositional(t *testing.T) {
 	err := app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `stdin can only be read once (--first and argument <input> both use "-")`, err.Error())
+	assert.Equal(t, `stdin can only be read once`, err.Error())
+	assert.Equal(t, `--first and argument <input> both use "-"`, errlines.Note(err))
 }
 
 func TestStdio_SingleStdinConsumerWithStdoutFile(t *testing.T) {

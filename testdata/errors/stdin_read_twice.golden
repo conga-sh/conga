@@ -1,4 +1,5 @@
-app: error: stdin can only be read once (--first and --second both use "-")
+app: error: stdin can only be read once
+  note: --first and --second both use "-"
 
 Usage:
   app [flags]

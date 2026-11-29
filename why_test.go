@@ -2338,67 +2338,67 @@ func TestBuiltinWhy_DisabledJSONRejectsAttachedValues(t *testing.T) {
 		{
 			name:        "explicit text",
 			args:        []string{"--why=text"},
-			wantMessage: `flag does not take a value: "--why=text"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "explicit json",
 			args:        []string{"--port", "8080", "--why=json"},
-			wantMessage: `flag does not take a value: "--why=json"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "explicit xml",
 			args:        []string{"--why=xml"},
-			wantMessage: `flag does not take a value: "--why=xml"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "explicit false",
 			args:        []string{"--why=false"},
-			wantMessage: `flag does not take a value: "--why=false"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "explicit true",
 			args:        []string{"--why=true"},
-			wantMessage: `flag does not take a value: "--why=true"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "empty attached value",
 			args:        []string{"--why="},
-			wantMessage: `flag does not take a value: "--why="`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "subcommand json",
 			args:        []string{"sub", "--why=json"},
-			wantMessage: `flag does not take a value: "--why=json"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl sub",
 		},
 		{
 			name:        "subcommand false",
 			args:        []string{"sub", "--why=false"},
-			wantMessage: `flag does not take a value: "--why=false"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl sub",
 		},
 		{
 			name:        "long token truncated",
 			args:        []string{"--why=" + strings.Repeat("a", 194)},
-			wantMessage: `flag does not take a value: "--why=` + strings.Repeat("a", 44) + `…"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "invalid before bare why",
 			args:        []string{"--why=banana", "--why"},
-			wantMessage: `flag does not take a value: "--why=banana"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "invalid before unknown flag",
 			args:        []string{"--why=banana", "--bogus"},
-			wantMessage: `flag does not take a value: "--why=banana"`,
+			wantMessage: `flag --why does not take a value`,
 			wantCommand: "cloudctl",
 		},
 	}
@@ -2445,85 +2445,85 @@ func TestBuiltinWhy_EnabledJSONRejectsInvalidValues(t *testing.T) {
 		{
 			name:        "empty attached value",
 			args:        []string{"--why="},
-			wantMessage: `invalid value "" for --why`,
+			wantMessage: `invalid value "" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "true",
 			args:        []string{"--why=true"},
-			wantMessage: `invalid value "true" for --why`,
+			wantMessage: `invalid value "true" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "false",
 			args:        []string{"--why=false"},
-			wantMessage: `invalid value "false" for --why`,
+			wantMessage: `invalid value "false" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "titlecase true",
 			args:        []string{"--why=True"},
-			wantMessage: `invalid value "True" for --why`,
+			wantMessage: `invalid value "True" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "zero",
 			args:        []string{"--why=0"},
-			wantMessage: `invalid value "0" for --why`,
+			wantMessage: `invalid value "0" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "one",
 			args:        []string{"--why=1"},
-			wantMessage: `invalid value "1" for --why`,
+			wantMessage: `invalid value "1" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "uppercase false",
 			args:        []string{"--why=FALSE"},
-			wantMessage: `invalid value "FALSE" for --why`,
+			wantMessage: `invalid value "FALSE" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "uppercase true",
 			args:        []string{"--why=TRUE"},
-			wantMessage: `invalid value "TRUE" for --why`,
+			wantMessage: `invalid value "TRUE" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "unknown format",
 			args:        []string{"--why=banana"},
-			wantMessage: `invalid value "banana" for --why`,
+			wantMessage: `invalid value "banana" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "subcommand false",
 			args:        []string{"sub", "--why=false"},
-			wantMessage: `invalid value "false" for --why`,
+			wantMessage: `invalid value "false" for flag --why`,
 			wantCommand: "cloudctl sub",
 		},
 		{
 			name:        "invalid before json",
 			args:        []string{"--why=banana", "--why=json"},
-			wantMessage: `invalid value "banana" for --why`,
+			wantMessage: `invalid value "banana" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "invalid before bare why",
 			args:        []string{"--why=banana", "--why"},
-			wantMessage: `invalid value "banana" for --why`,
+			wantMessage: `invalid value "banana" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "invalid before unknown flag",
 			args:        []string{"--why=banana", "--bogus"},
-			wantMessage: `invalid value "banana" for --why`,
+			wantMessage: `invalid value "banana" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 		{
 			name:        "long value truncated",
 			args:        []string{"--why=" + strings.Repeat("a", 194)},
-			wantMessage: `invalid value "` + strings.Repeat("a", 50) + `…" for --why`,
+			wantMessage: `invalid value "` + strings.Repeat("a", 50) + `…" for flag --why`,
 			wantCommand: "cloudctl",
 		},
 	}
@@ -2708,7 +2708,7 @@ func TestBuiltinWhy_EnabledJSONInvalidBeforeBootstrapAndConfig(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Equal(t, `invalid value "banana" for --why`, err.Error())
+	assert.Equal(t, `invalid value "banana" for flag --why`, err.Error())
 	assert.Equal(t, 2, app.ExitCode(err))
 	assert.False(t, cli.bootstrapped)
 	assert.Zero(t, decodeCount)

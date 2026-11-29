@@ -43,7 +43,7 @@ stdout 'Usage:\n  implicit-command \[<command>\]'
 
 # 10. A child-only flag selects the implicit command without an operand.
 exit-status 2 implicit-command -n
-stderr 'missing required positional argument <file>'
+stderr 'argument <file> is required'
 
 # 11. Help follows the flag-selected implicit child.
 exec implicit-command -n --help

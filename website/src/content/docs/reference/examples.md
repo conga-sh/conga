@@ -164,7 +164,7 @@ Broadcast: channel=email message="build failed" urgent=false extra_recipients=2
 ```
 ```sh label="Missing argument" error={2}
 $ go run ./_examples/04-positional-args
-positional-args: error: missing required positional argument <channel>
+positional-args: error: argument <channel> is required
 
 Usage:
   positional-args [flags] <channel> [message] [recipients...]
@@ -392,7 +392,7 @@ source=file:data.txt
 ```
 ```sh label="Neither" error={2}
 $ go run ./_examples/31-oneof-groups
-oneof-groups: error: missing required flag: one of --input-file, --input-url
+oneof-groups: error: one of --input-file or --input-url is required
 
 Usage:
   oneof-groups (--input-file=PATH | --input-url=URL)

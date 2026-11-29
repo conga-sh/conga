@@ -25,9 +25,9 @@ func TestUsageError_Methods(t *testing.T) {
 	t.Run("message, path, code and no cause", func(t *testing.T) {
 		t.Parallel()
 
-		err := usageError([]*spec.Command{rootCommand, childCommand}, "missing required flag: --port")
+		err := usageError([]*spec.Command{rootCommand, childCommand}, "flag --port is required")
 
-		assert.Equal(t, "missing required flag: --port", err.Error())
+		assert.Equal(t, "flag --port is required", err.Error())
 		assert.Equal(t, "tool deploy", err.CommandPath())
 		assert.Equal(t, 2, err.ExitCode())
 		assert.Equal(t, nil, err.Unwrap())

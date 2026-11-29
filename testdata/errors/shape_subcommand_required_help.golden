@@ -1,4 +1,4 @@
-app: error: subcommand required for "app"
+app: error: command "app" requires a subcommand
 
 Usage:
   app <command> [flags]

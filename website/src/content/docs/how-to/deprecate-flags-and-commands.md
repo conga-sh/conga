@@ -259,7 +259,7 @@ Leaving out both is a usage error. The error and the usage line name only `--rep
 
 ```sh error={2}
 $ cloudctl deploy app.yaml
-cloudctl: error: missing required flag: --replicas
+cloudctl: error: flag --replicas is required
 
 Usage:
   cloudctl deploy --replicas=INT <manifest>

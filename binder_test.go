@@ -114,7 +114,7 @@ func TestBinder_Constraints(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, "missing required flag: --api-key", err.Error())
+		assert.Equal(t, "flag --api-key is required", err.Error())
 		assertUsageError(t, err)
 	})
 
@@ -1071,7 +1071,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "--verbose=2"`, err.Error())
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1086,7 +1086,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "-v=2"`, err.Error())
+		assert.Equal(t, `flag -v does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1101,7 +1101,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "-vv=2"`, err.Error())
+		assert.Equal(t, `flag -v does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1116,7 +1116,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "--verbose="`, err.Error())
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1131,7 +1131,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "--verbose=2"`, err.Error())
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1146,7 +1146,7 @@ func TestBinder_CounterFlag(t *testing.T) {
 		err := app.Run()
 
 		assertUsageError(t, err)
-		assert.Equal(t, `flag does not take a value: "--verbose=abc"`, err.Error())
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
 		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 		assert.Equal(t, 0, cli.Verbose.Get())
 	})
@@ -1752,7 +1752,7 @@ func TestBinder_FlagMissingValue(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, "flag requires an argument: --port", err.Error())
+		assert.Equal(t, "flag --port=INT requires a value", err.Error())
 	})
 }
 
@@ -1776,7 +1776,7 @@ func TestBinder_TerminatorAfterValueFlagDoesNotRouteSubcommand(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Equal(t, "flag requires an argument: --port", err.Error())
+	assert.Equal(t, "flag --port=INT requires a value", err.Error())
 }
 
 func TestBinder_SliceValidationDelegation(t *testing.T) {
@@ -1918,7 +1918,7 @@ func TestBinder_ShortClusterAttachedValues(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, `negated flag does not take a value: "--no-verbose=true"`, err.Error())
+		assert.Equal(t, `flag --no-verbose does not take a value`, err.Error())
 	})
 }
 
@@ -2230,14 +2230,11 @@ func TestBinder_QuotesTypedInputAndSuggestions(t *testing.T) {
 		{name: "command with space", args: []string{"dep loy"}, message: `unknown command "dep loy"`, hint: `did you mean "deploy"?`},
 		{name: "command truncated", args: []string{long}, message: `unknown command "` + fifty + `…"`},
 		{name: "command escape sequence", args: []string{"deplo\x1b[31m"}, message: `unknown command "deplo\x1b[31m"`},
-		{name: "counter long value", args: []string{"--verbose=2"}, message: `flag does not take a value: "--verbose=2"`},
-		{name: "counter short value", args: []string{"-v=2"}, message: `flag does not take a value: "-v=2"`},
-		{name: "counter cluster value", args: []string{"-vv=2"}, message: `flag does not take a value: "-vv=2"`},
-		{name: "counter empty value", args: []string{"--verbose="}, message: `flag does not take a value: "--verbose="`},
-		{name: "counter truncated value", args: []string{"--verbose=" + long}, message: `flag does not take a value: "--verbose=` + strings.Repeat("é", 50-len("--verbose=")) + `…"`},
-		{name: "counter escape value", args: []string{"--verbose=\x1b"}, message: `flag does not take a value: "--verbose=\x1b"`},
-		{name: "negated bool value", args: []string{"--no-loud=true"}, message: `negated flag does not take a value: "--no-loud=true"`},
-		{name: "negated bool escape value", args: []string{"--no-loud=\x1b"}, message: `negated flag does not take a value: "--no-loud=\x1b"`},
+		{name: "counter long value", args: []string{"--verbose=2"}, message: `flag --verbose does not take a value`},
+		{name: "counter short value", args: []string{"-v=2"}, message: `flag -v does not take a value`},
+		{name: "counter cluster value", args: []string{"-vv=2"}, message: `flag -v does not take a value`},
+		{name: "counter empty value", args: []string{"--verbose="}, message: `flag --verbose does not take a value`},
+		{name: "negated bool value", args: []string{"--no-loud=true"}, message: `flag --no-loud does not take a value`},
 		{name: "subcommand flag", args: []string{"deploy", "--targt", "1"}, message: `unknown flag "--targt"`, hint: `did you mean "--target"?`},
 		{name: "subcommand flag without suggestion", args: []string{"deploy", "--zzzz"}, message: `unknown flag "--zzzz"`},
 		{name: "subcommand flag with value", args: []string{"deploy", "--targt=1"}, message: `unknown flag "--targt"`, hint: `did you mean "--target"?`},
@@ -2249,9 +2246,8 @@ func TestBinder_QuotesTypedInputAndSuggestions(t *testing.T) {
 		{name: "subcommand negated token reaches root negatable", args: []string{"deploy", "--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-loud"?`},
 		{name: "empty command", args: []string{""}, message: `unknown command ""`},
 		{name: "hidden command not suggested", args: []string{"secretiv"}, message: `unknown command "secretiv"`},
-		{name: "unexpected positional with suggestion", args: []string{"--", "deplo"}, message: `unknown command "deplo"`, hint: `did you mean "deploy"?`},
+		{name: "operand after terminator near a command name", args: []string{"--", "deplo"}, message: `unexpected argument "deplo"`},
 		{name: "unexpected argument truncated", args: []string{"deploy", "--", long}, message: `unexpected argument "` + fifty + `…"`},
-		{name: "negated bool truncated value", args: []string{"--no-loud=" + long}, message: `negated flag does not take a value: "--no-loud=` + strings.Repeat("é", 50-len("--no-loud=")) + `…"`},
 	}
 
 	for _, test := range tests {

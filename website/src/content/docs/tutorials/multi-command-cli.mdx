@@ -103,7 +103,7 @@ Now run `cloudctl` on its own:
 
 ```sh error={2}
 $ ./cloudctl
-cloudctl: error: subcommand required for "cloudctl"
+cloudctl: error: command "cloudctl" requires a subcommand
 
 Manage services in the cloud
 
@@ -147,7 +147,7 @@ go build
 
 ```sh error={2}
 $ ./cloudctl deploy web
-cloudctl: error: missing required flag: --image
+cloudctl: error: flag --image is required
 
 Usage:
   cloudctl deploy --image=STRING [flags] <service>

@@ -697,7 +697,7 @@ func TestApp_Exit_UsageShapesByMode(t *testing.T) {
 
 		result := exitWith(t, conga.UsageSilence)
 
-		assert.Equal(t, "app: error: subcommand required for \"app\"\n", result.stderr)
+		assert.Equal(t, "app: error: command \"app\" requires a subcommand\n", result.stderr)
 		assert.Equal(t, 2, result.code)
 	})
 }
@@ -832,8 +832,8 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 			run := runForBlock[shapeCLI](t, mode.mode)
 
 			want := map[conga.UsageOnErrorMode]string{
-				conga.UsageSummary: trimGolden(goldenErrorsShapeSubcommandRequiredHelp, "app: error: subcommand required for \"app\"\n\n"),
-				conga.UsageFull:    trimGolden(goldenErrorsShapeSubcommandRequiredHelp, "app: error: subcommand required for \"app\"\n\n"),
+				conga.UsageSummary: trimGolden(goldenErrorsShapeSubcommandRequiredHelp, "app: error: command \"app\" requires a subcommand\n\n"),
+				conga.UsageFull:    trimGolden(goldenErrorsShapeSubcommandRequiredHelp, "app: error: command \"app\" requires a subcommand\n\n"),
 				conga.UsageHint:    "Run 'app --help' for more information.",
 				conga.UsageSilence: "",
 			}[mode.mode]

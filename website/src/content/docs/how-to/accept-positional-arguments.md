@@ -102,7 +102,7 @@ copying [src/ docs/ photos/] to /mnt/backup
 
 ```sh error={2}
 $ mirror /mnt/backup
-mirror: error: missing required positional argument <sources>
+mirror: error: argument <sources> is required
 
 Usage:
   mirror <target> <sources...>
@@ -243,7 +243,8 @@ Collection starts after the last required positional, so words up to that point 
 
 | What happens | When | Result |
 |---|---|---|
-| The user leaves out a required argument | Run | `missing required positional argument <source>`, exit 2 |
+| The user leaves out a required argument | Run | `argument <source> is required`, exit 2 |
+| The user leaves out several required arguments | Run | `arguments <source> and <target> are required`, exit 2 |
 | The user gives more words than the arguments take | Run | `unexpected argument "c"`, exit 2 |
 | The user puts a forwarded option before `--` | Run | `unknown flag "--delete"`, exit 2 |
 | An `OptionalArg` is declared before a `RequiredArg` | Startup | `struct Mirror field Source: optional positional argument cannot precede required positional argument <source>`, exit 1 |
