@@ -630,10 +630,10 @@ func TestDomainTypes(t *testing.T) {
 			{name: "largest IEC exbibytes that fit", input: "7EiB", expected: 7 * 1024 * 1024 * 1024 * 1024 * 1024 * 1024},
 			{name: "largest SI exabytes that fit", input: "9EB", expected: 9 * 1000 * 1000 * 1000 * 1000 * 1000 * 1000},
 			{name: "largest exact byte count", input: "9223372036854775807", expected: math.MaxInt64},
-			{name: "exact byte count past int64 is out of range", input: "9223372036854775808", errorMessage: `byte size "9223372036854775808" is out of range` + "\n  note: max 9223372036854775807B"},
-			{name: "valid number with overflowing unit is out of range", input: "10000PB", errorMessage: `byte size "10000PB" is out of range` + "\n  note: max 9223372036854775807B"},
-			{name: "8EiB is one byte past the maximum", input: "8EiB", errorMessage: `byte size "8EiB" is out of range` + "\n  note: max 9223372036854775807B"},
-			{name: "10EB is out of range", input: "10EB", errorMessage: `byte size "10EB" is out of range` + "\n  note: max 9223372036854775807B"},
+			{name: "exact byte count past int64 is out of range", input: "9223372036854775808", errorMessage: `byte size "9223372036854775808" is out of range` + "\n  note: max 9223372036854775807B (under 8EiB)"},
+			{name: "valid number with overflowing unit is out of range", input: "10000PB", errorMessage: `byte size "10000PB" is out of range` + "\n  note: max 9223372036854775807B (under 8EiB)"},
+			{name: "8EiB is one byte past the maximum", input: "8EiB", errorMessage: `byte size "8EiB" is out of range` + "\n  note: max 9223372036854775807B (under 8EiB)"},
+			{name: "10EB is out of range", input: "10EB", errorMessage: `byte size "10EB" is out of range` + "\n  note: max 9223372036854775807B (under 8EiB)"},
 			{name: "fractional SI megabytes", input: "1.5MB", expected: int64(1.5 * 1000 * 1000)},
 			{name: "fractional IEC gibibytes", input: "0.5GiB", expected: int64(0.5 * 1024 * 1024 * 1024)},
 			{name: "fractional trailing zeros resolve exactly", input: "1.500GB", expected: 1500 * 1000 * 1000},
@@ -2038,6 +2038,8 @@ func TestByteSizeEqualAndCompare(t *testing.T) {
 type byteSizeUnitsHintCLI struct {
 	noopRunner
 
+	Both    conga.OptionalFlag[conga.ByteSize] `name:"both"    units:"both"`
+	Plain   conga.OptionalFlag[conga.ByteSize] `name:"plain"`
 	Binary  conga.OptionalFlag[conga.ByteSize] `name:"binary"  units:"binary"`
 	Decimal conga.OptionalFlag[conga.ByteSize] `name:"decimal" units:"decimal"`
 }
@@ -2063,6 +2065,70 @@ func TestByteSize_UnknownUnitHintFollowsUnitsTag(t *testing.T) {
 		assertUsageError(t, err)
 		assert.Equal(t, `unknown byte size unit "G" in "10G" for flag --decimal`, err.Error())
 		assert.Equal(t, `accepted units: B, kB, MB, GB, TB, PB, EB`, errlines.Note(err))
+	})
+}
+
+func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("binary field names the binary ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "10000PiB"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "10000PiB" is out of range for flag --binary`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
+	})
+
+	t.Run("decimal field names the decimal ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "10000PB"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "10000PB" is out of range for flag --decimal`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
+	})
+
+	t.Run("unitless count past int64 on a decimal field names the decimal ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "9223372036854775808"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --decimal`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
+	})
+
+	t.Run("unitless count past int64 on a binary field names the binary ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "9223372036854775808"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --binary`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
+	})
+
+	t.Run("units both field names the binary ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--both", "10000PB"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "10000PB" is out of range for flag --both`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
+	})
+
+	t.Run("field without a units tag names the binary ceiling", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--plain", "9223372036854775808"}).Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --plain`, err.Error())
+		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
 	})
 }
 

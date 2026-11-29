@@ -341,7 +341,7 @@ func TestErrorOrigins_Features(t *testing.T) {
 
 		assert.Equal(t, `invalid value "01" for feature "level"`, err.Error())
 		assert.Equal(t, "a leading zero is ambiguous", errlines.Note(err))
-		assert.Equal(t, "write 0o1 for octal or 1 for decimal", errlines.Hint(err))
+		assert.Equal(t, "write 0o1 for octal, 1 for decimal or 0x1 for hex", errlines.Hint(err))
 	})
 
 	t.Run("an unknown feature suggestion is quoted", func(t *testing.T) {

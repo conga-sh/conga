@@ -247,7 +247,7 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 		err := pid.UnmarshalText([]byte("abc"))
 
 		assert.Equal(t, `invalid PID "abc"`, err.Error())
-		assert.Equal(t, "must be an integer", errlines.Note(err))
+		assert.Equal(t, "expected a numeric process ID", errlines.Note(err))
 
 		numberError, ok := errors.AsType[*strconv.NumError](err)
 

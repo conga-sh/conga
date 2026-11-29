@@ -347,7 +347,7 @@ Map values decode like single flag values, so a `map[string]int` or a `map[strin
 |---|---|---|
 | The user gives a value of the wrong type | Run | `invalid duration "30" for flag --timeout`, with a `note: accepted units: ns, us (or µs), ms, s, m, h` line, exit 2 |
 | The user repeats a flag and an earlier value has the wrong type | Run | `invalid integer value "two" for flag --retries`, exit 2 |
-| The user gives an integer with a leading zero (see [Integer syntax](/reference/struct-tags/#integer-syntax)) | Run | `invalid integer value "05" for flag --retries`, with `note: a leading zero is ambiguous` and `hint: write 0o5 for octal or 5 for decimal` lines, exit 2 |
+| The user gives an integer with a leading zero (see [Integer syntax](/reference/struct-tags/#integer-syntax)) | Run | `invalid integer value "05" for flag --retries`, with `note: a leading zero is ambiguous` and `hint: write 0o5 for octal, 5 for decimal or 0x5 for hex` lines, exit 2 |
 | An environment variable holds a value of the wrong type | Run | `invalid boolean value "no" for flag --redirects`, with `from: environment variable FETCH_REDIRECTS` and `note: expected true or false (or 1 or 0)` lines, exit 1 |
 | The user misspells a flag | Run | `unknown flag "--redirect"`, with a `hint: did you mean "--redirects"?` line, then usage, exit 2 |
 | The user gives `--no-` to a flag without `negatable` | Run | `unknown flag "--no-verbose"`, then usage, exit 2 |

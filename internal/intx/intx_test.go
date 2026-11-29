@@ -105,12 +105,12 @@ func TestParseInt_Rejected(t *testing.T) {
 		hint    string
 		cause   error
 	}{
-		{raw: "0755", bitSize: 64, message: `integer "0755" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o755 for octal or 755 for decimal", cause: strconv.ErrSyntax},
-		{raw: "-07", bitSize: 64, message: `integer "-07" has a leading zero`, note: "a leading zero is ambiguous", hint: "write -0o7 for octal or -7 for decimal", cause: strconv.ErrSyntax},
-		{raw: "+07", bitSize: 64, message: `integer "+07" has a leading zero`, note: "a leading zero is ambiguous", hint: "write +0o7 for octal or +7 for decimal", cause: strconv.ErrSyntax},
-		{raw: "00", bitSize: 64, message: `integer "00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o0 for octal or 0 for decimal", cause: strconv.ErrSyntax},
-		{raw: "-00", bitSize: 64, message: `integer "-00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write -0o0 for octal or -0 for decimal", cause: strconv.ErrSyntax},
-		{raw: "0089", bitSize: 64, message: `integer "0089" has a leading zero`, note: "a leading zero is not allowed", hint: "write 89", cause: strconv.ErrSyntax},
+		{raw: "0755", bitSize: 64, message: `integer "0755" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o755 for octal, 755 for decimal or 0x755 for hex", cause: strconv.ErrSyntax},
+		{raw: "-07", bitSize: 64, message: `integer "-07" has a leading zero`, note: "a leading zero is ambiguous", hint: "write -0o7 for octal, -7 for decimal or -0x7 for hex", cause: strconv.ErrSyntax},
+		{raw: "+07", bitSize: 64, message: `integer "+07" has a leading zero`, note: "a leading zero is ambiguous", hint: "write +0o7 for octal, +7 for decimal or +0x7 for hex", cause: strconv.ErrSyntax},
+		{raw: "00", bitSize: 64, message: `integer "00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o0 for octal, 0 for decimal or 0x0 for hex", cause: strconv.ErrSyntax},
+		{raw: "-00", bitSize: 64, message: `integer "-00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write -0o0 for octal, -0 for decimal or -0x0 for hex", cause: strconv.ErrSyntax},
+		{raw: "0089", bitSize: 64, message: `integer "0089" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 89 for decimal or 0x89 for hex", cause: strconv.ErrSyntax},
 		{raw: "0x", bitSize: 64, message: `invalid integer "0x"`, cause: strconv.ErrSyntax},
 		{raw: "0o", bitSize: 64, message: `invalid integer "0o"`, cause: strconv.ErrSyntax},
 		{raw: "0B", bitSize: 64, message: `invalid integer "0B"`, cause: strconv.ErrSyntax},
@@ -165,8 +165,8 @@ func TestParseUint_Rejected(t *testing.T) {
 		hint    string
 		cause   error
 	}{
-		{raw: "0755", bitSize: 64, message: `integer "0755" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o755 for octal or 755 for decimal", cause: strconv.ErrSyntax},
-		{raw: "00", bitSize: 64, message: `integer "00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o0 for octal or 0 for decimal", cause: strconv.ErrSyntax},
+		{raw: "0755", bitSize: 64, message: `integer "0755" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o755 for octal, 755 for decimal or 0x755 for hex", cause: strconv.ErrSyntax},
+		{raw: "00", bitSize: 64, message: `integer "00" has a leading zero`, note: "a leading zero is ambiguous", hint: "write 0o0 for octal, 0 for decimal or 0x0 for hex", cause: strconv.ErrSyntax},
 		{raw: "-0", bitSize: 64, message: `invalid integer "-0"`, cause: strconv.ErrSyntax},
 		{raw: "+5", bitSize: 64, message: `invalid integer "+5"`, cause: strconv.ErrSyntax},
 		{raw: "-1", bitSize: 64, message: `invalid integer "-1"`, cause: strconv.ErrSyntax},
@@ -206,7 +206,7 @@ func TestError_NoteAndHint(t *testing.T) {
 		_, err := intx.ParseInt("010", 64)
 
 		assert.Equal(t, "a leading zero is ambiguous", noteOf(err))
-		assert.Equal(t, "write 0o10 for octal or 10 for decimal", hintOf(err))
+		assert.Equal(t, "write 0o10 for octal, 10 for decimal or 0x10 for hex", hintOf(err))
 	})
 
 	t.Run("non-octal digits", func(t *testing.T) {
@@ -214,8 +214,8 @@ func TestError_NoteAndHint(t *testing.T) {
 
 		_, err := intx.ParseInt("089", 64)
 
-		assert.Equal(t, "a leading zero is not allowed", noteOf(err))
-		assert.Equal(t, "write 89", hintOf(err))
+		assert.Equal(t, "a leading zero is ambiguous", noteOf(err))
+		assert.Equal(t, "write 89 for decimal or 0x89 for hex", hintOf(err))
 	})
 
 	t.Run("syntax failure carries neither", func(t *testing.T) {

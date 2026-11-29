@@ -161,7 +161,7 @@ func TestDecode_LabeledBlockRejected(t *testing.T) {
 
 	assert.Equal(t, `line 1, column 1: block "server" has labels ["web"]`, err.Error())
 	assert.Equal(t, "labeled blocks are not supported", errlines.Note(err))
-	assert.Equal(t, "use an unlabeled block", errlines.Hint(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestDecode_AttributeThenBlockRejected(t *testing.T) {

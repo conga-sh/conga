@@ -866,6 +866,7 @@ type byteSizeError struct {
 	unit     string // offending unit (unknownUnit/unitNotAllowed only)
 	allowed  string // unit family the field restricts to (unitNotAllowed only)
 	accepted string // units the field accepts, comma-separated (unknownUnit only)
+	decimal  bool   // field restricts to decimal units (outOfRange only)
 	kind     byteSizeErrorKind
 }
 
@@ -897,7 +898,12 @@ func (e *byteSizeError) Error() string {
 func (e *byteSizeError) Note() string {
 	switch e.kind {
 	case byteSizeErrorOutOfRange:
-		return fmt.Sprintf("max %dB", int64(math.MaxInt64))
+		suffix := "under 8EiB"
+		if e.decimal {
+			suffix = "~9.22EB"
+		}
+
+		return fmt.Sprintf("max %dB (%s)", int64(math.MaxInt64), suffix)
 	case byteSizeErrorUnknownUnit:
 		return "accepted units: " + e.accepted
 	case byteSizeErrorUnitNotAllowed:
@@ -1014,10 +1020,12 @@ func resolveExecutablePath(expanded string) (string, error) {
 // byte count and input family, enforcing the field's declared units tag. A bare
 // count and the "B" suffix capture the exact-bytes family.
 func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64, byteSizeFamily, error) {
+	units := tags.String("units")
+
 	if unitStr == "" {
 		parsed, err := strconv.ParseInt(numStr, 10, 64)
 		if errors.Is(err, strconv.ErrRange) {
-			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorOutOfRange}
+			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
 		}
 
 		if err != nil || parsed < 0 {
@@ -1033,10 +1041,10 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 
 	multiplier, family, ok := byteSizeUnitMultiplier(unitStr)
 	if !ok {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, accepted: byteSizeAcceptedUnits(tags.String("units")), kind: byteSizeErrorUnknownUnit}
+		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, accepted: byteSizeAcceptedUnits(units), kind: byteSizeErrorUnknownUnit}
 	}
 
-	if err := byteSizeCheckUnitFamily(rawText, unitStr, family, tags.String("units")); err != nil {
+	if err := byteSizeCheckUnitFamily(rawText, unitStr, family, units); err != nil {
 		return 0, byteSizeFamilyUnset, err
 	}
 
@@ -1044,7 +1052,7 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 	// scale means the byte count overflows int64.
 	scaled, exact, ok := byteSizeScaleBytes(numStr, multiplier)
 	if !ok {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorOutOfRange}
+		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
 	}
 
 	if !exact {

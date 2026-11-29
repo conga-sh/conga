@@ -957,7 +957,7 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 		assert.True(t, hasIntegerCause)
 		assert.Equal(t, `invalid default "02" for feature "depth"`, badDefault.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(badDefault))
-		assert.Equal(t, `write 0o2 for octal or 2 for decimal`, errlines.Hint(badDefault))
+		assert.Equal(t, `write 0o2 for octal, 2 for decimal or 0x2 for hex`, errlines.Hint(badDefault))
 
 		badEnum := ValidateFeatureFieldTags(&FeatureField{Name: "depth", IsInt: true}, reflect.StructTag(`enum:"abc"`))
 		assert.True(t, IsSchemaError(badEnum))
@@ -1054,7 +1054,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			raw:      "07",
 			message:  `invalid integer min bound "07"`,
 			note:     "a leading zero is ambiguous",
-			hint:     "write 0o7 for octal or 7 for decimal",
+			hint:     "write 0o7 for octal, 7 for decimal or 0x7 for hex",
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1142,7 +1142,7 @@ func TestCountBoundError_KeepsItsCause(t *testing.T) {
 
 		assert.Equal(t, `invalid len min bound "07"`, err.Error())
 		assert.Equal(t, "a leading zero is ambiguous", errlines.Note(err))
-		assert.Equal(t, "write 0o7 for octal or 7 for decimal", errlines.Hint(err))
+		assert.Equal(t, "write 0o7 for octal, 7 for decimal or 0x7 for hex", errlines.Hint(err))
 
 		_, ok := errors.AsType[*intx.Error](err)
 		assert.True(t, ok)
@@ -1179,7 +1179,7 @@ func TestIntegerEnumDecimal_KeepsItsCause(t *testing.T) {
 
 		assert.Equal(t, "enum value \"07\" is not a valid int", err.Error())
 		assert.Equal(t, "a leading zero is ambiguous", errlines.Note(err))
-		assert.Equal(t, "write 0o7 for octal or 7 for decimal", errlines.Hint(err))
+		assert.Equal(t, "write 0o7 for octal, 7 for decimal or 0x7 for hex", errlines.Hint(err))
 
 		_, ok := errors.AsType[*intx.Error](err)
 		assert.True(t, ok)

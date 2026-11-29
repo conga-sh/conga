@@ -185,16 +185,6 @@ func (e *structureError) Note() string {
 	return ""
 }
 
-// Hint says how to write a labeled block the decoder accepts, and is empty for
-// the other structure errors.
-func (e *structureError) Hint() string {
-	if e.kind == structureLabeledBlock {
-		return "use an unlabeled block"
-	}
-
-	return ""
-}
-
 func decodeHCLBody(body *hclsyntax.Body) (map[string]any, error) {
 	result := make(map[string]any)
 

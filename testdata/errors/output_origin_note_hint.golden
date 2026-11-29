@@ -1,4 +1,4 @@
 app: error: invalid unsigned integer value "0755" for flag --mode
   from: environment variable TOOL_MODE
   note: a leading zero is ambiguous
-  hint: write 0o755 for octal or 755 for decimal
+  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex

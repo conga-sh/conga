@@ -131,7 +131,7 @@ func TestIntegerSyntax_FlagLeadingZero(t *testing.T) {
 	assert.Error(t, result.err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, result.err.Error())
 	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(result.err))
-	assert.Equal(t, `write 0o755 for octal or 755 for decimal`, errlines.Hint(result.err))
+	assert.Equal(t, `write 0o755 for octal, 755 for decimal or 0x755 for hex`, errlines.Hint(result.err))
 	assertUsageError(t, result.err)
 	assert.Equal(t, 2, result.exitCode)
 }
@@ -144,7 +144,7 @@ func TestIntegerSyntax_NegativeFlagLeadingZero(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "-0755" for flag --offset`, err.Error())
 	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-	assert.Equal(t, `write -0o755 for octal or -755 for decimal`, errlines.Hint(err))
+	assert.Equal(t, `write -0o755 for octal, -755 for decimal or -0x755 for hex`, errlines.Hint(err))
 	assertUsageError(t, err)
 }
 
@@ -155,8 +155,8 @@ func TestIntegerSyntax_LeadingZeroWithNonOctalDigits(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "0089" for flag --offset`, err.Error())
-	assert.Equal(t, `a leading zero is not allowed`, errlines.Note(err))
-	assert.Equal(t, `write 89`, errlines.Hint(err))
+	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
+	assert.Equal(t, `write 89 for decimal or 0x89 for hex`, errlines.Hint(err))
 	assertUsageError(t, err)
 }
 
@@ -200,7 +200,7 @@ func TestIntegerSyntax_PositionalLeadingZero(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "07" for argument <count>`, err.Error())
 	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-	assert.Equal(t, `write 0o7 for octal or 7 for decimal`, errlines.Hint(err))
+	assert.Equal(t, `write 0o7 for octal, 7 for decimal or 0x7 for hex`, errlines.Hint(err))
 	assertUsageError(t, err)
 }
 
@@ -222,7 +222,7 @@ func TestIntegerSyntax_EnvLeadingZero(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
 	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-	assert.Equal(t, `write 0o755 for octal or 755 for decimal`, errlines.Hint(err))
+	assert.Equal(t, `write 0o755 for octal, 755 for decimal or 0x755 for hex`, errlines.Hint(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_MODE`)
 	assertNotUsageError(t, err)
 }
@@ -253,7 +253,7 @@ func TestIntegerSyntax_ConfigStringLeadingZero(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
 	assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-	assert.Equal(t, `write 0o755 for octal or 755 for decimal`, errlines.Hint(err))
+	assert.Equal(t, `write 0o755 for octal, 755 for decimal or 0x755 for hex`, errlines.Hint(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
 	assertNotUsageError(t, err)
 }
@@ -310,7 +310,7 @@ func TestIntegerSyntax_DefaultTag(t *testing.T) {
 		assert.Error(t, result.err)
 		assert.Equal(t, `invalid unsigned integer value "0644" for flag --mode`, result.err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(result.err))
-		assert.Equal(t, `write 0o644 for octal or 644 for decimal`, errlines.Hint(result.err))
+		assert.Equal(t, `write 0o644 for octal, 644 for decimal or 0x644 for hex`, errlines.Hint(result.err))
 		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
 		assertNotUsageError(t, result.err)
 		assert.Equal(t, 1, result.exitCode)
@@ -490,7 +490,7 @@ func TestIntegerSyntax_EnumSchemaErrors(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Pick: enum value "0755" is not a valid int`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o755 for octal or 755 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o755 for octal, 755 for decimal or 0x755 for hex`, errlines.Hint(err))
 	})
 
 	t.Run("not an integer", func(t *testing.T) {
@@ -593,7 +593,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Width: invalid integer min bound "010"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o10 for octal or 10 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o10 for octal, 10 for decimal or 0x10 for hex`, errlines.Hint(err))
 	})
 
 	t.Run("leading zero unsigned max bound", func(t *testing.T) {
@@ -610,7 +610,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Size: invalid unsigned integer max bound "020"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o20 for octal or 20 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o20 for octal, 20 for decimal or 0x20 for hex`, errlines.Hint(err))
 	})
 }
 
@@ -649,7 +649,7 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `invalid value "02" for feature "depth"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o2 for octal or 2 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o2 for octal, 2 for decimal or 0x2 for hex`, errlines.Hint(err))
 		assertUsageError(t, err)
 	})
 
@@ -671,7 +671,7 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct levels field Depth: invalid feature enum value "02"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o2 for octal or 2 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o2 for octal, 2 for decimal or 0x2 for hex`, errlines.Hint(err))
 	})
 }
 
@@ -696,7 +696,7 @@ func TestIntegerSyntax_CounterEnv(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `invalid unsigned integer value "02" for flag --verbose`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o2 for octal or 2 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o2 for octal, 2 for decimal or 0x2 for hex`, errlines.Hint(err))
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE`)
 		assertNotUsageError(t, err)
 	})
@@ -769,7 +769,7 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Region: invalid len min bound "010"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o10 for octal or 10 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o10 for octal, 10 for decimal or 0x10 for hex`, errlines.Hint(err))
 	})
 
 	t.Run("leading zero items max bound", func(t *testing.T) {
@@ -786,7 +786,7 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Hosts: invalid items max bound "05"`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
-		assert.Equal(t, `write 0o5 for octal or 5 for decimal`, errlines.Hint(err))
+		assert.Equal(t, `write 0o5 for octal, 5 for decimal or 0x5 for hex`, errlines.Hint(err))
 	})
 }
 

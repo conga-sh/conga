@@ -132,7 +132,7 @@ func TestConversionError_Message(t *testing.T) {
 		{
 			name: "the cause's note and hint follow the first line",
 			err:  &conversionError{flag: portFlag, value: "0755", origin: fromCommandLine, cause: leadingZero},
-			want: "integer \"0755\" has a leading zero for flag --port\n  note: a leading zero is ambiguous\n  hint: write 0o755 for octal or 755 for decimal",
+			want: "integer \"0755\" has a leading zero for flag --port\n  note: a leading zero is ambiguous\n  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex",
 		},
 	}
 

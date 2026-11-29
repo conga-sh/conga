@@ -63,25 +63,20 @@ func (e *Error) Unwrap() error {
 	return strconv.ErrSyntax
 }
 
-// Note returns the detail on a leading-zero literal, or "" for every other
-// failure: "a leading zero is ambiguous" for digits that form an octal number
-// and "a leading zero is not allowed" for the rest.
+// Note returns "a leading zero is ambiguous" for a leading-zero literal and
+// "" for every other failure.
 func (e *Error) Note() string {
 	if e.Kind != KindLeadingZero {
 		return ""
 	}
 
-	if e.octalDigits() {
-		return "a leading zero is ambiguous"
-	}
-
-	return "a leading zero is not allowed"
+	return "a leading zero is ambiguous"
 }
 
-// Hint returns the correction for a leading-zero literal, or "" for every
-// other failure. Digits that form an octal number get both spellings ("write
-// 0o755 for octal or 755 for decimal"); other digits get the decimal one
-// ("write 89").
+// Hint returns the correction for a leading-zero literal and "" for every other
+// failure. Digits that form an octal number get all three spellings ("write
+// 0o755 for octal, 755 for decimal or 0x755 for hex"). Other digits get decimal
+// and hex ("write 89 for decimal or 0x89 for hex").
 func (e *Error) Hint() string {
 	if e.Kind != KindLeadingZero {
 		return ""
@@ -95,10 +90,10 @@ func (e *Error) Hint() string {
 	}
 
 	if !e.octalDigits() {
-		return "write " + sign + decimal
+		return "write " + sign + decimal + " for decimal or " + sign + "0x" + decimal + " for hex"
 	}
 
-	return "write " + sign + "0o" + decimal + " for octal or " + sign + decimal + " for decimal"
+	return "write " + sign + "0o" + decimal + " for octal, " + sign + decimal + " for decimal or " + sign + "0x" + decimal + " for hex"
 }
 
 // ParseInt parses raw as a signed integer that fits bitSize bits (0 means the
