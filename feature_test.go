@@ -1103,9 +1103,9 @@ func TestFeature_FieldEnvWithContainerEnvConflict(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `feature field Enabled declares env while the Features container declares env`)
-	assert.Equal(t, `the container's env tag names the combined map variable`, errlines.Note(err))
-	assert.Equal(t, `declare one env surface per container`, errlines.Hint(err))
+	assert.Contains(t, err.Error(), `feature field Enabled tag "env" conflicts with the Features container's "env" tag`)
+	assert.Equal(t, `a container "env" tag binds all features through one combined map variable`, errlines.Note(err))
+	assert.Equal(t, `use "envprefix" on the Features container for per-feature variables`, errlines.Hint(err))
 }
 
 // TestFeature_FieldEnv_MultipleNamesFirstSetWins pins the flag-convention
@@ -3579,6 +3579,29 @@ type featureGatedImplicitParentCLI struct {
 
 	Tools conga.Command[featureImplicitTools] `feature:"runner" summary:"Tools"`
 	Build conga.Command[featureImplicitBuild] `summary:"Build"`
+}
+
+type featureRequiredFlagCLI struct {
+	Features conga.Features[featureExperiments]
+
+	Quic conga.RequiredFlag[string] `feature:"gentle-force"`
+}
+
+// A feature tag on a required flag fails schema build.
+func TestFeature_RequiredFlagGateRejected(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[featureRequiredFlagCLI]().
+		Name("tool").
+		EnableFeatures().
+		Args([]string{})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assert.Equal(t, `struct featureRequiredFlagCLI field Quic: tag "feature" cannot be used on required flags`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 // A feature tag on an implicit command fails schema build.

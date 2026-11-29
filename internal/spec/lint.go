@@ -235,13 +235,11 @@ func parseBuiltinFilesystemPredictor(value string) (*PredictorSpec, bool, error)
 	case value == "dir":
 		return &PredictorSpec{Kind: PredictorKindDir, Name: "dir"}, true, nil
 	case strings.HasPrefix(value, "dir:"):
-		return nil, false, schemaErrorf("invalid predictor %q: directories predictor does not accept filter patterns", value).
-			withHint(`use predictor:"dir"`)
+		return nil, false, schemaErrorf("invalid predictor %q: directories predictor does not accept filter patterns", value)
 	case value == "symlink" || value == "symlinks":
 		return &PredictorSpec{Kind: PredictorKindSymlink, Name: "symlink"}, true, nil
 	case strings.HasPrefix(value, "symlink:") || strings.HasPrefix(value, "symlinks:"):
-		return nil, false, schemaErrorf("invalid predictor %q: symlink predictor does not accept parameters", value).
-			withHint(`use predictor:"symlink"`)
+		return nil, false, schemaErrorf("invalid predictor %q: symlink predictor does not accept parameters", value)
 	}
 
 	return nil, false, nil
@@ -256,11 +254,11 @@ func parseBuiltinEnginePredictor(value string) (*PredictorSpec, bool, error) {
 	}
 
 	if strings.HasPrefix(value, "exec:") || strings.HasPrefix(value, "executable:") {
-		return nil, false, schemaErrorf("invalid predictor %q: exec predictor does not accept parameters", value).withHint(`use predictor:"exec"`)
+		return nil, false, schemaErrorf("invalid predictor %q: exec predictor does not accept parameters", value)
 	}
 
 	if strings.HasPrefix(value, "none:") || strings.HasPrefix(value, "off:") {
-		return nil, false, schemaErrorf("invalid predictor %q: none predictor does not accept parameters", value).withHint(`use predictor:"none"`)
+		return nil, false, schemaErrorf("invalid predictor %q: none predictor does not accept parameters", value)
 	}
 
 	return nil, false, nil
@@ -287,7 +285,7 @@ func parseFileFilterPredictor(value string) (*PredictorSpec, error) {
 func validateColonPrefixTypo(value, prefix string) error {
 	err := schemaErrorf("invalid predictor %q: unknown predictor prefix %q", value, prefix)
 	if levenshtein.Distance(strings.ToLower(prefix), "file") <= 2 || prefix == "files" {
-		return err.withHint(`did you mean "file"?`)
+		return err.withHint(levenshtein.QuotedHint("file"))
 	}
 
 	return err
@@ -296,11 +294,11 @@ func validateColonPrefixTypo(value, prefix string) error {
 func validateBuiltinNameTypo(value string) error {
 	switch value {
 	case "files":
-		return schemaErrorf("unknown predictor %q", value).withHint(`did you mean "file"?`)
+		return schemaErrorf("unknown predictor %q", value).withHint(levenshtein.QuotedHint("file"))
 	case "dirs", "directory", "directories":
-		return schemaErrorf("unknown predictor %q", value).withHint(`did you mean "dir"?`)
+		return schemaErrorf("unknown predictor %q", value).withHint(levenshtein.QuotedHint("dir"))
 	case "executables":
-		return schemaErrorf("unknown predictor %q", value).withHint(`did you mean "exec"?`)
+		return schemaErrorf("unknown predictor %q", value).withHint(levenshtein.QuotedHint("exec"))
 	}
 
 	return nil
@@ -320,7 +318,7 @@ func validateCustomPredictor(value string, registeredNames []string) (*Predictor
 	suggestion := levenshtein.SuggestFor(value, candidates)
 	if suggestion != "" {
 		return nil, schemaErrorf("unregistered predictor %q", value).
-			withHintf("did you mean %q? Register it with app.Predictor(%q, action)", suggestion, value)
+			withHint(levenshtein.QuotedHint(suggestion))
 	}
 
 	return nil, schemaErrorf("unregistered predictor %q", value).withHintf("register it with app.Predictor(%q, action)", value)

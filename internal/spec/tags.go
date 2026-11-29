@@ -473,7 +473,7 @@ func boundError(boundKind, side, raw string, err error) *SchemaError {
 func countBoundError(tagName, side, raw string, err error) error {
 	boundErr := schemaErrorf("invalid %s %s bound %q", tagName, side, raw).withCause(err)
 	if errlines.Note(err) == "" {
-		return boundErr.withNote("must be non-negative integer")
+		return boundErr.withNote("must be a non-negative integer")
 	}
 
 	return boundErr

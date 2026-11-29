@@ -104,8 +104,7 @@ func WithOwner(err error, structName, fieldName string) error {
 // digit violates shell variable naming rules.
 func CompletionEnvPrefixError(prefix string) error {
 	return schemaErrorf("completion environment prefix %q begins with a digit", prefix).
-		withNote("shell variable names cannot begin with a digit").
-		withHint("pass conga.CompletionEnvPrefix with a prefix beginning with a letter")
+		withNote("shell variable names cannot begin with a digit")
 }
 
 // UnsupportedValueTypeError reports a field value type with no registered or

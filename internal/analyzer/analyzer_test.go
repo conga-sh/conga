@@ -113,7 +113,6 @@ func TestAnalyzer_AlreadyDeclaredNotesPointAtEarlierDeclaration(t *testing.T) {
 		},
 		"struct VersionJSONApp field Version: duplicate flag --json": {
 			"earlierdeclaration.go:41:2 note: already declared by struct VersionJSONApp field JSON on an ancestor command; the built-in version command owns --json",
-			"earlierdeclaration.go:42:2 hint: rename the ancestor flag or remove the VersionCommand field",
 		},
 		"struct DashArgsApp field Second: duplicate DashArgs field": {
 			"earlierdeclaration.go:52:2 note: already declared by field First",

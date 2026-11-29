@@ -343,7 +343,7 @@ func TestVersionCommand_AncestorJSONFlagCollides(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `struct TestVersionJSONCollisionCLI field Version: duplicate flag --json`, err.Error())
 	assert.Equal(t, `already declared by struct TestVersionJSONCollisionCLI field JSON on an ancestor command; the built-in version command owns --json`, errlines.Note(err))
-	assert.Equal(t, `rename the ancestor flag or remove the VersionCommand field`, errlines.Hint(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestRootJSONFlagWithoutVersionCommandBuilds(t *testing.T) {

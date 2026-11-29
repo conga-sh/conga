@@ -73,6 +73,18 @@ type SplitOneOfSuggestionCLI struct {
 	Text mockFlag[bool] `name:"text" oneof:"fromat"`
 }
 
+type SplitXorSuggestionCLI struct {
+	JSON mockFlag[bool] `name:"json" xor:"format"`
+	YAML mockFlag[bool] `name:"yaml" xor:"format"`
+	Text mockFlag[bool] `name:"text" xor:"fromat"`
+}
+
+type SplitAndSuggestionCLI struct {
+	JSON mockFlag[bool] `and:"format" name:"json"`
+	YAML mockFlag[bool] `and:"format" name:"yaml"`
+	Text mockFlag[bool] `and:"fromat" name:"text"`
+}
+
 type CoexistingGroupCLI struct {
 	JSON  mockFlag[bool] `and:"auth"  name:"json"    oneof:"format"  xor:"transport"`
 	YAML  mockFlag[bool] `name:"yaml" oneof:"format" xor:"transport"`
@@ -200,15 +212,13 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 			name:   "oneof on required flag",
 			target: func() any { return new(OneOfRequiredCLI) },
 			want:   `struct OneOfRequiredCLI field Format: tag "oneof" cannot be used on required flags`,
-			note:   `required flags are individually mandatory`,
-			hint:   `declare xor/oneof groups on optional flags, and use oneof when exactly one must be supplied`,
+			hint:   `use OptionalFlag[T] for xor/oneof groups`,
 		},
 		{
 			name:   "xor on required flag",
 			target: func() any { return new(XorRequiredCLI) },
 			want:   `struct XorRequiredCLI field Format: tag "xor" cannot be used on required flags`,
-			note:   `required flags are individually mandatory`,
-			hint:   `declare xor/oneof groups on optional flags, and use oneof when exactly one must be supplied`,
+			hint:   `use OptionalFlag[T] for xor/oneof groups`,
 		},
 		{
 			name:   "default on required flag",
@@ -220,42 +230,46 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 			name:   "default on oneof flag",
 			target: func() any { return new(DefaultOneOfCLI) },
 			want:   `struct DefaultOneOfCLI field Format: tag "default" cannot be used on oneof flags`,
-			note:   `a default sets the flag's value and marks it as set in --why without satisfying the exactly-one group`,
-			hint:   `remove the default or the oneof tag`,
+			note:   `a default value does not satisfy a oneof group`,
 		},
 		{
 			name:   "single-member oneof on optional flag",
 			target: func() any { return new(OneOfSingleOptionalCLI) },
 			want:   `struct OneOfSingleOptionalCLI field Format: oneof group "format" has only one member (--format)`,
-			note:   `exactly-one groups need at least two members`,
 			hint:   `use RequiredFlag for a single mandatory flag`,
 		},
 		{
 			name:   "single-member xor group",
 			target: func() any { return new(XorSingleCLI) },
 			want:   `struct XorSingleCLI field Format: xor group "format" has only one member (--format)`,
-			note:   `a one-member xor group has no effect`,
-			hint:   `remove the tag or add another member`,
 		},
 		{
 			name:   "single-member and group",
 			target: func() any { return new(AndSingleCLI) },
 			want:   `struct AndSingleCLI field Format: and group "format" has only one member (--format)`,
-			note:   `a one-member and group has no effect`,
-			hint:   `remove the tag or add another member`,
 		},
 		{
 			name:   "single-member group suggests the populated group",
 			target: func() any { return new(SplitOneOfSuggestionCLI) },
 			want:   `struct SplitOneOfSuggestionCLI field Text: oneof group "fromat" has only one member (--text)`,
-			note:   `exactly-one groups need at least two members`,
-			hint:   `use RequiredFlag for a single mandatory flag; did you mean "format"?`,
+			hint:   `did you mean "format"?`,
+		},
+		{
+			name:   "single-member xor group suggests the populated group",
+			target: func() any { return new(SplitXorSuggestionCLI) },
+			want:   `struct SplitXorSuggestionCLI field Text: xor group "fromat" has only one member (--text)`,
+			hint:   `did you mean "format"?`,
+		},
+		{
+			name:   "single-member and group suggests the populated group",
+			target: func() any { return new(SplitAndSuggestionCLI) },
+			want:   `struct SplitAndSuggestionCLI field Text: and group "fromat" has only one member (--text)`,
+			hint:   `did you mean "format"?`,
 		},
 		{
 			name:   "single-member split has no arbitrary suggestion",
 			target: func() any { return new(SplitOneOfCLI) },
 			want:   `struct SplitOneOfCLI field JSON: oneof group "format" has only one member (--json)`,
-			note:   `exactly-one groups need at least two members`,
 			hint:   `use RequiredFlag for a single mandatory flag`,
 		},
 		{
@@ -263,14 +277,12 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 			target: func() any { return new(OneOfAndOverlapCLI) },
 			want:   `struct OneOfAndOverlapCLI field YAML: flags --json and --yaml belong to oneof group "format" and share "and" group "auth"`,
 			note:   `selecting either flag forces the other, so the exactly-one group can never be satisfied`,
-			hint:   `remove one of the group tags`,
 		},
 		{
 			name:   "xor member sharing an and group",
 			target: func() any { return new(XorAndOverlapCLI) },
 			want:   `struct XorAndOverlapCLI field YAML: flags --json and --yaml belong to xor group "format" and share "and" group "auth"`,
 			note:   `supplying either flag forces the other, so the mutually-exclusive group can never be satisfied`,
-			hint:   `remove one of the group tags`,
 		},
 		{
 			name:   "empty oneof group",

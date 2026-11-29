@@ -329,16 +329,15 @@ Each of these mistakes stops the program at startup, before it reads any input, 
 
 | Mistake | Message |
 |---|---|
-| A short flag uses the rune given to `HelpShortFlag` or `VersionShortFlag` | `built-in --help short flag -h collides with --verbose; assign a different rune to one of them` |
+| A short flag uses the rune given to `HelpShortFlag` or `VersionShortFlag` | `built-in --help short flag -h collides with --verbose` |
 | A help variable CONGA doesn't define, such as `{{min}}` | `tag "help" references unknown variable {{min}}; supported variables are …` |
 | A help variable without its matching tag | `tag "help" references {{range}}, but the field provides no value for that variable` |
 | `enumhint:"-"` on a field without `enum` | `tag "enumhint" suppresses the enum hint, but the field declares no enum values` |
 
 Each full message names the struct and field:
 
-```text no-copy error={1,3} wrap
+```text no-copy error={1,2} wrap
 cloudctl: error: struct CLI field Verbose: built-in --help short flag -h collides with --verbose
-  hint: assign a different rune to one of them
 cloudctl: error: struct DeployCmd field Port: tag "help" references unknown variable {{min}}
   note: supported variables are {{range}}, {{len}}, {{items}}, {{enum}}, {{default}}, {{env}}
 ```

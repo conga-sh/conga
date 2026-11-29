@@ -804,7 +804,7 @@ func validateFeatureEnum(field *FeatureField, enumTag string) error {
 		}
 
 		if canonical == "0" {
-			return schemaErrorf(`feature %q enum value "0" is the reserved off level`, field.Name).withHint("list only non-zero levels")
+			return schemaErrorf(`feature %q enum value "0" is the reserved off level`, field.Name)
 		}
 
 		if !slices.Contains(field.Enum, canonical) {

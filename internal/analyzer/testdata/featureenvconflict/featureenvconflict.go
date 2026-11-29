@@ -28,7 +28,7 @@ type fieldConflictSet struct {
 }
 
 type fieldConflictApp struct {
-	Features conga.Features[fieldConflictSet] `env:"APP_FEATURES" flag:"feature-gates"` // want `struct fieldConflictApp field Features: feature field Enabled declares env while the Features container declares env`
+	Features conga.Features[fieldConflictSet] `env:"APP_FEATURES" flag:"feature-gates"` // want `struct fieldConflictApp field Features: feature field Enabled tag "env" conflicts with the Features container's "env" tag`
 }
 
 func (a *fieldConflictApp) Run(ctx context.Context, session *conga.Session) error {

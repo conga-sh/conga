@@ -1386,6 +1386,12 @@ func flagOwnerOf(flagSpec *Flag) FlagOwner {
 }
 
 func validateFlagSubcommandCollisions(command *Command) error {
+	collision := func(format string, args ...any) error {
+		return schemaErrorf(format, args...).
+			withNote("ambiguous in config files").
+			withHint(`use config:"-" to exclude the flag from config files`)
+	}
+
 	for _, flagSpec := range command.Flags {
 		if flagSpec.ConfigKey == "-" {
 			continue
@@ -1401,16 +1407,12 @@ func validateFlagSubcommandCollisions(command *Command) error {
 		for _, subcommand := range command.Subcommands {
 			for _, key := range keysToCheck {
 				if key == subcommand.Name {
-					return schemaErrorf("command %q: flag --%s collides with subcommand %q", command.Name, flagSpec.Name, subcommand.Name).
-						withNote("ambiguous in config files").
-						withHint(`use config:"-" to exclude flag from config or rename`)
+					return collision("command %q: flag --%s collides with subcommand %q", command.Name, flagSpec.Name, subcommand.Name)
 				}
 
 				for _, alias := range subcommand.Aliases {
 					if key == alias {
-						return schemaErrorf("command %q: flag --%s collides with subcommand alias %q", command.Name, flagSpec.Name, alias).
-							withNote("ambiguous in config files").
-							withHint(`use config:"-" to exclude flag from config or rename`)
+						return collision("command %q: flag --%s collides with subcommand alias %q", command.Name, flagSpec.Name, alias)
 					}
 				}
 			}
@@ -1530,13 +1532,8 @@ func validateTagCandidates(keys []string, role string, candidates []string, allo
 		}
 
 		suggestion := findClosestTagSuggestion(key, candidates, allowedTags)
-		if slices.Contains(allowedTags, suggestion) {
-			return schemaErrorf("unknown struct tag %q", key).withHint(levenshtein.QuotedHint(suggestion))
-		}
-
 		if suggestion != "" {
-			return schemaErrorf("unknown struct tag %q", key).
-				withHintf("%s Use app.AllowTags(%q) to permit external tags", levenshtein.QuotedHint(suggestion), key)
+			return schemaErrorf("unknown struct tag %q", key).withHint(levenshtein.QuotedHint(suggestion))
 		}
 
 		return schemaErrorf("unknown struct tag %q", key).withHintf("use app.AllowTags(%q) to permit external tags", key)

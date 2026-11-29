@@ -293,7 +293,7 @@ func TestBuildSchema(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, "struct BuiltinTestCLI field Completion: completion command declared without completion enabled", err.Error())
-		assert.Equal(t, "call app.EnableCompletion() when constructing the app, or remove the field", errlines.Hint(err))
+		assert.Equal(t, "call app.EnableCompletion()", errlines.Hint(err))
 	})
 
 	t.Run("range on int with invalid bound rejected at build time", func(t *testing.T) {
@@ -369,7 +369,7 @@ func TestBuildSchema(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct InvalidLenCLI field Name: invalid len min bound "abc"`, err.Error())
-		assert.Equal(t, `must be non-negative integer`, errlines.Note(err))
+		assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
 	})
 
 	t.Run("items with negative bound rejected at build time", func(t *testing.T) {
@@ -385,7 +385,7 @@ func TestBuildSchema(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct InvalidItemsCLI field Items: invalid items min bound "-1"`, err.Error())
-		assert.Equal(t, `must be non-negative integer`, errlines.Note(err))
+		assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
 	})
 }
 
@@ -1284,7 +1284,7 @@ func TestFlag_DeprecatedRequiredRejected(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct RootCLI field Key: tag "deprecated" cannot be used on required flags`, err.Error())
-	assert.Equal(t, `make the flag optional before deprecating it so callers can migrate without error`, errlines.Hint(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestFlag_HelpVariablesExpanded(t *testing.T) {
@@ -1907,9 +1907,9 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Equal(t, `struct (root) field Features: feature field Enabled declares env while the Features container declares env`, err.Error())
-		assert.Equal(t, `the container's env tag names the combined map variable`, errlines.Note(err))
-		assert.Equal(t, `declare one env surface per container`, errlines.Hint(err))
+		assert.Equal(t, `struct (root) field Features: feature field Enabled tag "env" conflicts with the Features container's "env" tag`, err.Error())
+		assert.Equal(t, `a container "env" tag binds all features through one combined map variable`, errlines.Note(err))
+		assert.Equal(t, `use "envprefix" on the Features container for per-feature variables`, errlines.Hint(err))
 	})
 
 	t.Run("field env absence under container env is accepted", func(t *testing.T) {
@@ -2594,7 +2594,7 @@ func TestFeatureTag_ZeroEnumRejected(t *testing.T) {
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct featureZeroEnumSet field Level: feature "level" enum value "0" is the reserved off level`, err.Error())
 	assert.Equal(t, "", errlines.Note(err))
-	assert.Equal(t, `list only non-zero levels`, errlines.Hint(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestFeatureTag_OutOfWidthEnum(t *testing.T) {
@@ -2700,6 +2700,69 @@ func TestFeatureTag_RequiredFlagRejection(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct featureRequiredCLI field Req: tag "feature" cannot be used on required flags`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+type flagSubcommandCollisionCLI struct {
+	Build mockFlag[bool]        `name:"build"`
+	Sub   mockCmd[collisionSub] `name:"build"`
+}
+
+type flagSubcommandAliasCollisionCLI struct {
+	Ship mockFlag[bool]        `name:"ship"`
+	Sub  mockCmd[collisionSub] `aliases:"ship" name:"deploy"`
+}
+
+type flagSubcommandExcludedCLI struct {
+	Build mockFlag[bool]        `config:"-"   name:"build"`
+	Sub   mockCmd[collisionSub] `name:"build"`
+}
+
+type collisionSub struct{}
+
+func TestBuild_FlagSubcommandCollision(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		target func() any
+		want   string
+	}{
+		{
+			name:   "flag collides with a subcommand name",
+			target: func() any { return new(flagSubcommandCollisionCLI) },
+			want:   `command "app": flag --build collides with subcommand "build"`,
+		},
+		{
+			name:   "flag collides with a subcommand alias",
+			target: func() any { return new(flagSubcommandAliasCollisionCLI) },
+			want:   `command "app": flag --ship collides with subcommand alias "ship"`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := buildSchema(test.target(), "app", spec.Options{ConfigCapable: true})
+
+			assert.Error(t, err)
+			assert.True(t, spec.IsSchemaError(err))
+			assert.Equal(t, test.want, err.Error())
+			assert.Equal(t, "ambiguous in config files", errlines.Note(err))
+			assert.Equal(t, `use config:"-" to exclude the flag from config files`, errlines.Hint(err))
+		})
+	}
+
+	t.Run("config dash excludes the flag from the check", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := buildSchema(new(flagSubcommandExcludedCLI), "app", spec.Options{ConfigCapable: true})
+
+		assert.NoError(t, err)
+	})
 }
 
 func TestFeatureTag_UndeclaredReference(t *testing.T) {

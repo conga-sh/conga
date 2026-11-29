@@ -2501,7 +2501,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct BuiltinHelpShortCLI field Host: built-in --help short flag -h collides with --host`, err.Error())
-		assert.Equal(t, `assign a different rune to one of them`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("built-in version short colliding with a user short is rejected", func(t *testing.T) {
@@ -2521,7 +2521,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct BuiltinVersionShortCLI field Verbose: built-in --version short flag -V collides with --verbose`, err.Error())
-		assert.Equal(t, `assign a different rune to one of them`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("built-in help and version shorts colliding with each other is rejected", func(t *testing.T) {
@@ -2539,7 +2539,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "built-in --help and --version both claim short flag -h", err.Error())
-		assert.Equal(t, "assign a different rune to one of them", errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("built-in help short colliding on a subcommand is rejected", func(t *testing.T) {
@@ -2563,7 +2563,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct DeployCmd field Host: built-in --help short flag -h collides with --host`, err.Error())
-		assert.Equal(t, `assign a different rune to one of them`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("built-in short rune is free when the built-in is disabled", func(t *testing.T) {
@@ -3168,7 +3168,7 @@ func TestSchemaError_AnonymousSubcommandOwner(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct anonymousTagCLI.Deploy field Port: unknown struct tag "hlep"`, err.Error())
-	assert.Equal(t, `did you mean "help"? Use app.AllowTags("hlep") to permit external tags`, errlines.Hint(err))
+	assert.Equal(t, `did you mean "help"?`, errlines.Hint(err))
 }
 
 type nestedAnonymousCLI struct {
@@ -3193,7 +3193,7 @@ func TestSchemaError_NestedAnonymousSubcommandOwner(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct nestedAnonymousCLI.Deploy.Push field Port: unknown struct tag "hlep"`, err.Error())
-	assert.Equal(t, `did you mean "help"? Use app.AllowTags("hlep") to permit external tags`, errlines.Hint(err))
+	assert.Equal(t, `did you mean "help"?`, errlines.Hint(err))
 }
 
 // anonymousRootCLI is an alias, so the root struct type has no name.
@@ -3212,7 +3212,7 @@ func TestSchemaError_AnonymousRootOwner(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct (root) field Port: unknown struct tag "hlep"`, err.Error())
-	assert.Equal(t, `did you mean "help"? Use app.AllowTags("hlep") to permit external tags`, errlines.Hint(err))
+	assert.Equal(t, `did you mean "help"?`, errlines.Hint(err))
 }
 
 type anonymousShadowCLI struct {

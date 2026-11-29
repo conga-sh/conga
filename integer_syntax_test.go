@@ -850,7 +850,7 @@ func TestIntegerSyntax_SignedCountBound(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Region: invalid len min bound "-05"`, err.Error())
-		assert.Equal(t, `must be non-negative integer`, errlines.Note(err))
+		assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
 	})
 
 	t.Run("negative", func(t *testing.T) {
@@ -866,7 +866,7 @@ func TestIntegerSyntax_SignedCountBound(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Hosts: invalid items max bound "-1"`, err.Error())
-		assert.Equal(t, `must be non-negative integer`, errlines.Note(err))
+		assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
 	})
 }
 

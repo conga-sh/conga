@@ -114,7 +114,7 @@ cloudctl deploy --force      + cloudctl remove --force   (allowed: sibling comma
 cloudctl --verbose           + cloudctl deploy --verbose (reserved: ancestor-descendant collision)
 ```
 
-The reservation also covers flags CONGA adds for you when they appear on the command line. The built-in version command's `--json` selector is reserved: an ancestor `--json` flag alongside a mounted `conga.VersionCommand` fails schema build, and the error asks you to rename the ancestor flag or remove the field. A `conga.Features[T]` container reserves the name in its `flag` tag the same way. A container without one, or with `flag:"-"`, is excluded from the command line, so its derived name reserves nothing and a descendant can still declare it.
+The reservation also covers flags CONGA adds for you when they appear on the command line. The built-in version command's `--json` selector is reserved. An ancestor `--json` flag alongside a mounted `conga.VersionCommand` fails schema build, and the error's note names the earlier declaration. A `conga.Features[T]` container reserves the name in its `flag` tag the same way. A container without one, or with `flag:"-"`, is excluded from the command line, so its derived name reserves nothing and a descendant can still declare it.
 
 ### Deterministic single-pass parsing
 

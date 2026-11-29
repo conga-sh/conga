@@ -112,7 +112,6 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 	const (
 		fileMessage = `struct CLI field Env: tag "enum" cannot be combined with predictor:"file"`
 		fileNote    = `predictor:"file:<patterns>" filters completion candidates`
-		fileHint    = `remove tag "enum", or remove the predictor tag to complete the enum values`
 	)
 
 	testCases := []struct {
@@ -133,7 +132,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 			},
 			expected: fileMessage,
 			note:     fileNote,
-			hint:     fileHint,
+			hint:     "",
 		},
 		{
 			name: "file with patterns",
@@ -146,7 +145,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 			},
 			expected: fileMessage,
 			note:     fileNote,
-			hint:     fileHint,
+			hint:     "",
 		},
 		{
 			name: "file with surrounding spaces",
@@ -159,7 +158,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 			},
 			expected: fileMessage,
 			note:     fileNote,
-			hint:     fileHint,
+			hint:     "",
 		},
 		{
 			name: "dir",
@@ -171,7 +170,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"dir"`,
-			hint:     `remove tag "enum", or remove the predictor tag to complete the enum values`,
+			hint:     "",
 		},
 		{
 			name: "exec",
@@ -183,7 +182,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`,
-			hint:     `remove tag "enum", or remove the predictor tag to complete the enum values`,
+			hint:     "",
 		},
 		{
 			name: "executable names exec",
@@ -195,7 +194,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`,
-			hint:     `remove tag "enum", or remove the predictor tag to complete the enum values`,
+			hint:     "",
 		},
 		{
 			name: "symlink",
@@ -207,7 +206,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`,
-			hint:     `remove tag "enum", or remove the predictor tag to complete the enum values`,
+			hint:     "",
 		},
 		{
 			name: "symlinks names symlink",
@@ -219,7 +218,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`,
-			hint:     `remove tag "enum", or remove the predictor tag to complete the enum values`,
+			hint:     "",
 		},
 	}
 

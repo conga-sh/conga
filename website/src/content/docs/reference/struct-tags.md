@@ -157,7 +157,7 @@ A subcommand's flags read config keys from a section named after the subcommand,
 | Situation | Result |
 |---|---|
 | A flag name, alias, or short rune declared on an ancestor is declared again on a descendant | Schema build fails: `struct Child field Verbose: duplicate flag --verbose`, with a `note: already declared by struct App field Verbose on an ancestor command` line. Sibling commands may share names. |
-| A descendant's short rune matches the rune given to `app.HelpShortFlag` or `app.VersionShortFlag` | Schema build fails: `struct Child field Host: built-in --help short flag -h collides with --host`, with a `hint: assign a different rune to one of them` line. |
+| A descendant's short rune matches the rune given to `app.HelpShortFlag` or `app.VersionShortFlag` | Schema build fails: `struct Child field Host: built-in --help short flag -h collides with --host`. |
 | A branch that doesn't implement `Runner` is invoked with no subcommand | `command "<name>" requires a subcommand` and the command's help screen, exit 2. |
 | A branch that implements `Runner` is invoked with no subcommand | The branch's own `Run` executes. |
 | A leaf that doesn't implement `Runner` is invoked | `struct <Name>: runner not implemented`, with a `hint: implement conga.Runner: Run(context.Context, *conga.Session) error` line, schema error, exit 1. Its siblings still run. `conga-lint` reports every such leaf. |

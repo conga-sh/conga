@@ -132,7 +132,7 @@ func TestDocClaims_DeprecatedTagRestrictions(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct docClaimsRequiredDeprecatedCLI field Token: tag "deprecated" cannot be used on required flags`, err.Error())
-		assert.Equal(t, `make the flag optional before deprecating it so callers can migrate without error`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("version command", func(t *testing.T) {
