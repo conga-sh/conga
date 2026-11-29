@@ -7,7 +7,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/alecthomas/assert/v2"
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/conga-sh/conga/internal/spec"
 )
 
 // wrapperContainerContracts maps each wrapper type the analyzer classifies to
@@ -244,4 +248,44 @@ func addressableWrapperType(t *testing.T, named *types.Named) types.Type {
 	}
 
 	return types.NewPointer(instantiated)
+}
+
+func TestReportErrorAt_UnresolvableNotePositionFallsBackToDiagnostic(t *testing.T) {
+	t.Parallel()
+
+	fileSet := token.NewFileSet()
+	file := fileSet.AddFile("fixture.go", -1, 100)
+	position := file.Pos(10)
+
+	testCases := []struct {
+		name    string
+		notePos token.Pos
+	}{
+		{name: "no position", notePos: token.NoPos},
+		{name: "position outside the file set", notePos: token.Pos(fileSet.Base() + 1000)},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var diagnostics []analysis.Diagnostic
+
+			w := &walker{
+				pass: &analysis.Pass{
+					Fset:   fileSet,
+					Report: func(diagnostic analysis.Diagnostic) { diagnostics = append(diagnostics, diagnostic) },
+				},
+				reported: map[string]bool{},
+			}
+
+			w.reportErrorAt(position, testCase.notePos, spec.DuplicateFlagError(spec.FlagNameDeclaration("mode"), "First"))
+
+			assert.Equal(t, []analysis.Diagnostic{{
+				Pos:     position,
+				Message: "duplicate flag --mode",
+				Related: []analysis.RelatedInformation{{Pos: position, Message: "note: already declared by field First"}},
+			}}, diagnostics)
+		})
+	}
 }

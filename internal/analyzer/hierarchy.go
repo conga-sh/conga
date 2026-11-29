@@ -93,22 +93,23 @@ type commandNode struct {
 	// hasBootstrapper reports whether this command or an ancestor implements
 	// conga.Bootstrapper; bootstrap-tagged fields require it.
 	hasBootstrapper bool
-	// featuresDeclared reports whether the root already declared a
-	// conga.Features container; the runtime allows exactly one, and
-	// featureFlagName carries the resolved synthesized flag name of that
-	// container for the duplicate-container diagnostic.
-	featuresDeclared bool
-	featureFlagName  string
-	// rawArgsFieldName and dashArgsFieldName carry the struct field of the
-	// first declared trailing-argument collector of each kind; the runtime
-	// allows exactly one of each and rejects a second one, naming the first
-	// declaration in the duplicate-container diagnostic.
-	rawArgsFieldName  string
-	dashArgsFieldName string
-	// configFileFieldName carries the struct field of the first ConfigFile
-	// container; the runtime rejects a second one, naming the first.
-	configFileFieldName string
-	implicitFieldName   string
+	// featuresField is the root's first valid conga.Features container; the
+	// runtime allows exactly one, and featureFlagName carries the resolved
+	// synthesized flag name of that container for the duplicate-container
+	// diagnostic, whose note points at featuresField.
+	featuresField   types.Object
+	featureFlagName string
+	// rawArgsField and dashArgsField are the first declared trailing-argument
+	// collector of each kind; the runtime allows exactly one of each and
+	// rejects a second one, naming the first declaration in the
+	// duplicate-container diagnostic, whose note points at it.
+	rawArgsField  types.Object
+	dashArgsField types.Object
+	// configFileField is the first ConfigFile container and implicitField the
+	// first implicit command; the runtime rejects a second one of each,
+	// naming the first.
+	configFileField types.Object
+	implicitField   types.Object
 	// versionJSONFields records the VersionCommand fields declared on this
 	// command. Their synthesized --json flag is checked against the completed
 	// ancestor shadow map after the field loop, so declaration order does not
@@ -376,24 +377,24 @@ func (w *walker) checkTrailingArgsField(node *commandNode, fieldObject types.Obj
 // error naming the first declaration.
 func (w *walker) checkDuplicateTrailingCollector(node *commandNode, fieldObject types.Object, role string) {
 	if role == "dash args" {
-		if node.dashArgsFieldName == "" {
-			node.dashArgsFieldName = fieldObject.Name()
+		if node.dashArgsField == nil {
+			node.dashArgsField = fieldObject
 
 			return
 		}
 
-		w.reportFieldError(node, fieldObject, spec.ContainerAlreadyDeclaredError("DashArgs", node.dashArgsFieldName))
+		w.reportFieldErrorAt(node, fieldObject, node.dashArgsField.Pos(), spec.ContainerAlreadyDeclaredError("DashArgs", node.dashArgsField.Name()))
 
 		return
 	}
 
-	if node.rawArgsFieldName == "" {
-		node.rawArgsFieldName = fieldObject.Name()
+	if node.rawArgsField == nil {
+		node.rawArgsField = fieldObject
 
 		return
 	}
 
-	w.reportFieldError(node, fieldObject, spec.ContainerAlreadyDeclaredError("RawArgs", node.rawArgsFieldName))
+	w.reportFieldErrorAt(node, fieldObject, node.rawArgsField.Pos(), spec.ContainerAlreadyDeclaredError("RawArgs", node.rawArgsField.Name()))
 }
 
 // checkBranchGrammar mirrors the runtime branch/leaf invariant: a command may
@@ -587,6 +588,18 @@ func (w *walker) report(position token.Pos, message string) {
 // diagnostic message, and its note and hint follow as related entries at the
 // same position, which drivers print as their own "note:" and "hint:" lines.
 func (w *walker) reportError(position token.Pos, err error) {
+	w.reportErrorAt(position, token.NoPos, err)
+}
+
+// reportErrorAt emits err as reportError does, with the note at notePos: an
+// "already declared by" note points at the earlier declaration. The hint stays
+// at position. token.NoPos, or a notePos the pass's file set cannot resolve,
+// puts the note at position.
+func (w *walker) reportErrorAt(position, notePos token.Pos, err error) {
+	if !notePos.IsValid() || w.pass.Fset.File(notePos) == nil {
+		notePos = position
+	}
+
 	schemaErr, ok := errors.AsType[*spec.SchemaError](err)
 	if !ok {
 		w.report(position, err.Error())
@@ -597,7 +610,7 @@ func (w *walker) reportError(position token.Pos, err error) {
 	diagnostic := analysis.Diagnostic{Pos: position, Message: schemaErr.Message()}
 
 	if note := schemaErr.Note(); note != "" {
-		diagnostic.Related = append(diagnostic.Related, analysis.RelatedInformation{Pos: position, Message: "note: " + note})
+		diagnostic.Related = append(diagnostic.Related, analysis.RelatedInformation{Pos: notePos, Message: "note: " + note})
 	}
 
 	if hint := schemaErr.Hint(); hint != "" {
@@ -620,13 +633,21 @@ func (w *walker) reportDiagnostic(diagnostic analysis.Diagnostic) {
 }
 
 func (w *walker) reportFieldError(node *commandNode, fieldObject types.Object, err error) {
+	w.reportFieldErrorAt(node, fieldObject, token.NoPos, err)
+}
+
+// reportFieldErrorAt reports err for a field of node as reportFieldError does,
+// with the note at notePos (see reportErrorAt).
+func (w *walker) reportFieldErrorAt(node *commandNode, fieldObject types.Object, notePos token.Pos, err error) {
 	if err == nil {
 		return
 	}
 
 	node.rejected = true
 
-	w.reportError(w.fieldReportPos(node, fieldObject), spec.WithOwner(err, node.named.Obj().Name(), fieldObject.Name()))
+	position := w.fieldReportPos(node, fieldObject)
+
+	w.reportErrorAt(position, notePos, spec.WithOwner(err, node.named.Obj().Name(), fieldObject.Name()))
 }
 
 // fieldReportPos resolves the diagnostic position for a field of the command

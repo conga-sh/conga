@@ -61,7 +61,7 @@ func main() {
 ```sh error={2-7} wrap
 $ go tool conga-lint ./...
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
-main.go:18:2: 	note: already declared by struct CLI field Verbose on an ancestor command
+main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
 main.go:19:2: struct DeployCmd field Replicas: unknown struct tag "hlep"
 main.go:19:2: 	hint: did you mean "help"? Use app.AllowTags("hlep") to permit external tags
 main.go:28:6: struct StatusCmd: runner not implemented
@@ -90,7 +90,7 @@ Go's `./...` pattern skips directories that start with `_`, such as `_examples/`
 $ go tool conga-lint -builder-order ./...
 main.go:33:3: builder call order violation: Name (rank 1) called after EnableCompletion (rank 9); use -fix to reorder
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
-main.go:18:2: 	note: already declared by struct CLI field Verbose on an ancestor command
+main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
 main.go:19:2: struct DeployCmd field Replicas: unknown struct tag "hlep"
 main.go:19:2: 	hint: did you mean "help"? Use app.AllowTags("hlep") to permit external tags
 main.go:28:6: struct StatusCmd: runner not implemented

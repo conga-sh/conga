@@ -1,6 +1,8 @@
 package analyzer_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -75,6 +77,64 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 		},
 		`struct RangeNotesApp field Size: invalid byte size min bound "5XB"`: {
 			"note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB",
+		},
+	}, related)
+}
+
+func TestAnalyzer_AlreadyDeclaredNotesPointAtEarlierDeclaration(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./earlierdeclaration", "./shadowanchor")
+
+	assert.Equal(t, 2, len(results))
+
+	related := map[string][]string{}
+
+	for _, result := range results {
+		for _, diagnostic := range result.Diagnostics {
+			lines := make([]string, 0, len(diagnostic.Related))
+
+			for _, information := range diagnostic.Related {
+				position := result.Pass.Fset.Position(information.Pos)
+
+				lines = append(lines, fmt.Sprintf("%s:%d:%d %s", filepath.Base(position.Filename), position.Line, position.Column, information.Message))
+			}
+
+			related[diagnostic.Message] = lines
+		}
+	}
+
+	assert.Equal(t, map[string][]string{
+		"struct AncestorChild field Verbose: duplicate flag --verbose": {
+			"earlierdeclaration.go:14:2 note: already declared by struct AncestorApp field Verbose on an ancestor command",
+		},
+		"struct SameCommandApp field Second: duplicate flag --mode": {
+			"earlierdeclaration.go:30:2 note: already declared by field First",
+		},
+		"struct VersionJSONApp field Version: duplicate flag --json": {
+			"earlierdeclaration.go:41:2 note: already declared by struct VersionJSONApp field JSON on an ancestor command; the built-in version command owns --json",
+			"earlierdeclaration.go:42:2 hint: rename the ancestor flag or remove the VersionCommand field",
+		},
+		"struct DashArgsApp field Second: duplicate DashArgs field": {
+			"earlierdeclaration.go:52:2 note: already declared by field First",
+		},
+		"struct RawArgsApp field Second: duplicate RawArgs field": {
+			"earlierdeclaration.go:63:2 note: already declared by field First",
+		},
+		"struct ConfigFileApp field Secondary: duplicate ConfigFile field": {
+			"earlierdeclaration.go:74:2 note: already declared by field Primary",
+		},
+		"struct ImplicitApp field Second: only one implicit command is allowed per command": {
+			"earlierdeclaration.go:85:2 note: already declared by field First",
+		},
+		"struct FeaturesApp field Again: duplicate Features container": {
+			"earlierdeclaration.go:104:2 note: already declared by gates",
+		},
+		`struct DuplicateFeatureSet field Alias: duplicate feature "name"`: {
+			"earlierdeclaration.go:115:2 note: already declared by field Name",
+		},
+		"struct Child field Verbose: duplicate flag --verbose": {
+			"shadowlib.go:14:2 note: already declared by struct Root field Verbose on an ancestor command",
 		},
 	}, related)
 }
