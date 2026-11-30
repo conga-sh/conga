@@ -3,6 +3,7 @@
 package coerce
 
 import (
+	"cmp"
 	"encoding"
 	"errors"
 	"fmt"
@@ -15,6 +16,10 @@ import (
 	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/internal/spec"
 )
+
+// IntervalFormat is the phrase of a range violation, completed by the
+// interval's two limits. It follows the value, as in "value 300 " + the phrase.
+const IntervalFormat = "is out of range [%s..%s]"
 
 const (
 	urlErrorMalformed     urlErrorKind = iota // url.Parse rejected the value
@@ -46,6 +51,18 @@ type DecodeContext = spec.DecodeContext
 type MapEntry struct {
 	Key   string
 	Value string
+}
+
+// IntegerOverflow describes an integer that a built-in integer coercion
+// rejected because it does not fit the target type.
+type IntegerOverflow struct {
+	// Raw is the value as typed.
+	Raw string
+	// Decimal is the value in decimal, or Raw when it does not fit 64 bits at the
+	// target's signedness.
+	Decimal string
+	// Low and High are the target type's limits in decimal.
+	Low, High string
 }
 
 // Value converts a raw string value into the target type T.
@@ -238,6 +255,26 @@ func Map(raws []string, sep string) (map[string]string, error) {
 	return result, nil
 }
 
+// AsIntegerOverflow reports whether err is the built-in integer coercion's
+// out-of-range failure and describes the offending value. A registered parser
+// or a text unmarshaler keeps its own error, so it never matches.
+func AsIntegerOverflow(err error) (IntegerOverflow, bool) {
+	numberError, ok := errors.AsType[*numError](err)
+	if !ok || numberError.kind != numErrorOutOfRange || !isIntegerKind(numberError.targetType.Kind()) {
+		return IntegerOverflow{}, false
+	}
+
+	return numberError.overflow(), true
+}
+
+// CounterOverflow is the out-of-range failure of a Counter's environment or
+// config count beyond an int: the counts an int holds are 0 through
+// math.MaxInt, so strconv.IntSize-1 unsigned bits. cause is the parse error of
+// raw, so the failure matches strconv.ErrRange.
+func CounterOverflow(raw string, cause error) error {
+	return &numError{raw: raw, targetType: reflect.TypeFor[uint](), bits: strconv.IntSize - 1, kind: numErrorOutOfRange, cause: cause}
+}
+
 // contextAwareTextUnmarshaler mirrors conga.ContextAwareTextUnmarshaler:
 // domain types that need the owning field's tags and/or the engine's
 // ambient environment during value decoding. The coercion pipeline prefers
@@ -339,6 +376,7 @@ type numError struct {
 	raw        string
 	noun       string       // "integer" | "unsigned integer" | "float" (invalid kind only)
 	targetType reflect.Type // out-of-range kind only
+	bits       int          // width of the allowed values when it differs from targetType's (a Counter), else 0
 	kind       numErrorKind
 	cause      error // *intx.Error for integers, which carries the leading-zero note and hint
 }
@@ -348,13 +386,27 @@ func (e *numError) Error() string {
 	case numErrorInvalid:
 		return fmt.Sprintf("invalid %s value %q", e.noun, e.raw)
 	case numErrorOutOfRange:
-		return fmt.Sprintf("value %q is out of range for %s", e.raw, e.targetType)
+		if isIntegerKind(e.targetType.Kind()) {
+			overflow := e.overflow()
+
+			return fmt.Sprintf("value %s "+IntervalFormat, overflow.Decimal, overflow.Low, overflow.High)
+		}
+
+		return fmt.Sprintf("value %q is out of range for %s", e.raw, e.targetType.Kind())
 	default:
 		return fmt.Sprintf("invalid numeric value %q", e.raw)
 	}
 }
 
 func (e *numError) Unwrap() error { return e.cause }
+
+// overflow describes an out-of-range integer.
+func (e *numError) overflow() IntegerOverflow {
+	bits := cmp.Or(e.bits, e.targetType.Bits())
+	low, high := integerLimits(e.targetType.Kind(), bits)
+
+	return IntegerOverflow{Raw: e.raw, Decimal: decimalOf(e.raw, e.targetType), Low: low, High: high}
+}
 
 // mapPairErrorKind identifies the KEY=VALUE syntax failure mode.
 type mapPairErrorKind uint8
@@ -575,6 +627,10 @@ func explainTimeError(err error, raw string, targetType reflect.Type) error {
 func coerceDuration(raw string) (time.Duration, error) {
 	duration, err := time.ParseDuration(raw)
 	if err != nil {
+		if overflow := spec.DurationOverflow(raw); overflow != nil {
+			return 0, overflow
+		}
+
 		return 0, &durationError{raw: raw}
 	}
 
@@ -659,6 +715,44 @@ func integerBitSize(kind reflect.Kind) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func isIntegerKind(kind reflect.Kind) bool {
+	_, ok := integerBitSize(kind)
+
+	return ok
+}
+
+// integerLimits returns the decimal limits of an integer kind of the given
+// width. A platform-sized int or uint has strconv.IntSize bits.
+func integerLimits(kind reflect.Kind, bits int) (string, string) {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		high := int64(1)<<(bits-1) - 1
+
+		return strconv.FormatInt(-high-1, 10), strconv.FormatInt(high, 10)
+	default:
+		high := uint64(1)<<(bits-1)<<1 - 1
+
+		return "0", strconv.FormatUint(high, 10)
+	}
+}
+
+// decimalOf returns raw in decimal when it fits 64 bits at the signedness of
+// targetType, and raw as typed otherwise.
+func decimalOf(raw string, targetType reflect.Type) string {
+	switch targetType.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if parsed, err := intx.ParseInt(raw, 64); err == nil {
+			return strconv.FormatInt(parsed, 10)
+		}
+	default:
+		if parsed, err := intx.ParseUint(raw, 64); err == nil {
+			return strconv.FormatUint(parsed, 10)
+		}
+	}
+
+	return raw
 }
 
 func floatBitSize(kind reflect.Kind) (int, bool) {

@@ -14,7 +14,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAndHintAsRelatedLines(t *testing.T) {
@@ -27,7 +27,7 @@ func TestAnalyzer_LeadingZeroBoundReportsNoteAndHintAsRelatedLines(t *testing.T)
 	var related []string
 
 	for _, diagnostic := range results[0].Diagnostics {
-		if diagnostic.Message != `struct LeadingZeroRangeApp field Width: invalid integer min bound "010"` {
+		if diagnostic.Message != `struct LeadingZeroRangeApp field Width: range min bound "010" is not a valid int` {
 			continue
 		}
 
@@ -62,22 +62,32 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string][]string{
-		`struct RangeNotesApp field Syntax: invalid integer min bound "banana"`: {},
-		`struct RangeNotesApp field Float: invalid float min bound "abc"`:       {},
-		`struct RangeNotesApp field Duration: invalid duration min bound "1x"`:  {},
-		`struct RangeNotesApp field Zero: invalid integer min bound "07"`: {
+		`struct RangeNotesApp field Syntax: range min bound "banana" is not a valid int`: {},
+		`struct RangeNotesApp field Float: range min bound "abc" is not a valid float64`: {},
+		`struct RangeNotesApp field Duration: invalid duration min bound "1x"`:           {},
+		`struct RangeNotesApp field Zero: range min bound "07" is not a valid int`: {
 			"note: a leading zero is ambiguous",
 			"hint: write 0o7 for octal, 7 for decimal or 0x7 for hex",
 		},
-		`struct RangeNotesApp field Huge: invalid integer min bound "99999999999999999999"`: {
-			"note: is out of range",
-		},
-		`struct RangeNotesApp field Narrow: invalid float max bound "1e39"`: {
-			"note: is out of range",
-		},
+		`struct RangeNotesApp field Huge: range min bound "99999999999999999999" is out of range for int`: {},
+		`struct RangeNotesApp field Narrow: range max bound "1e39" is out of range for float32`:           {},
 		`struct RangeNotesApp field Size: invalid byte size min bound "5XB"`: {
 			"note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB",
 		},
+		`struct RangeNotesApp field Wide: range max bound "300" is out of range for int8`:     {},
+		`struct RangeNotesApp field Negative: range min bound "-1" is not a valid uint16`:     {},
+		`struct RangeNotesApp field Port: range max bound "70000" is out of range for uint16`: {},
+		`struct RangeNotesApp field Late: duration max bound "9999999999h" is out of range`: {
+			"note: max 2562047h47m16.854775807s",
+		},
+		`struct RangeNotesApp field Early: duration min bound "-9999999999h" is out of range`: {
+			"note: min -2562047h47m16.854775808s",
+		},
+		`struct RangeNotesApp field Plenty: byte size max bound "99999999PB" is out of range`: {
+			"note: max 9223372036854775807B (under 8EiB)",
+		},
+		`struct RangeNotesApp field Unit: invalid duration max bound "99999999999999999999x"`:                {},
+		`struct RangeNotesApp field Countless: len max bound "99999999999999999999" is out of range for int`: {},
 	}, related)
 }
 

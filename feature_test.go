@@ -3915,3 +3915,138 @@ func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate(t *testing.T) {
 		assert.Equal(t, `did you mean "--features"?`, errlines.Hint(err))
 	})
 }
+
+type featureLevels struct {
+	Signed   int8  `enum:"1,2" help:"Signed level (0 = off)"`
+	Unsigned uint8 `enum:"1,2" help:"Unsigned level (0 = off)"`
+}
+
+type featureLevelsCombinedCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile `help:"Config file"`
+
+	Features conga.Features[featureLevels] `config:"experiments" env:"CONGA_TEST_LEVELS_FEATURES" flag:"feature-gates"`
+}
+
+type featureLevelsPerFeatureCLI struct {
+	noopRunner
+
+	Features conga.Features[featureLevels] `envprefix:"CONGA_TEST_LEVELS" flag:"feature-gates"`
+}
+
+func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		args    []string
+		message string
+		note    string
+	}{
+		{name: "signed above", args: []string{"--feature-gates", "signed=300"}, message: `invalid value "300" for feature "signed"`, note: "accepted values: 0, 1, 2"},
+		{name: "signed below", args: []string{"--feature-gates", "signed=-300"}, message: `invalid value "-300" for feature "signed"`, note: "accepted values: 0, 1, 2"},
+		{name: "unsigned above", args: []string{"--feature-gates", "unsigned=300"}, message: `invalid value "300" for feature "unsigned"`, note: "accepted values: 0, 1, 2"},
+		{name: "beyond 64 bits", args: []string{"--feature-gates", "unsigned=99999999999999999999"}, message: `invalid value "99999999999999999999" for feature "unsigned"`, note: "accepted values: 0, 1, 2"},
+		{name: "in range but not listed", args: []string{"--feature-gates", "signed=3"}, message: `invalid value "3" for feature "signed"`, note: "accepted values: 0, 1, 2"},
+		{name: "negative unsigned is a syntax failure", args: []string{"--feature-gates", "unsigned=-1"}, message: `invalid value "-1" for feature "unsigned"`, note: "must be a non-negative integer"},
+		{name: "not an integer", args: []string{"--feature-gates", "signed=abc"}, message: `invalid value "abc" for feature "signed"`, note: "must be an integer"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args(test.args).RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+		})
+	}
+}
+
+func TestFeature_LevelBeyondItsTypeFromTheCombinedEnvironment(t *testing.T) {
+	t.Setenv("CONGA_TEST_LEVELS_FEATURES", "signed=300")
+
+	err := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "300" for feature "signed"`, err.Error())
+	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_LEVELS_FEATURES`)
+}
+
+func TestFeature_LevelBeyondItsTypeFromAFeatureVariable(t *testing.T) {
+	t.Setenv("CONGA_TEST_LEVELS_UNSIGNED", "300")
+
+	err := conga.New[featureLevelsPerFeatureCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "300" for feature "unsigned"`, err.Error())
+	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_LEVELS_UNSIGNED`)
+}
+
+func TestFeature_LevelBeyondItsTypeFromConfig(t *testing.T) {
+	t.Parallel()
+
+	configPath := filepath.Join(t.TempDir(), ".taskrc.yml")
+	assert.NoError(t, os.WriteFile(configPath, []byte("experiments:\n  signed: 300\n"), 0o600))
+
+	err := conga.New[featureLevelsCombinedCLI]().
+		Name("task").
+		EnableFeatures().
+		RegisterDecoder(".yml", yaml.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args([]string{}).
+		RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "300" for feature "signed"`, err.Error())
+	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "experiments.signed"`)
+}
+
+type featureEnumOverflowCLI struct {
+	noopRunner
+
+	Features conga.Features[featureEnumOverflow] `flag:"feature-gates"`
+}
+
+type featureEnumOverflow struct {
+	Level int8 `enum:"1,300" help:"Level"`
+}
+
+type featureDefaultWithoutEnumCLI struct {
+	noopRunner
+
+	Features conga.Features[featureDefaultWithoutEnum] `flag:"feature-gates"`
+}
+
+type featureDefaultWithoutEnum struct {
+	Level int `default:"5" help:"Level"`
+}
+
+func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[featureEnumOverflowCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, `struct featureEnumOverflow field Level: invalid feature enum value "300"`, err.Error())
+	assert.Equal(t, "is out of range for the feature's integer type", errlines.Note(err))
+}
+
+func TestFeature_MissingEnumIsReportedBeforeTheDefault(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[featureDefaultWithoutEnumCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its non-zero levels`, err.Error())
+}

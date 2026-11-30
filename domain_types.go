@@ -867,7 +867,23 @@ type byteSizeError struct {
 	allowed  string // unit family the field restricts to (unitNotAllowed only)
 	accepted string // units the field accepts, comma-separated (unknownUnit only)
 	decimal  bool   // field restricts to decimal units (outOfRange only)
+	cause    error  // the strconv.ParseInt error of an overflowing bare count (outOfRange only)
 	kind     byteSizeErrorKind
+}
+
+// Unwrap returns the strconv.ParseInt error of a bare count that overflows, and
+// strconv.ErrRange for any other overflow, so every out-of-range byte size
+// matches errors.Is(err, strconv.ErrRange). Other failures return nil.
+func (e *byteSizeError) Unwrap() error {
+	if e.kind != byteSizeErrorOutOfRange {
+		return nil
+	}
+
+	if e.cause != nil {
+		return e.cause
+	}
+
+	return strconv.ErrRange
 }
 
 func (e *byteSizeError) Error() string {
@@ -1025,7 +1041,7 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 	if unitStr == "" {
 		parsed, err := strconv.ParseInt(numStr, 10, 64)
 		if errors.Is(err, strconv.ErrRange) {
-			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
+			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", cause: err, kind: byteSizeErrorOutOfRange}
 		}
 
 		if err != nil || parsed < 0 {

@@ -81,7 +81,8 @@ func ParseRangeSpec(tag string) (*Range, error) {
 // rejects a bound the field's tags don't accept (a decimal byte size under
 // units:"binary"). The schema error keeps validate's error as its cause and
 // takes its note and hint, falling back to its text as the note when it has
-// none. Schema build and the static analyzer share it, so both report the same
+// none. An overflow has no fallback, because line 1 already says it. Schema
+// build and the static analyzer share it, so both report the same
 // diagnostic.
 func ValidateTextBounds(rangeSpec *Range, boundKind string, validate func(string) error) error {
 	if rangeSpec.HasMin {
@@ -110,14 +111,49 @@ func FloatBoundParser(bitSize int) func(string) (float64, error) {
 	}
 }
 
+// IntegerBoundParser returns the range-bound parser for a signed integer of
+// bitSize bits. A bound parses at the field's width, as a float bound does, so
+// a bound wider than the field's type fails with an out-of-range error. Schema
+// build and conga-lint share it.
+func IntegerBoundParser(bitSize int) func(string) (int64, error) {
+	return func(raw string) (int64, error) {
+		return intx.ParseInt(raw, bitSize)
+	}
+}
+
+// UnsignedBoundParser returns the range-bound parser for an unsigned integer of
+// bitSize bits; see [IntegerBoundParser].
+func UnsignedBoundParser(bitSize int) func(string) (uint64, error) {
+	return func(raw string) (uint64, error) {
+		return intx.ParseUint(raw, bitSize)
+	}
+}
+
 // ValidateScalarRange parses the min/max bounds of rangeSpec with parse and
-// checks their order. boundKind names the value kind in parse-error messages
-// ("duration", "integer", "unsigned integer", "float", "byte size"). A bound
-// that fails to parse gets the parse error as its cause and no note of its
-// own, so a text dialect whose errors may lack a note checks its bounds with
-// [ValidateTextBounds] first.
-func ValidateScalarRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func(string) (T, error)) error {
-	return validateRange(rangeSpec, boundKind, parse, scalarBoundError)
+// checks their order. typeName is the basic type of the field ("int8",
+// "uint16", "float32"): a bound that fails to parse reports it, with the parse
+// error as its cause. It is for numeric kinds. Text types check their bounds
+// through [ValidateTextRange] or [ValidateDurationRange].
+func ValidateScalarRange[T cmp.Ordered](rangeSpec *Range, typeName string, parse func(string) (T, error)) error {
+	return validateRange(rangeSpec, typeName, parse, scalarBoundError)
+}
+
+// ValidateTextRange parses the min/max bounds of a text type's range with parse
+// and checks their order. boundKind names the type in messages ("byte size",
+// "value"). A bound that fails to parse gets the parse error as its cause and
+// the parser's note, or its text when it has none. A parser error that
+// unwraps to strconv.ErrRange reports the bound as out of range, with only
+// the parser's note, because line 1 already says it.
+func ValidateTextRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func(string) (T, error)) error {
+	return validateRange(rangeSpec, boundKind, parse, boundError)
+}
+
+// ValidateDurationRange parses the min/max bounds of a time.Duration range and
+// checks their order. A bound that overflows a time.Duration is out of range
+// and carries the limit as its note. Any other failure (a unit error such as
+// "1x") has no note.
+func ValidateDurationRange(rangeSpec *Range) error {
+	return validateRange(rangeSpec, "duration", time.ParseDuration, durationBoundError)
 }
 
 // ParseCountBound parses a len or items bound: a non-negative integer in the
@@ -444,33 +480,59 @@ func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func
 	return nil
 }
 
-// scalarBoundError reports a scalar range bound its parser rejected, with the
-// parse error as its cause. A bound out of range gets the note "is out of
-// range". Any other note and the hint are the cause's, such as the integer
-// syntax's leading-zero correction.
-func scalarBoundError(boundKind, side, raw string, err error) *SchemaError {
-	boundErr := schemaErrorf("invalid %s %s bound %q", boundKind, side, raw).withCause(err)
+// scalarBoundError reports a numeric range bound its parser rejected, naming
+// the field's basic type, with the parse error as its cause. The note and hint
+// are the cause's, such as the integer syntax's leading-zero correction.
+func scalarBoundError(typeName, side, raw string, err error) *SchemaError {
 	if errors.Is(err, strconv.ErrRange) {
-		return boundErr.withNote("is out of range")
+		return schemaErrorf("range %s bound %q is out of range for %s", side, raw, typeName).withCause(err)
 	}
 
-	return boundErr
+	return schemaErrorf("range %s bound %q is not a valid %s", side, raw, typeName).withCause(err)
 }
 
 // boundError reports a range bound a text type's parser rejected, with the
-// parser as its cause. The note is the parser's, or its text when it has none.
+// parser as its cause. A parser error that unwraps to strconv.ErrRange makes the
+// bound "out of range" instead of invalid. The note is the parser's. A parser
+// without one gets its error text as the note, except on overflow, where line 1
+// already says it.
 func boundError(boundKind, side, raw string, err error) *SchemaError {
-	boundErr := schemaErrorf("invalid %s %s bound %q", boundKind, side, raw).withCause(err)
-	if errlines.Note(err) == "" {
+	overflow := errors.Is(err, strconv.ErrRange)
+
+	var boundErr *SchemaError
+	if overflow {
+		boundErr = schemaErrorf("%s %s bound %q is out of range", boundKind, side, raw).withCause(err)
+	} else {
+		boundErr = schemaErrorf("invalid %s %s bound %q", boundKind, side, raw).withCause(err)
+	}
+
+	if errlines.Note(err) == "" && !overflow {
 		return boundErr.withNote(err.Error())
 	}
 
 	return boundErr
 }
 
-// countBoundError reports an invalid len or items bound. A leading zero gets
-// the integer syntax's correction. Any other failure says what a bound must be.
+// durationBoundError reports a duration range bound time.ParseDuration
+// rejected. A bound that overflows is out of range, with the overflow error as
+// its cause, which supplies the limit as the note. Any other failure has no
+// note.
+func durationBoundError(boundKind, side, raw string, err error) *SchemaError {
+	if overflow := DurationOverflow(raw); overflow != nil {
+		return schemaErrorf("%s %s bound %q is out of range", boundKind, side, raw).withCause(overflow)
+	}
+
+	return schemaErrorf("invalid %s %s bound %q", boundKind, side, raw).withCause(err)
+}
+
+// countBoundError reports an invalid len or items bound. A bound beyond int is
+// out of range for int. A leading zero gets the integer syntax's correction.
+// Any other failure says what a bound must be.
 func countBoundError(tagName, side, raw string, err error) error {
+	if errors.Is(err, strconv.ErrRange) {
+		return schemaErrorf("%s %s bound %q is out of range for int", tagName, side, raw).withCause(err)
+	}
+
 	boundErr := schemaErrorf("invalid %s %s bound %q", tagName, side, raw).withCause(err)
 	if errlines.Note(err) == "" {
 		return boundErr.withNote("must be a non-negative integer")
@@ -891,7 +953,7 @@ func validateRangeSpec(rangeSpec *Range, targetType reflect.Type, fieldTags Fiel
 	}
 
 	if elemType == reflect.TypeFor[time.Duration]() {
-		return ValidateScalarRange(rangeSpec, "duration", time.ParseDuration)
+		return ValidateDurationRange(rangeSpec)
 	}
 
 	if domain, boundKind, ok := TextRangeDomain(elemType); ok {
@@ -905,31 +967,27 @@ func validateRangeSpec(rangeSpec *Range, targetType reflect.Type, fieldTags Fiel
 		case RangeSigned:
 			parse, _ := TextRangeParser[int64](elemType)
 
-			return validateRange(rangeSpec, boundKind, parse, boundError)
+			return ValidateTextRange(rangeSpec, boundKind, parse)
 		case RangeUnsigned:
 			parse, _ := TextRangeParser[uint64](elemType)
 
-			return validateRange(rangeSpec, boundKind, parse, boundError)
+			return ValidateTextRange(rangeSpec, boundKind, parse)
 		case RangeFloat:
 			parse, _ := TextRangeParser[float64](elemType)
 
-			return validateRange(rangeSpec, boundKind, parse, boundError)
+			return ValidateTextRange(rangeSpec, boundKind, parse)
 		}
 	}
 
 	switch elemType.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return ValidateScalarRange(rangeSpec, "integer", func(raw string) (int64, error) {
-			return intx.ParseInt(raw, 64)
-		})
+		return ValidateScalarRange(rangeSpec, elemType.Kind().String(), IntegerBoundParser(elemType.Bits()))
 
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return ValidateScalarRange(rangeSpec, "unsigned integer", func(raw string) (uint64, error) {
-			return intx.ParseUint(raw, 64)
-		})
+		return ValidateScalarRange(rangeSpec, elemType.Kind().String(), UnsignedBoundParser(elemType.Bits()))
 
 	case reflect.Float32, reflect.Float64:
-		return ValidateScalarRange(rangeSpec, "float", FloatBoundParser(elemType.Bits()))
+		return ValidateScalarRange(rangeSpec, elemType.Kind().String(), FloatBoundParser(elemType.Bits()))
 
 	default:
 		return RangeUnsupportedTypeError(elemType.String())
@@ -1216,10 +1274,10 @@ func integerEnumDecimal(value string, elemType reflect.Type) (string, error) {
 	}
 
 	if errors.Is(err, strconv.ErrRange) {
-		return "", schemaErrorf("enum value %q is out of range for %s", value, elemType).withCause(err)
+		return "", schemaErrorf("enum value %q is out of range for %s", value, elemType.Kind()).withCause(err)
 	}
 
-	return "", schemaErrorf("enum value %q is not a valid %s", value, elemType).withCause(err)
+	return "", schemaErrorf("enum value %q is not a valid %s", value, elemType.Kind()).withCause(err)
 }
 
 // decodesAsBuiltinInteger reports whether the binder decodes elemType through

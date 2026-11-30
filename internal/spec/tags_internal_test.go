@@ -329,7 +329,7 @@ func TestValidateRangeSpec_TextDialects(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.True(t, IsSchemaError(err))
-		assert.Equal(t, `invalid integer min bound "banana"`, err.Error())
+		assert.Equal(t, `range min bound "banana" is not a valid int64`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.IsError(t, err, strconv.ErrSyntax)
@@ -1022,7 +1022,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			name:     "integer syntax",
 			elemType: reflect.TypeFor[int](),
 			raw:      "banana",
-			message:  `invalid integer min bound "banana"`,
+			message:  `range min bound "banana" is not a valid int`,
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 				assert.IsError(t, err, strconv.ErrSyntax)
@@ -1032,7 +1032,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			name:     "float syntax",
 			elemType: reflect.TypeFor[float64](),
 			raw:      "abc",
-			message:  `invalid float min bound "abc"`,
+			message:  `range min bound "abc" is not a valid float64`,
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 				assert.IsError(t, err, strconv.ErrSyntax)
@@ -1052,7 +1052,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			name:     "integer leading zero",
 			elemType: reflect.TypeFor[int](),
 			raw:      "07",
-			message:  `invalid integer min bound "07"`,
+			message:  `range min bound "07" is not a valid int`,
 			note:     "a leading zero is ambiguous",
 			hint:     "write 0o7 for octal, 7 for decimal or 0x7 for hex",
 			causeCheck: func(t *testing.T, err error) {
@@ -1067,8 +1067,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			name:     "integer out of range",
 			elemType: reflect.TypeFor[int](),
 			raw:      "99999999999999999999",
-			message:  `invalid integer min bound "99999999999999999999"`,
-			note:     "is out of range",
+			message:  `range min bound "99999999999999999999" is out of range for int`,
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 				assert.IsError(t, err, strconv.ErrRange)
@@ -1078,8 +1077,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			name:     "float32 out of range",
 			elemType: reflect.TypeFor[Float32](),
 			raw:      "1e39",
-			message:  `invalid float min bound "1e39"`,
-			note:     "is out of range",
+			message:  `range min bound "1e39" is out of range for float32`,
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 				assert.IsError(t, err, strconv.ErrRange)
@@ -1265,4 +1263,251 @@ func TestWithOwner_KeepsTheCausesPieces(t *testing.T) {
 	assert.Equal(t, "cause note", errlines.Note(err))
 	assert.Equal(t, "cause hint", errlines.Hint(err))
 	assert.IsError(t, err, noteHintCauseError{})
+}
+
+type namedPort uint16
+
+type namedPortText uint16
+
+func (p *namedPortText) UnmarshalText(text []byte) error {
+	parsed, err := strconv.ParseUint(string(text), 10, 16)
+	if err != nil {
+		return err
+	}
+
+	*p = namedPortText(parsed)
+
+	return nil
+}
+
+func TestValidateRangeSpec_NumericBoundMessages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		typeName string
+		elemType reflect.Type
+		width    string // first bound above the type's width
+	}{
+		{typeName: "int", elemType: reflect.TypeFor[int](), width: "9223372036854775808"},
+		{typeName: "int8", elemType: reflect.TypeFor[int8](), width: "128"},
+		{typeName: "int16", elemType: reflect.TypeFor[int16](), width: "32768"},
+		{typeName: "int32", elemType: reflect.TypeFor[int32](), width: "2147483648"},
+		{typeName: "int64", elemType: reflect.TypeFor[int64](), width: "9223372036854775808"},
+		{typeName: "uint", elemType: reflect.TypeFor[uint](), width: "18446744073709551616"},
+		{typeName: "uint8", elemType: reflect.TypeFor[uint8](), width: "256"},
+		{typeName: "uint16", elemType: reflect.TypeFor[uint16](), width: "65536"},
+		{typeName: "uint32", elemType: reflect.TypeFor[uint32](), width: "4294967296"},
+		{typeName: "uint64", elemType: reflect.TypeFor[uint64](), width: "18446744073709551616"},
+		{typeName: "float32", elemType: reflect.TypeFor[float32](), width: "1e39"},
+		{typeName: "float64", elemType: reflect.TypeFor[float64](), width: "1e309"},
+		{typeName: "uint16", elemType: reflect.TypeFor[namedPort](), width: "70000"},
+	}
+
+	for _, test := range tests {
+		for _, side := range []string{"min", "max"} {
+			rangeFor := func(raw string) *Range {
+				if side == "min" {
+					return &Range{MinStr: raw, HasMin: true}
+				}
+
+				return &Range{MaxStr: raw, HasMax: true}
+			}
+
+			t.Run(test.typeName+"/"+test.elemType.Name()+"/"+side+"/width only", func(t *testing.T) {
+				t.Parallel()
+
+				err := validateRangeSpec(rangeFor(test.width), test.elemType, nil, nil)
+
+				assert.True(t, IsSchemaError(err))
+				assert.Equal(t, `range `+side+` bound "`+test.width+`" is out of range for `+test.typeName, err.Error())
+				assert.Equal(t, "", errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.IsError(t, err, strconv.ErrRange)
+			})
+
+			t.Run(test.typeName+"/"+test.elemType.Name()+"/"+side+"/beyond 64 bits", func(t *testing.T) {
+				t.Parallel()
+
+				err := validateRangeSpec(rangeFor("1e999999"), test.elemType, nil, nil)
+
+				assert.True(t, IsSchemaError(err))
+
+				if strings.HasPrefix(test.typeName, "float") {
+					assert.Equal(t, `range `+side+` bound "1e999999" is out of range for `+test.typeName, err.Error())
+					assert.IsError(t, err, strconv.ErrRange)
+
+					return
+				}
+
+				assert.Equal(t, `range `+side+` bound "1e999999" is not a valid `+test.typeName, err.Error())
+				assert.IsError(t, err, strconv.ErrSyntax)
+			})
+
+			t.Run(test.typeName+"/"+test.elemType.Name()+"/"+side+"/invalid", func(t *testing.T) {
+				t.Parallel()
+
+				err := validateRangeSpec(rangeFor("abc"), test.elemType, nil, nil)
+
+				assert.True(t, IsSchemaError(err))
+				assert.Equal(t, `range `+side+` bound "abc" is not a valid `+test.typeName, err.Error())
+				assert.Equal(t, "", errlines.Note(err))
+				assert.IsError(t, err, strconv.ErrSyntax)
+			})
+		}
+	}
+}
+
+func TestValidateRangeSpec_UnsignedNegativeBound(t *testing.T) {
+	t.Parallel()
+
+	err := validateRangeSpec(&Range{MinStr: "-1", HasMin: true}, reflect.TypeFor[uint16](), nil, nil)
+
+	assert.True(t, IsSchemaError(err))
+	assert.Equal(t, `range min bound "-1" is not a valid uint16`, err.Error())
+	assert.IsError(t, err, strconv.ErrSyntax)
+}
+
+func TestValidateRangeSpec_BoundBeyondFieldWidthIsRejected(t *testing.T) {
+	t.Parallel()
+
+	err := validateRangeSpec(&Range{MinStr: "0", MaxStr: "300", HasMin: true, HasMax: true}, reflect.TypeFor[int8](), nil, nil)
+
+	assert.True(t, IsSchemaError(err))
+	assert.Equal(t, `range max bound "300" is out of range for int8`, err.Error())
+
+	err = validateRangeSpec(&Range{MinStr: "0", MaxStr: "127", HasMin: true, HasMax: true}, reflect.TypeFor[int8](), nil, nil)
+
+	assert.NoError(t, err)
+}
+
+func TestValidateRangeSpec_DurationBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		rawMin  string
+		rawMax  string
+		message string
+		note    string
+		isRange bool
+	}{
+		{name: "max overflow", rawMax: "9999999999h", message: `duration max bound "9999999999h" is out of range`, note: "max 2562047h47m16.854775807s", isRange: true},
+		{name: "min overflow", rawMin: "-9999999999h", message: `duration min bound "-9999999999h" is out of range`, note: "min -2562047h47m16.854775808s", isRange: true},
+		{name: "several components", rawMax: "9999999999h30m", message: `duration max bound "9999999999h30m" is out of range`, note: "max 2562047h47m16.854775807s", isRange: true},
+		{name: "unit error", rawMin: "1x", message: `invalid duration min bound "1x"`},
+		{name: "missing unit", rawMax: "30", message: `invalid duration max bound "30"`},
+		{name: "invalid", rawMax: "invalid", message: `invalid duration max bound "invalid"`},
+		{name: "unknown unit wins over overflow", rawMax: "99999999999999999999x", message: `invalid duration max bound "99999999999999999999x"`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			rangeSpec := &Range{MinStr: test.rawMin, MaxStr: test.rawMax, HasMin: test.rawMin != "", HasMax: test.rawMax != ""}
+
+			err := validateRangeSpec(rangeSpec, reflect.TypeFor[time.Duration](), nil, nil)
+
+			assert.True(t, IsSchemaError(err))
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, test.isRange, errors.Is(err, strconv.ErrRange))
+		})
+	}
+}
+
+func TestValidateRangeSpec_CustomTextBoundOverflow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a parser error that overflows is out of range", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateRangeSpec(&Range{MaxStr: "70000", HasMax: true}, reflect.TypeFor[namedPortText](), nil, nil)
+
+		assert.True(t, IsSchemaError(err))
+		assert.Equal(t, `value max bound "70000" is out of range`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.IsError(t, err, strconv.ErrRange)
+	})
+
+	t.Run("a syntax failure keeps the invalid wording", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateRangeSpec(&Range{MaxStr: "x", HasMax: true}, reflect.TypeFor[namedPortText](), nil, nil)
+
+		assert.True(t, IsSchemaError(err))
+		assert.Equal(t, `invalid value max bound "x"`, err.Error())
+		assert.Equal(t, `strconv.ParseUint: parsing "x": invalid syntax`, errlines.Note(err))
+	})
+}
+
+func TestValidateCountRangeSpec_OverflowNamesInt(t *testing.T) {
+	t.Parallel()
+
+	for _, tagName := range []string{"len", "items"} {
+		t.Run(tagName, func(t *testing.T) {
+			t.Parallel()
+
+			err := ValidateCountRangeSpec(&Range{MaxStr: "99999999999999999999", HasMax: true}, tagName)
+
+			assert.True(t, IsSchemaError(err))
+			assert.Equal(t, tagName+` max bound "99999999999999999999" is out of range for int`, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.IsError(t, err, strconv.ErrRange)
+		})
+	}
+
+	t.Run("other failures keep the note", func(t *testing.T) {
+		t.Parallel()
+
+		err := ValidateCountRangeSpec(&Range{MaxStr: "-1", HasMax: true}, "len")
+
+		assert.Equal(t, `invalid len max bound "-1"`, err.Error())
+		assert.Equal(t, "must be a non-negative integer", errlines.Note(err))
+	})
+}
+
+func TestIntegerEnumDecimal_NamesTheBasicType(t *testing.T) {
+	t.Parallel()
+
+	_, err := integerEnumDecimal("70000", reflect.TypeFor[namedPort]())
+
+	assert.True(t, IsSchemaError(err))
+	assert.Equal(t, `enum value "70000" is out of range for uint16`, err.Error())
+	assert.IsError(t, err, strconv.ErrRange)
+
+	_, err = integerEnumDecimal("abc", reflect.TypeFor[namedPort]())
+
+	assert.Equal(t, `enum value "abc" is not a valid uint16`, err.Error())
+}
+
+func TestDurationOverflow(t *testing.T) {
+	t.Parallel()
+
+	overflowing := []string{"9999999999h", "-9999999999h", "+9999999999h", "9999999999h30m", "1h9999999999h", "9223372036854775808ns", "99999999999999999999.s", "99999999999999999999µs", "99999999999999999999μs", "9999999999.5h"}
+	for _, raw := range overflowing {
+		t.Run("overflow "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			overflow := DurationOverflow(raw)
+
+			assert.NotZero(t, overflow)
+			assert.Equal(t, `value `+strconv.Quote(raw)+` is out of range`, overflow.Error())
+			assert.IsError(t, overflow, strconv.ErrRange)
+		})
+	}
+
+	notOverflowing := []string{"", "-", "+", ".", "1x", "30", "invalid", "99999999999999999999x", "99999999999999999999", "1h30", ".s", "1h 30m", "1h-30m", "9999999999h x", "5s", "1h30m", ".5s", "1.s", "1µs", "1μs", "0"}
+	for _, raw := range notOverflowing {
+		t.Run("not overflow "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Zero(t, DurationOverflow(raw))
+		})
+	}
+
+	assert.Equal(t, "max 2562047h47m16.854775807s", DurationOverflow("9999999999h").Note())
+	assert.Equal(t, "min -2562047h47m16.854775808s", DurationOverflow("-9999999999h").Note())
+	assert.Equal(t, "max "+time.Duration(math.MaxInt64).String(), DurationOverflow("9999999999h").Note())
 }

@@ -6,12 +6,11 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/casing"
-	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -839,9 +838,9 @@ func (w *walker) validateRangeBounds(rangeSpec *spec.Range, targetType types.Typ
 				return err
 			}
 
-			return spec.ValidateScalarRange(rangeSpec, "byte size", parse)
+			return spec.ValidateTextRange(rangeSpec, "byte size", parse)
 		case isTimeDuration(named):
-			return spec.ValidateScalarRange(rangeSpec, "duration", time.ParseDuration)
+			return spec.ValidateDurationRange(rangeSpec)
 		case isTextRangeType(named):
 			return nil
 		}
@@ -852,21 +851,40 @@ func (w *walker) validateRangeBounds(rangeSpec *spec.Range, targetType types.Typ
 		return spec.RangeUnsupportedTypeError(types.TypeString(elementType, shortPackageQualifier))
 	}
 
+	typeName := types.Typ[basic.Kind()].Name()
+	bits := w.basicBits(basic)
+
 	switch basic.Kind() {
 	case types.Int, types.Int8, types.Int16, types.Int32, types.Int64:
-		return spec.ValidateScalarRange(rangeSpec, "integer", func(raw string) (int64, error) {
-			return intx.ParseInt(raw, 64)
-		})
+		return spec.ValidateScalarRange(rangeSpec, typeName, spec.IntegerBoundParser(bits))
 	case types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64:
-		return spec.ValidateScalarRange(rangeSpec, "unsigned integer", func(raw string) (uint64, error) {
-			return intx.ParseUint(raw, 64)
-		})
-	case types.Float32:
-		return spec.ValidateScalarRange(rangeSpec, "float", spec.FloatBoundParser(32))
-	case types.Float64:
-		return spec.ValidateScalarRange(rangeSpec, "float", spec.FloatBoundParser(64))
+		return spec.ValidateScalarRange(rangeSpec, typeName, spec.UnsignedBoundParser(bits))
+	case types.Float32, types.Float64:
+		return spec.ValidateScalarRange(rangeSpec, typeName, spec.FloatBoundParser(bits))
 	default:
 		return spec.RangeUnsupportedTypeError(types.TypeString(elementType, shortPackageQualifier))
+	}
+}
+
+// basicBits returns the width in bits of a numeric basic type, taking the
+// platform-sized int and uint from the package's type sizes. Without type sizes
+// it falls back to the host's width for int and uint.
+func (w *walker) basicBits(basic *types.Basic) int {
+	if w.pass.TypesSizes != nil {
+		return int(w.pass.TypesSizes.Sizeof(types.Typ[basic.Kind()])) * 8
+	}
+
+	switch basic.Kind() {
+	case types.Int8, types.Uint8:
+		return 8
+	case types.Int16, types.Uint16:
+		return 16
+	case types.Int32, types.Uint32, types.Float32:
+		return 32
+	case types.Int, types.Uint:
+		return strconv.IntSize
+	default:
+		return 64
 	}
 }
 
@@ -1258,7 +1276,7 @@ func textUnmarshalerType() *types.Interface {
 // parseByteSizeBound returns a parser for conga.ByteSize range bounds using the
 // runtime grammar compiled into the analyzer (conga is already linked for the
 // built-in tag specs) together with the owning field's declared tags, so bound
-// acceptance matches runtime binding and schema build. spec.ValidateScalarRange
+// acceptance matches runtime binding and schema build. spec.ValidateTextRange
 // derives the diagnostic from the raw bound, keeping messages verbatim.
 func parseByteSizeBound(fieldTags spec.FieldTags) func(string) (int64, error) {
 	return func(raw string) (int64, error) {

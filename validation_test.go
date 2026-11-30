@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 )
@@ -448,7 +450,8 @@ func TestUnitsRangeValidation(t *testing.T) {
 		err := conga.New[ByteSizeDecimalBoundOverflowCLI]().Args([]string{}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `struct ByteSizeDecimalBoundOverflowCLI field Memory: invalid byte size max bound "10000PB"`, err.Error())
+		assert.Equal(t, `struct ByteSizeDecimalBoundOverflowCLI field Memory: byte size max bound "10000PB" is out of range`, err.Error())
+		assert.IsError(t, err, strconv.ErrRange)
 		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
 	})
 }
@@ -1110,7 +1113,7 @@ func TestValidation_Float32RangeBoundOutsideFloat32Rejected(t *testing.T) {
 	err := conga.New[float32OverflowRangeCLI]().Args([]string{}).Run()
 
 	assert.Error(t, err)
-	assert.Equal(t, `struct float32OverflowRangeCLI field Ratio: invalid float max bound "1e39"`, err.Error())
+	assert.Equal(t, `struct float32OverflowRangeCLI field Ratio: range max bound "1e39" is out of range for float32`, err.Error())
 }
 
 var errPixelBoundSyntax = errors.New("must end in px")
@@ -1169,4 +1172,576 @@ func TestValidation_PlainTextUnmarshalerRangeBoundsPreserveCauseAndNote(t *testi
 		assert.Equal(t, "must end in px", errlines.Note(err))
 		assert.IsError(t, err, errPixelBoundSyntax)
 	})
+}
+
+// outOfTypeTagsCLI declares the tags an out-of-type integer defers to. Every
+// field is int8 (or a slice of it), so 300 and -200 lie outside the type.
+type outOfTypeTagsCLI struct {
+	noopRunner
+
+	Closed conga.OptionalFlag[int8]   `config:"closed" env:"CONGA_TEST_TAGS_CLOSED" help:"Closed"               range:"0..10"`
+	Low    conga.OptionalFlag[int8]   `config:"low"    env:"CONGA_TEST_TAGS_LOW"    help:"Low"                  range:"0.."`
+	High   conga.OptionalFlag[int8]   `config:"high"   env:"CONGA_TEST_TAGS_HIGH"   help:"High"                 range:"..10"`
+	Pick   conga.OptionalFlag[int8]   `config:"pick"   enum:"1,2,3"                 env:"CONGA_TEST_TAGS_PICK"  help:"Pick"`
+	Both   conga.OptionalFlag[int8]   `config:"both"   enum:"1,2,3"                 env:"CONGA_TEST_TAGS_BOTH"  help:"Both"   range:"0..10"`
+	Many   conga.OptionalFlag[[]int8] `config:"many"   env:"CONGA_TEST_TAGS_MANY"   help:"Many"                 range:"0..10"`
+	Picks  conga.OptionalFlag[[]int8] `config:"picks"  enum:"1,2,3"                 env:"CONGA_TEST_TAGS_PICKS" help:"Picks"`
+}
+
+type outOfTypeRangeArgCLI struct {
+	noopRunner
+
+	Level conga.OptionalArg[int8] `help:"Level" name:"<level>" range:"0..10"`
+}
+
+type outOfTypeEnumArgCLI struct {
+	noopRunner
+
+	Level conga.OptionalArg[int8] `enum:"1,2,3" help:"Level" name:"<level>"`
+}
+
+type outOfTypeRangeDefaultCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `default:"300" help:"Level" range:"0..10"`
+}
+
+func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
+	enumNote := "accepted values: 1, 2, 3"
+
+	tests := []struct {
+		name    string
+		field   string
+		value   string
+		message string
+		note    string
+	}{
+		{name: "range above", field: "closed", value: "300", message: "value 300 is out of range [0..10] for flag --closed"},
+		{name: "range below", field: "closed", value: "-200", message: "value -200 is out of range [0..10] for flag --closed"},
+		{name: "range in another base shows decimal", field: "closed", value: "0x12C", message: "value 300 is out of range [0..10] for flag --closed"},
+		{name: "range beyond 64 bits shows the text", field: "closed", value: "99999999999999999999", message: "value 99999999999999999999 is out of range [0..10] for flag --closed"},
+		{name: "min-only above", field: "low", value: "300", message: "value 300 is out of range [0..127] for flag --low"},
+		{name: "min-only below", field: "low", value: "-200", message: "value -200 is out of range [0..127] for flag --low"},
+		{name: "in-type value below a min keeps its wording", field: "low", value: "-5", message: "value -5 must be >= 0 for flag --low"},
+		{name: "max-only above", field: "high", value: "300", message: "value 300 is out of range [-128..10] for flag --high"},
+		{name: "max-only below", field: "high", value: "-200", message: "value -200 is out of range [-128..10] for flag --high"},
+		{name: "in-type value above a max keeps its wording", field: "high", value: "50", message: "value 50 must be <= 10 for flag --high"},
+		{name: "enum", field: "pick", value: "300", message: `invalid value "300" for flag --pick`, note: enumNote},
+		{name: "enum quotes the input as typed", field: "pick", value: "0x12C", message: `invalid value "0x12C" for flag --pick`, note: enumNote},
+		{name: "enum beyond 64 bits", field: "pick", value: "99999999999999999999", message: `invalid value "99999999999999999999" for flag --pick`, note: enumNote},
+		{name: "enum before range", field: "both", value: "300", message: `invalid value "300" for flag --both`, note: enumNote},
+		{name: "range slice element", field: "many", value: "1,300", message: "value 300 is out of range [0..10] for flag --many"},
+		{name: "enum slice element", field: "picks", value: "1,300", message: `invalid value "300" for flag --picks`, note: enumNote},
+	}
+
+	for _, test := range tests {
+		t.Run("cli/"+test.name, func(t *testing.T) {
+			err := conga.New[outOfTypeTagsCLI]().Args([]string{"--" + test.field, test.value}).RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, nil, errors.Unwrap(err))
+		})
+
+		t.Run("env/"+test.name, func(t *testing.T) {
+			t.Setenv("CONGA_TEST_TAGS_"+strings.ToUpper(test.field), test.value)
+
+			err := conga.New[outOfTypeTagsCLI]().Args([]string{}).RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, nil, errors.Unwrap(err))
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: environment variable CONGA_TEST_TAGS_"+strings.ToUpper(test.field))
+		})
+
+		t.Run("config/"+test.name, func(t *testing.T) {
+			content := `{"` + test.field + `": ` + strconv.Quote(test.value) + `}`
+
+			err := conga.New[outOfTypeTagsCLI]().
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, content))).
+				Args([]string{}).
+				RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, nil, errors.Unwrap(err))
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "`+test.field+`"`)
+		})
+	}
+}
+
+type outOfTypeRangeSliceArgCLI struct {
+	noopRunner
+
+	Levels conga.OptionalArg[[]int8] `help:"Levels" name:"<levels>" range:"0..10"`
+}
+
+type outOfTypeEnumSliceArgCLI struct {
+	noopRunner
+
+	Levels conga.OptionalArg[[]int8] `enum:"1,2,3" help:"Levels" name:"<levels>"`
+}
+
+type outOfTypeRangeSliceArgDefaultCLI struct {
+	noopRunner
+
+	Levels conga.OptionalArg[[]int8] `default:"1,300" help:"Levels" name:"<levels>" range:"0..10"`
+}
+
+type outOfTypeEnumSliceArgDefaultCLI struct {
+	noopRunner
+
+	Levels conga.OptionalArg[[]int8] `default:"300" enum:"1,2,3" help:"Levels" name:"<levels>"`
+}
+
+type outOfTypeRangeArgDefaultCLI struct {
+	noopRunner
+
+	Level conga.OptionalArg[int8] `default:"300" help:"Level" name:"<level>" range:"0..10"`
+}
+
+type outOfTypeEnumArgDefaultCLI struct {
+	noopRunner
+
+	Level conga.OptionalArg[int8] `default:"300" enum:"1,2,3" help:"Level" name:"<level>"`
+}
+
+type outOfTypeEnumDefaultCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `default:"300" enum:"1,2,3" help:"Level"`
+}
+
+type outOfTypeRangeSliceDefaultCLI struct {
+	noopRunner
+
+	Levels conga.OptionalFlag[[]int8] `default:"1,300" help:"Levels" range:"0..10"`
+}
+
+type outOfTypeEnumSliceDefaultCLI struct {
+	noopRunner
+
+	Levels conga.OptionalFlag[[]int8] `default:"300" enum:"1,2,3" help:"Levels"`
+}
+
+func TestValidation_OutOfTypePositionalDefersToTheArgumentsTag(t *testing.T) {
+	t.Parallel()
+
+	enumNote := "accepted values: 1, 2, 3"
+
+	err := conga.New[outOfTypeRangeArgCLI]().Args([]string{"300"}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, "value 300 is out of range [0..10] for argument <level>", err.Error())
+	assert.Equal(t, nil, errors.Unwrap(err))
+
+	err = conga.New[outOfTypeEnumArgCLI]().Args([]string{"0x12C"}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, `invalid value "0x12C" for argument <level>`, err.Error())
+	assert.Equal(t, enumNote, errlines.Note(err))
+	assert.Equal(t, nil, errors.Unwrap(err))
+
+	err = conga.New[outOfTypeRangeSliceArgCLI]().Args([]string{"1", "300"}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, "value 300 is out of range [0..10] for argument <levels>", err.Error())
+	assert.Equal(t, nil, errors.Unwrap(err))
+
+	err = conga.New[outOfTypeEnumSliceArgCLI]().Args([]string{"1", "300"}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, `invalid value "300" for argument <levels>`, err.Error())
+	assert.Equal(t, enumNote, errlines.Note(err))
+	assert.Equal(t, nil, errors.Unwrap(err))
+}
+
+func TestValidation_OutOfTypeDefaultDefersToTheFieldsTag(t *testing.T) {
+	t.Parallel()
+
+	enumNote := "accepted values: 1, 2, 3"
+
+	tests := []struct {
+		name    string
+		run     func() error
+		message string
+		note    string
+	}{
+		{
+			name:    "flag range",
+			run:     func() error { return conga.New[outOfTypeRangeDefaultCLI]().Args([]string{}).RunContext(t.Context()) },
+			message: "value 300 is out of range [0..10] for flag --level",
+		},
+		{
+			name:    "flag enum",
+			run:     func() error { return conga.New[outOfTypeEnumDefaultCLI]().Args([]string{}).RunContext(t.Context()) },
+			message: `invalid value "300" for flag --level`,
+			note:    enumNote,
+		},
+		{
+			name: "flag slice range",
+			run: func() error {
+				return conga.New[outOfTypeRangeSliceDefaultCLI]().Args([]string{}).RunContext(t.Context())
+			},
+			message: "value 300 is out of range [0..10] for flag --levels",
+		},
+		{
+			name: "flag slice enum",
+			run: func() error {
+				return conga.New[outOfTypeEnumSliceDefaultCLI]().Args([]string{}).RunContext(t.Context())
+			},
+			message: `invalid value "300" for flag --levels`,
+			note:    enumNote,
+		},
+		{
+			name:    "argument range",
+			run:     func() error { return conga.New[outOfTypeRangeArgDefaultCLI]().Args([]string{}).RunContext(t.Context()) },
+			message: "value 300 is out of range [0..10] for argument <level>",
+		},
+		{
+			name:    "argument enum",
+			run:     func() error { return conga.New[outOfTypeEnumArgDefaultCLI]().Args([]string{}).RunContext(t.Context()) },
+			message: `invalid value "300" for argument <level>`,
+			note:    enumNote,
+		},
+		{
+			name: "argument slice range",
+			run: func() error {
+				return conga.New[outOfTypeRangeSliceArgDefaultCLI]().Args([]string{}).RunContext(t.Context())
+			},
+			message: "value 300 is out of range [0..10] for argument <levels>",
+		},
+		{
+			name: "argument slice enum",
+			run: func() error {
+				return conga.New[outOfTypeEnumSliceArgDefaultCLI]().Args([]string{}).RunContext(t.Context())
+			},
+			message: `invalid value "300" for argument <levels>`,
+			note:    enumNote,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := test.run()
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, nil, errors.Unwrap(err))
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		})
+	}
+}
+
+type outOfTypeRegisteredCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `help:"Level" range:"0..10"`
+}
+
+type outOfTypeUnmarshalerLevel int8
+
+func (l *outOfTypeUnmarshalerLevel) UnmarshalText(text []byte) error {
+	parsed, err := strconv.ParseInt(string(text), 10, 8)
+	if err != nil {
+		return fmt.Errorf("level %q is not a level", text)
+	}
+
+	*l = outOfTypeUnmarshalerLevel(parsed)
+
+	return nil
+}
+
+type outOfTypeUnmarshalerCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[outOfTypeUnmarshalerLevel] `help:"Level" range:"0..10"`
+}
+
+func TestValidation_OutOfTypeKeepsACustomParsersOwnError(t *testing.T) {
+	t.Parallel()
+
+	t.Run("registered parser", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[outOfTypeRegisteredCLI]()
+		app.RegisterType(func(raw string) (int8, error) { return 0, fmt.Errorf("level %q is too much", raw) })
+
+		err := app.Args([]string{"--level", "300"}).RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `level "300" is too much for flag --level`, err.Error())
+	})
+
+	t.Run("text unmarshaler on a numeric kind", func(t *testing.T) {
+		t.Parallel()
+
+		err := conga.New[outOfTypeUnmarshalerCLI]().Args([]string{"--level", "300"}).RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `level "300" is not a level for flag --level`, err.Error())
+	})
+}
+
+type counterOverflowCLI struct {
+	noopRunner
+
+	Verbose conga.Counter `config:"verbose" env:"CONGA_TEST_COUNTER_VERBOSE" help:"Verbosity" short:"v"`
+}
+
+type counterOverflowClosedCLI struct {
+	noopRunner
+
+	Verbose conga.Counter `config:"verbose" env:"CONGA_TEST_COUNTER_VERBOSE" help:"Verbosity" range:"..5" short:"v"`
+}
+
+type counterOverflowOpenCLI struct {
+	noopRunner
+
+	Verbose conga.Counter `config:"verbose" env:"CONGA_TEST_COUNTER_VERBOSE" help:"Verbosity" range:"3.." short:"v"`
+}
+
+type counterOverflowBothCLI struct {
+	noopRunner
+
+	Verbose conga.Counter `config:"verbose" env:"CONGA_TEST_COUNTER_VERBOSE" help:"Verbosity" range:"1..5" short:"v"`
+}
+
+func runCounterOverflow[C any](t *testing.T, source, raw string) error {
+	t.Helper()
+
+	app := conga.New[C]().RegisterDecoder(".json", json.Decode)
+
+	if source == "env" {
+		t.Setenv("CONGA_TEST_COUNTER_VERBOSE", raw)
+	} else {
+		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"verbose": "`+raw+`"}`)))
+	}
+
+	return app.Args([]string{}).RunContext(t.Context())
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestValidation_CounterBeyondIntStatesTheCountInterval(t *testing.T) {
+	maxInt := strconv.Itoa(math.MaxInt)
+
+	for _, source := range []string{"env", "config"} {
+		origin := "environment variable CONGA_TEST_COUNTER_VERBOSE"
+		if source == "config" {
+			origin = `config key "verbose"`
+		}
+
+		t.Run(source+"/no range tag", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowCLI](t, source, "99999999999999999999")
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, "value 99999999999999999999 is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+			assert.IsError(t, err, strconv.ErrRange)
+			assert.Zero(t, conga.DiagnosticOf(err).Note())
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: "+origin)
+		})
+
+		t.Run(source+"/fits 64 bits but not an int", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowCLI](t, source, strconv.FormatUint(uint64(math.MaxInt)+1, 10))
+
+			assert.Error(t, err)
+			assert.Equal(t, "value "+strconv.FormatUint(uint64(math.MaxInt)+1, 10)+" is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+		})
+
+		t.Run(source+"/max-only tag", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowClosedCLI](t, source, "99999999999999999999")
+
+			assert.Error(t, err)
+			assert.Equal(t, "value 99999999999999999999 is out of range [0..5] for flag --verbose", err.Error())
+			assert.Equal(t, nil, errors.Unwrap(err))
+		})
+
+		t.Run(source+"/min-only tag", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowOpenCLI](t, source, "99999999999999999999")
+
+			assert.Error(t, err)
+			assert.Equal(t, "value 99999999999999999999 is out of range [3.."+maxInt+"] for flag --verbose", err.Error())
+			assert.Equal(t, nil, errors.Unwrap(err))
+		})
+
+		t.Run(source+"/two-sided tag", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowBothCLI](t, source, "99999999999999999999")
+
+			assert.Error(t, err)
+			assert.Equal(t, "value 99999999999999999999 is out of range [1..5] for flag --verbose", err.Error())
+			assert.Equal(t, nil, errors.Unwrap(err))
+		})
+
+		t.Run(source+"/negative keeps its wording", func(t *testing.T) {
+			err := runCounterOverflow[counterOverflowCLI](t, source, "-1")
+
+			assert.Error(t, err)
+			assert.Equal(t, `invalid unsigned integer value "-1" for flag --verbose`, err.Error())
+		})
+	}
+}
+
+type durationValueCLI struct {
+	noopRunner
+
+	Wait conga.OptionalFlag[time.Duration] `help:"Wait"`
+}
+
+func TestValidation_DurationOverflowNamesTheLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		value   string
+		message string
+		note    string
+	}{
+		{name: "positive", value: "9999999999h", message: `value "9999999999h" is out of range for flag --wait`, note: "max 2562047h47m16.854775807s"},
+		{name: "negative", value: "-9999999999h", message: `value "-9999999999h" is out of range for flag --wait`, note: "min -2562047h47m16.854775808s"},
+		{name: "several components", value: "9999999999h30m", message: `value "9999999999h30m" is out of range for flag --wait`, note: "max 2562047h47m16.854775807s"},
+		{name: "unit error keeps the accepted units", value: "1x", message: `invalid duration "1x" for flag --wait`, note: "accepted units: ns, us (or µs), ms, s, m, h"},
+		{name: "unknown unit wins over an overflowing number", value: "99999999999999999999x", message: `invalid duration "99999999999999999999x" for flag --wait`, note: "accepted units: ns, us (or µs), ms, s, m, h"},
+		{name: "missing unit", value: "30", message: `invalid duration "30" for flag --wait`, note: "accepted units: ns, us (or µs), ms, s, m, h"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[durationValueCLI]().Args([]string{"--wait=" + test.value}).RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+		})
+	}
+}
+
+func TestValidation_DurationOverflowUnwrapsToRangeError(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[durationValueCLI]().Args([]string{"--wait", "9999999999h"}).RunContext(t.Context())
+
+	assert.IsError(t, err, strconv.ErrRange)
+
+	err = conga.New[durationValueCLI]().Args([]string{"--wait", "1x"}).RunContext(t.Context())
+
+	assert.False(t, errors.Is(err, strconv.ErrRange))
+}
+
+type byteSizeOverflowBoundCLI struct {
+	noopRunner
+
+	Size conga.OptionalFlag[conga.ByteSize] `help:"Size" range:"0..99999999PB"`
+}
+
+type byteSizeSyntaxBoundCLI struct {
+	noopRunner
+
+	Size conga.OptionalFlag[conga.ByteSize] `help:"Size" range:"5XB..1GiB"`
+}
+
+type durationOverflowBoundCLI struct {
+	noopRunner
+
+	Wait conga.OptionalFlag[time.Duration] `help:"Wait" range:"0..9999999999h"`
+}
+
+type durationUnderflowBoundCLI struct {
+	noopRunner
+
+	Wait conga.OptionalFlag[time.Duration] `help:"Wait" range:"-9999999999h..0"`
+}
+
+type durationUnitBoundCLI struct {
+	noopRunner
+
+	Wait conga.OptionalFlag[time.Duration] `help:"Wait" range:"1x..1h"`
+}
+
+type narrowIntBoundCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `help:"Level" range:"0..300"`
+}
+
+type namedPortBoundCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[outOfTypePort] `help:"Port" range:"0..70000"`
+}
+
+type namedPortEnumCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[outOfTypePort] `enum:"1,70000" help:"Port"`
+}
+
+type unsignedNegativeBoundCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[uint16] `help:"Port" range:"-1..5"`
+}
+
+type lenOverflowBoundCLI struct {
+	noopRunner
+
+	Names conga.OptionalFlag[[]string] `help:"Names" len:"0..99999999999999999999"`
+}
+
+func TestValidation_RangeBoundErrorsNameTheLimitThroughSchemaBuild(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		run     func() error
+		message string
+		note    string
+		isRange bool
+	}{
+		{name: "byte size overflow", run: runBuild[byteSizeOverflowBoundCLI], message: `struct byteSizeOverflowBoundCLI field Size: byte size max bound "99999999PB" is out of range`, note: "max 9223372036854775807B (under 8EiB)", isRange: true},
+		{name: "byte size syntax", run: runBuild[byteSizeSyntaxBoundCLI], message: `struct byteSizeSyntaxBoundCLI field Size: invalid byte size min bound "5XB"`, note: "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB"},
+		{name: "duration overflow", run: runBuild[durationOverflowBoundCLI], message: `struct durationOverflowBoundCLI field Wait: duration max bound "9999999999h" is out of range`, note: "max 2562047h47m16.854775807s", isRange: true},
+		{name: "duration underflow", run: runBuild[durationUnderflowBoundCLI], message: `struct durationUnderflowBoundCLI field Wait: duration min bound "-9999999999h" is out of range`, note: "min -2562047h47m16.854775808s", isRange: true},
+		{name: "duration unit", run: runBuild[durationUnitBoundCLI], message: `struct durationUnitBoundCLI field Wait: invalid duration min bound "1x"`},
+		{name: "integer wider than the field", run: runBuild[narrowIntBoundCLI], message: `struct narrowIntBoundCLI field Level: range max bound "300" is out of range for int8`, isRange: true},
+		{name: "named type reports its basic type", run: runBuild[namedPortBoundCLI], message: `struct namedPortBoundCLI field Port: range max bound "70000" is out of range for uint16`, isRange: true},
+		{name: "named type enum reports its basic type", run: runBuild[namedPortEnumCLI], message: `struct namedPortEnumCLI field Port: enum value "70000" is out of range for uint16`, isRange: true},
+		{name: "negative unsigned bound", run: runBuild[unsignedNegativeBoundCLI], message: `struct unsignedNegativeBoundCLI field Port: range min bound "-1" is not a valid uint16`},
+		{name: "len beyond int", run: runBuild[lenOverflowBoundCLI], message: `struct lenOverflowBoundCLI field Names: len max bound "99999999999999999999" is out of range for int`, isRange: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := test.run()
+
+			assert.Error(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, test.isRange, errors.Is(err, strconv.ErrRange))
+		})
+	}
+}
+
+func runBuild[T any]() error {
+	return conga.New[T]().Args([]string{}).RunContext(context.Background())
 }

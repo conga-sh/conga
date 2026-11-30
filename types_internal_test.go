@@ -3,6 +3,7 @@ package conga
 import (
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -95,13 +96,14 @@ func TestByteSizeError(t *testing.T) {
 		name     string
 		err      *byteSizeError
 		expected string
+		cause    error
 	}{
 		{name: "empty", err: &byteSizeError{kind: byteSizeErrorEmpty}, expected: "empty byte size"},
 		{name: "invalid", err: &byteSizeError{raw: "10G", kind: byteSizeErrorInvalid}, expected: `invalid byte size "10G"`},
 		{name: "invalid number", err: &byteSizeError{raw: "1.2.3", kind: byteSizeErrorInvalidNumber}, expected: `invalid byte size number "1.2.3"`},
 		{name: "inexact fraction", err: &byteSizeError{raw: "0.5B", kind: byteSizeErrorInexactFraction}, expected: `byte size "0.5B" is not a whole number of bytes`},
-		{name: "out of range", err: &byteSizeError{raw: "10000PB", kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (under 8EiB)"},
-		{name: "out of range decimal units", err: &byteSizeError{raw: "10000PB", decimal: true, kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (~9.22EB)"},
+		{name: "out of range", err: &byteSizeError{raw: "10000PB", kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (under 8EiB)", cause: strconv.ErrRange},
+		{name: "out of range decimal units", err: &byteSizeError{raw: "10000PB", decimal: true, kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (~9.22EB)", cause: strconv.ErrRange},
 		{name: "unknown unit", err: &byteSizeError{raw: "10ZB", unit: "ZB", accepted: "B, KiB", kind: byteSizeErrorUnknownUnit}, expected: "unknown byte size unit \"ZB\" in \"10ZB\"\n  note: accepted units: B, KiB"},
 		{name: "ambiguous unit", err: &byteSizeError{raw: "5KB", unit: "KB", kind: byteSizeErrorAmbiguousUnit}, expected: "ambiguous byte size unit \"KB\" in \"5KB\"\n  hint: use kB (1000) or KiB (1024)"},
 		{name: "unknown kind", err: &byteSizeError{raw: "10", kind: byteSizeErrorKind(255)}, expected: `invalid byte size "10"`},
@@ -112,9 +114,27 @@ func TestByteSizeError(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, testCase.expected, errlines.Plain([]error{testCase.err}))
-			assert.Equal(t, nil, errors.Unwrap(testCase.err))
+			assert.Equal(t, testCase.cause, errors.Unwrap(testCase.err))
 		})
 	}
+}
+
+func TestByteSizeError_BareCountOverflowKeepsParseIntError(t *testing.T) {
+	t.Parallel()
+
+	var size ByteSize
+
+	err := size.UnmarshalText([]byte("99999999999999999999"))
+
+	assert.Error(t, err)
+	assert.Equal(t, `byte size "99999999999999999999" is out of range`, err.Error())
+	assert.Equal(t, "max 9223372036854775807B (under 8EiB)", errlines.Note(err))
+	assert.IsError(t, err, strconv.ErrRange)
+
+	numberError, ok := errors.AsType[*strconv.NumError](err)
+
+	assert.True(t, ok)
+	assert.Equal(t, "99999999999999999999", numberError.Num)
 }
 
 // TestByteSizeStringIECFormatting pins the canonical IEC integer model for values

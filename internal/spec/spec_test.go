@@ -308,7 +308,7 @@ func TestBuildSchema(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Equal(t, `struct InvalidRangeBoundCLI field Port: invalid integer min bound "abc"`, err.Error())
+		assert.Equal(t, `struct InvalidRangeBoundCLI field Port: range min bound "abc" is not a valid int`, err.Error())
 	})
 
 	t.Run("range on int with min greater than max rejected at build time", func(t *testing.T) {
@@ -447,7 +447,7 @@ func TestUintRangeValidation(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Equal(t, `struct InvalidUintBoundCLI field Port: invalid unsigned integer min bound "abc"`, err.Error())
+		assert.Equal(t, `struct InvalidUintBoundCLI field Port: range min bound "abc" is not a valid uint`, err.Error())
 	})
 
 	t.Run("negative uint bound rejected with exact message", func(t *testing.T) {
@@ -462,7 +462,7 @@ func TestUintRangeValidation(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Equal(t, `struct NegativeUintBoundCLI field Port: invalid unsigned integer min bound "-5"`, err.Error())
+		assert.Equal(t, `struct NegativeUintBoundCLI field Port: range min bound "-5" is not a valid uint`, err.Error())
 	})
 
 	t.Run("uint64 overflow bound rejected with exact message", func(t *testing.T) {
@@ -477,7 +477,7 @@ func TestUintRangeValidation(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Equal(t, `struct OverflowUintBoundCLI field Port: invalid unsigned integer max bound "99999999999999999999999"`, err.Error())
+		assert.Equal(t, `struct OverflowUintBoundCLI field Port: range max bound "99999999999999999999999" is out of range for uint64`, err.Error())
 	})
 }
 
@@ -1760,11 +1760,11 @@ type featureZeroEnumSet struct {
 }
 
 type featureNegativeDefaultSet struct {
-	Level uint `default:"-1" help:"Level"`
+	Level uint `default:"-1" enum:"1,2" help:"Level"`
 }
 
 type featureWidthDefaultSet struct {
-	Level int8 `default:"300" help:"Level"`
+	Level int8 `default:"300" enum:"1,2" help:"Level"`
 }
 
 type featureSchemaCLI[T any] struct {
@@ -2632,7 +2632,7 @@ func TestFeatureTag_OutOfWidthDefault(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct featureWidthDefaultSet field Level: invalid default "300" for feature "level"`, err.Error())
-	assert.Equal(t, `is out of range for the feature's integer type`, errlines.Note(err))
+	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
 
