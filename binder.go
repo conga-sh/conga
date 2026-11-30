@@ -1396,6 +1396,54 @@ func (check valueCheck) mapItems(items *spec.Range, value any) error {
 	return nil
 }
 
+// conversion reports a value that failed to convert. A built-in integer that
+// does not fit its type is reported as the field's enum or range violation when
+// it has one (see overflow), and any other failure is a conversionError with
+// err as its cause.
+func (check valueCheck) conversion(value string, err error) error {
+	if overflow, ok := coerce.AsIntegerOverflow(err); ok {
+		_, integerEnum, valueRange := check.tags()
+		if len(integerEnum) > 0 || valueRange != nil {
+			return check.overflow(overflow)
+		}
+	}
+
+	return &conversionError{flag: check.flag, arg: check.arg, value: value, origin: check.origin, cause: err}
+}
+
+// tags returns the enum and range tags of the flag or argument being checked.
+func (check valueCheck) tags() ([]string, []string, *spec.Range) {
+	if check.flag != nil {
+		return check.flag.Enum, check.flag.IntegerEnum, check.flag.Range
+	}
+
+	return check.arg.Enum, check.arg.IntegerEnum, check.arg.Range
+}
+
+// overflow reports an integer outside its type as the field's tag violation,
+// enum before range as for a value that fits. An enum names the accepted values
+// and quotes the input as typed. A range names the interval the tag and the
+// type both allow: the tag's bound on a side it declares, the type's limit on
+// the side it leaves open.
+func (check valueCheck) overflow(overflow coerce.IntegerOverflow) error {
+	enum, integerEnum, valueRange := check.tags()
+	if len(integerEnum) > 0 {
+		return check.notOneOf(overflow.Raw, enum)
+	}
+
+	low, high := overflow.Low, overflow.High
+
+	if valueRange.HasMin {
+		low = valueRange.MinStr
+	}
+
+	if valueRange.HasMax {
+		high = valueRange.MaxStr
+	}
+
+	return check.invalid("value %s "+coerce.IntervalFormat, overflow.Decimal, low, high)
+}
+
 // invalid builds the error every check reports.
 func (check valueCheck) invalid(format string, args ...any) *inputError {
 	return &inputError{
@@ -1498,7 +1546,7 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 
 	typedSlice, err := coerce.SliceWith(remaining, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
 	if err != nil {
-		return &conversionError{arg: arg, value: strings.Join(remaining, arg.Sep), origin: fromCommandLine, cause: err}
+		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
 	}
 
 	elemType := arg.TargetType.Elem()
@@ -1521,7 +1569,7 @@ func (resolver argResolver) emptySlice(arg *spec.Arg, decodeContext coerce.Decod
 	if arg.Default != "" {
 		typedSlice, err := coerce.SliceWith([]string{arg.Default}, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
 		if err != nil {
-			return &conversionError{arg: arg, value: arg.Default, origin: fromDefault, cause: err}
+			return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 		}
 
 		elemType := arg.TargetType.Elem()
@@ -1592,7 +1640,7 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 
 		typedValue, err := coerce.ScalarWith(raw, arg.TargetType, resolver.parsers, decodeContext)
 		if err != nil {
-			return false, &conversionError{arg: arg, value: raw, origin: fromCommandLine, cause: err}
+			return false, resolver.check(arg, SourceCLI).conversion(raw, err)
 		}
 
 		constraints := argConstraints(arg, []string{raw})
@@ -1613,7 +1661,7 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 
 		typedValue, err := coerce.ScalarWith(arg.Default, arg.TargetType, resolver.parsers, decodeContext)
 		if err != nil {
-			return false, &conversionError{arg: arg, value: arg.Default, origin: fromDefault, cause: err}
+			return false, resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 		}
 
 		constraints := argConstraints(arg, []string{arg.Default})
@@ -2249,14 +2297,22 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 
 	state.recordOrigin(flagSpec, origin)
 
+	check := valueCheck{flag: flagSpec, origin: origin}
+
 	if flagSpec.IsCounter {
 		totalCount := 0
 
 		for _, raw := range input.values {
 			// Command-line occurrences arrive as "1". An environment or
 			// configuration count is an unsigned integer that fits an int: no
-			// sign, so -1 and +2 are rejected like any other non-count value.
+			// sign, so -1 and +2 are rejected like any other non-count value. A
+			// count beyond an int is out of range, reported as the interval of
+			// the Counter's range tag or of the counts an int holds.
 			parsedCount, err := intx.ParseUint(raw, strconv.IntSize-1)
+			if errors.Is(err, strconv.ErrRange) {
+				return check.conversion(raw, coerce.CounterOverflow(raw, err))
+			}
+
 			if err != nil {
 				return &inputError{
 					flag:   flagSpec,
@@ -2290,7 +2346,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	if flagSpec.IsSlice {
 		typedSlice, err := coerce.SliceWith(input.values, flagSpec.TargetType, flagSpec.Sep, state.TypeParsers, decodeContext)
 		if err != nil {
-			return &conversionError{flag: flagSpec, value: strings.Join(input.values, flagSpec.Sep), origin: origin, cause: err}
+			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
 		}
 
 		elemType := flagSpec.TargetType.Elem()
@@ -2309,7 +2365,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	for _, rawValue := range input.values {
 		coerced, err := coerce.ScalarWith(rawValue, flagSpec.TargetType, state.TypeParsers, decodeContext)
 		if err != nil {
-			return &conversionError{flag: flagSpec, value: rawValue, origin: origin, cause: err}
+			return check.conversion(rawValue, err)
 		}
 
 		typedValue = coerced
@@ -3076,7 +3132,7 @@ func checkTypedRange[T cmp.Ordered](value T, rangeSpec *spec.Range, parse func(s
 
 	if rangeSpec.HasMin && rangeSpec.HasMax {
 		if value < minValue || value > maxValue {
-			return fmt.Sprintf("is out of range [%s..%s]", rangeSpec.MinStr, rangeSpec.MaxStr), false
+			return fmt.Sprintf(coerce.IntervalFormat, rangeSpec.MinStr, rangeSpec.MaxStr), false
 		}
 
 		return "", true
@@ -3259,7 +3315,7 @@ func checkStringLen(value any, rangeSpec *spec.Range) (string, bool) {
 
 	return checkIntRange(length, rangeSpec, countMessages{
 		exact:      "length %d must be exactly %s",
-		outOfRange: "length %d is out of range [%s..%s]",
+		outOfRange: "length %d " + coerce.IntervalFormat,
 		belowMin:   "length %d must be >= %s",
 		aboveMax:   "length %d must be <= %s",
 		countFirst: true,
@@ -3273,7 +3329,7 @@ func checkItemCount(collectionValue reflect.Value, rangeSpec *spec.Range) (strin
 
 	return checkIntRange(collectionValue.Len(), rangeSpec, countMessages{
 		exact:      "expected exactly %s items, got %d",
-		outOfRange: "item count %d is out of range [%s..%s]",
+		outOfRange: "item count %d " + coerce.IntervalFormat,
 		belowMin:   "expected at least %s items, got %d",
 		aboveMax:   "expected at most %s items, got %d",
 	})

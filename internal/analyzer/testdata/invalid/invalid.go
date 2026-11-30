@@ -415,7 +415,7 @@ var _ = conga.New[RangeApp]()
 // Float32RangeApp declares a bound outside the float32 range; conga-lint
 // parses float32 bounds at float32 precision, as schema build does.
 type Float32RangeApp struct {
-	Ratio conga.OptionalFlag[float32] `name:"ratio" range:"0..1e39" help:"Ratio"` // want `invalid float max bound "1e39"`
+	Ratio conga.OptionalFlag[float32] `name:"ratio" range:"0..1e39" help:"Ratio"` // want `range max bound "1e39" is out of range for float32`
 }
 
 // Run executes the float32 range fixture.
@@ -428,8 +428,8 @@ var _ = conga.New[Float32RangeApp]()
 // LeadingZeroRangeApp declares integer bounds with a leading zero; conga-lint
 // parses integer bounds with the runtime integer syntax, which rejects them.
 type LeadingZeroRangeApp struct {
-	Width conga.OptionalFlag[int]  `name:"width" range:"010..20" help:"Width"` // want `invalid integer min bound "010"`
-	Size  conga.OptionalFlag[uint] `name:"size" range:"0x1..020" help:"Size"`  // want `invalid unsigned integer max bound "020"`
+	Width conga.OptionalFlag[int]  `name:"width" range:"010..20" help:"Width"` // want `range min bound "010" is not a valid int`
+	Size  conga.OptionalFlag[uint] `name:"size" range:"0x1..020" help:"Size"`  // want `range max bound "020" is not a valid uint`
 }
 
 // Run executes the leading-zero range fixture.

@@ -441,9 +441,9 @@ Applicability rules:
 
 | Tag | Applicable types | Validation |
 |-----|------------------|------------|
-| `range` | Numeric types (`int*`, `uint*` except `uintptr`, `float*`), `time.Duration`, and domain types implementing `encoding.TextUnmarshaler` with an ordered projection (`Bytes() int64` or numeric underlying kind). | Bounds parse using the type's own unmarshaler (e.g. `ByteSize` accepts `range:"1MiB..1GiB"`), under the field's declared tags: a decimal bound on a `units:"binary"` field fails at schema build. Pointer element types and unprojected types are rejected. |
-| `len` | Strings and slices (each element). | Counts runes. On a slice, each element must satisfy the bound. |
-| `items` | Slices and maps. | Asserts element count. |
+| `range` | Numeric types (`int*`, `uint*` except `uintptr`, `float*`), `time.Duration`, and domain types implementing `encoding.TextUnmarshaler` with an ordered projection (`Bytes() int64` or numeric underlying kind). | Bounds of a numeric type parse at the field's width, so a bound the type cannot hold fails schema build (`range max bound "300" is out of range for int8`, and `range min bound "-1" is not a valid uint16`). The message names the underlying basic type (`uint16` for `type Port uint16`). Bounds of a text type parse using the type's own unmarshaler (e.g. `ByteSize` accepts `range:"1MiB..1GiB"`), under the field's declared tags, so a decimal bound on a `units:"binary"` field fails at schema build. A text bound that its parser reports as out of range (an error that unwraps to `strconv.ErrRange`) fails as out of range. The limit shows as a note when the parser supplies one, as `ByteSize` and `time.Duration` do (`byte size max bound "99999999PB" is out of range` with `note: max 9223372036854775807B (under 8EiB)`, `duration max bound "9999999999h" is out of range` with `note: max 2562047h47m16.854775807s`, or `note: min -2562047h47m16.854775808s` for a negative bound). Pointer element types and unprojected types are rejected. |
+| `len` | Strings and slices (each element). | Counts runes. On a slice, each element must satisfy the bound. A bound beyond `int` fails with `len max bound "99999999999999999999" is out of range for int`. |
+| `items` | Slices and maps. | Asserts element count. A bound beyond `int` fails the same way. |
 
 ## Integer syntax
 
@@ -464,7 +464,20 @@ invalid unsigned integer value "0755" for flag --mode
   hint: write 0o755 for octal, 755 for decimal or 0x755 for hex
 ```
 
-Underscore digit separators (`1_000`) are rejected. A value that does not fit the field's type fails as out of range (`value "0x80" is out of range for int8`).
+Underscore digit separators (`1_000`) are rejected.
+
+### Values outside the field's type
+
+A value that does not fit the field's integer type fails as out of range and states the interval the type allows, in the grammar of a `range` violation. The value prints in decimal, or as typed when it does not fit 64 bits. A named type such as `type Port uint16` reports the interval of its underlying kind:
+
+```text no-copy
+value 300 is out of range [-128..127] for flag --level
+value 70000 is out of range [0..65535] for flag --port
+```
+
+When the field carries an `enum` or `range` tag, the error is that tag's violation instead, with `enum` checked before `range`. An `enum` violation lists the accepted values and quotes the input as typed (`invalid value "0x12C" for flag --pick`). A `range` violation names the interval that both the tag and the type allow: a two-sided tag reports its own interval (`[0..10]`), and a one-sided tag takes the type's limit on its open side (`int8` with `range:"0.."` reports `[0..127]`, and with `range:"..10"` it reports `[-128..10]`). A value that fits the type but breaks a one-sided tag keeps `must be >= 0`. A `RegisterType` parser or a `TextUnmarshaler` on a numeric kind keeps its own error. A float outside its type reports the basic type (`value "1e39" is out of range for float32 for flag --ratio`).
+
+A `Counter` read from an environment variable or a config file follows the same rule with the interval `[0..9223372036854775807]` (`2147483647` on a 32-bit platform). The error unwraps to `strconv.ErrRange`. With a `range` tag on the counter, the error is that tag's violation, which has no cause.
 
 Tags use the same syntax and fail schema build when a value is invalid. A `range`, `len`, or `items` bound or an `enum` value with a leading zero fails, and so does an `enum` value that is not an integer or does not fit the field's type. `enum` values compare as numbers, so `enum:"0x10,20"` accepts `16`, `0x10`, and `0o20`. Help and completion show the values as the tag spells them (`[enum: 0x10, 20]`). A feature's levels appear in decimal in help, completion, and error messages, whatever spelling its `enum` tag uses, so `enum:"0x2,3"` shows `[levels: 2, 3]`.
 

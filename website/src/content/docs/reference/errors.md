@@ -52,11 +52,13 @@ Command-line errors state line 1 in one of three shapes.
 
 | Shape | Form | Examples |
 |---|---|---|
-| A wrong value | `<problem> for <subject>` | `invalid integer value "abc" for flag --port`, `invalid value "xml" for flag --why` |
+| A wrong value | `<problem> for <subject>` | `invalid integer value "abc" for flag --port`, `invalid value "xml" for flag --why`, `value 300 is out of range [-128..127] for flag --level` |
 | An input's state or a relation | `<subject> <predicate>` | `flag --port is required`, `flag --replicas=INT requires a value`, `flag --verbose does not take a value`, `command "deploy" requires a subcommand` |
 | An unrecognized token | `unknown\|unexpected <kind> "<token>"` | `unknown flag "--prot"`, `unknown command "zzzzz"`, `unexpected argument "extra"` |
 
 A flag and an argument keep their kind word (`flag`, `argument`). A delimited name (`--port`, `-p`, `<source>`) is written bare, and a word-like name, a value, or a token the user typed is in double quotes. Text the user typed is truncated after 50 characters with a trailing `…`, as in `unknown flag "--prot"`. The one single-quoted item is the rune of an unknown shorthand flag (`unknown shorthand flag 'x' in "-xyz"`). A "did you mean" suggestion is double-quoted too, and a flag suggestion keeps its dashes, as in `did you mean "--port"?`.
+
+An integer outside its field's type states the type's interval, or the interval or accepted values of the field's `range` or `enum` tag (see [Values outside the field's type](/reference/struct-tags/#values-outside-the-fields-type)). A duration outside the `time.Duration` range adds a `note:` with the limit (`max 2562047h47m16.854775807s`). A value that does not fit its type fails with an error that unwraps to `strconv.ErrRange`. A `range` or `enum` violation built from a tag has no cause.
 
 A flag that takes no value (a counter, a negated flag such as `--no-color`, and `--why` without `conga.WhyOptionJSON()`) fails with `flag <name> does not take a value` when given one, naming the flag as typed (`--verbose`, and `-v` for `-v=2`, `-vv=2` and `-av=2`). A flag that takes a value and gets none fails with `flag --name=PLACEHOLDER requires a value`, or `flag -n PLACEHOLDER requires a value` for a short flag. The placeholder is the field's `placeholder` tag, then `KEY=VALUE` for a map, `PATH` for the config file flag, then the name of the value's type (`INT`, `STRING`, `DURATION`, `FILE`). The placeholder omits default values, and omits the `,...` that the usage line adds to slices and maps. Operands after the `--` terminator and extra operands on a leaf command fail with `unexpected argument`.
 

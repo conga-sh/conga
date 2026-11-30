@@ -90,13 +90,18 @@ func (f *FeatureField) Domain() []string {
 
 // Canonicalize coerces a raw feature value to its canonical form: "true" or
 // "false" for bool features, and a decimal string for integer features. It
-// rejects values outside the feature's declared domain, negative values of
-// unsigned fields, and values that do not fit the field's storage width.
+// rejects values outside the feature's declared domain, including levels that
+// do not fit the field's storage width, and negative values of unsigned
+// fields.
 func (f *FeatureField) Canonicalize(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 
 	if f.IsInt {
 		canonical, err := f.parseInteger(raw)
+		if errors.Is(err, strconv.ErrRange) {
+			return "", invalidFeatureEnumError(f)
+		}
+
 		if err != nil {
 			return "", err
 		}
@@ -292,6 +297,10 @@ func ValidateFeatureFieldTags(field *FeatureField, tag reflect.StructTag) error 
 		}
 	}
 
+	if field.IsInt && len(field.Enum) == 0 {
+		return schemaErrorf("feature %q is an integer feature and requires an enum tag listing its non-zero levels", field.Name)
+	}
+
 	if defaultTag, hasDefault := tag.Lookup("default"); hasDefault {
 		canonical, err := field.Canonicalize(defaultTag)
 		if err != nil {
@@ -299,10 +308,6 @@ func ValidateFeatureFieldTags(field *FeatureField, tag reflect.StructTag) error 
 		}
 
 		field.Default = canonical
-	}
-
-	if field.IsInt && len(field.Enum) == 0 {
-		return schemaErrorf("feature %q is an integer feature and requires an enum tag listing its non-zero levels", field.Name)
 	}
 
 	return nil

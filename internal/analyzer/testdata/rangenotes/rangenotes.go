@@ -11,14 +11,26 @@ import (
 
 // RangeNotesApp declares one bad bound per field.
 type RangeNotesApp struct {
-	Syntax   conga.OptionalFlag[int]            `name:"syntax" range:"banana..9" help:"Syntax"`           // want `invalid integer min bound "banana"`
-	Float    conga.OptionalFlag[float64]        `name:"float" range:"abc..9" help:"Float"`                // want `invalid float min bound "abc"`
+	Syntax   conga.OptionalFlag[int]            `name:"syntax" range:"banana..9" help:"Syntax"`           // want `range min bound "banana" is not a valid int`
+	Float    conga.OptionalFlag[float64]        `name:"float" range:"abc..9" help:"Float"`                // want `range min bound "abc" is not a valid float64`
 	Duration conga.OptionalFlag[time.Duration]  `name:"duration" range:"1x..1h" help:"Duration"`          // want `invalid duration min bound "1x"`
-	Zero     conga.OptionalFlag[int]            `name:"zero" range:"07..9" help:"Zero"`                   // want `invalid integer min bound "07"`
-	Huge     conga.OptionalFlag[int]            `name:"huge" range:"99999999999999999999..9" help:"Huge"` // want `invalid integer min bound "99999999999999999999"`
-	Narrow   conga.OptionalFlag[float32]        `name:"narrow" range:"0..1e39" help:"Narrow"`             // want `invalid float max bound "1e39"`
+	Zero     conga.OptionalFlag[int]            `name:"zero" range:"07..9" help:"Zero"`                   // want `range min bound "07" is not a valid int`
+	Huge     conga.OptionalFlag[int]            `name:"huge" range:"99999999999999999999..9" help:"Huge"` // want `range min bound "99999999999999999999" is out of range for int`
+	Narrow   conga.OptionalFlag[float32]        `name:"narrow" range:"0..1e39" help:"Narrow"`             // want `range max bound "1e39" is out of range for float32`
 	Size     conga.OptionalFlag[conga.ByteSize] `name:"size" range:"5XB..1GiB" help:"Size"`               // want `invalid byte size min bound "5XB"`
+
+	Wide      conga.OptionalFlag[int8]           `name:"wide" range:"0..300" help:"Wide"`                  // want `range max bound "300" is out of range for int8`
+	Negative  conga.OptionalFlag[uint16]         `name:"negative" range:"-1..5" help:"Negative"`           // want `range min bound "-1" is not a valid uint16`
+	Port      conga.OptionalFlag[Port]           `name:"port" range:"0..70000" help:"Port"`                // want `range max bound "70000" is out of range for uint16`
+	Late      conga.OptionalFlag[time.Duration]  `name:"late" range:"0..9999999999h" help:"Late"`          // want `duration max bound "9999999999h" is out of range`
+	Early     conga.OptionalFlag[time.Duration]  `name:"early" range:"-9999999999h..0" help:"Early"`       // want `duration min bound "-9999999999h" is out of range`
+	Plenty    conga.OptionalFlag[conga.ByteSize] `name:"plenty" range:"0..99999999PB" help:"Plenty"`       // want `byte size max bound "99999999PB" is out of range`
+	Unit      conga.OptionalFlag[time.Duration]  `name:"unit" range:"0..99999999999999999999x" help:"U"`   // want `invalid duration max bound "99999999999999999999x"`
+	Countless conga.OptionalFlag[[]string]       `name:"countless" len:"0..99999999999999999999" help:"C"` // want `len max bound "99999999999999999999" is out of range for int`
 }
+
+// Port is a named numeric type: its bounds report the underlying basic type.
+type Port uint16
 
 // Run executes the range notes fixture.
 func (r *RangeNotesApp) Run(ctx context.Context, session *conga.Session) error {

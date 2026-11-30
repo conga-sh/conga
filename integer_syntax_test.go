@@ -2,6 +2,10 @@ package conga_test
 
 import (
 	"bytes"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -210,7 +214,7 @@ func TestIntegerSyntax_PositionalPrefixedOutOfRange(t *testing.T) {
 	err := conga.New[integerSyntaxCLI]().Args([]string{"0x80"}).RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, `value "0x80" is out of range for int8 for argument <count>`, err.Error())
+	assert.Equal(t, `value 128 is out of range [-128..127] for argument <count>`, err.Error())
 	assertUsageError(t, err)
 }
 
@@ -591,7 +595,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `struct CLI field Width: invalid integer min bound "010"`, err.Error())
+		assert.Equal(t, `struct CLI field Width: range min bound "010" is not a valid int`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
 		assert.Equal(t, `write 0o10 for octal, 10 for decimal or 0x10 for hex`, errlines.Hint(err))
 	})
@@ -608,7 +612,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `struct CLI field Size: invalid unsigned integer max bound "020"`, err.Error())
+		assert.Equal(t, `struct CLI field Size: range max bound "020" is not a valid uint`, err.Error())
 		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(err))
 		assert.Equal(t, `write 0o20 for octal, 20 for decimal or 0x20 for hex`, errlines.Hint(err))
 	})
@@ -879,7 +883,7 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 		err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-0x8000000000000001"}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `value "-0x8000000000000001" is out of range for int for flag --offset`, err.Error())
+		assert.Equal(t, fmt.Sprintf(`value -0x8000000000000001 is out of range [%d..%d] for flag --offset`, math.MinInt, math.MaxInt), err.Error())
 		assertUsageError(t, err)
 	})
 
@@ -889,7 +893,7 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 		err := conga.New[integerSyntaxCLI]().Args([]string{"-0x81"}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `value "-0x81" is out of range for int8 for argument <count>`, err.Error())
+		assert.Equal(t, `value -129 is out of range [-128..127] for argument <count>`, err.Error())
 		assertUsageError(t, err)
 	})
 
@@ -899,7 +903,403 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 		err := conga.New[integerSyntaxCLI]().Args([]string{"-0x8000000000000001"}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `value "-0x8000000000000001" is out of range for int8 for argument <count>`, err.Error())
+		assert.Equal(t, `value -0x8000000000000001 is out of range [-128..127] for argument <count>`, err.Error())
 		assertUsageError(t, err)
 	})
+}
+
+// outOfTypePort is a named numeric type: its name says nothing about its limits.
+type outOfTypePort uint16
+
+type outOfTypeFlagCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalFlag[T] `config:"level" env:"CONGA_TEST_OUT_OF_TYPE_LEVEL" help:"Level"`
+}
+
+type outOfTypeSliceCLI[T any] struct {
+	noopRunner
+
+	Levels conga.OptionalFlag[[]T] `config:"levels" env:"CONGA_TEST_OUT_OF_TYPE_LEVELS" help:"Levels"`
+}
+
+type outOfTypeMapCLI[T any] struct {
+	noopRunner
+
+	Levels conga.OptionalFlag[map[string]T] `config:"levels" env:"CONGA_TEST_OUT_OF_TYPE_LEVELS" help:"Levels"`
+}
+
+type outOfTypeArgCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalArg[T] `help:"Level" name:"<level>"`
+}
+
+type outOfTypeDefaultFlagCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalFlag[T] `default:"99999999999999999999" help:"Level"`
+}
+
+type outOfTypeDefaultArgCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalArg[T] `default:"99999999999999999999" help:"Level" name:"<level>"`
+}
+
+// outOfTypeShape runs one shape of field for the type T with raw as its value
+// from source ("cli", "env" or "config") and returns what the run returned.
+type outOfTypeShape func(t *testing.T, source, raw string) error
+
+func outOfTypeRun[C any](t *testing.T, source, cliArgs string, envName, configKey, raw string) error {
+	t.Helper()
+
+	app := conga.New[C]().Name("app").RegisterDecoder(".json", json.Decode)
+
+	switch source {
+	case "cli":
+		app.Args(strings.Fields(strings.ReplaceAll(cliArgs, "{raw}", raw)))
+	case "env":
+		t.Setenv(envName, raw)
+		app.Args([]string{})
+	case "config":
+		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"`+configKey+`": `+strconv.Quote(raw)+`}`)))
+		app.Args([]string{})
+	}
+
+	return app.RunContext(t.Context())
+}
+
+func outOfTypeFlag[T any](t *testing.T, source, raw string) error {
+	t.Helper()
+
+	return outOfTypeRun[outOfTypeFlagCLI[T]](t, source, "--level {raw}", "CONGA_TEST_OUT_OF_TYPE_LEVEL", "level", raw)
+}
+
+func outOfTypeSlice[T any](t *testing.T, source, raw string) error {
+	t.Helper()
+
+	return outOfTypeRun[outOfTypeSliceCLI[T]](t, source, "--levels {raw}", "CONGA_TEST_OUT_OF_TYPE_LEVELS", "levels", raw)
+}
+
+func outOfTypeMap[T any](t *testing.T, source, raw string) error {
+	t.Helper()
+
+	app := conga.New[outOfTypeMapCLI[T]]().Name("app").RegisterDecoder(".json", json.Decode)
+
+	switch source {
+	case "cli":
+		app.Args([]string{"--levels", "key=" + raw})
+	case "env":
+		t.Setenv("CONGA_TEST_OUT_OF_TYPE_LEVELS", "key="+raw)
+		app.Args([]string{})
+	case "config":
+		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"levels": {"key": `+strconv.Quote(raw)+`}}`)))
+		app.Args([]string{})
+	}
+
+	return app.RunContext(t.Context())
+}
+
+func outOfTypeArg[T any](t *testing.T, source, raw string) error {
+	t.Helper()
+
+	return outOfTypeRun[outOfTypeArgCLI[T]](t, source, "-- {raw}", "", "", raw)
+}
+
+type outOfTypeKind struct {
+	name        string
+	interval    string
+	high        string
+	low         string // first literal below the type; "" for an unsigned type
+	flag        outOfTypeShape
+	slice       outOfTypeShape
+	mapped      outOfTypeShape
+	arg         outOfTypeShape
+	defaultFlag func(t *testing.T) error
+	defaultArg  func(t *testing.T) error
+}
+
+func outOfTypeKindOf[T any](name, interval, high, low string) outOfTypeKind {
+	return outOfTypeKind{
+		name:     name,
+		interval: interval,
+		high:     high,
+		low:      low,
+		flag:     outOfTypeFlag[T],
+		slice:    outOfTypeSlice[T],
+		mapped:   outOfTypeMap[T],
+		arg:      outOfTypeArg[T],
+		defaultFlag: func(t *testing.T) error {
+			t.Helper()
+
+			return conga.New[outOfTypeDefaultFlagCLI[T]]().Name("app").Args([]string{}).RunContext(t.Context())
+		},
+		defaultArg: func(t *testing.T) error {
+			t.Helper()
+
+			return conga.New[outOfTypeDefaultArgCLI[T]]().Name("app").Args([]string{}).RunContext(t.Context())
+		},
+	}
+}
+
+func outOfTypeKinds() []outOfTypeKind {
+	maxInt := strconv.Itoa(math.MaxInt)
+	minInt := strconv.Itoa(math.MinInt)
+	aboveInt := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
+	belowInt := "-" + strconv.FormatUint(uint64(math.MaxInt)+2, 10)
+
+	return []outOfTypeKind{
+		outOfTypeKindOf[int]("int", "["+minInt+".."+maxInt+"]", aboveInt, belowInt),
+		outOfTypeKindOf[int8]("int8", "[-128..127]", "128", "-129"),
+		outOfTypeKindOf[int16]("int16", "[-32768..32767]", "32768", "-32769"),
+		outOfTypeKindOf[int32]("int32", "[-2147483648..2147483647]", "2147483648", "-2147483649"),
+		outOfTypeKindOf[int64]("int64", "[-9223372036854775808..9223372036854775807]", "9223372036854775808", "-9223372036854775809"),
+		outOfTypeKindOf[uint]("uint", "[0.."+strconv.FormatUint(math.MaxUint, 10)+"]", "99999999999999999999", ""),
+		outOfTypeKindOf[uint8]("uint8", "[0..255]", "256", ""),
+		outOfTypeKindOf[uint16]("uint16", "[0..65535]", "65536", ""),
+		outOfTypeKindOf[uint32]("uint32", "[0..4294967295]", "4294967296", ""),
+		outOfTypeKindOf[uint64]("uint64", "[0..18446744073709551615]", "18446744073709551616", ""),
+		outOfTypeKindOf[outOfTypePort]("named uint16", "[0..65535]", "70000", ""),
+	}
+}
+
+func outOfTypeOrigin(source, field string) string {
+	switch source {
+	case "env":
+		return "from: environment variable CONGA_TEST_OUT_OF_TYPE_" + strings.ToUpper(field)
+	case "config":
+		return `from: config key "` + field + `"`
+	default:
+		return ""
+	}
+}
+
+// assertOutOfTypeSource checks the usage classification of err and the from:
+// line it prints for a value from source.
+func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
+	t.Helper()
+
+	diagnostic := conga.DiagnosticOf(err)
+	assert.Zero(t, diagnostic.Note())
+	assert.Zero(t, diagnostic.Hint())
+
+	rendered := diagnostic.Render()
+
+	if source == "cli" {
+		assertUsageError(t, err)
+		assert.Equal(t, err.Error(), rendered)
+
+		return
+	}
+
+	assertNotUsageError(t, err)
+
+	lines := strings.Split(rendered, "\n")
+	assert.Equal(t, 2, len(lines))
+	assert.Equal(t, err.Error(), lines[0])
+	assert.True(t, strings.HasPrefix(lines[1], "  "+outOfTypeOrigin(source, field)), "origin line %q", lines[1])
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval(t *testing.T) {
+	for _, kind := range outOfTypeKinds() {
+		for _, source := range []string{"cli", "env", "config"} {
+			literals := []string{kind.high}
+			if kind.low != "" {
+				literals = append(literals, kind.low)
+			}
+
+			for _, raw := range literals {
+				t.Run(kind.name+"/"+source+"/flag/"+raw, func(t *testing.T) {
+					err := kind.flag(t, source, raw)
+
+					assert.Error(t, err)
+					assert.Equal(t, `value `+raw+` is out of range `+kind.interval+` for flag --level`, err.Error())
+					assert.IsError(t, err, strconv.ErrRange)
+
+					assertOutOfTypeSource(t, err, source, "level")
+				})
+			}
+
+			t.Run(kind.name+"/"+source+"/slice element", func(t *testing.T) {
+				err := kind.slice(t, source, "1,"+kind.high)
+
+				assert.Error(t, err)
+				assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
+				assertOutOfTypeSource(t, err, source, "levels")
+			})
+
+			t.Run(kind.name+"/"+source+"/map value", func(t *testing.T) {
+				err := kind.mapped(t, source, kind.high)
+
+				assert.Error(t, err)
+				assert.Equal(t, `value for key "key": value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
+				assertOutOfTypeSource(t, err, source, "levels")
+			})
+		}
+
+		t.Run(kind.name+"/positional", func(t *testing.T) {
+			err := kind.arg(t, "cli", kind.high)
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for argument <level>`, err.Error())
+		})
+
+		t.Run(kind.name+"/default flag", func(t *testing.T) {
+			err := kind.defaultFlag(t)
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for flag --level`, err.Error())
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		})
+
+		t.Run(kind.name+"/default argument", func(t *testing.T) {
+			err := kind.defaultArg(t)
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for argument <level>`, err.Error())
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		})
+	}
+}
+
+func TestIntegerSyntax_OutOfTypeNumericConfigLiteral(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[outOfTypeFlagCLI[int8]]().
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"level": 300}`))).
+		Args([]string{}).
+		RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, "value 300 is out of range [-128..127] for flag --level", err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "level"`)
+}
+
+type outOfTypeFloatDefaultFlagCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalFlag[T] `default:"1e999" help:"Level"`
+}
+
+type outOfTypeFloatDefaultArgCLI[T any] struct {
+	noopRunner
+
+	Level conga.OptionalArg[T] `default:"1e999" help:"Level" name:"<level>"`
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestIntegerSyntax_OutOfFloatTypeNamesTheType(t *testing.T) {
+	floatKinds := []struct {
+		name        string
+		flag        outOfTypeShape
+		slice       outOfTypeShape
+		mapped      outOfTypeShape
+		arg         outOfTypeShape
+		defaultFlag func(t *testing.T) error
+		defaultArg  func(t *testing.T) error
+	}{
+		{
+			name:   "float32",
+			flag:   outOfTypeFlag[float32],
+			slice:  outOfTypeSlice[float32],
+			mapped: outOfTypeMap[float32],
+			arg:    outOfTypeArg[float32],
+			defaultFlag: func(t *testing.T) error {
+				t.Helper()
+
+				return conga.New[outOfTypeFloatDefaultFlagCLI[float32]]().Name("app").Args([]string{}).RunContext(t.Context())
+			},
+			defaultArg: func(t *testing.T) error {
+				t.Helper()
+
+				return conga.New[outOfTypeFloatDefaultArgCLI[float32]]().Name("app").Args([]string{}).RunContext(t.Context())
+			},
+		},
+		{
+			name:   "float64",
+			flag:   outOfTypeFlag[float64],
+			slice:  outOfTypeSlice[float64],
+			mapped: outOfTypeMap[float64],
+			arg:    outOfTypeArg[float64],
+			defaultFlag: func(t *testing.T) error {
+				t.Helper()
+
+				return conga.New[outOfTypeFloatDefaultFlagCLI[float64]]().Name("app").Args([]string{}).RunContext(t.Context())
+			},
+			defaultArg: func(t *testing.T) error {
+				t.Helper()
+
+				return conga.New[outOfTypeFloatDefaultArgCLI[float64]]().Name("app").Args([]string{}).RunContext(t.Context())
+			},
+		},
+	}
+
+	for _, kind := range floatKinds {
+		raw := "1e39"
+		if kind.name == "float64" {
+			raw = "1e999"
+		}
+
+		message := `value "` + raw + `" is out of range for ` + kind.name
+
+		for _, source := range []string{"cli", "env", "config"} {
+			t.Run(kind.name+"/"+source+"/flag", func(t *testing.T) {
+				err := kind.flag(t, source, raw)
+
+				assert.Error(t, err)
+				assert.Equal(t, message+` for flag --level`, err.Error())
+				assertOutOfTypeSource(t, err, source, "level")
+			})
+
+			t.Run(kind.name+"/"+source+"/slice element", func(t *testing.T) {
+				err := kind.slice(t, source, "1,"+raw)
+
+				assert.Error(t, err)
+				assert.Equal(t, message+` for flag --levels`, err.Error())
+				assertOutOfTypeSource(t, err, source, "levels")
+			})
+
+			t.Run(kind.name+"/"+source+"/map value", func(t *testing.T) {
+				err := kind.mapped(t, source, raw)
+
+				assert.Error(t, err)
+				assert.Equal(t, `value for key "key": `+message+` for flag --levels`, err.Error())
+				assertOutOfTypeSource(t, err, source, "levels")
+			})
+		}
+
+		t.Run(kind.name+"/positional", func(t *testing.T) {
+			err := kind.arg(t, "cli", raw)
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, message+` for argument <level>`, err.Error())
+		})
+
+		t.Run(kind.name+"/default flag", func(t *testing.T) {
+			err := kind.defaultFlag(t)
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for flag --level`, err.Error())
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		})
+
+		t.Run(kind.name+"/default argument", func(t *testing.T) {
+			err := kind.defaultArg(t)
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for argument <level>`, err.Error())
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		})
+	}
 }

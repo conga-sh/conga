@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 func TestUnsupportedTypeError(t *testing.T) {
@@ -114,7 +116,17 @@ func TestNumError(t *testing.T) {
 		{
 			name:     "out of range",
 			err:      &numError{raw: "300", targetType: reflect.TypeFor[int8](), kind: numErrorOutOfRange},
-			expected: `value "300" is out of range for int8`,
+			expected: `value 300 is out of range [-128..127]`,
+		},
+		{
+			name:     "out of range float",
+			err:      &numError{raw: "1e39", targetType: reflect.TypeFor[float32](), kind: numErrorOutOfRange},
+			expected: `value "1e39" is out of range for float32`,
+		},
+		{
+			name:     "out of range named type",
+			err:      &numError{raw: "70000", targetType: reflect.TypeFor[namedPort](), kind: numErrorOutOfRange},
+			expected: `value 70000 is out of range [0..65535]`,
 		},
 		{
 			name:     "unknown kind",
@@ -208,4 +220,80 @@ func TestNumErrorKindFromStrconv(t *testing.T) {
 
 	assert.Equal(t, `invalid integer value "abc"`, err.Error())
 	assert.Equal(t, parseErr, errors.Unwrap(err))
+}
+
+// namedPort is a named numeric type whose name fixes no limits.
+type namedPort uint16
+
+func TestCoerceDuration_Overflow(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		raw  string
+		note string
+	}{
+		{name: "positive hours", raw: "9999999999h", note: "max 2562047h47m16.854775807s"},
+		{name: "negative hours", raw: "-9999999999h", note: "min -2562047h47m16.854775808s"},
+		{name: "several components", raw: "9999999999h30m", note: "max 2562047h47m16.854775807s"},
+		{name: "fraction", raw: "9999999999.5h", note: "max 2562047h47m16.854775807s"},
+		{name: "trailing dot", raw: "99999999999999999999.s", note: "max 2562047h47m16.854775807s"},
+		{name: "micro sign", raw: "99999999999999999999\u00b5s", note: "max 2562047h47m16.854775807s"},
+		{name: "greek mu", raw: "99999999999999999999\u03bcs", note: "max 2562047h47m16.854775807s"},
+		{name: "explicit plus", raw: "+9999999999h", note: "max 2562047h47m16.854775807s"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := coerceDuration(testCase.raw)
+
+			assert.Error(t, err)
+			assert.Equal(t, "value "+strconv.Quote(testCase.raw)+" is out of range", err.Error())
+			assert.IsError(t, err, strconv.ErrRange)
+
+			assert.Equal(t, testCase.note, errlines.Note(err))
+		})
+	}
+}
+
+func TestCoerceDuration_UnitErrorKeepsAcceptedUnits(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"1x", "30", "invalid", "", "99999999999999999999x", "99999999999999999999", "-", "1h30", ".s"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := coerceDuration(raw)
+
+			assert.Error(t, err)
+			assert.Equal(t, "invalid duration "+strconv.Quote(raw), err.Error())
+
+			assert.Equal(t, "accepted units: ns, us (or µs), ms, s, m, h", errlines.Note(err))
+			assert.False(t, errors.Is(err, strconv.ErrRange))
+		})
+	}
+}
+
+func TestCoerceDuration_AcceptsTheWholeGrammar(t *testing.T) {
+	t.Parallel()
+
+	for raw, expected := range map[string]string{
+		"1h30m":                     "1h30m0s",
+		".5s":                       "500ms",
+		"1.s":                       "1s",
+		"1\u00b5s":                  "1µs",
+		"1\u03bcs":                  "1µs",
+		"-2562047h47m16.854775808s": "-2562047h47m16.854775808s",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			value, err := coerceDuration(raw)
+
+			assert.NoError(t, err)
+			assert.Equal(t, expected, value.String())
+		})
+	}
 }
