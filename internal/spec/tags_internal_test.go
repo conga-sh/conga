@@ -956,8 +956,8 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 		_, hasIntegerCause := errors.AsType[*intx.Error](badDefault)
 		assert.True(t, hasIntegerCause)
 		assert.Equal(t, `invalid default "02" for feature "depth"`, badDefault.Error())
-		assert.Equal(t, `a leading zero is ambiguous`, errlines.Note(badDefault))
-		assert.Equal(t, `write 0o2 for octal, 2 for decimal or 0x2 for hex`, errlines.Hint(badDefault))
+		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(badDefault))
+		assert.Equal(t, "", errlines.Hint(badDefault))
 
 		badEnum := ValidateFeatureFieldTags(&FeatureField{Name: "depth", IsInt: true}, reflect.StructTag(`enum:"abc"`))
 		assert.True(t, IsSchemaError(badEnum))
@@ -1053,8 +1053,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			elemType: reflect.TypeFor[int](),
 			raw:      "07",
 			message:  `range min bound "07" is not a valid int`,
-			note:     "a leading zero is ambiguous",
-			hint:     "write 0o7 for octal, 7 for decimal or 0x7 for hex",
+			note:     "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1133,14 +1132,14 @@ func TestBoundError_TextDialectNotes(t *testing.T) {
 func TestCountBoundError_KeepsItsCause(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a leading zero takes the integer syntax's pieces", func(t *testing.T) {
+	t.Run("a leading zero takes the integer syntax's note", func(t *testing.T) {
 		t.Parallel()
 
 		err := ValidateCountRangeSpec(&Range{MinStr: "07", HasMin: true}, "len")
 
 		assert.Equal(t, `invalid len min bound "07"`, err.Error())
-		assert.Equal(t, "a leading zero is ambiguous", errlines.Note(err))
-		assert.Equal(t, "write 0o7 for octal, 7 for decimal or 0x7 for hex", errlines.Hint(err))
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 
 		_, ok := errors.AsType[*intx.Error](err)
 		assert.True(t, ok)
@@ -1176,8 +1175,8 @@ func TestIntegerEnumDecimal_KeepsItsCause(t *testing.T) {
 		_, err := integerEnumDecimal("07", reflect.TypeFor[int]())
 
 		assert.Equal(t, "enum value \"07\" is not a valid int", err.Error())
-		assert.Equal(t, "a leading zero is ambiguous", errlines.Note(err))
-		assert.Equal(t, "write 0o7 for octal, 7 for decimal or 0x7 for hex", errlines.Hint(err))
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 
 		_, ok := errors.AsType[*intx.Error](err)
 		assert.True(t, ok)

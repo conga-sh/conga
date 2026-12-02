@@ -98,6 +98,41 @@ type devHintOnlyError struct{ hint string }
 func (e *devHintOnlyError) Error() string { return "dev failure" }
 func (e *devHintOnlyError) Hint() string  { return e.hint }
 
+// privilegedPortError is a developer error supplying a note and a hint without
+// Origins, so Session.Error().For(...).Wrap supplies the from: line.
+type privilegedPortError struct{ port int }
+
+func (e *privilegedPortError) Error() string { return fmt.Sprintf("port %d is privileged", e.port) }
+func (e *privilegedPortError) Note() string  { return "ports below 1024 need root" }
+func (e *privilegedPortError) Hint() string  { return "use a port of 1024 or higher" }
+
+// privilegedPortBuilderCLI fails in Validate using session.Error() directly.
+type privilegedPortBuilderCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int] `env:"TOOL_PORT" name:"port"`
+}
+
+func (c *privilegedPortBuilderCLI) Validate(_ context.Context, session *conga.Session) error {
+	port := c.Port.Get()
+
+	return session.Error().For(&c.Port).
+		Note("ports below 1024 need root").
+		Hint("use a port of 1024 or higher").
+		Newf("port %d is privileged", port)
+}
+
+// privilegedPortTypeCLI fails in Validate by wrapping privilegedPortError.
+type privilegedPortTypeCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int] `env:"TOOL_PORT" name:"port"`
+}
+
+func (c *privilegedPortTypeCLI) Validate(_ context.Context, session *conga.Session) error {
+	return session.Error().For(&c.Port).Wrap(&privilegedPortError{port: c.Port.Get()})
+}
+
 // devFailCLI fails in Run with the error its test installs.
 type devFailCLI struct {
 	err error
@@ -204,12 +239,22 @@ func TestErrorOutput_Layout(t *testing.T) {
 		assert.Equal(t, 1, result.exitCode)
 	})
 
-	t.Run("an origin, a note and a hint", func(t *testing.T) {
-		t.Setenv("TOOL_MODE", "0755")
+	t.Run("an origin, a note and a hint from ErrorBuilder", func(t *testing.T) {
+		t.Setenv("TOOL_PORT", "80")
 
-		result := runClassification(t, conga.New[outputCLI]().Args([]string{}))
+		result := runClassification(t, conga.New[privilegedPortBuilderCLI]().Args([]string{}))
 
 		assert.Equal(t, goldenErrorsOutputOriginNoteHint, result.output)
+		assert.Equal(t, 1, result.exitCode)
+	})
+
+	t.Run("an origin, a note and a hint from a custom error type", func(t *testing.T) {
+		t.Setenv("TOOL_PORT", "80")
+
+		result := runClassification(t, conga.New[privilegedPortTypeCLI]().Args([]string{}))
+
+		assert.Equal(t, goldenErrorsOutputOriginNoteHint, result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("several origins from an xor group", func(t *testing.T) {

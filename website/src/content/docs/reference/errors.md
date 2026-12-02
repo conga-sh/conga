@@ -33,16 +33,23 @@ An error that stands for several errors (an `errors.Join` of them, or a primary 
 
 ## The lines below an error
 
-`app.Exit` prints `<app>: error: ` and line 1, then indented lines in a fixed order. One `from:` line per origin comes first, then one `note:` line and one `hint:` line.
+`app.Exit` prints `<app>: error: ` and line 1, then indented lines in a fixed order. One `from:` line per origin comes first, then one `note:` line and one `hint:` line. This example comes from [building an error with `session.Error()`](#classify-errors-by-input-source-with-sessionerror) when `TOOL_PORT=80`:
 
-```text no-copy
-tool: error: invalid unsigned integer value "0755" for flag --mode
-  from: environment variable TOOL_MODE
-  note: a leading zero is ambiguous
-  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex
+```go
+return session.Error().For(&c.Port).
+	Note("ports below 1024 need root").
+	Hint("use a port of 1024 or higher").
+	Newf("port %d is privileged", port)
 ```
 
-- `from:` says where the value came from. It shows `environment variable TOOL_MODE`, `config key "mode" in config file "/home/alice/.config/tool/config.yaml"`, `config key "mode" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. A command-line value has no `from:` line.
+```text no-copy
+tool: error: port 80 is privileged
+  from: --port: environment variable TOOL_PORT
+  note: ports below 1024 need root
+  hint: use a port of 1024 or higher
+```
+
+- `from:` says where the value came from. It shows `environment variable TOOL_PORT`, `config key "port" in config file "/home/alice/.config/tool/config.yaml"`, `config key "port" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. CONGA's own value errors name the flag on line 1, so `from:` omits it, while an error built by `session.Error()` or a group conflict starts the line with the flag (`--port: `). A command-line value has no `from:` line.
 - `note:` gives more detail on the issue line 1 states, such as the accepted values or units.
 - `hint:` says what to do about it, as an imperative or a "did you mean" suggestion.
 
@@ -64,7 +71,7 @@ A flag that takes no value (a counter, a negated flag such as `--no-color`, and 
 
 ### Report every missing input
 
-Missing input errors come after value-constraint and group-conflict errors, so a flag value the user passed that is wrong or in conflict fails first. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
+Missing input errors come after coercion, value-constraint and group-conflict errors, so a value that is wrong or in conflict fails first, wherever it came from. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
 
 | Missing | Message |
 |---|---|
@@ -119,6 +126,20 @@ tool: error: limit: unknown byte size unit "XB" in "5XB"
 ```
 
 A wrapper's own `Hint()` replaces CONGA's hint, and the note and the hint can come from different errors in one chain. At most one `note:` line and one `hint:` line print.
+
+A custom error type can also supply `note:` and `hint:` while `session.Error().For(&c.Port).Wrap(err)` supplies `from:` through the chain, printing the same output as the `ErrorBuilder` call in [The lines below an error](#the-lines-below-an-error):
+
+```go
+type privilegedPortError struct{ port int }
+
+func (e *privilegedPortError) Error() string { return fmt.Sprintf("port %d is privileged", e.port) }
+func (e *privilegedPortError) Note() string  { return "ports below 1024 need root" }
+func (e *privilegedPortError) Hint() string  { return "use a port of 1024 or higher" }
+```
+
+```go
+return session.Error().For(&c.Port).Wrap(&privilegedPortError{port})
+```
 
 `errors.As` stops at the first implementer in a chain even when it returns an empty result, so `errors.AsType[conga.Hinter](err)` may stop at a wrapper whose `Hint()` is empty. CONGA's own errors never hide their cause's pieces. A CONGA error that wraps a cause returns its own `Origins()`, `Note()` or `Hint()` when it has one, and otherwise the cause's, so `errors.AsType` on the three interfaces agrees with `Exit` for them. A developer type that wraps another error should do the same, by returning the wrapped error's piece when it has none or by not implementing the method. Pass any error to `conga.DiagnosticOf(err)` to apply the chain rule from the outside in and match `Exit`.
 
@@ -338,6 +359,8 @@ When `.Usage` is omitted, `ErrorBuilder` classifies the error from the inputs na
 | Auto | All env, config, default, or unset, or no `For` | Unexported error | 1 | None | One per non-unset input |
 | `.Usage(true)` | Any (with or without `For`) | `*conga.UsageError` | 2 | Mode's usage block | One per non-CLI, non-unset input |
 | `.Usage(false)` | Any (with or without `For`) | Unexported error | 1 | None | One per non-CLI, non-unset input |
+
+A conditional check whose `For(...)` inputs may all be unset uses `.Usage(true)` for exit 2 with usage.
 
 On a nil or uninitialized `*Session`, `Session.Error()` never panics, classifies from each container's own `Source()`, and omits `from:` lines and the usage block. On an initialized session, passing an `Input` that is not bound to an active command in the command chain panics.
 

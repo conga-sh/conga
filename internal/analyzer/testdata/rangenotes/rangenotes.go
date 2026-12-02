@@ -17,7 +17,8 @@ type RangeNotesApp struct {
 	Zero     conga.OptionalFlag[int]            `name:"zero" range:"07..9" help:"Zero"`                   // want `range min bound "07" is not a valid int`
 	Huge     conga.OptionalFlag[int]            `name:"huge" range:"99999999999999999999..9" help:"Huge"` // want `range min bound "99999999999999999999" is out of range for int`
 	Narrow   conga.OptionalFlag[float32]        `name:"narrow" range:"0..1e39" help:"Narrow"`             // want `range max bound "1e39" is out of range for float32`
-	Size     conga.OptionalFlag[conga.ByteSize] `name:"size" range:"5XB..1GiB" help:"Size"`               // want `invalid byte size min bound "5XB"`
+	Size      conga.OptionalFlag[conga.ByteSize] `name:"size" range:"5XB..1GiB" help:"Size"`               // want `invalid byte size min bound "5XB"`
+	Ambiguous conga.OptionalFlag[conga.ByteSize] `name:"ambiguous" range:"5KB..1GiB" help:"Ambiguous"`     // want `invalid byte size min bound "5KB"`
 
 	Wide      conga.OptionalFlag[int8]           `name:"wide" range:"0..300" help:"Wide"`                  // want `range max bound "300" is out of range for int8`
 	Negative  conga.OptionalFlag[uint16]         `name:"negative" range:"-1..5" help:"Negative"`           // want `range min bound "-1" is not a valid uint16`

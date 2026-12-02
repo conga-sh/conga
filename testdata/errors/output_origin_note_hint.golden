@@ -1,4 +1,4 @@
-app: error: invalid unsigned integer value "0755" for flag --mode
-  from: environment variable TOOL_MODE
-  note: a leading zero is ambiguous
-  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex
+app: error: port 80 is privileged
+  from: --port: environment variable TOOL_PORT
+  note: ports below 1024 need root
+  hint: use a port of 1024 or higher

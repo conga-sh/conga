@@ -413,8 +413,8 @@ type featureTerm struct {
 
 // featureValueError is a feature value that failed validation. Its text is the
 // reason alone, which is also its note (the detail on line 1's failure). An
-// integer syntax failure carries its *intx.Error as the cause, which supplies
-// the hint (a leading zero's 0o spelling) through the chain.
+// integer syntax failure keeps its *intx.Error as the cause so callers can
+// inspect it with errors.AsType.
 type featureValueError struct {
 	msg   string
 	cause error

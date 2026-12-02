@@ -139,13 +139,12 @@ func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 	rejected := []struct {
 		raw          string
 		note         string
-		hint         string
 		signedOnly   bool
 		unsignedOnly bool
 	}{
-		{raw: "0755", note: "a leading zero is ambiguous", hint: "write 0o755 for octal, 755 for decimal or 0x755 for hex"},
-		{raw: "00", note: "a leading zero is ambiguous", hint: "write 0o0 for octal, 0 for decimal or 0x0 for hex"},
-		{raw: "-07", note: "a leading zero is ambiguous", hint: "write -0o7 for octal, -7 for decimal or -0x7 for hex", signedOnly: true},
+		{raw: "0755", note: "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"},
+		{raw: "00", note: "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"},
+		{raw: "-07", note: "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", signedOnly: true},
 		{raw: "-07", unsignedOnly: true},
 		{raw: "-0", unsignedOnly: true},
 		{raw: "+5", unsignedOnly: true},
@@ -174,10 +173,9 @@ func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 
 				assert.Error(t, err)
 				assert.Equal(t, "invalid "+width.invalidMessage+" value "+strconv.Quote(testCase.raw), err.Error())
-				intxErr, _ := errors.AsType[*intx.Error](err)
 
+				intxErr, _ := errors.AsType[*intx.Error](err)
 				assert.Equal(t, testCase.note, intxNote(intxErr))
-				assert.Equal(t, testCase.hint, intxHint(intxErr))
 			})
 		}
 	}
@@ -216,15 +214,6 @@ func intxNote(err *intx.Error) string {
 	}
 
 	return err.Note()
-}
-
-// intxHint returns the hint of err, or "" when it is nil.
-func intxHint(err *intx.Error) string {
-	if err == nil {
-		return ""
-	}
-
-	return err.Hint()
 }
 
 func TestAsIntegerOverflow(t *testing.T) {

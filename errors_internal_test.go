@@ -130,9 +130,14 @@ func TestConversionError_Message(t *testing.T) {
 			want: "invalid integer value \"x\" for argument COUNT\n  from: default value",
 		},
 		{
-			name: "the cause's note and hint follow the first line",
+			name: "the cause's note follows the first line",
 			err:  &conversionError{flag: portFlag, value: "0755", origin: fromCommandLine, cause: leadingZero},
-			want: "integer \"0755\" has a leading zero for flag --port\n  note: a leading zero is ambiguous\n  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex",
+			want: "integer \"0755\" has a leading zero for flag --port\n  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+		},
+		{
+			name: "an env origin keeps its own from line and reads the cause's note and hint",
+			err:  &conversionError{flag: portFlag, value: "x", origin: valueOrigin{source: SourceEnv, name: "PORT"}, cause: pieceCauseError{}},
+			want: "check failed for flag --port\n  from: environment variable PORT\n  note: cause note\n  hint: cause hint",
 		},
 	}
 

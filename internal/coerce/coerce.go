@@ -378,7 +378,7 @@ type numError struct {
 	targetType reflect.Type // out-of-range kind only
 	bits       int          // width of the allowed values when it differs from targetType's (a Counter), else 0
 	kind       numErrorKind
-	cause      error // *intx.Error for integers, which carries the leading-zero note and hint
+	cause      error // *intx.Error for integers, which carries the leading-zero note
 }
 
 func (e *numError) Error() string {

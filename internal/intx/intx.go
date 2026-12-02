@@ -63,37 +63,14 @@ func (e *Error) Unwrap() error {
 	return strconv.ErrSyntax
 }
 
-// Note returns "a leading zero is ambiguous" for a leading-zero literal and
-// "" for every other failure.
+// Note returns "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"
+// for a leading-zero literal and "" for every other failure.
 func (e *Error) Note() string {
 	if e.Kind != KindLeadingZero {
 		return ""
 	}
 
-	return "a leading zero is ambiguous"
-}
-
-// Hint returns the correction for a leading-zero literal and "" for every other
-// failure. Digits that form an octal number get all three spellings ("write
-// 0o755 for octal, 755 for decimal or 0x755 for hex"). Other digits get decimal
-// and hex ("write 89 for decimal or 0x89 for hex").
-func (e *Error) Hint() string {
-	if e.Kind != KindLeadingZero {
-		return ""
-	}
-
-	sign, digits := cutSign(e.Raw)
-
-	decimal := strings.TrimLeft(digits, "0")
-	if decimal == "" {
-		decimal = "0"
-	}
-
-	if !e.octalDigits() {
-		return "write " + sign + decimal + " for decimal or " + sign + "0x" + decimal + " for hex"
-	}
-
-	return "write " + sign + "0o" + decimal + " for octal, " + sign + decimal + " for decimal or " + sign + "0x" + decimal + " for hex"
+	return "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"
 }
 
 // ParseInt parses raw as a signed integer that fits bitSize bits (0 means the
@@ -148,13 +125,6 @@ func IsSignedLiteral(raw string) bool {
 	}
 
 	return true
-}
-
-// octalDigits reports whether the literal's digits are all octal.
-func (e *Error) octalDigits() bool {
-	_, digits := cutSign(e.Raw)
-
-	return strings.Trim(digits, "01234567") == ""
 }
 
 // cutSign splits a leading + or - from raw.
