@@ -18,6 +18,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/jsonwire"
 )
@@ -245,41 +246,42 @@ func (r Report) Format() string {
 	builder.WriteString(renderRows(r.Rows, renderCtx))
 
 	if len(r.GlobalRows) > 0 {
-		builder.WriteString("\n")
-		builder.WriteString(styleText("Global Flags:", ansiBold, renderCtx.color))
-		builder.WriteString("\n")
-		builder.WriteString(renderRows(r.GlobalRows, renderCtx))
+		builderx.WriteStrings(&builder,
+			"\n",
+			styleText("Global Flags:", ansiBold, renderCtx.color),
+			"\n",
+			renderRows(r.GlobalRows, renderCtx),
+		)
 	}
 
 	if len(r.Features) > 0 {
-		builder.WriteString("\n")
-		builder.WriteString(styleText("Features:", ansiBold, renderCtx.color))
-		builder.WriteString("\n")
-		builder.WriteString(renderFeatureRows(r.Features, renderCtx))
+		builderx.WriteStrings(&builder,
+			"\n",
+			styleText("Features:", ansiBold, renderCtx.color),
+			"\n",
+			renderFeatureRows(r.Features, renderCtx),
+		)
 	}
 
 	if len(r.ConfigPaths) > 0 {
 		if len(r.ConfigDecoders) > 0 {
-			builder.WriteString("\nConfig decoders: ")
-			builder.WriteString(strings.Join(r.ConfigDecoders, ", "))
-			builder.WriteString("\n")
+			builderx.WriteStrings(&builder, "\nConfig decoders: ", strings.Join(r.ConfigDecoders, ", "), "\n")
 		}
 
-		builder.WriteString("\n")
-		builder.WriteString(styleText("Config paths:", ansiBold, renderCtx.color))
-		builder.WriteString("\n")
-		builder.WriteString(renderConfigPaths(r.ConfigPaths, renderCtx))
+		builderx.WriteStrings(&builder,
+			"\n",
+			styleText("Config paths:", ansiBold, renderCtx.color),
+			"\n",
+			renderConfigPaths(r.ConfigPaths, renderCtx),
+		)
 
 		if len(r.ConfigExamples) > 0 {
-			builder.WriteString("\nCreate a config file at one of:\n")
-			builder.WriteString(renderConfigExamples(r.ConfigExamples))
+			builderx.WriteStrings(&builder, "\nCreate a config file at one of:\n", renderConfigExamples(r.ConfigExamples))
 		}
 	}
 
 	if r.RedactedRows {
-		builder.WriteString("\n")
-		builder.WriteString(styleText(FooterHint, ansiDim, renderCtx.color))
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder, "\n", styleText(FooterHint, ansiDim, renderCtx.color), "\n")
 	}
 
 	return strings.TrimRight(builder.String(), "\n")
@@ -726,19 +728,20 @@ func renderMapSubRows(builder *strings.Builder, entries []MapEntry, widths []int
 		token := entry.Key + "=" + entry.Value
 		_, srcStyled := renderCtx.sourceText(entry.Source, entry.Detail, entry.Scope)
 
-		builder.WriteString(strings.Repeat(" ", valColIndent))
-		builder.WriteString(styleText(branch, ansiDim, renderCtx.color))
-
 		styledToken := token
 		if renderCtx.color && entry.Value == Redacted {
 			styledToken = entry.Key + "=" + styleText(entry.Value, ansiDarkGray, true)
 		}
 
-		builder.WriteString(styledToken)
-		builder.WriteString(strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(token)))
-		builder.WriteString(strings.Repeat(" ", 3))
-		builder.WriteString(srcStyled)
-		builder.WriteString("\n")
+		builderx.WriteStrings(builder,
+			strings.Repeat(" ", valColIndent),
+			styleText(branch, ansiDim, renderCtx.color),
+			styledToken,
+			strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(token)),
+			strings.Repeat(" ", 3),
+			srcStyled,
+			"\n",
+		)
 	}
 }
 
@@ -757,15 +760,19 @@ func renderSubRows(builder *strings.Builder, subRows []SubRow, widths []int, ren
 			branch = "└─ "
 		}
 
-		builder.WriteString(strings.Repeat(" ", valColIndent))
-		builder.WriteString(styleText(branch, ansiDim, renderCtx.color))
-		builder.WriteString(subRow.Value)
+		builderx.WriteStrings(builder,
+			strings.Repeat(" ", valColIndent),
+			styleText(branch, ansiDim, renderCtx.color),
+			subRow.Value,
+		)
 
 		if subRow.Source != "" {
 			_, srcStyled := renderCtx.sourceText(subRow.Source, subRow.Detail, "")
-			builder.WriteString(strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(subRow.Value)))
-			builder.WriteString(strings.Repeat(" ", 3))
-			builder.WriteString(srcStyled)
+			builderx.WriteStrings(builder,
+				strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(subRow.Value)),
+				strings.Repeat(" ", 3),
+				srcStyled,
+			)
 		}
 
 		builder.WriteString("\n")
@@ -862,18 +869,22 @@ func renderConfigPaths(paths []ConfigPath, renderCtx renderContext) string {
 	var builder strings.Builder
 
 	for _, item := range rendered {
-		builder.WriteString(strings.Repeat(" ", rowIndent))
-		builder.WriteString(item.bullet)
-		builder.WriteString(pad(item.path, maxPathWidth))
-		builder.WriteString(strings.Repeat(" ", columnGap))
-		builder.WriteString(item.status)
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder,
+			strings.Repeat(" ", rowIndent),
+			item.bullet,
+			pad(item.path, maxPathWidth),
+			strings.Repeat(" ", columnGap),
+			item.status,
+			"\n",
+		)
 
 		for _, probed := range item.probedFiles {
-			builder.WriteString(strings.Repeat(" ", probeIndent))
-			builder.WriteString("looked for: ")
-			builder.WriteString(probed)
-			builder.WriteString("\n")
+			builderx.WriteStrings(&builder,
+				strings.Repeat(" ", probeIndent),
+				"looked for: ",
+				probed,
+				"\n",
+			)
 		}
 	}
 
@@ -886,9 +897,7 @@ func renderConfigExamples(examples []string) string {
 	var builder strings.Builder
 
 	for _, example := range examples {
-		builder.WriteString(strings.Repeat(" ", rowIndent))
-		builder.WriteString(example)
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder, strings.Repeat(" ", rowIndent), example, "\n")
 	}
 
 	return builder.String()
@@ -906,8 +915,7 @@ func rowLabel(row Row) string {
 func writeGridRowWithStyled(builder *strings.Builder, plainCells, styledCells []string, widths []int) {
 	builder.WriteString(strings.Repeat(" ", rowIndent))
 	writeTableCellsWithStyled(builder, plainCells[:len(plainCells)-1], styledCells[:len(styledCells)-1], widths)
-	builder.WriteString(styledCells[len(styledCells)-1])
-	builder.WriteString("\n")
+	builderx.WriteStrings(builder, styledCells[len(styledCells)-1], "\n")
 }
 
 func writeTableCellsWithStyled(builder *strings.Builder, plainCells, styledCells []string, widths []int) {

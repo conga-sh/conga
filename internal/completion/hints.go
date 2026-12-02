@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/slicex"
 )
 
@@ -149,36 +150,25 @@ func SessionCommands(shell Shell, cmdName string, useFlag bool) []string {
 func NowSection(current CurrentShell, cmdName string, useFlag bool, helpAvailable bool) string {
 	var builder strings.Builder
 
-	builder.WriteString("\nEnable completions for your current ")
-	builder.WriteString(string(current.Shell))
-	builder.WriteString(" shell now:\n\n")
+	builderx.WriteStrings(&builder, "\nEnable completions for your current ", string(current.Shell), " shell now:\n\n")
 
 	if ShouldWarnBash(current) {
-		builder.WriteString(bashUpgradeNote)
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder, bashUpgradeNote, "\n")
 	}
 
 	for _, line := range SessionCommands(current.Shell, cmdName, useFlag) {
-		builder.WriteByte('\t')
-		builder.WriteString(line)
-		builder.WriteByte('\n')
+		builderx.WriteStrings(&builder, "\t", line, "\n")
 	}
 
 	if !helpAvailable {
 		return builder.String()
 	}
 
-	builder.WriteString("\nFor persistent setups, run '")
-	builder.WriteString(cmdName)
-
-	if useFlag {
-		builder.WriteString(" --completion ")
-	} else {
-		builder.WriteString(" completion ")
-	}
-
-	builder.WriteString(string(current.Shell))
-	builder.WriteString(" --help'.\n")
+	builderx.WriteStrings(&builder,
+		"\nFor persistent setups, run '",
+		completionInvocation(cmdName, current.Shell, useFlag),
+		" --help'.\n",
+	)
 
 	return builder.String()
 }
@@ -220,13 +210,10 @@ func completionInvocation(cmdName string, shell Shell, useFlag bool) string {
 // writeStep renders one instruction step: a prose lead-in, a blank line, and
 // the tab-indented commands to run.
 func writeStep(builder *strings.Builder, intro string, lines []string) {
-	builder.WriteString(intro)
-	builder.WriteString("\n\n")
+	builderx.WriteStrings(builder, intro, "\n\n")
 
 	for _, line := range lines {
-		builder.WriteByte('\t')
-		builder.WriteString(line)
-		builder.WriteByte('\n')
+		builderx.WriteStrings(builder, "\t", line, "\n")
 	}
 
 	builder.WriteByte('\n')
@@ -234,8 +221,7 @@ func writeStep(builder *strings.Builder, intro string, lines []string) {
 
 func writeBashInstructions(builder *strings.Builder, cmdName string, opts EnableOptions) {
 	if opts.BashNeedsUpgrade {
-		builder.WriteString(bashUpgradeNote)
-		builder.WriteString("\n")
+		builderx.WriteStrings(builder, bashUpgradeNote, "\n")
 	}
 
 	writeStep(builder, "To load completions in your current shell session, run:", SessionCommands(ShellBash, cmdName, opts.UseFlag))

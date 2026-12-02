@@ -19,6 +19,7 @@ package errlines
 import (
 	"strings"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
@@ -128,20 +129,12 @@ func Render(members []error, prefix string, color bool) string {
 			continue
 		}
 
-		builder.WriteString(prefix)
-		builder.WriteString(styled("error:", ansiBoldRed, color))
-		builder.WriteByte(' ')
-		builder.WriteString(member.Error())
-		builder.WriteByte('\n')
+		builderx.WriteStrings(&builder, prefix, styled("error:", ansiBoldRed, color), " ", member.Error(), "\n")
 
 		for _, line := range lines(member) {
 			label := styled(line.label, labelStyle(line.label), color)
 
-			builder.WriteString("  ")
-			builder.WriteString(label)
-			builder.WriteByte(' ')
-			builder.WriteString(line.text)
-			builder.WriteByte('\n')
+			builderx.WriteStrings(&builder, "  ", label, " ", line.text, "\n")
 		}
 	}
 
@@ -162,10 +155,7 @@ func Plain(members []error) string {
 		builder.WriteString(member.Error())
 
 		for _, line := range lines(member) {
-			builder.WriteString("\n  ")
-			builder.WriteString(line.label)
-			builder.WriteByte(' ')
-			builder.WriteString(line.text)
+			builderx.WriteStrings(&builder, "\n  ", line.label, " ", line.text)
 		}
 	}
 

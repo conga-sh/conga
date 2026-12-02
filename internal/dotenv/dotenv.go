@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/filex"
 	"github.com/conga-sh/conga/internal/pathx"
 )
@@ -384,8 +385,7 @@ func parseSingleQuoted(rawValue string, reader *bufio.Reader, lineNum *int) (str
 			return builder.String(), nil
 		}
 
-		builder.WriteString(strings.TrimRight(cur, "\r\n"))
-		builder.WriteByte('\n')
+		builderx.WriteStrings(&builder, strings.TrimRight(cur, "\r\n"), "\n")
 
 		nextLine, err := reader.ReadString('\n')
 		if !readContinuation(nextLine, err) {

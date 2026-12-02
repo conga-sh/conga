@@ -7,6 +7,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -50,18 +51,22 @@ func singleSnippet(name string) string {
 
 	var builder strings.Builder
 
-	builder.WriteString(usingDeclarations)
-	builder.WriteString("Function _")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer {\n")
-	builder.WriteString("    param($wordToComplete, $commandAst, $cursorPosition)\n")
+	builderx.WriteStrings(&builder,
+		usingDeclarations,
+		"Function _",
+		identifier,
+		`_completer {
+    param($wordToComplete, $commandAst, $cursorPosition)
+`,
+	)
 	fmt.Fprintf(&builder, completerTemplate, dynamicTarget)
-	builder.WriteString("}\n")
-	builder.WriteString("Register-ArgumentCompleter -Native -ScriptBlock (Get-Item \"Function:_")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer\").ScriptBlock -CommandName ")
-	builder.WriteString(registration(name))
-	builder.WriteByte('\n')
+	builderx.WriteStrings(&builder,
+		"}\nRegister-ArgumentCompleter -Native -ScriptBlock (Get-Item \"Function:_",
+		identifier,
+		`_completer").ScriptBlock -CommandName `,
+		registration(name),
+		"\n",
+	)
 
 	return builder.String()
 }
@@ -71,21 +76,25 @@ func multiSnippet(name string, aliases []string) string {
 
 	var builder strings.Builder
 
-	builder.WriteString(usingDeclarations)
-	builder.WriteString("\n")
-	builder.WriteString("$_")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer = {\n")
-	builder.WriteString("    param($wordToComplete, $commandAst, $cursorPosition)\n")
+	builderx.WriteStrings(&builder,
+		usingDeclarations,
+		"\n$_",
+		identifier,
+		`_completer = {
+    param($wordToComplete, $commandAst, $cursorPosition)
+`,
+	)
 	fmt.Fprintf(&builder, completerTemplate, dynamicTarget)
 	builder.WriteString("}\n")
 
 	for _, target := range append([]string{name}, aliases...) {
-		builder.WriteString("Register-ArgumentCompleter -Native -ScriptBlock $_")
-		builder.WriteString(identifier)
-		builder.WriteString("_completer -CommandName ")
-		builder.WriteString(registration(target))
-		builder.WriteByte('\n')
+		builderx.WriteStrings(&builder,
+			"Register-ArgumentCompleter -Native -ScriptBlock $_",
+			identifier,
+			"_completer -CommandName ",
+			registration(target),
+			"\n",
+		)
 	}
 
 	return builder.String()

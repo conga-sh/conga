@@ -4,6 +4,8 @@ package casing
 import (
 	"strings"
 	"unicode"
+
+	"github.com/conga-sh/conga/internal/builderx"
 )
 
 // Kebab converts a CamelCase, PascalCase, snake_case, or dotted string into
@@ -33,8 +35,7 @@ func Camel(s string) string {
 		}
 
 		runes := []rune(word)
-		builder.WriteRune(unicode.ToUpper(runes[0]))
-		builder.WriteString(string(runes[1:]))
+		builderx.WriteStrings(&builder, string(unicode.ToUpper(runes[0])), string(runes[1:]))
 	}
 
 	return builder.String()
