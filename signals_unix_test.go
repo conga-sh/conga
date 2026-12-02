@@ -189,8 +189,28 @@ func startTrappedSignalSubprocess(t *testing.T, trapSpec, mode string, options .
 	return launchSignalSubprocess(t, cmd, mode, options...)
 }
 
+var ensureDefaultChildSignalsOnce sync.Once
+
+// ensureDefaultChildSignals installs a Go handler for any termination signal
+// that the test runner inherited as SIG_IGN (for example SIGHUP under nohup or
+// a detached runner shell). Across execve, POSIX preserves SIG_IGN but resets
+// caught handlers to SIG_DFL, so helper subprocesses start with a clean default
+// disposition while TestSignals_IgnoredAtStartup still sets SIG_IGN explicitly.
+func ensureDefaultChildSignals() {
+	ensureDefaultChildSignalsOnce.Do(func() {
+		for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM} {
+			if signal.Ignored(sig) {
+				ch := make(chan os.Signal, 1)
+				signal.Notify(ch, sig)
+			}
+		}
+	})
+}
+
 func launchSignalSubprocess(t *testing.T, cmd *exec.Cmd, mode string, options ...func(*exec.Cmd)) *signalChildProcess {
 	t.Helper()
+
+	ensureDefaultChildSignals()
 
 	finallyFile := filepath.Join(t.TempDir(), "finally-marker")
 
