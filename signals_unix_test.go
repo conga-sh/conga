@@ -189,6 +189,7 @@ func startTrappedSignalSubprocess(t *testing.T, trapSpec, mode string, options .
 	return launchSignalSubprocess(t, cmd, mode, options...)
 }
 
+//nolint:gochecknoglobals // one-time parent signal-handler setup shared across parallel signal tests
 var ensureDefaultChildSignalsOnce sync.Once
 
 // ensureDefaultChildSignals installs a Go handler for any termination signal
