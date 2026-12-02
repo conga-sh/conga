@@ -439,8 +439,7 @@ func unknownFeatureError(cmd *spec.Command, name string, source ValueSource, env
 }
 
 // invalidFeatureValueError reports a feature value that fails canonicalization.
-// The reason is the cause's note, and its correction the cause's hint, both
-// read through the chain.
+// The reason is the cause's note, read through the chain.
 func invalidFeatureValueError(feature *spec.FeatureField, raw string, cause error, origin valueOrigin) error {
 	return &inputError{
 		feature: feature.Name,

@@ -481,8 +481,8 @@ func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func
 }
 
 // scalarBoundError reports a numeric range bound its parser rejected, naming
-// the field's basic type, with the parse error as its cause. The note and hint
-// are the cause's, such as the integer syntax's leading-zero correction.
+// the field's basic type, with the parse error as its cause. The note is the
+// cause's, such as the integer syntax's leading-zero note.
 func scalarBoundError(typeName, side, raw string, err error) *SchemaError {
 	if errors.Is(err, strconv.ErrRange) {
 		return schemaErrorf("range %s bound %q is out of range for %s", side, raw, typeName).withCause(err)
@@ -526,8 +526,8 @@ func durationBoundError(boundKind, side, raw string, err error) *SchemaError {
 }
 
 // countBoundError reports an invalid len or items bound. A bound beyond int is
-// out of range for int. A leading zero gets the integer syntax's correction.
-// Any other failure says what a bound must be.
+// out of range for int. A leading zero gets the integer syntax's note. Any
+// other failure says what a bound must be.
 func countBoundError(tagName, side, raw string, err error) error {
 	if errors.Is(err, strconv.ErrRange) {
 		return schemaErrorf("%s %s bound %q is out of range for int", tagName, side, raw).withCause(err)

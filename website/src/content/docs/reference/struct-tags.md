@@ -456,12 +456,11 @@ Integer values share one syntax wherever CONGA reads them: flag and argument val
 | Octal | `0o755`, `0O755` | 493 |
 | Binary | `0b111101101`, `0B111101101` | 493 |
 
-A sign goes before the prefix (`-0x10` is -16), and only signed types accept one. `0` and `-0` are zero. A decimal value that starts with a zero, such as `0755`, is rejected because some tools read it as octal and others as decimal. The hint lists the decimal and hex spellings, plus the `0o` octal spelling when every digit is 0 to 7:
+A sign goes before the prefix (`-0x10` is -16), and only signed types accept one. `0` and `-0` are zero. A decimal value that starts with a zero, such as `0755`, is rejected because some tools read it as octal and others as decimal. The `note:` line names the accepted base prefixes:
 
 ```text no-copy
 invalid unsigned integer value "0755" for flag --mode
-  note: a leading zero is ambiguous
-  hint: write 0o755 for octal, 755 for decimal or 0x755 for hex
+  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)
 ```
 
 Underscore digit separators (`1_000`) are rejected.

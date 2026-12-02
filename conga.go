@@ -638,8 +638,9 @@ func (a *App[T]) RegisterType[U any](parser TypeParser[U], opts ...RegistrationO
 //     ctx.Err() on cancellation. When [Finalizer.Finally] hooks also fail,
 //     the run's error and the suppressed Finally errors are returned together.
 //
-// Pass a returned error to [DiagnosticOf] to read its origins, note, and hint
-// by the chain rule, render its plain multi-line form, or log it with
+// A returned error's Error() is line 1 alone, so callers that print or log err
+// should pass it to [App.Exit], or to [DiagnosticOf] to read its origins, note,
+// and hint by the chain rule, render its plain multi-line form, or log it with
 // [log/slog]. [App.UsageBlock] and [App.ExitCode] give the usage block and the
 // exit status [App.Exit] uses.
 //

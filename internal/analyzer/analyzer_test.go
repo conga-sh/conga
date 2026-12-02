@@ -17,7 +17,7 @@ func TestAnalyzer(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths")
 }
 
-func TestAnalyzer_LeadingZeroBoundReportsNoteAndHintAsRelatedLines(t *testing.T) {
+func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
 	t.Parallel()
 
 	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./invalid")
@@ -37,8 +37,7 @@ func TestAnalyzer_LeadingZeroBoundReportsNoteAndHintAsRelatedLines(t *testing.T)
 	}
 
 	assert.Equal(t, []string{
-		"note: a leading zero is ambiguous",
-		"hint: write 0o10 for octal, 10 for decimal or 0x10 for hex",
+		"note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
 	}, related)
 }
 
@@ -66,13 +65,16 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 		`struct RangeNotesApp field Float: range min bound "abc" is not a valid float64`: {},
 		`struct RangeNotesApp field Duration: invalid duration min bound "1x"`:           {},
 		`struct RangeNotesApp field Zero: range min bound "07" is not a valid int`: {
-			"note: a leading zero is ambiguous",
-			"hint: write 0o7 for octal, 7 for decimal or 0x7 for hex",
+			"note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
 		},
 		`struct RangeNotesApp field Huge: range min bound "99999999999999999999" is out of range for int`: {},
 		`struct RangeNotesApp field Narrow: range max bound "1e39" is out of range for float32`:           {},
 		`struct RangeNotesApp field Size: invalid byte size min bound "5XB"`: {
 			"note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB",
+		},
+		`struct RangeNotesApp field Ambiguous: invalid byte size min bound "5KB"`: {
+			`note: ambiguous byte size unit "KB" in "5KB"`,
+			"hint: use kB (1000) or KiB (1024)",
 		},
 		`struct RangeNotesApp field Wide: range max bound "300" is out of range for int8`:     {},
 		`struct RangeNotesApp field Negative: range min bound "-1" is not a valid uint16`:     {},

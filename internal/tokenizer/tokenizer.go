@@ -104,7 +104,7 @@ func Tokenize(args []string) []Token {
 // integer syntax whatever their size, so an out-of-range value binds and fails
 // coercion with the range message. It decides only that the token binds as a
 // value: a leading-zero integer such as "-0755" binds too and then fails
-// coercion with the integer syntax's leading-zero hint.
+// coercion with the integer syntax's leading-zero note.
 func (t Token) IsNegativeNumber() bool {
 	if !strings.HasPrefix(t.Raw, "-") || len(t.Raw) < 2 {
 		return false
