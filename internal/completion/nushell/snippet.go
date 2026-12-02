@@ -3,6 +3,7 @@ package nushell
 import (
 	"strings"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -25,33 +26,36 @@ func Snippet(name string, aliases []string, _ string) string {
 
 	var builder strings.Builder
 
-	builder.WriteString("let ")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer = {|spans|\n")
-	builder.WriteString("    load-env { CONGA_SHELL: 'nushell' }\n")
-	builder.WriteString("    if ($spans | length) > 1 and ($spans | last 2 | first) in [")
-	builder.WriteString(redirectOperatorList())
-	builder.WriteString("] {\n")
-	builder.WriteString("        return null\n")
-	builder.WriteString("    }\n")
-	builder.WriteString("    if ($spans | length) > 0 {\n")
-	builder.WriteString("        try {\n")
-	builder.WriteString("            let words = ($spans | skip 1)\n")
-	builder.WriteString("            ^$spans.0 __complete nushell ...$words | from json\n")
-	builder.WriteString("        } catch { }\n")
-	builder.WriteString("    }\n")
-	builder.WriteString("}\n")
-	builder.WriteString("\n")
-	builder.WriteString("mut current = (($env | default {} config).config | default {} completions)\n")
-	builder.WriteString("$current.completions = ($current.completions | default {} external)\n")
-	builder.WriteString("$current.completions.external = ($current.completions.external\n")
-	builder.WriteString("    | default true enable\n")
-	builder.WriteString("    |# backwards compatible workaround for default, see nushell #15654\n")
-	builder.WriteString("    | upsert completer { if $in == null { $")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer } else { $in } })\n")
-	builder.WriteString("\n")
-	builder.WriteString("$env.config = $current\n")
+	builderx.WriteStrings(&builder,
+		"let ",
+		identifier,
+		`_completer = {|spans|
+    load-env { CONGA_SHELL: 'nushell' }
+    if ($spans | length) > 1 and ($spans | last 2 | first) in [`,
+		redirectOperatorList(),
+		`] {
+        return null
+    }
+    if ($spans | length) > 0 {
+        try {
+            let words = ($spans | skip 1)
+            ^$spans.0 __complete nushell ...$words | from json
+        } catch { }
+    }
+}
+
+mut current = (($env | default {} config).config | default {} completions)
+$current.completions = ($current.completions | default {} external)
+$current.completions.external = ($current.completions.external
+    | default true enable
+    |# backwards compatible workaround for default, see nushell #15654
+    | upsert completer { if $in == null { $`,
+		identifier,
+		`_completer } else { $in } })
+
+$env.config = $current
+`,
+	)
 
 	return builder.String()
 }

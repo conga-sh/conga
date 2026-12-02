@@ -3,6 +3,7 @@ package elvish
 import (
 	"strings"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -21,34 +22,37 @@ import (
 func Snippet(name string, aliases []string, _ string) string {
 	var builder strings.Builder
 
-	builder.WriteString("var completer~ = {|@args|\n")
-	builder.WriteString("    set-env CONGA_SHELL elvish\n")
-	builder.WriteString("    var cmd = \"\"\n")
-	builder.WriteString("    try {\n")
-	builder.WriteString("        set cmd = (search-external $args[0])\n")
-	builder.WriteString("    } catch { }\n")
-	builder.WriteString("    if (not-eq $cmd \"\") {\n")
-	builder.WriteString("        try {\n")
-	builder.WriteString("            var completion = ($cmd __complete elvish (all $args[1..]) 2>/dev/null | from-json)\n")
-	builder.WriteString("            for c $completion[candidates] {\n")
-	builder.WriteString("                var styling = $c[style]\n")
-	builder.WriteString("                if (eq $styling \"\") {\n")
-	builder.WriteString("                    set styling = \"default\"\n")
-	builder.WriteString("                }\n")
-	builder.WriteString("                var description = $c[description]\n")
-	builder.WriteString("                if (not-eq $description \"\") {\n")
-	builder.WriteString("                    set description = (styled \" (\"$description\")\" $completion[descriptionStyle])\n")
-	builder.WriteString("                }\n")
-	builder.WriteString("                edit:complex-candidate $c[value] &display=(styled $c[display] $styling)$description &code-suffix=$c[codeSuffix]\n")
-	builder.WriteString("            }\n")
-	builder.WriteString("        } catch { }\n")
-	builder.WriteString("    }\n")
-	builder.WriteString("}\n")
+	builder.WriteString(`var completer~ = {|@args|
+    set-env CONGA_SHELL elvish
+    var cmd = ""
+    try {
+        set cmd = (search-external $args[0])
+    } catch { }
+    if (not-eq $cmd "") {
+        try {
+            var completion = ($cmd __complete elvish (all $args[1..]) 2>/dev/null | from-json)
+            for c $completion[candidates] {
+                var styling = $c[style]
+                if (eq $styling "") {
+                    set styling = "default"
+                }
+                var description = $c[description]
+                if (not-eq $description "") {
+                    set description = (styled " ("$description")" $completion[descriptionStyle])
+                }
+                edit:complex-candidate $c[value] &display=(styled $c[display] $styling)$description &code-suffix=$c[codeSuffix]
+            }
+        } catch { }
+    }
+}
+`)
 
 	for _, commandName := range append([]string{name}, aliases...) {
-		builder.WriteString("set edit:completion:arg-completer[")
-		builder.WriteString(quoteElvishWord(commandName))
-		builder.WriteString("] = $completer~\n")
+		builderx.WriteStrings(&builder,
+			"set edit:completion:arg-completer[",
+			quoteElvishWord(commandName),
+			"] = $completer~\n",
+		)
 	}
 
 	return builder.String()

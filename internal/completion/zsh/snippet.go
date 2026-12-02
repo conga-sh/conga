@@ -6,6 +6,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -46,8 +47,7 @@ func singleSnippet(name string, envPrefix string) string {
 	builder.WriteString(completerBody)
 	fmt.Fprintf(&builder, "}\n")
 	fmt.Fprintf(&builder, "compdef _%[1]s_completion ", identifier)
-	builder.WriteString(wire.QuoteTargetPOSIX(name))
-	builder.WriteString("\n")
+	builderx.WriteStrings(&builder, wire.QuoteTargetPOSIX(name), "\n")
 
 	return builder.String()
 }
@@ -59,23 +59,18 @@ func multiSnippet(name string, aliases []string, envPrefix string) string {
 
 	var builder strings.Builder
 
-	builder.WriteString("#compdef ")
-	builder.WriteString(name)
-	builder.WriteByte(' ')
-	builder.WriteString(strings.Join(aliases, " "))
-	builder.WriteByte('\n')
+	builderx.WriteStrings(&builder, "#compdef ", name, " ", strings.Join(aliases, " "), "\n")
 	fmt.Fprintf(&builder, "function _%[1]s_completer {\n", identifier)
 	fmt.Fprintf(&builder, "  local app_env_prefix=%s\n", envPrefix)
-	builder.WriteString(completerBody)
-	builder.WriteString("}\n")
-
-	builder.WriteString("compdef _")
-	builder.WriteString(identifier)
-	builder.WriteString("_completer")
+	builderx.WriteStrings(&builder,
+		completerBody,
+		"}\ncompdef _",
+		identifier,
+		"_completer",
+	)
 
 	for _, registration := range append([]string{name}, aliases...) {
-		builder.WriteByte(' ')
-		builder.WriteString(wire.QuoteTargetPOSIX(registration))
+		builderx.WriteStrings(&builder, " ", wire.QuoteTargetPOSIX(registration))
 	}
 
 	builder.WriteString("\n")

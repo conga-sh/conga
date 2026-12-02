@@ -108,18 +108,31 @@ func TestDotenv_ParseBasic(t *testing.T) {
 func TestDotenv_ParseEscapeSequences(t *testing.T) {
 	t.Parallel()
 
-	result, err := dotenv.Parse(fixtureEscapes)
+	t.Run("fixture escapes", func(t *testing.T) {
+		t.Parallel()
 
-	assert.NoError(t, err)
-	assert.Equal(t, "line1\nline2", result["NEWLINE"])
-	assert.Equal(t, "col1\tcol2", result["TAB"])
-	assert.Equal(t, "hello \"world\"", result["QUOTE"])
-	assert.Equal(t, "path\\to\\dir", result["SLASH"])
-	assert.Equal(t, "cost $CONGA_TEST_ESCAPE_NAME", result["DOLLAR"])
-	assert.Equal(t, "${CONGA_TEST_ESCAPE_NAME}", result["DOLLAR_BRACE"])
-	assert.Equal(t, "price 5$", result["DOLLAR_END"])
-	assert.Equal(t, "$CONGA_TEST_ESCAPE_NAME is world", result["DOLLAR_MIXED"])
-	assert.Equal(t, "cost \\world", result["BACKSLASH_DOLLAR"])
+		result, err := dotenv.Parse(fixtureEscapes)
+
+		assert.NoError(t, err)
+		assert.Equal(t, "line1\nline2", result["NEWLINE"])
+		assert.Equal(t, "col1\tcol2", result["TAB"])
+		assert.Equal(t, "hello \"world\"", result["QUOTE"])
+		assert.Equal(t, "path\\to\\dir", result["SLASH"])
+		assert.Equal(t, "cost $CONGA_TEST_ESCAPE_NAME", result["DOLLAR"])
+		assert.Equal(t, "${CONGA_TEST_ESCAPE_NAME}", result["DOLLAR_BRACE"])
+		assert.Equal(t, "price 5$", result["DOLLAR_END"])
+		assert.Equal(t, "$CONGA_TEST_ESCAPE_NAME is world", result["DOLLAR_MIXED"])
+		assert.Equal(t, "cost \\world", result["BACKSLASH_DOLLAR"])
+	})
+
+	t.Run("unknown escape before non-ASCII", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("FOO=\"\\é\""))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "\\é", result["FOO"])
+	})
 }
 
 func TestDotenv_VariableExpansion(t *testing.T) {

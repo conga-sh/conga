@@ -3,6 +3,7 @@ package fish
 import (
 	"strings"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -32,28 +33,32 @@ func Snippet(name string, aliases []string, _ string) string {
 
 	var builder strings.Builder
 
-	builder.WriteString("function _")
-	builder.WriteString(identifier)
-	builder.WriteString("_completion\n")
-	builder.WriteString("  set --local words (commandline -opc)\n")
-	builder.WriteString("  if test (count $words) -gt 0\n")
-	builder.WriteString("    set --local raw (commandline -ct)\n")
-	builder.WriteString("    set --local current \"$(string unescape -- $raw)\"\n")
-	builder.WriteString("    or set current $raw\n")
-	builder.WriteString("    $words[1] __complete fish $words[2..-1] $current 2>/dev/null\n")
-	builder.WriteString("  end\n")
-	builder.WriteString("end\n")
+	//nolint:dupword // fish closes both the if block and the function with end
+	builderx.WriteStrings(&builder,
+		"function _",
+		identifier,
+		`_completion
+  set --local words (commandline -opc)
+  if test (count $words) -gt 0
+    set --local raw (commandline -ct)
+    set --local current "$(string unescape -- $raw)"
+    or set current $raw
+    $words[1] __complete fish $words[2..-1] $current 2>/dev/null
+  end
+end
+`,
+	)
 
 	for _, target := range append([]string{name}, aliases...) {
-		builder.WriteString("\n")
-		builder.WriteString("complete -e ")
-		builder.WriteString(wire.QuoteFish(target))
-		builder.WriteByte('\n')
-		builder.WriteString("complete -c ")
-		builder.WriteString(wire.QuoteFish(target))
-		builder.WriteString(" -f -a '(_")
-		builder.WriteString(identifier)
-		builder.WriteString("_completion)' -r\n")
+		builderx.WriteStrings(&builder,
+			"\ncomplete -e ",
+			wire.QuoteFish(target),
+			"\ncomplete -c ",
+			wire.QuoteFish(target),
+			" -f -a '(_",
+			identifier,
+			"_completion)' -r\n",
+		)
 	}
 
 	return builder.String()

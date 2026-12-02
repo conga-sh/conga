@@ -18,9 +18,10 @@ import (
 // optInInitGuardPackages lists the packages that must stay free of dynamic
 // package-level initializers: for opt-in subsystems a dynamic initializer emits
 // a `..inittask` that keeps the package (and its subsystem) linked even when
-// the feature is disabled, and internal/jsonwire and internal/intx are
-// always-linked, so their initializers would run at every startup (internal/errlines
-// is always linked too: root conga reads error lines through it). Error sentinels for these packages
+// the feature is disabled, and internal/builderx, internal/jsonwire and
+// internal/intx are always-linked, so their initializers would run at every
+// startup (internal/errlines is always linked too: root conga reads error lines
+// through it). Error sentinels for these packages
 // live in the always-linked internal/sentinel leaf instead. Packages not yet
 // converted (network, system, internal/filex, internal/signals, decoder/*) are
 // intentionally absent until their sentinels move there; the network and system
@@ -28,6 +29,7 @@ import (
 //
 //nolint:gochecknoglobals // static package policy list shared by the guard subtests
 var optInInitGuardPackages = []string{
+	"internal/builderx",
 	"internal/completion",
 	"internal/completion/bash",
 	"internal/completion/elvish",

@@ -6,6 +6,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -44,8 +45,7 @@ func Snippet(name string, aliases []string, _ string) string {
 	fmt.Fprintf(&builder, "complete -o noquote -F _%s_completion", identifier)
 
 	for _, candidate := range append([]string{name}, aliases...) {
-		builder.WriteByte(' ')
-		builder.WriteString(wire.QuoteTargetPOSIX(candidate))
+		builderx.WriteStrings(&builder, " ", wire.QuoteTargetPOSIX(candidate))
 	}
 
 	builder.WriteByte('\n')

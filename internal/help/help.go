@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/conga-sh/conga/internal/appname"
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -85,8 +86,7 @@ func RenderCompletionFooter(cmdChain []*spec.Command, useFlag bool, detect func(
 	if current, ok := detect(); ok {
 		builder.WriteString(completion.NowSection(current, cmdName, useFlag, helpAvailable))
 	} else if helpAvailable {
-		builder.WriteString("\nTo enable completions for your shell, run:\n  ")
-		builder.WriteString(cmdName)
+		builderx.WriteStrings(&builder, "\nTo enable completions for your shell, run:\n  ", cmdName)
 
 		if useFlag {
 			builder.WriteString(" --completion <shell> --help\n")
@@ -250,19 +250,18 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 	// 2. Per-shell completion body: the enable instructions read as the
 	// screen's documentation and precede usage (docker/cobra style).
 	if leaf.IsCompletionCmd && leaf.Shell != "" && opts.CompletionInstructions != nil {
-		builder.WriteString(opts.CompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName(cmdChain)))
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder,
+			opts.CompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName(cmdChain)),
+			"\n",
+		)
 	}
 
-	// 3. Usage
-	builder.WriteString(Synopsis(cmdChain))
-	builder.WriteString("\n")
-
-	// 4. Examples
-	builder.WriteString(formatExamples(leaf.Examples))
-
-	// 5. Subcommands
-	builder.WriteString(formatSubcommands(leaf.Subcommands, width))
+	builderx.WriteStrings(&builder,
+		Synopsis(cmdChain), // 3. Usage
+		"\n",
+		formatExamples(leaf.Examples), // 4. Examples
+		formatSubcommands(leaf.Subcommands, width), // 5. Subcommands
+	)
 
 	// 6. Positional Arguments
 	// The per-shell completion screen omits Arguments: the shell is already
@@ -311,8 +310,7 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 
 	// 10. Global help footer
 	if footer := strings.TrimSpace(cmdChain[0].HelpFooter); footer != "" {
-		builder.WriteString("\n")
-		builder.WriteString(footer)
+		builderx.WriteStrings(&builder, "\n", footer)
 	}
 
 	return strings.TrimRight(builder.String(), "\n")
@@ -521,9 +519,7 @@ func renderTable(title string, entries []tableEntry, width int) string {
 
 	var builder strings.Builder
 
-	builder.WriteByte('\n')
-	builder.WriteString(title)
-	builder.WriteString(":\n")
+	builderx.WriteStrings(&builder, "\n", title, ":\n")
 
 	maxLength := 0
 
@@ -582,9 +578,7 @@ func writeHelpLines(builder *strings.Builder, lines []string, indent string) {
 			continue
 		}
 
-		builder.WriteString(indent)
-		builder.WriteString(line)
-		builder.WriteByte('\n')
+		builderx.WriteStrings(builder, indent, line, "\n")
 	}
 }
 
@@ -1336,9 +1330,7 @@ func formatExamples(examples string) string {
 			continue
 		}
 
-		builder.WriteString("  ")
-		builder.WriteString(strings.TrimPrefix(line, indent))
-		builder.WriteString("\n")
+		builderx.WriteStrings(&builder, "  ", strings.TrimPrefix(line, indent), "\n")
 	}
 
 	return builder.String()
@@ -1422,11 +1414,7 @@ func writeDeprecationBanners(builder *strings.Builder, cmdChain []*spec.Command,
 // appendDeprecationBanner writes one deprecation warning line followed by the
 // blank separator that keeps banners above the screen content.
 func appendDeprecationBanner(builder *strings.Builder, subject string, reason string) {
-	builder.WriteString("WARNING: ")
-	builder.WriteString(subject)
-	builder.WriteString(" is deprecated: ")
-	builder.WriteString(reason)
-	builder.WriteString("\n\n")
+	builderx.WriteStrings(builder, "WARNING: ", subject, " is deprecated: ", reason, "\n\n")
 }
 
 // formatHelpDescription renders the command's description paragraph, wrapping
