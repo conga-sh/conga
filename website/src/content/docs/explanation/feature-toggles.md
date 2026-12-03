@@ -83,16 +83,16 @@ A config file holds settings that outlast any one run, and an environment variab
 
 ```sh error={2}
 $ feature-toggles --config-file features.yaml
-feature-toggles: error: invalid value "maybe" for feature "http3"
+feature-toggles: error: invalid boolean value "maybe" for feature "http3"
   from: config key "features.http3" in config file "features.yaml"
-  note: must be true or false (or 1 or 0)
+  note: expected true or false (or 1 or 0)
 ```
 
 ```sh error={2}
 $ API_FEATURES=http3=maybe feature-toggles
-feature-toggles: error: invalid value "maybe" for feature "http3"
+feature-toggles: error: invalid boolean value "maybe" for feature "http3"
   from: environment variable API_FEATURES
-  note: must be true or false (or 1 or 0)
+  note: expected true or false (or 1 or 0)
 ```
 
 An unknown name gets a hint when the spelling is close:

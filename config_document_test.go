@@ -753,8 +753,8 @@ func TestBootstrapper_FeatureInvalidValueIsNotAUsageError(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `invalid value "maybe" for feature "force-all"`, err.Error())
-	assert.Equal(t, `must be true or false (or 1 or 0)`, errlines.Note(err))
+	assert.Equal(t, `invalid boolean value "maybe" for feature "force-all"`, err.Error())
+	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
 	assert.Equal(t, []string{`config key "experiments.force-all" set by taskrc`}, errlines.Origins(err))
 }
 

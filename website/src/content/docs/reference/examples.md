@@ -687,7 +687,7 @@ An HTTP server with named features declared on the root. `--quic` exists only wh
 :::code-tabs
 ```sh label="Gated flag" error={2}
 $ go run ./_examples/29-feature-toggles --quic
-feature-toggles: error: flag '--quic' requires feature "http3"
+feature-toggles: error: flag --quic requires feature "http3"
 
 Usage:
   feature-toggles [flags]
@@ -936,7 +936,7 @@ Features:
   http3        Experimental QUIC/HTTP3 listener [alpha] [env: KITCHEN_SINK_FEATURE_HTTP3]
   strict-tls   Require TLS and reject weak ciphers [beta] [default: true] [env: KITCHEN_SINK_STRICT]
   metrics      Expose the metrics endpoint [beta] [default: true]
-  compression  Response compression level (0 = off) [beta] [levels: 1, 2] [default: 1]
+  compression  Response compression level (0 = off) [beta] [levels: 0, 1, 2] [default: 1]
                [env: KITCHEN_SINK_FEATURE_COMPRESSION]
 ```
 

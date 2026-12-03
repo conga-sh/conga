@@ -964,6 +964,7 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 		_, hasEnumCause := errors.AsType[*intx.Error](badEnum)
 		assert.True(t, hasEnumCause)
 		assert.Equal(t, `invalid feature enum value "abc"`, badEnum.Error())
+		assert.Equal(t, "must be an integer", errlines.Note(badEnum))
 	})
 }
 

@@ -17,7 +17,7 @@ stdout 'admin: API listening on :9090'
 # 2. Environment outranks configuration: a config-enabled feature is disabled.
 env API_FEATURES=http3=false
 exit-status 2 feature-toggles -c features.yaml --quic
-stderr 'flag .--quic. requires feature "http3"'
+stderr 'flag --quic requires feature "http3"'
 env API_FEATURES=
 
 # 3. An unknown feature in the section fails with a did-you-mean hint (exit 1).
@@ -28,7 +28,7 @@ stderr 'hint: did you mean "http3"\?'
 
 # 4. A config key for an inactive gated flag is rejected (exit 1).
 exit-status 1 feature-toggles -c flagkey.yaml
-stderr 'flag .--quic. requires feature "http3"'
+stderr 'flag --quic requires feature "http3"'
 stderr 'from: config file "flagkey.yaml"'
 
 -- features.yaml --

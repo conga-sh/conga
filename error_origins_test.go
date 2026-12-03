@@ -339,7 +339,7 @@ func TestErrorOrigins_Features(t *testing.T) {
 	t.Run("a feature value 01 reads the integer note", func(t *testing.T) {
 		err := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"}).RunContext(t.Context())
 
-		assert.Equal(t, `invalid value "01" for feature "level"`, err.Error())
+		assert.Equal(t, `invalid integer value "01" for feature "level"`, err.Error())
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})

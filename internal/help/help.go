@@ -123,7 +123,7 @@ func RenderFeatures(root *spec.Command, width int) string {
 		}
 
 		if feature.IsInt {
-			helpText = appendNonEmpty(helpText, "[levels: "+strings.Join(feature.Enum, ", ")+"]")
+			helpText = appendNonEmpty(helpText, "[levels: "+strings.Join(feature.Domain(), ", ")+"]")
 		}
 
 		if feature.Default != "" {

@@ -137,7 +137,7 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 			run: func() error {
 				return conga.New[lineOneFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"}).RunContext(t.Context())
 			},
-			expected: `invalid value "01" for feature "level"`,
+			expected: `invalid integer value "01" for feature "level"`,
 		},
 		{
 			name:     "a schema",

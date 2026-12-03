@@ -668,9 +668,11 @@ func TestFeature_FlagGating_Disabled(t *testing.T) {
 		Args([]string{"--force-all"})
 
 	err := app.Run()
+
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Contains(t, err.Error(), `flag '--force-all' requires feature "gentle-force"`)
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
 }
 
 func TestFeature_FlagGating_EnabledViaCLI(t *testing.T) {
@@ -752,9 +754,10 @@ func TestFeature_AppEnvPrefixNeverTouchesFeatures(t *testing.T) {
 	t.Setenv("CONGA_TEST_TASK_X_FEATURE_GATES", "gentle-force=true")
 
 	err := app.Run()
+
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Contains(t, err.Error(), `flag '--force-all' requires feature "gentle-force"`)
+	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.False(t, cli.ForceAll.IsSet())
 	assert.False(t, cli.ForceAll.Get())
 }
@@ -1059,7 +1062,7 @@ func TestFeature_EnvSurfaceAbsentByDefault(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Contains(t, err.Error(), `flag '--force-all' requires feature "gentle-force"`)
+	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.False(t, cli.ForceAll.Get())
 }
 
@@ -1990,7 +1993,7 @@ func TestFeature_HelpFeaturesSection(t *testing.T) {
 
 	assert.Contains(t, output, "Features:")
 	assert.Contains(t, output, "gentle-force  Forces all dependent tasks [default: false]")
-	assert.Contains(t, output, "syntax        Syntax version (0 = off) [levels: 1, 2]")
+	assert.Contains(t, output, "syntax        Syntax version (0 = off) [levels: 0, 1, 2]")
 	assert.NotContains(t, output, "[enum: gentle-force")
 }
 
@@ -2471,9 +2474,10 @@ func TestFeature_FlagGating_HelpRejected(t *testing.T) {
 		Args([]string{"--force-all", "--help"})
 
 	err := app.Run()
+
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Contains(t, err.Error(), `flag '--force-all' requires feature "gentle-force"`)
+	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.NotContains(t, buffer.String(), "Usage:")
 }
 
@@ -2580,7 +2584,8 @@ func TestFeature_ConfigFile_InactiveFlagRejection(t *testing.T) {
 	err = app.Run()
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag '--force-all' requires feature "gentle-force"`, err.Error())
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
 
@@ -2631,7 +2636,7 @@ func TestFeature_ConfigFile_InactiveScopedFlagRejection(t *testing.T) {
 	err = app.Run()
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag '--beta' requires feature "syntax"`, err.Error())
+	assert.Equal(t, `flag --beta requires feature "syntax"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
 
@@ -2655,7 +2660,7 @@ func TestFeature_ConfigFile_InactiveSubcommandSubtreeRejection(t *testing.T) {
 	err = app.Run()
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag '--name' requires feature "packages"`, err.Error())
+	assert.Equal(t, `flag --name requires feature "packages"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
 
@@ -2814,7 +2819,7 @@ func TestFeature_ConfigFile_PrunedSubcommandScopedConfigKeyRejection(t *testing.
 	err = app.Run()
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag '--beta' requires feature "packages"`, err.Error())
+	assert.Equal(t, `flag --beta requires feature "packages"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
 
@@ -2891,7 +2896,7 @@ func TestFeature_GatedFlagErrorDeterministic(t *testing.T) {
 		}
 	}
 
-	assert.Contains(t, firstErrMsg, `flag '--force-all' requires feature "gentle-force"`)
+	assert.Contains(t, firstErrMsg, `flag --force-all requires feature "gentle-force"`)
 }
 
 func TestFeature_ConfigErrorPrecedenceOverFeatureGate(t *testing.T) {
@@ -3106,7 +3111,7 @@ func TestFeature_ConfigFile_PrunedCommandLocalKeyRejection(t *testing.T) {
 	err = app.Run()
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag '--wait' requires feature "experimental"`, err.Error())
+	assert.Equal(t, `flag --wait requires feature "experimental"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
 
@@ -3224,23 +3229,23 @@ func TestFeature_GateDescribedOnCLI(t *testing.T) {
 	}{
 		"negated": {
 			args:    []string{"--feature-gates", "alpha=true", "--solo"},
-			message: `flag '--solo' requires feature "alpha" to be off`,
+			message: `flag --solo requires feature "alpha" to be off`,
 		},
 		"pair": {
 			args:    []string{"--pair"},
-			message: `flag '--pair' requires features "alpha" and "beta"`,
+			message: `flag --pair requires features "alpha" and "beta"`,
 		},
 		"mixed": {
 			args:    []string{"--mixed"},
-			message: `flag '--mixed' requires feature "alpha" on and "beta" off`,
+			message: `flag --mixed requires feature "alpha" on and "beta" off`,
 		},
 		"negated pair": {
 			args:    []string{"--feature-gates", "alpha=true", "--neither"},
-			message: `flag '--neither' requires features "alpha" and "beta" to be off`,
+			message: `flag --neither requires features "alpha" and "beta" to be off`,
 		},
 		"three terms": {
 			args:    []string{"--trio"},
-			message: `flag '--trio' requires features "alpha", "beta", and "gamma"`,
+			message: `flag --trio requires features "alpha", "beta", and "gamma"`,
 		},
 	}
 
@@ -3274,11 +3279,11 @@ func TestFeature_GateDescribedForConfigKey(t *testing.T) {
 	}{
 		"negated pair": {
 			document: `{"features": {"alpha": true}, "neither": true}`,
-			message:  `flag '--neither' requires features "alpha" and "beta" to be off`,
+			message:  `flag --neither requires features "alpha" and "beta" to be off`,
 		},
 		"three terms": {
 			document: `{"trio": true}`,
-			message:  `flag '--trio' requires features "alpha", "beta", and "gamma"`,
+			message:  `flag --trio requires features "alpha", "beta", and "gamma"`,
 		},
 	}
 
@@ -3836,7 +3841,7 @@ func TestFeature_ShadowedNoPrefixAndVisibleOverlap(t *testing.T) {
 		directErr := directApp.Run()
 
 		assertUsageError(t, directErr)
-		assert.Equal(t, `flag '--no-force' requires feature "gentle-force"`, directErr.Error())
+		assert.Equal(t, `flag --no-force requires feature "gentle-force"`, directErr.Error())
 	})
 
 	t.Run("visible gated no-force drops hint when gate is off", func(t *testing.T) {
@@ -3950,8 +3955,8 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 		{name: "beyond 64 bits", args: []string{"--feature-gates", "unsigned=99999999999999999999"}, message: `invalid value "99999999999999999999" for feature "unsigned"`, note: "accepted values: 0, 1, 2"},
 		{name: "in range but not listed", args: []string{"--feature-gates", "signed=3"}, message: `invalid value "3" for feature "signed"`, note: "accepted values: 0, 1, 2"},
 		{name: "in range signed negative", args: []string{"--feature-gates", "signed=-1"}, message: `invalid value "-1" for feature "signed"`, note: "accepted values: 0, 1, 2"},
-		{name: "negative unsigned is a syntax failure", args: []string{"--feature-gates", "unsigned=-1"}, message: `invalid value "-1" for feature "unsigned"`, note: "must be a non-negative integer"},
-		{name: "not an integer", args: []string{"--feature-gates", "signed=abc"}, message: `invalid value "abc" for feature "signed"`, note: "must be an integer"},
+		{name: "negative unsigned is a syntax failure", args: []string{"--feature-gates", "unsigned=-1"}, message: `invalid unsigned integer value "-1" for feature "unsigned"`, note: ""},
+		{name: "not an integer", args: []string{"--feature-gates", "signed=abc"}, message: `invalid integer value "abc" for feature "signed"`, note: ""},
 	}
 
 	for _, test := range tests {
@@ -4072,4 +4077,209 @@ func TestFeature_MissingEnumIsReportedBeforeTheDefault(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its positive levels`, err.Error())
+}
+
+type featureErrorMatrixSet struct {
+	HTTP3   bool  `help:"HTTP/3"`
+	Tracing int8  `enum:"1,2"    help:"Tracing level"`
+	Width   uint8 `enum:"1,2"    help:"Width level"`
+}
+
+type featureErrorMatrixCombinedCLI struct {
+	noopRunner
+
+	Features conga.Features[featureErrorMatrixSet] `config:"features" env:"CONGA_TEST_MATRIX_FEATURES" flag:"feature-gates"`
+}
+
+type featureErrorMatrixPerFeatureCLI struct {
+	noopRunner
+
+	Features conga.Features[featureErrorMatrixSet] `envprefix:"CONGA_TEST_MATRIX_FEATURE" flag:"feature-gates"`
+}
+
+func TestFeature_ValueErrorMatrix(t *testing.T) {
+	cases := []struct {
+		name              string
+		feature           string
+		raw               string
+		jsonValue         string
+		message           string
+		note              string
+		skipPerFeatureEnv bool
+	}{
+		{
+			name:      "bool maybe",
+			feature:   "http3",
+			raw:       "maybe",
+			jsonValue: `"maybe"`,
+			message:   `invalid boolean value "maybe" for feature "http3"`,
+			note:      `expected true or false (or 1 or 0)`,
+		},
+		{
+			name:      "signed x",
+			feature:   "tracing",
+			raw:       "x",
+			jsonValue: `"x"`,
+			message:   `invalid integer value "x" for feature "tracing"`,
+		},
+		{
+			name:      "unsigned -1",
+			feature:   "width",
+			raw:       "-1",
+			jsonValue: `"-1"`,
+			message:   `invalid unsigned integer value "-1" for feature "width"`,
+		},
+		{
+			name:      "unsigned x",
+			feature:   "width",
+			raw:       "x",
+			jsonValue: `"x"`,
+			message:   `invalid unsigned integer value "x" for feature "width"`,
+		},
+		{
+			name:      "signed leading zero",
+			feature:   "tracing",
+			raw:       "02",
+			jsonValue: `"02"`,
+			message:   `invalid integer value "02" for feature "tracing"`,
+			note:      `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`,
+		},
+		{
+			name:      "unsigned leading zero",
+			feature:   "width",
+			raw:       "02",
+			jsonValue: `"02"`,
+			message:   `invalid unsigned integer value "02" for feature "width"`,
+			note:      `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`,
+		},
+		{
+			name:      "enum violation",
+			feature:   "tracing",
+			raw:       "5",
+			jsonValue: `5`,
+			message:   `invalid value "5" for feature "tracing"`,
+			note:      `accepted values: 0, 1, 2`,
+		},
+		{
+			name:      "out of type",
+			feature:   "tracing",
+			raw:       "300",
+			jsonValue: `300`,
+			message:   `invalid value "300" for feature "tracing"`,
+			note:      `accepted values: 0, 1, 2`,
+		},
+		{
+			name:              "empty bool",
+			feature:           "http3",
+			raw:               "",
+			jsonValue:         `""`,
+			message:           `invalid boolean value "" for feature "http3"`,
+			note:              `expected true or false (or 1 or 0)`,
+			skipPerFeatureEnv: true,
+		},
+		{
+			name:              "empty signed",
+			feature:           "tracing",
+			raw:               "",
+			jsonValue:         `""`,
+			message:           `invalid integer value "" for feature "tracing"`,
+			skipPerFeatureEnv: true,
+		},
+		{
+			name:              "empty unsigned",
+			feature:           "width",
+			raw:               "",
+			jsonValue:         `""`,
+			message:           `invalid unsigned integer value "" for feature "width"`,
+			skipPerFeatureEnv: true,
+		},
+	}
+
+	assertRendered := func(t *testing.T, err error, message, from, note string) {
+		t.Helper()
+
+		lines := []string{message}
+		if from != "" {
+			lines = append(lines, "  from: "+from)
+		}
+
+		if note != "" {
+			lines = append(lines, "  note: "+note)
+		}
+
+		assert.Equal(t, message, err.Error())
+		assert.Equal(t, note, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, strings.Join(lines, "\n"), conga.DiagnosticOf(err).Render())
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name+"/cli", func(t *testing.T) {
+			app := conga.New[featureErrorMatrixCombinedCLI]().
+				Name("task").
+				EnableFeatures().
+				Args([]string{"--feature-gates", testCase.feature + "=" + testCase.raw})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertUsageError(t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assertRendered(t, err, testCase.message, "", testCase.note)
+		})
+
+		t.Run(testCase.name+"/combined env", func(t *testing.T) {
+			t.Setenv("CONGA_TEST_MATRIX_FEATURES", testCase.feature+"="+testCase.raw)
+
+			app := conga.New[featureErrorMatrixCombinedCLI]().
+				Name("task").
+				EnableFeatures().
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assertRendered(t, err, testCase.message, "environment variable CONGA_TEST_MATRIX_FEATURES", testCase.note)
+		})
+
+		if !testCase.skipPerFeatureEnv {
+			t.Run(testCase.name+"/per-feature env", func(t *testing.T) {
+				envVar := "CONGA_TEST_MATRIX_FEATURE_" + strings.ToUpper(testCase.feature)
+				t.Setenv(envVar, testCase.raw)
+
+				app := conga.New[featureErrorMatrixPerFeatureCLI]().
+					Name("task").
+					EnableFeatures().
+					Args([]string{})
+
+				err := app.RunContext(t.Context())
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, 1, app.ExitCode(err))
+				assertRendered(t, err, testCase.message, "environment variable "+envVar, testCase.note)
+			})
+		}
+
+		t.Run(testCase.name+"/config", func(t *testing.T) {
+			configPath := writeConfigFile(t, fmt.Sprintf(`{"features": {%q: %s}}`, testCase.feature, testCase.jsonValue))
+			origin := fmt.Sprintf(`config key "features.%s" in config file %q`, testCase.feature, configPath)
+
+			app := conga.New[featureErrorMatrixCombinedCLI]().
+				Name("task").
+				EnableFeatures().
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assertRendered(t, err, testCase.message, origin, testCase.note)
+		})
+	}
 }

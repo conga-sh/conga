@@ -2,6 +2,7 @@ package conga
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -444,9 +445,33 @@ func invalidFeatureValueError(feature *spec.FeatureField, raw string, cause erro
 	return &inputError{
 		feature: feature.Name,
 		origin:  origin,
-		msg:     fmt.Sprintf("invalid value %q", raw),
+		msg:     invalidFeatureValueMessage(feature, raw, cause),
 		cause:   cause,
 	}
+}
+
+func invalidFeatureValueMessage(feature *spec.FeatureField, raw string, cause error) string {
+	if kind := featureValueErrorKind(feature, cause); kind != "" {
+		return fmt.Sprintf("invalid %s value %q", kind, raw)
+	}
+
+	return fmt.Sprintf("invalid value %q", raw)
+}
+
+func featureValueErrorKind(feature *spec.FeatureField, cause error) string {
+	if !feature.IsInt {
+		return "boolean"
+	}
+
+	if _, isIntErr := errors.AsType[*intx.Error](cause); isIntErr {
+		if feature.IsUnsigned {
+			return "unsigned integer"
+		}
+
+		return "integer"
+	}
+
+	return ""
 }
 
 // featureValueOrigin builds the origin of a feature value: the environment
@@ -620,9 +645,7 @@ func checkFeatureFlagCLIRestrictions(flagValues map[*spec.Flag][]string, activeF
 
 	for _, flagSpec := range targets {
 		if flagSpec.Feature != "" && !spec.MatchFeature(flagSpec.Feature, activeFeatures) {
-			required := spec.DescribeFeatureExpression(flagSpec.Feature)
-
-			return usageErrorf(cmdChain, "flag '--%s' requires %s", flagSpec.Name, required)
+			return usageError(cmdChain, featureGateFlagMessage(flagSpec.Name, flagSpec.Feature))
 		}
 	}
 
@@ -653,18 +676,21 @@ func checkFeatureConfigRestrictions(pruned []prunedFlag, configData *configdata.
 				continue
 			}
 
-			required := spec.DescribeFeatureExpression(prunedMember.featureExpr)
 			keyOrigin := configKeyOrigin(configData, key)
 
 			return &inputError{
 				origin:  valueOrigin{source: SourceConfig},
 				origins: configFileOrigins(keyOrigin),
-				msg:     fmt.Sprintf("flag '--%s' requires %s", prunedMember.flag.Name, required),
+				msg:     featureGateFlagMessage(prunedMember.flag.Name, prunedMember.featureExpr),
 			}
 		}
 	}
 
 	return nil
+}
+
+func featureGateFlagMessage(flagName string, featureExpr string) string {
+	return fmt.Sprintf("flag --%s requires %s", flagName, spec.DescribeFeatureExpression(featureExpr))
 }
 
 // configKeyOrigin returns the value that set key in the configuration tier: a
