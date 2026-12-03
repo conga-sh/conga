@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/conga-sh/conga/internal/casing"
@@ -408,7 +409,7 @@ func (parser *tokenParser) consumeNextValue(flagSpec *spec.Flag, flagName string
 	// flag-shaped token such as --help stays in the stream for the parser.
 	nextTok, ok := parser.scanner.Peek()
 	if !ok || !nextTok.CanBindAsFlagValue() {
-		return missingFlagValueError(parser.cmdChain, flagSpec, flagName)
+		return missingFlagValueError(parser.cmdChain, flagSpec, flagName, nextTok, ok)
 	}
 
 	parser.scanner.Next()
@@ -1800,14 +1801,76 @@ func flagDoesNotTakeValueError(cmdChain []*spec.Command, flagName string) error 
 // missingFlagValueError reports a value-taking flag with no value. flagName is
 // the flag as typed, with its dashes, and the message shows the flag's
 // placeholder in the form the usage line uses: --name=PLACEHOLDER for a long
-// flag, -n PLACEHOLDER for a short one.
-func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagName string) error {
+// flag, -n PLACEHOLDER for a short one. When nextTok looks like a dash-led
+// value (starts with a single "-" whose first rune is not any short flag in
+// the schema tree), it attaches a note and a --<long>=... hint.
+func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagName string, nextTok tokenizer.Token, hasNext bool) error {
 	separator := " "
 	if strings.HasPrefix(flagName, "--") {
 		separator = "="
 	}
 
-	return usageErrorf(cmdChain, "flag %s%s%s requires a value", flagName, separator, spec.FlagMetavar(flagSpec))
+	msg := fmt.Sprintf("flag %s%s%s requires a value", flagName, separator, spec.FlagMetavar(flagSpec))
+
+	if !hasNext || nextTok.Type != tokenizer.TokenTypeShortFlag {
+		return usageError(cmdChain, msg)
+	}
+
+	firstRune, _ := utf8.DecodeRuneInString(nextTok.Raw[1:])
+	if schemaHasShortFlag(cmdChain, firstRune) {
+		return usageError(cmdChain, msg)
+	}
+
+	shown := truncateForDisplay(nextTok.Raw)
+	note := fmt.Sprintf("%q starts with \"-\", so it was parsed as a flag", shown)
+
+	rhs := shown
+	if needsHintQuoting(shown) {
+		rhs = strconv.Quote(shown)
+	}
+
+	hint := fmt.Sprintf("write --%s=%s to pass it as a value", flagSpec.Name, rhs)
+
+	return usageErrorFrom(cmdChain, &inputError{msg: msg, note: note, hint: hint})
+}
+
+func needsHintQuoting(value string) bool {
+	return strings.ContainsFunc(value, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' || r == '\''
+	})
+}
+
+func schemaHasShortFlag(cmdChain []*spec.Command, r rune) bool {
+	if r == 0 || len(cmdChain) == 0 || cmdChain[0] == nil {
+		return false
+	}
+
+	root := cmdChain[0]
+	if (!root.DisableHelp && root.HelpShort == r) || (!root.DisableVersion && root.VersionShort == r) {
+		return true
+	}
+
+	return commandTreeHasShortFlag(root, r)
+}
+
+func commandTreeHasShortFlag(cmd *spec.Command, r rune) bool {
+	if cmd == nil {
+		return false
+	}
+
+	for _, flagSpec := range cmd.Flags {
+		if !flagSpec.NoCLI && flagSpec.Short == r {
+			return true
+		}
+	}
+
+	for _, subcommand := range cmd.Subcommands {
+		if commandTreeHasShortFlag(subcommand, r) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // registerBuiltinShort maps a configured built-in short rune onto its shared
