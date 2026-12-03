@@ -182,7 +182,7 @@ exec kitchen-sink feature-state
 stdout 'metrics=true'
 env KITCHEN_SINK_FEATURE_METRICS=
 
-# 16. A leveled feature accepts only its enumerated non-zero levels.
+# 16. A leveled feature accepts only its enumerated positive levels.
 env KITCHEN_SINK_FEATURE_COMPRESSION=3
 exit-status 1 kitchen-sink feature-state
 stderr 'invalid value "3" for feature "compression"'

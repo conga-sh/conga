@@ -3949,6 +3949,7 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 		{name: "unsigned above", args: []string{"--feature-gates", "unsigned=300"}, message: `invalid value "300" for feature "unsigned"`, note: "accepted values: 0, 1, 2"},
 		{name: "beyond 64 bits", args: []string{"--feature-gates", "unsigned=99999999999999999999"}, message: `invalid value "99999999999999999999" for feature "unsigned"`, note: "accepted values: 0, 1, 2"},
 		{name: "in range but not listed", args: []string{"--feature-gates", "signed=3"}, message: `invalid value "3" for feature "signed"`, note: "accepted values: 0, 1, 2"},
+		{name: "in range signed negative", args: []string{"--feature-gates", "signed=-1"}, message: `invalid value "-1" for feature "signed"`, note: "accepted values: 0, 1, 2"},
 		{name: "negative unsigned is a syntax failure", args: []string{"--feature-gates", "unsigned=-1"}, message: `invalid value "-1" for feature "unsigned"`, note: "must be a non-negative integer"},
 		{name: "not an integer", args: []string{"--feature-gates", "signed=abc"}, message: `invalid value "abc" for feature "signed"`, note: "must be an integer"},
 	}
@@ -4032,6 +4033,16 @@ type featureDefaultWithoutEnum struct {
 	Level int `default:"5" help:"Level"`
 }
 
+type featureNegativeSignedEnumCLI struct {
+	noopRunner
+
+	Features conga.Features[featureNegativeSignedEnum] `flag:"feature-gates"`
+}
+
+type featureNegativeSignedEnum struct {
+	Level int `enum:"1,-2" help:"Level"`
+}
+
 func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
 	t.Parallel()
 
@@ -4042,11 +4053,23 @@ func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
 	assert.Equal(t, "is out of range for the feature's integer type", errlines.Note(err))
 }
 
+func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[featureNegativeSignedEnumCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `struct featureNegativeSignedEnum field Level: feature "level" enum value "-2" is below the off level 0`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
 func TestFeature_MissingEnumIsReportedBeforeTheDefault(t *testing.T) {
 	t.Parallel()
 
 	err := conga.New[featureDefaultWithoutEnumCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its non-zero levels`, err.Error())
+	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its positive levels`, err.Error())
 }
