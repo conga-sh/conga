@@ -354,6 +354,7 @@ Map values decode like single flag values, so a `map[string]int` or a `map[strin
 | The user misspells a flag | Run | `unknown flag "--redirect"`, with a `hint: did you mean "--redirects"?` line, then usage, exit 2 |
 | The user gives `--no-` to a flag without `negatable` | Run | `unknown flag "--no-verbose"`, then usage, exit 2 |
 | The user gives a counter a value | Run | `flag --verbose does not take a value`, then usage, exit 2 |
+| The user gives a value starting with `-` after a space (`-o -x`) | Run | `flag -o STRING requires a value`, with `note: "-x" starts with "-", so it was parsed as a flag` and `hint: write --output=-x to pass it as a value` lines, then usage, exit 2 |
 | An environment variable gives a counter a negative or signed value | Run | `invalid unsigned integer value "-1" for flag --verbose`, with a `from: environment variable FETCH_VERBOSE` line, exit 1 |
 | An environment variable gives a counter a count beyond an `int` | Run | `value 99999999999999999999 is out of range [0..9223372036854775807] for flag --verbose`, with a `from: environment variable FETCH_VERBOSE` line, exit 1 |
 | The user gives a map entry without `=` | Run | `invalid key-value pair "name" for flag --form`, with a `note: expected KEY=VALUE` line, exit 2 |
