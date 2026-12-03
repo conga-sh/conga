@@ -1743,8 +1743,20 @@ type featureUnsignedCLI struct {
 	Force mockFlag[bool] `feature:"workers"`
 }
 
-type featureNegativeEnumSet struct {
+type featureUnsignedNegativeEnumSet struct {
 	Level uint `enum:"-1" help:"Level"`
+}
+
+type featureSignedNegativeEnumFirstSet struct {
+	Level int `enum:"-1,1" help:"Level"`
+}
+
+type featureSignedNegativeEnumLaterSet struct {
+	Level int `enum:"1,-2" help:"Level"`
+}
+
+type featureSignedNegativeEnumPrefixedSet struct {
+	Level int `enum:"1,-0x2" help:"Level"`
 }
 
 type featureWidthSet struct {
@@ -1759,8 +1771,12 @@ type featureZeroEnumSet struct {
 	Level int `enum:"0,1" help:"Level"`
 }
 
-type featureNegativeDefaultSet struct {
+type featureUnsignedNegativeDefaultSet struct {
 	Level uint `default:"-1" enum:"1,2" help:"Level"`
+}
+
+type featureSignedNegativeDefaultSet struct {
+	Level int `default:"-1" enum:"1" help:"Level"`
 }
 
 type featureWidthDefaultSet struct {
@@ -2574,12 +2590,12 @@ func TestFeatureTag_UnsignedComparison(t *testing.T) {
 func TestFeatureTag_NegativeUnsignedEnum(t *testing.T) {
 	t.Parallel()
 
-	var cli featureSchemaCLI[featureNegativeEnumSet]
+	var cli featureSchemaCLI[featureUnsignedNegativeEnumSet]
 
 	_, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.True(t, spec.IsSchemaError(err))
-	assert.Equal(t, `struct featureNegativeEnumSet field Level: invalid feature enum value "-1"`, err.Error())
+	assert.Equal(t, `struct featureUnsignedNegativeEnumSet field Level: invalid feature enum value "-1"`, err.Error())
 	assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -2595,6 +2611,45 @@ func TestFeatureTag_ZeroEnumRejected(t *testing.T) {
 	assert.Equal(t, `struct featureZeroEnumSet field Level: feature "level" enum value "0" is the reserved off level`, err.Error())
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestFeatureTag_NegativeSignedEnumRejected(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		target func() any
+		want   string
+	}{
+		{
+			name:   "first level negative",
+			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumFirstSet]) },
+			want:   `struct featureSignedNegativeEnumFirstSet field Level: feature "level" enum value "-1" is below the off level 0`,
+		},
+		{
+			name:   "later level negative",
+			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumLaterSet]) },
+			want:   `struct featureSignedNegativeEnumLaterSet field Level: feature "level" enum value "-2" is below the off level 0`,
+		},
+		{
+			name:   "prefixed negative quotes raw tag text",
+			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumPrefixedSet]) },
+			want:   `struct featureSignedNegativeEnumPrefixedSet field Level: feature "level" enum value "-0x2" is below the off level 0`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := buildSchema(test.target(), "app", spec.Options{})
+
+			assert.True(t, spec.IsSchemaError(err))
+			assert.Equal(t, test.want, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
 }
 
 func TestFeatureTag_OutOfWidthEnum(t *testing.T) {
@@ -2613,13 +2668,26 @@ func TestFeatureTag_OutOfWidthEnum(t *testing.T) {
 func TestFeatureTag_NegativeUnsignedDefault(t *testing.T) {
 	t.Parallel()
 
-	var cli featureSchemaCLI[featureNegativeDefaultSet]
+	var cli featureSchemaCLI[featureUnsignedNegativeDefaultSet]
 
 	_, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.True(t, spec.IsSchemaError(err))
-	assert.Equal(t, `struct featureNegativeDefaultSet field Level: invalid default "-1" for feature "level"`, err.Error())
+	assert.Equal(t, `struct featureUnsignedNegativeDefaultSet field Level: invalid default "-1" for feature "level"`, err.Error())
 	assert.Equal(t, `must be a non-negative integer`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestFeatureTag_NegativeSignedDefault(t *testing.T) {
+	t.Parallel()
+
+	var cli featureSchemaCLI[featureSignedNegativeDefaultSet]
+
+	_, err := buildSchema(&cli, "app", spec.Options{})
+
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct featureSignedNegativeDefaultSet field Level: invalid default "-1" for feature "level"`, err.Error())
+	assert.Equal(t, `accepted values: 0, 1`, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
 
@@ -2644,7 +2712,7 @@ func TestFeatureTag_IntegerWithoutEnum(t *testing.T) {
 	_, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.True(t, spec.IsSchemaError(err))
-	assert.Contains(t, err.Error(), `feature "level" is an integer feature and requires an enum tag listing its non-zero levels`)
+	assert.Equal(t, `struct featureNoEnumSet field Level: feature "level" is an integer feature and requires an enum tag listing its positive levels`, err.Error())
 }
 
 func TestFeatureTag_Parsing(t *testing.T) {

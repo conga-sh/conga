@@ -51,7 +51,7 @@ type FeatureField struct {
 	// BitSize is the storage width of the feature's integer field in bits; zero
 	// for bool features.
 	BitSize int
-	// Enum lists the permitted non-zero values of an integer feature, in
+	// Enum lists the permitted positive values of an integer feature, in
 	// declaration order. Empty for bool features.
 	Enum []string
 	// Default is the canonical default value ("true"/"false" for bools, a decimal
@@ -264,8 +264,8 @@ func FeatureFieldName(fieldName string, tag reflect.StructTag) (string, error) {
 
 // ValidateFeatureFieldTags validates and records the enum, default, and stage
 // tags of one feature field: enum is valid only on integer features and may
-// not be empty, every enum value must canonicalize within the feature's domain
-// and storage width, an integer feature requires at least one enum level, a
+// not be empty, every enum value must be a positive level that fits the
+// feature's storage width, an integer feature requires at least one enum level, a
 // declared default must canonicalize against the enum domain, and a declared
 // stage must name one of the four maturity levels. The runtime schema builder
 // reports it from the reflected field and the static analyzer reconstructs the
@@ -298,7 +298,7 @@ func ValidateFeatureFieldTags(field *FeatureField, tag reflect.StructTag) error 
 	}
 
 	if field.IsInt && len(field.Enum) == 0 {
-		return schemaErrorf("feature %q is an integer feature and requires an enum tag listing its non-zero levels", field.Name)
+		return schemaErrorf("feature %q is an integer feature and requires an enum tag listing its positive levels", field.Name)
 	}
 
 	if defaultTag, hasDefault := tag.Lookup("default"); hasDefault {
@@ -793,9 +793,10 @@ func invalidFeatureEnumError(f *FeatureField) error {
 	return &featureValueError{msg: "accepted values: " + strings.Join(f.Domain(), ", ")}
 }
 
-// validateFeatureEnum parses and records the non-zero levels of an integer
-// feature's enum tag. Level 0 is rejected: it is the reserved off level and is
-// always accepted, so listing it would duplicate it in the rendered domain.
+// validateFeatureEnum parses and records the positive levels of an integer
+// feature's enum tag. Both 0 and negative levels are rejected: 0 is the
+// reserved off level and is always accepted, so listing it would duplicate it
+// in the rendered domain, and levels below 0 have no meaning under it.
 func validateFeatureEnum(field *FeatureField, enumTag string) error {
 	parts := slicex.SplitAndTrim(enumTag, ",")
 	if len(parts) == 0 {
@@ -810,6 +811,10 @@ func validateFeatureEnum(field *FeatureField, enumTag string) error {
 
 		if canonical == "0" {
 			return schemaErrorf(`feature %q enum value "0" is the reserved off level`, field.Name)
+		}
+
+		if strings.HasPrefix(canonical, "-") {
+			return schemaErrorf("feature %q enum value %q is below the off level 0", field.Name, part)
 		}
 
 		if !slices.Contains(field.Enum, canonical) {

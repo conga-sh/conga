@@ -877,7 +877,7 @@ func (c *CompletionCommand) Run(ctx context.Context, session *Session) error {
 // Each exported field of T declares one feature: the field name, converted to
 // kebab-case (or overridden with the name tag), is the feature name. A bool
 // field is an on/off toggle; an integer field is a leveled toggle where 0 means
-// off and any other value must be listed in the enum tag.
+// off and the enum tag lists the other levels, each positive.
 //
 //	type Experiments struct {
 //		RemoteCache      bool `help:"Experimental distributed CAS artifact cache"`

@@ -65,15 +65,16 @@ func (a *nonStructFeatureApp) Run(ctx context.Context, session *conga.Session) e
 var _ = conga.New[nonStructFeatureApp]()
 
 type badFeatureTagSet struct {
-	NoEnum        int  // want `struct badFeatureTagSet field NoEnum: feature "no-enum" is an integer feature and requires an enum tag listing its non-zero levels`
+	NoEnum        int  // want `struct badFeatureTagSet field NoEnum: feature "no-enum" is an integer feature and requires an enum tag listing its positive levels`
 	EmptyEnum     int  `enum:""`                  // want `struct badFeatureTagSet field EmptyEnum: tag "enum" cannot be empty`
 	BoolEnum      bool `enum:"1"`                 // want `struct badFeatureTagSet field BoolEnum: tag "enum" is only valid on integer features`
 	BadEnum       int  `enum:"abc"`               // want `struct badFeatureTagSet field BadEnum: invalid feature enum value "abc"`
 	ZeroEnum      int  `enum:"0,1"`               // want `struct badFeatureTagSet field ZeroEnum: feature "zero-enum" enum value "0" is the reserved off level`
+	NegativeEnum  int  `enum:"1,-2"`              // want `struct badFeatureTagSet field NegativeEnum: feature "negative-enum" enum value "-2" is below the off level 0`
 	WidthEnum     int8 `enum:"300"`               // want `struct badFeatureTagSet field WidthEnum: invalid feature enum value "300"`
 	BadDefault    int  `enum:"1,2" default:"9"`   // want `struct badFeatureTagSet field BadDefault: invalid default "9" for feature "bad-default"`
 	WideDefault   int8 `enum:"1,2" default:"300"` // want `struct badFeatureTagSet field WideDefault: invalid default "300" for feature "wide-default"`
-	NoEnumDefault int  `default:"5"`              // want `struct badFeatureTagSet field NoEnumDefault: feature "no-enum-default" is an integer feature and requires an enum tag listing its non-zero levels`
+	NoEnumDefault int  `default:"5"`              // want `struct badFeatureTagSet field NoEnumDefault: feature "no-enum-default" is an integer feature and requires an enum tag listing its positive levels`
 }
 
 type badFeatureTagApp struct {

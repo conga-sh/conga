@@ -266,7 +266,7 @@ The `default` tag is rejected on `ConfigFile` flags. Declare default search path
 
 ## Feature toggles (`conga.Features[T]`)
 
-`conga.Features[T]` declares feature toggles on the root command struct. Each exported field of `T` is one feature. The field name converts to kebab-case (or is overridden with the `name` tag), a `bool` field is an on/off toggle, and an integer field is a leveled toggle where `0` means off and every non-zero level must be listed in the `enum` tag.
+`conga.Features[T]` declares feature toggles on the root command struct. Each exported field of `T` is one feature. The field name converts to kebab-case (or is overridden with the `name` tag), a `bool` field is an on/off toggle, and an integer field is a leveled toggle where `0` means off and the `enum` tag lists the other levels, each positive.
 
 ```go
 type Experiments struct {
@@ -317,7 +317,7 @@ A container that declares neither `env` nor `envprefix` binds no environment var
 | `help` | Feature description shown in the root help screen's Features section and in completion candidate descriptions. |
 | `stage` | Feature maturity: `alpha`, `beta`, `ga`, or `deprecated`. Optional, but all-or-nothing — when any feature field declares a stage, every field must. Features staged `ga` or `deprecated` are omitted from the Features section. |
 | `default` | Base value when no source sets the key. Integer defaults must be a declared level; `0` is valid and means off. |
-| `enum` | Integer features only: comma-separated non-zero levels, required on every integer feature. `0` is reserved for off and rejected in the tag. |
+| `enum` | Integer features only: comma-separated positive levels, required on every integer feature. `0` is reserved for off, and the tag rejects it and any negative level. |
 | `env` | Comma-separated environment variable names binding this feature individually (first set wins; an empty value is unset). `env:"-"` excludes the field from the environment source. Valid only when the container does not declare `env` (the combined-map variable); under a container `envprefix`, the tag overrides the derived variable name. |
 
 Environment variables are validated for collisions at schema build. Two feature fields resolving to the same variable (explicitly or through prefix derivation), or a feature variable a flag also binds, fail schema build.
@@ -332,7 +332,7 @@ A `feature` tag holds a comma-separated conjunction of terms. Each term is a fea
 | `!strict-tls` | `strict-tls` is off. |
 | `http3,!strict-tls` | `http3` is on and `strict-tls` is off. |
 
-A `bool` feature is on when its value is `true`. An integer feature is on at any non-zero level, and expressions cannot test for a specific level.
+A `bool` feature is on when its value is `true`. An integer feature is on at any positive level, and expressions cannot test for a specific level.
 
 An error for a member whose expression does not hold describes the expression in words, for example `flag '--allow-insecure' requires feature "strict-tls" to be off` or `requires feature "http3" on and "strict-tls" off`.
 

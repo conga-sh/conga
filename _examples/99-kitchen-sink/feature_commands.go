@@ -75,7 +75,7 @@ func (c *ExperimentalCmd) Run(ctx context.Context, session *conga.Session) error
 // kitchenFeatures declares the application's feature toggles. Each exported
 // field is one feature: the field name (kebab-cased) is the feature name, a
 // bool is an on/off toggle, and an integer is a leveled toggle where 0 means
-// off and non-zero levels must be listed in the enum tag.
+// off and the enum tag lists the other levels, each positive.
 //
 // Environment binding is derived from the container's envprefix tag as
 // KITCHEN_SINK_FEATURE_<UPPER_SNAKE(feature name)>. A field may override that
