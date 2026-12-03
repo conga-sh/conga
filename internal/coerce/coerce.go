@@ -309,7 +309,7 @@ func (e *booleanError) Error() string {
 
 // Note names the spellings the message advertises.
 func (e *booleanError) Note() string {
-	return "expected true or false (or 1 or 0)"
+	return spec.BooleanSpellingsNote
 }
 
 // durationError is the root cause for unparseable duration values.

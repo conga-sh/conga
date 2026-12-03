@@ -1783,6 +1783,14 @@ type featureWidthDefaultSet struct {
 	Level int8 `default:"300" enum:"1,2" help:"Level"`
 }
 
+type featureSignedInvalidDefaultSet struct {
+	Level int `default:"abc" enum:"1,2" help:"Level"`
+}
+
+type featureBoolInvalidDefaultSet struct {
+	Flag bool `default:"maybe" help:"Flag"`
+}
+
 type featureSchemaCLI[T any] struct {
 	Features mockFeatures[T]
 }
@@ -2701,6 +2709,32 @@ func TestFeatureTag_OutOfWidthDefault(t *testing.T) {
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct featureWidthDefaultSet field Level: invalid default "300" for feature "level"`, err.Error())
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestFeatureTag_SignedSyntaxDefault(t *testing.T) {
+	t.Parallel()
+
+	var cli featureSchemaCLI[featureSignedInvalidDefaultSet]
+
+	_, err := buildSchema(&cli, "app", spec.Options{})
+
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct featureSignedInvalidDefaultSet field Level: invalid default "abc" for feature "level"`, err.Error())
+	assert.Equal(t, `must be an integer`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestFeatureTag_BoolSyntaxDefault(t *testing.T) {
+	t.Parallel()
+
+	var cli featureSchemaCLI[featureBoolInvalidDefaultSet]
+
+	_, err := buildSchema(&cli, "app", spec.Options{})
+
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct featureBoolInvalidDefaultSet field Flag: invalid default "maybe" for feature "flag"`, err.Error())
+	assert.Equal(t, spec.BooleanSpellingsNote, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
 

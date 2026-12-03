@@ -201,7 +201,7 @@ exec kitchen-sink __complete export ""
 ! stdout '"value":"experimental"'
 
 exit-status 2 kitchen-sink --http3-port 9000
-stderr 'flag .--http3-port. requires feature "http3"'
+stderr 'flag --http3-port requires feature "http3"'
 exit-status 2 kitchen-sink experimental
 stderr 'command "experimental" requires feature "http3"'
 

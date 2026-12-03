@@ -334,7 +334,7 @@ A `feature` tag holds a comma-separated conjunction of terms. Each term is a fea
 
 A `bool` feature is on when its value is `true`. An integer feature is on at any positive level, and expressions cannot test for a specific level.
 
-An error for a member whose expression does not hold describes the expression in words, for example `flag '--allow-insecure' requires feature "strict-tls" to be off` or `requires feature "http3" on and "strict-tls" off`.
+An error for a member whose expression does not hold describes the expression in words, for example `flag --allow-insecure requires feature "strict-tls" to be off` or `requires feature "http3" on and "strict-tls" off`.
 
 ### Feature value resolution
 
@@ -478,7 +478,7 @@ When the field carries an `enum` or `range` tag, the error is that tag's violati
 
 A `Counter` read from an environment variable or a config file follows the same rule with the interval `[0..9223372036854775807]` (`2147483647` on a 32-bit platform). The error unwraps to `strconv.ErrRange`. With a `range` tag on the counter, the error is that tag's violation, which has no cause.
 
-Tags use the same syntax and fail schema build when a value is invalid. A `range`, `len`, or `items` bound or an `enum` value with a leading zero fails, and so does an `enum` value that is not an integer or does not fit the field's type. `enum` values compare as numbers, so `enum:"0x10,20"` accepts `16`, `0x10`, and `0o20`. Help and completion show the values as the tag spells them (`[enum: 0x10, 20]`). A feature's levels appear in decimal in help, completion, and error messages, whatever spelling its `enum` tag uses, so `enum:"0x2,3"` shows `[levels: 2, 3]`.
+Tags use the same syntax and fail schema build when a value is invalid. A `range`, `len`, or `items` bound or an `enum` value with a leading zero fails, and so does an `enum` value that is not an integer or does not fit the field's type. `enum` values compare as numbers, so `enum:"0x10,20"` accepts `16`, `0x10`, and `0o20`. Help and completion show the values as the tag spells them (`[enum: 0x10, 20]`). A feature's levels appear in decimal in help, completion, and error messages, whatever spelling its `enum` tag uses, so `enum:"0x2,3"` shows `[levels: 0, 2, 3]`.
 
 The syntax covers fields whose value type has an integer kind and no parser of its own. A type with an `UnmarshalText` method or a parser registered through `app.RegisterType` reads its own syntax, and so do its `enum` values. `time.Duration` and `conga.ByteSize` have their own grammars.
 

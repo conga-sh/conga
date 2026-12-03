@@ -466,7 +466,7 @@ func TestInvalidFeatureValueError(t *testing.T) {
 
 	err := invalidFeatureValueError(&spec.FeatureField{Name: "http3"}, "maybe", authorCause, envValueOrigin("TOOL_FEATURES", ""))
 
-	assert.Equal(t, `invalid value "maybe" for feature "http3"`, err.Error())
+	assert.Equal(t, `invalid boolean value "maybe" for feature "http3"`, err.Error())
 	assert.Equal(t, []string{"environment variable TOOL_FEATURES"}, errlines.Origins(err))
 	assert.Equal(t, authorCause, errors.Unwrap(err))
 }

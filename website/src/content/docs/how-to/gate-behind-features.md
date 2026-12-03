@@ -64,7 +64,7 @@ type CLI struct {
 
 ```sh error={2}
 $ feature-toggles --quic
-feature-toggles: error: flag '--quic' requires feature "http3"
+feature-toggles: error: flag --quic requires feature "http3"
 
 Usage:
   feature-toggles [flags]
@@ -114,7 +114,7 @@ AllowInsecure conga.OptionalFlag[bool] `feature:"!strict-tls" help:"Serve plaint
 
 ```sh error={2}
 $ feature-toggles --allow-insecure
-feature-toggles: error: flag '--allow-insecure' requires feature "strict-tls" to be off
+feature-toggles: error: flag --allow-insecure requires feature "strict-tls" to be off
 
 Usage:
   feature-toggles [flags]
@@ -230,9 +230,9 @@ feature-toggles: error: unknown feature "htt3"
 
 ```sh error={2}
 $ API_FEATURES=http3=maybe feature-toggles
-feature-toggles: error: invalid value "maybe" for feature "http3"
+feature-toggles: error: invalid boolean value "maybe" for feature "http3"
   from: environment variable API_FEATURES
-  note: must be true or false (or 1 or 0)
+  note: expected true or false (or 1 or 0)
 ```
 
 The config-file errors name the file on a `from:` line:
@@ -241,7 +241,7 @@ The config-file errors name the file on a `from:` line:
 feature-toggles: error: unknown feature "htt3" in section "features"
   from: config file "features.yaml"
   hint: did you mean "http3"?
-feature-toggles: error: flag '--quic' requires feature "http3"
+feature-toggles: error: flag --quic requires feature "http3"
   from: config file "features.yaml"
 ```
 
@@ -255,9 +255,9 @@ features: http3=false admin-api=false strict-tls=true metrics=true
 A bad value in the file names the key and the file it came from and exits 1:
 
 ```text no-copy error={1} wrap
-feature-toggles: error: invalid value "maybe" for feature "http3"
+feature-toggles: error: invalid boolean value "maybe" for feature "http3"
   from: config key "features.http3" in config file "features.yaml"
-  note: must be true or false (or 1 or 0)
+  note: expected true or false (or 1 or 0)
 ```
 
 ## Read a feature's value
@@ -287,7 +287,7 @@ Syntax int `stage:"beta" enum:"1,2" help:"Config syntax version (0 = off)"`
 Users pick a level with `--feature-gates syntax=2`. The help screen lists the levels, and a value outside them gives a usage error:
 
 ```text no-copy
-  syntax      Config syntax version (0 = off) [beta] [levels: 1, 2]
+  syntax      Config syntax version (0 = off) [beta] [levels: 0, 1, 2]
 ```
 
 ```text no-copy error={1}

@@ -651,7 +651,7 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 		err := conga.New[integerSyntaxFeatureCLI]().EnableFeatures().Args([]string{"--feature", "depth=02"}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `invalid value "02" for feature "depth"`, err.Error())
+		assert.Equal(t, `invalid integer value "02" for feature "depth"`, err.Error())
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 		assert.Equal(t, ``, errlines.Hint(err))
 		assertUsageError(t, err)

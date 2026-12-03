@@ -24,6 +24,10 @@ const (
 	FeatureStageDeprecated = "deprecated"
 )
 
+// BooleanSpellingsNote lists the canonical boolean spellings advertised in
+// error notes for boolean flags, arguments, and features.
+const BooleanSpellingsNote = "expected true or false (or 1 or 0)"
+
 // featureFlagDefaultHelp is the synthesized feature flag's default help text.
 // It deliberately does not enumerate the features: the root help screen's
 // Features section lists them, and a custom help tag can inline them through
@@ -120,7 +124,7 @@ func (f *FeatureField) Canonicalize(raw string) (string, error) {
 	// is not intended.
 	b, err := strconv.ParseBool(raw)
 	if err != nil {
-		return "", &featureValueError{msg: "must be true or false (or 1 or 0)"}
+		return "", &featureValueError{msg: BooleanSpellingsNote}
 	}
 
 	return strconv.FormatBool(b), nil
@@ -304,7 +308,12 @@ func ValidateFeatureFieldTags(field *FeatureField, tag reflect.StructTag) error 
 	if defaultTag, hasDefault := tag.Lookup("default"); hasDefault {
 		canonical, err := field.Canonicalize(defaultTag)
 		if err != nil {
-			return schemaErrorf("invalid default %q for feature %q", defaultTag, field.Name).withCause(err)
+			schemaErr := schemaErrorf("invalid default %q for feature %q", defaultTag, field.Name).withCause(err)
+			if _, isIntErr := errors.AsType[*intx.Error](err); isIntErr {
+				schemaErr = schemaErr.withNote(featureParseMessage(err, !field.IsUnsigned))
+			}
+
+			return schemaErr
 		}
 
 		field.Default = canonical
@@ -412,26 +421,18 @@ type featureTerm struct {
 }
 
 // featureValueError is a feature value that failed validation. Its text is the
-// reason alone, which is also its note (the detail on line 1's failure). An
-// integer syntax failure keeps its *intx.Error as the cause so callers can
-// inspect it with errors.AsType.
+// reason alone, which is also its note (the detail on line 1's failure).
 type featureValueError struct {
-	msg   string
-	cause error
+	msg string
 }
 
 func (e *featureValueError) Error() string {
 	return e.msg
 }
 
-// Note returns the reason: what the feature accepts, or what was wrong with
-// the integer.
+// Note returns the reason: what the feature accepts.
 func (e *featureValueError) Note() string {
 	return e.msg
-}
-
-func (e *featureValueError) Unwrap() error {
-	return e.cause
 }
 
 // parseInteger parses raw into the canonical decimal string for the feature's
@@ -441,7 +442,7 @@ func (f *FeatureField) parseInteger(raw string) (string, error) {
 	if f.IsUnsigned {
 		parsed, err := intx.ParseUint(raw, f.BitSize)
 		if err != nil {
-			return "", featureIntegerParseError(err, false)
+			return "", err
 		}
 
 		return strconv.FormatUint(parsed, 10), nil
@@ -449,7 +450,7 @@ func (f *FeatureField) parseInteger(raw string) (string, error) {
 
 	parsed, err := intx.ParseInt(raw, f.BitSize)
 	if err != nil {
-		return "", featureIntegerParseError(err, true)
+		return "", err
 	}
 
 	return strconv.FormatInt(parsed, 10), nil
@@ -760,18 +761,6 @@ func firstStagelessFeatureField(fields []*FeatureField) *FeatureField {
 	return nil
 }
 
-// featureIntegerParseError classifies a failed feature-integer parse: range
-// failures name the storage width, unsigned syntax failures name the
-// non-negativity requirement, and everything else is a plain integer error.
-func featureIntegerParseError(err error, signed bool) error {
-	cause, _ := errors.AsType[*intx.Error](err)
-	if cause == nil {
-		return &featureValueError{msg: featureParseMessage(err, signed)}
-	}
-
-	return &featureValueError{msg: featureParseMessage(err, signed), cause: cause}
-}
-
 func featureParseMessage(err error, signed bool) string {
 	if parseErr, ok := errors.AsType[*intx.Error](err); ok && parseErr.Kind == intx.KindLeadingZero {
 		return parseErr.Note()
@@ -806,7 +795,9 @@ func validateFeatureEnum(field *FeatureField, enumTag string) error {
 	for _, part := range parts {
 		canonical, err := field.parseInteger(part)
 		if err != nil {
-			return schemaErrorf("invalid feature enum value %q", part).withCause(err)
+			return schemaErrorf("invalid feature enum value %q", part).
+				withNote(featureParseMessage(err, !field.IsUnsigned)).
+				withCause(err)
 		}
 
 		if canonical == "0" {

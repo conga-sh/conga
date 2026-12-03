@@ -1733,7 +1733,7 @@ func TestFormat_FeaturesSection(t *testing.T) {
 
 	assert.Contains(t, formatted, "Features:")
 	assert.Contains(t, formatted, "Experimental HTTP/3 listener [alpha]")
-	assert.Contains(t, formatted, "Syntax version [beta] [levels: 1, 2] [default: 2]")
+	assert.Contains(t, formatted, "Syntax version [beta] [levels: 0, 1, 2] [default: 2]")
 	assert.NotContains(t, formatted, "Stable core")
 	assert.NotContains(t, formatted, "Legacy mode")
 }
@@ -1754,7 +1754,7 @@ func TestFormat_FeaturesSection_EnvHints(t *testing.T) {
 	formatted := help.FormatWith([]*spec.Command{root}, help.Options{FeaturesSection: help.RenderFeatures})
 
 	assert.Contains(t, formatted, "Experimental HTTP/3 listener [env: APP_HTTP3]")
-	assert.Contains(t, formatted, "Syntax version [levels: 1, 2] [default: 2] [env: APP_SYNTAX, LEGACY_SYNTAX]")
+	assert.Contains(t, formatted, "Syntax version [levels: 0, 1, 2] [default: 2] [env: APP_SYNTAX, LEGACY_SYNTAX]")
 	assert.Contains(t, lineContaining(formatted, "CLI only"), "CLI only")
 	assert.NotContains(t, lineContaining(formatted, "CLI only"), "[env:")
 	assert.NotContains(t, formatted, "APP_STABLE")
