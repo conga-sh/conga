@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/conga-sh/conga/internal/filex"
+	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/internal/pathx"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/predict"
@@ -34,6 +35,8 @@ const (
 	byteSizeErrorEmpty           byteSizeErrorKind = iota // empty input
 	byteSizeErrorInvalid                                  // malformed numeric prefix
 	byteSizeErrorInvalidNumber                            // numeric prefix does not parse
+	byteSizeErrorLeadingZero                              // leading zero in bare count or whole-number part
+	byteSizeErrorBasePrefix                               // base prefix combined with a unit
 	byteSizeErrorOutOfRange                               // value exceeds the int64 byte count
 	byteSizeErrorInexactFraction                          // fraction does not resolve to whole bytes
 	byteSizeErrorUnknownUnit                              // unrecognized unit suffix
@@ -581,17 +584,20 @@ func (d Dir) Help(tags FieldTags) string {
 // Input is strict and case-sensitive. Exact byte counts, SI metric units ending in B,
 // and IEC binary units are accepted:
 //
-//	1024                 exact bytes
-//	500B                 exact bytes
-//	kB MB GB TB PB EB        powers of 1000
-//	KiB MiB GiB TiB PiB EiB  powers of 1024
+//	1024, 0x400, 0o755, 0b101  exact bytes
+//	500B                       exact bytes
+//	kB MB GB TB PB EB          powers of 1000
+//	KiB MiB GiB TiB PiB EiB    powers of 1024
 //
-// The numeric prefix is digits with an optional fraction whose contribution resolves
-// exactly to bytes (1.5GB, 0.5GiB); a sub-byte remainder such as 0.1GiB is rejected.
-// Naked unit suffixes without B (10G, 512Mi) and lowercase casings (mb, kib) are
-// rejected to prevent ambiguity. KB is rejected as ambiguous: it denotes 1000 bytes in
-// SI usage and 1024 bytes in legacy usage. kB is always 1000 bytes; KiB is always 1024.
-// Text input is non-negative.
+// Bare byte counts follow CONGA's unsigned integer syntax (0x, 0o, 0b accepted; leading-zero
+// decimals such as 0755 rejected). Values with a unit are decimal quantities with an
+// optional fraction whose contribution resolves exactly to bytes (1.5GB, 0.5GiB). They take no base
+// prefix (0x10MB is rejected) and reject a leading zero in their whole-number
+// part (010MB is rejected, while 0B and 0.5GiB stay valid). A sub-byte
+// remainder such as 0.1GiB is rejected. Naked unit suffixes without B (10G, 512Mi)
+// and lowercase casings (mb, kib) are rejected to prevent ambiguity. KB is rejected
+// as ambiguous: it denotes 1000 bytes in SI usage and 1024 bytes in legacy usage.
+// kB is always 1000 bytes; KiB is always 1024. Text input is non-negative.
 //
 // # Rendering
 //
@@ -736,12 +742,18 @@ func (b *ByteSize) UnmarshalTextWithContext(text []byte, decodeContext DecodeCon
 		return &byteSizeError{kind: byteSizeErrorEmpty}
 	}
 
-	numStr, unitStr, err := byteSizeSplitNumber(rawText)
-	if err != nil {
-		return err
+	var (
+		byteCount int64
+		family    byteSizeFamily
+		err       error
+	)
+
+	if base, ok := byteSizeBasePrefix(rawText); ok {
+		byteCount, family, err = byteSizeParsePrefixed(rawText, base, decodeContext.Tags)
+	} else {
+		byteCount, family, err = byteSizeParseUnprefixed(rawText, decodeContext.Tags)
 	}
 
-	byteCount, family, err := byteSizeParseParts(numStr, unitStr, rawText, decodeContext.Tags)
 	if err != nil {
 		return err
 	}
@@ -862,25 +874,20 @@ type byteSizeErrorKind uint8
 
 // byteSizeError is the root cause for byte-size parse failures.
 type byteSizeError struct {
-	raw      string // full input (invalid/inexactFraction/outOfRange/unknownUnit/unitNotAllowed) or numeric prefix (invalidNumber)
-	unit     string // offending unit (unknownUnit/unitNotAllowed only)
+	raw      string // full input (invalid/leadingZero/basePrefix/inexactFraction/outOfRange/unknownUnit/unitNotAllowed/ambiguousUnit) or numeric prefix (invalidNumber)
+	unit     string // offending unit (unknownUnit/unitNotAllowed/ambiguousUnit/leadingZero only)
 	allowed  string // unit family the field restricts to (unitNotAllowed only)
 	accepted string // units the field accepts, comma-separated (unknownUnit only)
 	decimal  bool   // field restricts to decimal units (outOfRange only)
-	cause    error  // the strconv.ParseInt error of an overflowing bare count (outOfRange only)
 	kind     byteSizeErrorKind
 }
 
-// Unwrap returns the strconv.ParseInt error of a bare count that overflows, and
-// strconv.ErrRange for any other overflow, so every out-of-range byte size
-// matches errors.Is(err, strconv.ErrRange). Other failures return nil.
+// Unwrap returns strconv.ErrRange for an out-of-range byte size (bare count or
+// scaled value), so every out-of-range byte size matches
+// errors.Is(err, strconv.ErrRange). Other failures return nil.
 func (e *byteSizeError) Unwrap() error {
 	if e.kind != byteSizeErrorOutOfRange {
 		return nil
-	}
-
-	if e.cause != nil {
-		return e.cause
 	}
 
 	return strconv.ErrRange
@@ -890,7 +897,7 @@ func (e *byteSizeError) Error() string {
 	switch e.kind {
 	case byteSizeErrorEmpty:
 		return "empty byte size"
-	case byteSizeErrorInvalid:
+	case byteSizeErrorInvalid, byteSizeErrorLeadingZero, byteSizeErrorBasePrefix:
 		return fmt.Sprintf("invalid byte size %q", e.raw)
 	case byteSizeErrorInvalidNumber:
 		return fmt.Sprintf("invalid byte size number %q", e.raw)
@@ -909,10 +916,19 @@ func (e *byteSizeError) Error() string {
 	}
 }
 
-// Note returns the detail on the failure: the limit, the accepted units, or
-// the unit family the field restricts to. Other failures have none.
+// Note returns the detail on the failure: the limit, the accepted units, the
+// unit family the field restricts to, or the leading-zero/base-prefix rule.
+// Other failures have none.
 func (e *byteSizeError) Note() string {
 	switch e.kind {
+	case byteSizeErrorLeadingZero:
+		if e.unit == "" {
+			return (&intx.Error{Kind: intx.KindLeadingZero}).Note()
+		}
+
+		return "a leading zero is not allowed"
+	case byteSizeErrorBasePrefix:
+		return "a base prefix (0b, 0o, 0x) is only valid for a byte count without a unit"
 	case byteSizeErrorOutOfRange:
 		suffix := "under 8EiB"
 		if e.decimal {
@@ -1032,6 +1048,85 @@ func resolveExecutablePath(expanded string) (string, error) {
 	return filepath.Abs(expanded)
 }
 
+// byteSizeBasePrefix reports whether rawText begins with a base prefix (0x, 0o,
+// 0b in either case) and returns its numeric base. "0B" is excluded so zero
+// bytes in ByteSize's canonical string form parse through the unit grammar.
+func byteSizeBasePrefix(rawText string) (int, bool) {
+	if len(rawText) < 2 || rawText[0] != '0' || rawText == "0B" {
+		return 0, false
+	}
+
+	switch rawText[1] {
+	case 'x', 'X':
+		return 16, true
+	case 'o', 'O':
+		return 8, true
+	case 'b', 'B':
+		return 2, true
+	default:
+		return 0, false
+	}
+}
+
+func isBaseDigit(character byte, base int) bool {
+	switch base {
+	case 2:
+		return character == '0' || character == '1'
+	case 8:
+		return character >= '0' && character <= '7'
+	case 16:
+		return (character >= '0' && character <= '9') ||
+			(character >= 'a' && character <= 'f') ||
+			(character >= 'A' && character <= 'F')
+	default:
+		return false
+	}
+}
+
+// byteSizeParsePrefixed parses a complete base-prefixed bare byte count or
+// rejects prefixed input combined with a unit or malformed digits.
+func byteSizeParsePrefixed(rawText string, base int, tags FieldTags) (int64, byteSizeFamily, error) {
+	if intx.IsSignedLiteral(rawText) {
+		parsed, err := intx.ParseInt(rawText, 64)
+		if err == nil {
+			return parsed, byteSizeFamilyBytes, nil
+		}
+
+		if intErr, ok := errors.AsType[*intx.Error](err); ok && intErr.Kind == intx.KindRange {
+			return 0, byteSizeFamilyUnset, &byteSizeError{
+				raw:     rawText,
+				decimal: tags.String("units") == "decimal",
+				kind:    byteSizeErrorOutOfRange,
+			}
+		}
+
+		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorInvalid}
+	}
+
+	digitEnd := 2
+	for digitEnd < len(rawText) && isBaseDigit(rawText[digitEnd], base) {
+		digitEnd++
+	}
+
+	if digitEnd > 2 {
+		suffix := rawText[digitEnd:]
+		if _, _, ok := byteSizeUnitMultiplier(suffix); ok || suffix == "KB" {
+			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorBasePrefix}
+		}
+	}
+
+	return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorInvalid}
+}
+
+func byteSizeParseUnprefixed(rawText string, tags FieldTags) (int64, byteSizeFamily, error) {
+	numStr, unitStr, err := byteSizeSplitNumber(rawText)
+	if err != nil {
+		return 0, byteSizeFamilyUnset, err
+	}
+
+	return byteSizeParseParts(numStr, unitStr, rawText, tags)
+}
+
 // byteSizeParseParts converts the split numeric prefix and unit suffix into a
 // byte count and input family, enforcing the field's declared units tag. A bare
 // count and the "B" suffix capture the exact-bytes family.
@@ -1039,16 +1134,32 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 	units := tags.String("units")
 
 	if unitStr == "" {
-		parsed, err := strconv.ParseInt(numStr, 10, 64)
-		if errors.Is(err, strconv.ErrRange) {
-			return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", cause: err, kind: byteSizeErrorOutOfRange}
+		parsed, err := intx.ParseInt(numStr, 64)
+		if err != nil {
+			if intErr, ok := errors.AsType[*intx.Error](err); ok {
+				switch intErr.Kind {
+				case intx.KindRange:
+					return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
+				case intx.KindLeadingZero:
+					return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorLeadingZero}
+				case intx.KindSyntax:
+					return 0, byteSizeFamilyUnset, &byteSizeError{raw: numStr, kind: byteSizeErrorInvalidNumber}
+				}
+			}
+
+			return 0, byteSizeFamilyUnset, &byteSizeError{raw: numStr, kind: byteSizeErrorInvalidNumber}
 		}
 
-		if err != nil || parsed < 0 {
+		if parsed < 0 {
 			return 0, byteSizeFamilyUnset, &byteSizeError{raw: numStr, kind: byteSizeErrorInvalidNumber}
 		}
 
 		return parsed, byteSizeFamilyBytes, nil
+	}
+
+	wholeStr, _, _ := strings.Cut(numStr, ".")
+	if len(wholeStr) > 1 && wholeStr[0] == '0' {
+		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, kind: byteSizeErrorLeadingZero}
 	}
 
 	if unitStr == "KB" {

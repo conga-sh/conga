@@ -72,6 +72,9 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 		`struct RangeNotesApp field Size: invalid byte size min bound "5XB"`: {
 			"note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB",
 		},
+		`struct RangeNotesApp field LeadingZeroSize: invalid byte size min bound "010MB"`: {
+			"note: a leading zero is not allowed",
+		},
 		`struct RangeNotesApp field Ambiguous: invalid byte size min bound "5KB"`: {
 			`note: ambiguous byte size unit "KB" in "5KB"`,
 			"hint: use kB (1000) or KiB (1024)",

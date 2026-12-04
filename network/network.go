@@ -9,9 +9,10 @@
 // and NetInterface.Interface report a blank receiver as an error naming the
 // failed lookup.
 //
-// Mount [RegisterInterface] to register *net.Interface with net.InterfaceByName
-// and enable interface completion on fields typed with the standard library
-// type:
+// Mount [RegisterInterface] to register *net.Interface (trimming input,
+// rejecting empty values, and wrapping net.InterfaceByName so lookup failures
+// name the interface while keeping the standard library error as the cause) and
+// enable interface completion on fields typed with the standard library type:
 //
 //	type CLI struct {
 //		Iface conga.OptionalFlag[network.NetInterface] `short:"i" help:"Network interface"`
@@ -27,12 +28,14 @@ package network
 import (
 	"context"
 	"encoding"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -121,14 +124,12 @@ func (h Host) LookupIP(ctx context.Context) ([]net.IP, error) {
 }
 
 // UnmarshalText sets the host string, trimming surrounding whitespace; empty
-// input clears the value. It performs no validation: a host is checked only
-// when it is used (e.g. LookupIP rejects a blank host with an error).
+// input is rejected. It performs no other validation: a non-empty host is
+// checked only when it is used (e.g. LookupIP resolves it).
 func (h *Host) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
-		*h = ""
-
-		return nil
+		return emptyValueError("host")
 	}
 
 	*h = Host(raw)
@@ -164,20 +165,20 @@ func (m HTTPMethod) MarshalText() ([]byte, error) {
 
 // UnmarshalText parses and validates a standard HTTP method verb.
 func (m *HTTPMethod) UnmarshalText(text []byte) error {
-	raw := strings.ToUpper(strings.TrimSpace(string(text)))
-	if raw == "" {
-		*m = ""
-
-		return nil
+	trimmed := strings.TrimSpace(string(text))
+	if trimmed == "" {
+		return emptyValueError("HTTP method")
 	}
 
-	switch raw {
+	upper := strings.ToUpper(trimmed)
+
+	switch upper {
 	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT":
-		*m = HTTPMethod(raw)
+		*m = HTTPMethod(upper)
 
 		return nil
 	default:
-		return rejectedError{message: fmt.Sprintf("unrecognized HTTP method %q", string(text))}
+		return rejectedError{message: fmt.Sprintf("unrecognized HTTP method %q", trimmed)}
 	}
 }
 
@@ -236,14 +237,13 @@ func (s HTTPStatus) MarshalText() ([]byte, error) {
 func (s *HTTPStatus) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
-		*s = 0
-
-		return nil
+		return emptyValueError("HTTP status")
 	}
 
-	if code, err := strconv.Atoi(raw); err == nil {
-		if code < 100 || code > 599 {
-			return rejectedError{message: fmt.Sprintf("invalid HTTP status %d", code), note: "must be between 100 and 599"}
+	if looksNumeric(raw) {
+		code, err := parseIntInRange(raw, "HTTP status", 100, 599, "must be between 100 and 599")
+		if err != nil {
+			return err
 		}
 
 		*s = HTTPStatus(code)
@@ -310,9 +310,7 @@ func (m MIMEType) MarshalText() ([]byte, error) {
 func (m *MIMEType) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
-		*m = ""
-
-		return nil
+		return emptyValueError("MIME type")
 	}
 
 	topType, subtype, found := strings.Cut(raw, "/")
@@ -382,7 +380,12 @@ func (n NetInterface) Addrs() ([]net.Addr, error) {
 
 // UnmarshalText sets the network interface name.
 func (n *NetInterface) UnmarshalText(text []byte) error {
-	*n = NetInterface(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("network interface")
+	}
+
+	*n = NetInterface(raw)
 
 	return nil
 }
@@ -427,17 +430,16 @@ func (p Port) MarshalText() ([]byte, error) {
 func (p *Port) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
-		*p = 0
-
-		return nil
+		return emptyValueError("port")
 	}
 
-	if value, err := strconv.Atoi(raw); err == nil {
-		if value < 1 || value > 65535 {
-			return rejectedError{message: fmt.Sprintf("invalid port %d", value), note: "must be between 1 and 65535"}
+	if looksNumeric(raw) {
+		value, err := parseIntInRange(raw, "port", 1, 65535, "must be between 1 and 65535")
+		if err != nil {
+			return err
 		}
 
-		*p = Port(uint16(value))
+		*p = Port(uint16(value)) //nolint:gosec // G115: value is validated in 1..65535.
 
 		return nil
 	}
@@ -457,10 +459,12 @@ func (p *Port) UnmarshalText(text []byte) error {
 }
 
 // RegisterInterface mounts *net.Interface support onto the app builder: the
-// parser resolves interface names (e.g. lo, eth0) with net.InterfaceByName and
-// completion offers the host's interfaces. Apply with app.Use.
+// parser trims input, rejects empty values, and resolves interface names (e.g.
+// lo, eth0) with net.InterfaceByName (lookup failures name the interface and
+// keep the standard library error as the cause), while completion offers the
+// host's interfaces. Apply with app.Use.
 func RegisterInterface[T any](app *conga.App[T]) {
-	app.RegisterType(net.InterfaceByName, conga.WithPredictor(NetInterfaces()))
+	app.RegisterType(parseNetInterface, conga.WithPredictor(NetInterfaces()))
 }
 
 // RegisterNetInterface mounts *net.Interface support onto the app builder, aliasing
@@ -514,4 +518,69 @@ func (e rejectedError) Error() string {
 // Note returns the detail on the rejection, such as the accepted range, or "".
 func (e rejectedError) Note() string {
 	return e.note
+}
+
+// lookupError reports a failed standard-library lookup while keeping the
+// underlying lookup error as its cause.
+type lookupError struct {
+	message string
+	cause   error
+}
+
+func (e *lookupError) Error() string {
+	return e.message
+}
+
+func (e *lookupError) Unwrap() error {
+	return e.cause
+}
+
+func emptyValueError(noun string) error {
+	return rejectedError{message: `invalid ` + noun + ` ""`}
+}
+
+func looksNumeric(raw string) bool {
+	if raw != "" && (raw[0] == '+' || raw[0] == '-') {
+		raw = raw[1:]
+	}
+
+	return raw != "" && raw[0] >= '0' && raw[0] <= '9'
+}
+
+func parseIntInRange(raw, noun string, minValue, maxValue int, rangeNote string) (int, error) {
+	value, err := intx.ParseInt(raw, 0)
+	if err != nil {
+		note := ""
+		if intErr, ok := errors.AsType[*intx.Error](err); ok {
+			note = intErr.Note()
+			if intErr.Kind == intx.KindRange {
+				note = rangeNote
+			}
+		}
+
+		return 0, rejectedError{message: fmt.Sprintf("invalid %s %q", noun, raw), note: note}
+	}
+
+	if value < int64(minValue) || value > int64(maxValue) {
+		return 0, rejectedError{message: fmt.Sprintf("invalid %s %q", noun, raw), note: rangeNote}
+	}
+
+	return int(value), nil
+}
+
+func parseNetInterface(raw string) (*net.Interface, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, emptyValueError("network interface")
+	}
+
+	iface, err := net.InterfaceByName(raw)
+	if err != nil {
+		return nil, &lookupError{
+			message: fmt.Sprintf("unknown network interface %q", raw),
+			cause:   err,
+		}
+	}
+
+	return iface, nil
 }

@@ -118,19 +118,19 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 			name:     "a network port",
 			environ:  map[string]string{"L1_PORT": "0"},
 			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
-			expected: `invalid port 0 for flag --port`,
+			expected: `invalid port "0" for flag --port`,
 		},
 		{
 			name:     "an HTTP status",
 			environ:  map[string]string{"L1_STATUS": "700"},
 			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
-			expected: `invalid HTTP status 700 for flag --status`,
+			expected: `invalid HTTP status "700" for flag --status`,
 		},
 		{
 			name:     "a process ID",
 			environ:  map[string]string{"L1_PID": "0"},
 			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
-			expected: `invalid PID 0 for flag --pid`,
+			expected: `invalid PID "0" for flag --pid`,
 		},
 		{
 			name: "a feature value",

@@ -4,9 +4,10 @@ package signals
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/conga-sh/conga/internal/intx"
 )
 
 // Entry describes a single known POSIX / system signal.
@@ -31,7 +32,7 @@ func Lookup(raw string) (syscall.Signal, bool) {
 		return 0, false
 	}
 
-	if num, err := strconv.Atoi(raw); err == nil && num > 0 {
+	if num, err := intx.ParseInt(raw, 0); err == nil && num > 0 {
 		return syscall.Signal(num), true
 	}
 

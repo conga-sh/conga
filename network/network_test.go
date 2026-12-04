@@ -3,6 +3,7 @@ package network_test
 import (
 	"context"
 	"encoding"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
@@ -510,4 +512,85 @@ func sshHostValues(t *testing.T) []string {
 	result := network.Hosts().Invoke(predict.Context{Env: map[string]string{"HOME": tmpDir}})
 
 	return itemValues(result.Items)
+}
+
+func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
+	t.Parallel()
+
+	typeCase := []struct {
+		name     string
+		decode   func(string) error
+		valid    string
+		emptyMsg string
+		zeroText string
+		zeroMsg  string
+		zeroNote string
+	}{
+		{
+			name:     "Host",
+			decode:   func(s string) error { return new(network.Host).UnmarshalText([]byte(s)) },
+			valid:    "example.com",
+			emptyMsg: `invalid host ""`,
+		},
+		{
+			name:     "HTTPMethod",
+			decode:   func(s string) error { return new(network.HTTPMethod).UnmarshalText([]byte(s)) },
+			valid:    "get",
+			emptyMsg: `invalid HTTP method ""`,
+		},
+		{
+			name:     "HTTPStatus",
+			decode:   func(s string) error { return new(network.HTTPStatus).UnmarshalText([]byte(s)) },
+			valid:    "200",
+			emptyMsg: `invalid HTTP status ""`,
+		},
+		{
+			name:     "MIMEType",
+			decode:   func(s string) error { return new(network.MIMEType).UnmarshalText([]byte(s)) },
+			valid:    "text/plain",
+			emptyMsg: `invalid MIME type ""`,
+		},
+		{
+			name:     "NetInterface",
+			decode:   func(s string) error { return new(network.NetInterface).UnmarshalText([]byte(s)) },
+			valid:    "lo",
+			emptyMsg: `invalid network interface ""`,
+		},
+		{
+			name:     "Port",
+			decode:   func(s string) error { return new(network.Port).UnmarshalText([]byte(s)) },
+			valid:    "80",
+			emptyMsg: `invalid port ""`,
+			zeroText: "0",
+			zeroMsg:  `invalid port "0"`,
+			zeroNote: "must be between 1 and 65535",
+		},
+	}
+
+	for _, testCase := range typeCase {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NoError(t, testCase.decode(testCase.valid))
+
+			for _, blank := range []string{"", "   ", "\t\n"} {
+				err := testCase.decode(blank)
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.emptyMsg, err.Error())
+				assert.Equal(t, "", errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, nil, errors.Unwrap(err))
+			}
+
+			if testCase.zeroText != "" {
+				err := testCase.decode(testCase.zeroText)
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.zeroMsg, err.Error())
+				assert.Equal(t, testCase.zeroNote, errlines.Note(err))
+				assert.Equal(t, nil, errors.Unwrap(err))
+			}
+		})
+	}
 }

@@ -65,7 +65,7 @@ Flags:
 
 ```sh error={2}
 $ restart --host api.internal --port 70000
-restart: error: invalid port 70000 for flag --port
+restart: error: invalid port "70000" for flag --port
   note: must be between 1 and 65535
 ```
 
@@ -74,7 +74,7 @@ $ restart --host api.internal --port httpz
 restart: error: invalid port: unknown service name "httpz" for flag --port
 ```
 
-`Host` accepts any text, and its `LookupIP` method resolves the name when the command needs an address.
+`Host` trims input and rejects empty values, and its `LookupIP` method resolves the name when the command needs an address.
 
 ## Accept a signal
 
@@ -116,7 +116,7 @@ The value keeps the text the user typed, such as `SIGTERM` or `9`, and its `Sign
 
 ## Look up a user when the command needs it
 
-`system.User` holds a user name. It accepts any name, and its `Lookup` method finds the account:
+`system.User` holds a user name. It trims input and rejects empty values, and its `Lookup` method finds the account:
 
 ```go title="main.go" ins={5,9-13} {14}
 type Restart struct {
@@ -204,12 +204,12 @@ The account is looked up before `Run` starts, so an unknown user is now a usage 
 
 ```sh error={2}
 $ restart --host api.internal --as nosuchuser
-restart: error: user: unknown user nosuchuser for flag --as
+restart: error: unknown user "nosuchuser" for flag --as
 ```
 
 ```sh error={2}
 $ restart --host api.internal --zone Mars/Base
-restart: error: unknown time zone Mars/Base for flag --zone
+restart: error: unknown time zone "Mars/Base" for flag --zone
 ```
 
 Standard library types carry no help text of their own, so give these flags a `help` tag. `system.RegisterGroup`, `system.RegisterSignal`, and `network.RegisterInterface` bind `*user.Group`, `syscall.Signal`, and `*net.Interface` the same way.
@@ -229,12 +229,13 @@ The rows below cover command-line values. A rejected value from the environment,
 
 | What the user does | `network` and `system` types | Types bound with `app.Use` |
 |---|---|---|
+| Gives an empty or whitespace-only value | Usage error, exit 2 | Usage error, exit 2 |
 | Gives a value the type rejects (port 70000, `SIGFOO`) | Usage error, exit 2 | Usage error, exit 2 |
-| Names a user that doesn't exist | Accepted; `Lookup` in `Run` fails, exit 1 | `unknown user nosuchuser for flag --as`, exit 2 |
-| Names a time zone that doesn't exist | – | `unknown time zone Mars/Base for flag --zone`, exit 2 |
-| Gives any text as a host | Accepted; `LookupIP` resolves it when called | – |
+| Names a user that doesn't exist | Accepted. `Lookup` in `Run` fails, exit 1 | `unknown user "nosuchuser" for flag --as`, exit 2 |
+| Names a time zone that doesn't exist | – | `unknown time zone "Mars/Base" for flag --zone`, exit 2 |
+| Gives a non-empty host | Accepted. `LookupIP` resolves it when called | – |
 
-The same checks apply when the value comes from an environment variable or a config file, and the error then adds a `from:` line naming the source, as in `from: environment variable RESTART_ZONE`.
+The same checks apply to non-empty values (including whitespace-only ones) from an environment variable or a config file, and the error then adds a `from:` line naming the source, as in `from: environment variable RESTART_ZONE` (an empty environment variable `""` is treated as unset).
 
 ## Where to go next
 
