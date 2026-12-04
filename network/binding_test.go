@@ -48,8 +48,85 @@ func TestInterface_UnknownName(t *testing.T) {
 	assert.Error(t, err)
 	_, isUsage := errors.AsType[*conga.UsageError](err)
 	assert.True(t, isUsage)
-	assert.Contains(t, err.Error(), "for flag --iface")
-	assert.Contains(t, err.Error(), "no such network interface")
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `unknown network interface "no-such-interface-conga-test" for flag --iface`, err.Error())
+	_, hasOpErr := errors.AsType[*net.OpError](err)
+	assert.True(t, hasOpErr)
+}
+
+func TestInterface_TrimmingAndEmptyInput(t *testing.T) {
+	t.Parallel()
+
+	ifaces, err := net.Interfaces()
+	assert.NoError(t, err)
+
+	if len(ifaces) == 0 {
+		t.Skip("no network interfaces available")
+	}
+
+	targetName := ifaces[0].Name
+
+	for _, reg := range []struct {
+		name string
+		use  func(*conga.App[netTestCLI])
+	}{
+		{name: "RegisterInterface", use: network.RegisterInterface[netTestCLI]},
+		{name: "RegisterNetInterface", use: network.RegisterNetInterface[netTestCLI]},
+	} {
+		t.Run(reg.name, func(t *testing.T) {
+			t.Parallel()
+
+			t.Run("trimmed valid name", func(t *testing.T) {
+				t.Parallel()
+
+				cli := new(netTestCLI)
+				app := conga.New(cli).
+					Args([]string{"-i", "  " + targetName + "  "}).
+					Use(reg.use)
+
+				err := app.Run()
+
+				assert.NoError(t, err)
+				assert.Equal(t, targetName, cli.Iface.Get().Name)
+			})
+
+			t.Run("padded unknown name quotes trimmed", func(t *testing.T) {
+				t.Parallel()
+
+				app := conga.New[netTestCLI]().
+					Args([]string{"-i", " no-such-interface-conga-test "}).
+					Use(reg.use)
+
+				err := app.Run()
+
+				assert.Error(t, err)
+				_, isUsage := errors.AsType[*conga.UsageError](err)
+				assert.True(t, isUsage)
+				assert.Equal(t, 2, app.ExitCode(err))
+				assert.Equal(t, `unknown network interface "no-such-interface-conga-test" for flag --iface`, err.Error())
+				_, hasOpErr := errors.AsType[*net.OpError](err)
+				assert.True(t, hasOpErr)
+			})
+
+			for _, blank := range []string{"", "   "} {
+				t.Run("blank "+blank, func(t *testing.T) {
+					t.Parallel()
+
+					app := conga.New[netTestCLI]().
+						Args([]string{"-i", blank}).
+						Use(reg.use)
+
+					err := app.Run()
+
+					assert.Error(t, err)
+					_, isUsage := errors.AsType[*conga.UsageError](err)
+					assert.True(t, isUsage)
+					assert.Equal(t, 2, app.ExitCode(err))
+					assert.Equal(t, `invalid network interface "" for flag --iface`, err.Error())
+				})
+			}
+		})
+	}
 }
 
 func TestInterface_Completion(t *testing.T) {

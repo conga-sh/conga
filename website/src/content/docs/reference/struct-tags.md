@@ -447,7 +447,7 @@ Applicability rules:
 
 ## Integer syntax
 
-Integer values share one syntax wherever CONGA reads them: flag and argument values from the command line, environment variables, and config-file strings, `default` tags, `enum` values, `range`, `len`, and `items` bounds, feature levels, and counter values from the environment or a config file.
+Integer values share one syntax wherever CONGA reads them: flag and argument values from the command line, environment variables, and config-file strings, `default` tags, `enum` values, `range`, `len`, and `items` bounds, feature levels, counter values from the environment or a config file, `network.Port`, `network.HTTPStatus`, `system.PID`, signal numbers (`system.Signal` and `syscall.Signal` via `system.RegisterSignal`), and `conga.ByteSize` bare counts.
 
 | Form | Examples | Value |
 |------|----------|-------|
@@ -480,7 +480,7 @@ A `Counter` read from an environment variable or a config file follows the same 
 
 Tags use the same syntax and fail schema build when a value is invalid. A `range`, `len`, or `items` bound or an `enum` value with a leading zero fails, and so does an `enum` value that is not an integer or does not fit the field's type. `enum` values compare as numbers, so `enum:"0x10,20"` accepts `16`, `0x10`, and `0o20`. Help and completion show the values as the tag spells them (`[enum: 0x10, 20]`). A feature's levels appear in decimal in help, completion, and error messages, whatever spelling its `enum` tag uses, so `enum:"0x2,3"` shows `[levels: 0, 2, 3]`.
 
-The syntax covers fields whose value type has an integer kind and no parser of its own. A type with an `UnmarshalText` method or a parser registered through `app.RegisterType` reads its own syntax, and so do its `enum` values. `time.Duration` and `conga.ByteSize` have their own grammars.
+The syntax covers fields whose value type has an integer kind and no parser of its own. A type with an `UnmarshalText` method or a parser registered through `app.RegisterType` reads its own syntax, and so do its `enum` values. `network.Port`, `network.HTTPStatus`, `system.PID`, signal numbers (`system.Signal` and `syscall.Signal` via `system.RegisterSignal`), and `conga.ByteSize` bare counts also parse their integer values with this syntax. `time.Duration` and `conga.ByteSize` values with a unit use their own grammars.
 
 ## Predictors
 

@@ -50,11 +50,13 @@ func (u *Upload) Run(ctx context.Context, session *conga.Session) error {
 
 | Form | Examples | Meaning |
 |------|----------|---------|
-| Exact bytes | `1024`, `500B` | Byte counts |
+| Exact bytes | `1024`, `0x400`, `500B` | Byte counts |
 | Decimal | `kB`, `MB`, `GB`, `TB`, `PB`, `EB` | Powers of 1000 |
 | Binary | `KiB`, `MiB`, `GiB`, `TiB`, `PiB`, `EiB` | Powers of 1024 |
 
-The numeric prefix is digits with an optional fraction whose contribution resolves exactly to bytes (`1.5GB`, `0.5GiB`), and a sub-byte remainder such as `0.1GiB` is rejected. Naked unit suffixes without `B` (`10G`, `512Mi`) and lowercase casings (`mb`, `kib`) are rejected to prevent ambiguity. `kB` is always 1000 bytes and `KiB` is always 1024. `KB` is rejected as ambiguous because it denotes 1000 bytes in SI usage and 1024 bytes in legacy usage. An unknown unit error lists the units the field accepts. Text input must be non-negative, and the largest size is 9223372036854775807 bytes (one byte under `8EiB`). A larger size, such as `10000PB`, fails with `byte size "10000PB" is out of range` and a `note: max 9223372036854775807B (under 8EiB)` line. A field with `units:"decimal"` shows `note: max 9223372036854775807B (~9.22EB)` instead. A `range` bound beyond the limit fails schema build the same way, as `byte size max bound "99999999PB" is out of range` with the note. The error unwraps to `strconv.ErrRange`, and for a bare count beyond `int64` it keeps the `strconv.ParseInt` error as its cause.
+Bare byte counts parse with CONGA's shared unsigned [integer syntax](/reference/struct-tags/#integer-syntax). They accept `0x`, `0o`, and `0b` prefixes (`0x400` is 1024 bytes) and reject leading-zero decimal literals such as `0755` with `invalid byte size "0755"` and `note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`. Values with a unit are decimal quantities. They reject a leading zero in the whole-number part (`010MB` fails with `note: a leading zero is not allowed`, while `0B` and `0.5GiB` stay valid) and reject base prefixes (`0x10MB` fails with `note: a base prefix (0b, 0o, 0x) is only valid for a byte count without a unit`).
+
+The numeric prefix for a value with a unit is digits with an optional fraction whose contribution resolves exactly to bytes (`1.5GB`, `0.5GiB`), and a sub-byte remainder such as `0.1GiB` is rejected. Naked unit suffixes without `B` (`10G`, `512Mi`) and lowercase casings (`mb`, `kib`) are rejected to prevent ambiguity. `kB` is always 1000 bytes and `KiB` is always 1024. `KB` is rejected as ambiguous because it denotes 1000 bytes in SI usage and 1024 bytes in legacy usage. An unknown unit error lists the units the field accepts. Text input must be non-negative, and the largest size is 9223372036854775807 bytes (one byte under `8EiB`). A larger size, such as `10000PB`, fails with `byte size "10000PB" is out of range` and a `note: max 9223372036854775807B (under 8EiB)` line. A field with `units:"decimal"` shows `note: max 9223372036854775807B (~9.22EB)` instead. A `range` bound beyond the limit fails schema build the same way, as `byte size max bound "99999999PB" is out of range` with the note. The error unwraps to `strconv.ErrRange`.
 
 ### Byte size rendering
 
@@ -148,7 +150,13 @@ app := conga.New[Legacy]().
 	Use(network.RegisterInterface, timezone.RegisterLocation)
 ```
 
-A domain-type coercion failure is a `*conga.UsageError` when the value came from the command line and an ordinary error (exit 1) when it came from the environment, a config file, or a `default` tag. The message reports the flag name, the failure reason, and the value's source. Methods that query host state (`network.Host.LookupIP`, `network.NetInterface.Interface`, `system.User.Lookup`, `system.Group.Lookup`) return a descriptive error naming the failed lookup for blank input, or the wrapped OS/network error otherwise.
+A domain-type coercion failure is a `*conga.UsageError` when the value came from the command line and an ordinary error (exit 1) when it came from the environment, a config file, or a `default` tag. The message reports the flag name, the failure reason, and the value's source.
+
+Every domain type in `network` and `system`, as well as every standard library binding (`network.RegisterInterface` / `network.RegisterNetInterface` for `*net.Interface`, `system.RegisterUser` for `*user.User`, `system.RegisterGroup` for `*user.Group`, `system.RegisterSignal` for `syscall.Signal`, and `timezone.RegisterLocation` for `*time.Location`), trims surrounding whitespace and rejects empty or whitespace-only input with `invalid <noun> ""` (`invalid port ""`, `invalid HTTP status ""`, `invalid HTTP method ""`, `invalid MIME type ""`, `invalid host ""`, `invalid network interface ""`, `invalid PID ""`, `invalid signal ""`, `invalid user ""`, `invalid group ""`, `invalid locale ""`, `invalid process ""`, `invalid environment variable name ""`, `invalid time zone ""`). Empty slice elements (`--ports=80,,81`, `--ports=`, `PORTS="80,"`), empty map values (`--hosts a=`), and empty positional arguments also fail. Use a plain `string` field when `""` must remain valid.
+
+`network.Port`, `network.HTTPStatus`, `system.PID`, and signal numbers (`system.Signal` and `syscall.Signal` via `system.RegisterSignal`) parse integers with the shared [integer syntax](/reference/struct-tags/#integer-syntax), accepting `0x`, `0o`, and `0b` prefixes and rejecting leading-zero decimals such as `08080` with the leading-zero note. For `network.RegisterInterface` / `RegisterNetInterface`, `system.RegisterUser`, `system.RegisterGroup`, and `timezone.RegisterLocation`, failed lookups name the trimmed value (such as `unknown user "bob"`, `unknown group "x"`, `unknown network interface "eth9"`, `unknown time zone "Mars/Base"`) while keeping the standard library error as the cause (`Unwrap`).
+
+Methods that query host state (`network.Host.LookupIP`, `network.NetInterface.Interface`, `system.User.Lookup`, `system.Group.Lookup`) return a descriptive error naming the failed lookup for blank input, or the wrapped OS/network error otherwise.
 
 ## Default help text
 

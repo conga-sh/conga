@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os/user"
-	"strconv"
 	"syscall"
 	"testing"
 
@@ -239,7 +238,7 @@ func (c *sysTestCLI) Run(_ context.Context, _ *conga.Session) error {
 func TestPID_UnmarshalText_Errors(t *testing.T) {
 	t.Parallel()
 
-	t.Run("not an integer keeps the strconv failure as its cause", func(t *testing.T) {
+	t.Run("not an integer is a root error", func(t *testing.T) {
 		t.Parallel()
 
 		var pid system.PID
@@ -248,11 +247,8 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 
 		assert.Equal(t, `invalid PID "abc"`, err.Error())
 		assert.Equal(t, "expected a numeric process ID", errlines.Note(err))
-
-		numberError, ok := errors.AsType[*strconv.NumError](err)
-
-		assert.True(t, ok)
-		assert.Equal(t, "Atoi", numberError.Func)
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, nil, errors.Unwrap(err))
 	})
 
 	t.Run("not positive is a root error", func(t *testing.T) {
@@ -262,8 +258,250 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 
 		err := pid.UnmarshalText([]byte("-4"))
 
-		assert.Equal(t, "invalid PID -4", err.Error())
+		assert.Equal(t, `invalid PID "-4"`, err.Error())
 		assert.Equal(t, "must be a positive integer", errlines.Note(err))
 		assert.Equal(t, nil, errors.Unwrap(err))
+	})
+
+	t.Run("leading zero is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"080", "-080"} {
+			var pid system.PID
+
+			err := pid.UnmarshalText([]byte(input))
+
+			assert.Equal(t, `invalid PID "`+input+`"`, err.Error())
+			assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, nil, errors.Unwrap(err))
+		}
+	})
+
+	t.Run("hexadecimal literal is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var pid system.PID
+
+		assert.NoError(t, pid.UnmarshalText([]byte("0x50")))
+		assert.Equal(t, system.PID(80), pid)
+	})
+}
+
+func TestRegisterBindings_EmptyTrimmingAndLookupErrors(t *testing.T) {
+	t.Parallel()
+
+	curr, err := user.Current()
+	assert.NoError(t, err)
+
+	grp, err := user.LookupGroupId(curr.Gid)
+	assert.NoError(t, err)
+
+	t.Run("empty and whitespace inputs", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name string
+			flag string
+			want string
+		}{
+			{name: "signal", flag: "-s", want: `invalid signal "" for flag --sig`},
+			{name: "user", flag: "-u", want: `invalid user "" for flag --usr`},
+			{name: "group", flag: "-g", want: `invalid group "" for flag --grp`},
+		}
+
+		for _, testCase := range cases {
+			for _, blank := range []string{"", "   "} {
+				app := conga.New[sysTestCLI]().
+					Args([]string{testCase.flag, blank}).
+					Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+				runErr := app.Run()
+
+				assert.Error(t, runErr)
+				_, isUsage := errors.AsType[*conga.UsageError](runErr)
+				assert.True(t, isUsage)
+				assert.Equal(t, 2, app.ExitCode(runErr))
+				assert.Equal(t, testCase.want, runErr.Error())
+			}
+		}
+	})
+
+	t.Run("trimmed valid inputs", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(sysTestCLI)
+		app := conga.New(cli).
+			Args([]string{"-s", " 0x9 ", "-u", " " + curr.Username + " ", "-g", " " + grp.Name + " "}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, syscall.SIGKILL, cli.Sig.Get())
+		assert.Equal(t, curr.Username, cli.Usr.Get().Username)
+		assert.Equal(t, grp.Name, cli.Grp.Get().Name)
+	})
+
+	t.Run("trimmed invalid signal", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[sysTestCLI]().
+			Args([]string{"-s", " SIGFOO "}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		runErr := app.Run()
+
+		assert.Error(t, runErr)
+		_, isUsage := errors.AsType[*conga.UsageError](runErr)
+		assert.True(t, isUsage)
+		assert.Equal(t, 2, app.ExitCode(runErr))
+		assert.Equal(t, `unknown or invalid signal "SIGFOO" for flag --sig`, runErr.Error())
+	})
+
+	t.Run("unknown user keeps cause", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[sysTestCLI]().
+			Args([]string{"-u", " no-such-user-conga-test "}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		runErr := app.Run()
+
+		assert.Error(t, runErr)
+		_, isUsage := errors.AsType[*conga.UsageError](runErr)
+		assert.True(t, isUsage)
+		assert.Equal(t, 2, app.ExitCode(runErr))
+		assert.Equal(t, `unknown user "no-such-user-conga-test" for flag --usr`, runErr.Error())
+		_, hasUnknownUser := errors.AsType[user.UnknownUserError](runErr)
+		assert.True(t, hasUnknownUser)
+	})
+
+	t.Run("unknown group keeps cause", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[sysTestCLI]().
+			Args([]string{"-g", " no-such-group-conga-test "}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		runErr := app.Run()
+
+		assert.Error(t, runErr)
+		_, isUsage := errors.AsType[*conga.UsageError](runErr)
+		assert.True(t, isUsage)
+		assert.Equal(t, 2, app.ExitCode(runErr))
+		assert.Equal(t, `unknown group "no-such-group-conga-test" for flag --grp`, runErr.Error())
+		_, hasUnknownGroup := errors.AsType[user.UnknownGroupError](runErr)
+		assert.True(t, hasUnknownGroup)
+	})
+}
+
+type sigFlagCLI struct {
+	Signal conga.OptionalFlag[system.Signal] `name:"signal"`
+}
+
+func (c *sigFlagCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func TestSignal_IntegerSyntax(t *testing.T) {
+	t.Parallel()
+
+	t.Run("leading zero rejected on Signal UnmarshalText", func(t *testing.T) {
+		t.Parallel()
+
+		var sig system.Signal
+
+		err := sig.UnmarshalText([]byte("015"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `invalid signal "015"`, err.Error())
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("leading zero rejected on Signal CLI", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[sigFlagCLI]().Args([]string{"--signal=015"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		_, isUsage := errors.AsType[*conga.UsageError](err)
+		assert.True(t, isUsage)
+		assert.Equal(t, `invalid signal "015" for flag --signal`, err.Error())
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("leading zero rejected on RegisterSignal CLI", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[sysTestCLI]().
+			Args([]string{"-s", "015"}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		_, isUsage := errors.AsType[*conga.UsageError](err)
+		assert.True(t, isUsage)
+		assert.Equal(t, `invalid signal "015" for flag --sig`, err.Error())
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("hex accepted on Signal UnmarshalText", func(t *testing.T) {
+		t.Parallel()
+
+		var sig system.Signal
+
+		err := sig.UnmarshalText([]byte("0x9"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "0x9", sig.String())
+		assert.Equal(t, syscall.Signal(9), sig.Signal())
+	})
+
+	t.Run("hex accepted on Signal CLI", func(t *testing.T) {
+		t.Parallel()
+
+		sigCLI := new(sigFlagCLI)
+		app := conga.New(sigCLI).Args([]string{"--signal=0x9"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, system.Signal("0x9"), sigCLI.Signal.Get())
+		assert.Equal(t, syscall.Signal(9), sigCLI.Signal.Get().Signal())
+	})
+
+	t.Run("hex accepted on RegisterSignal CLI", func(t *testing.T) {
+		t.Parallel()
+
+		regCLI := new(sysTestCLI)
+		app := conga.New(regCLI).
+			Args([]string{"-s", "0x9"}).
+			Use(system.RegisterSignal, system.RegisterUser, system.RegisterGroup)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, syscall.Signal(9), regCLI.Sig.Get())
+	})
+
+	t.Run("zero negative and unknown name keep unknown or invalid signal", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"0", "-9", "SIGFOO"} {
+			var sig system.Signal
+
+			err := sig.UnmarshalText([]byte(input))
+
+			assert.Error(t, err)
+			assert.Equal(t, `unknown or invalid signal "`+input+`"`, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+		}
 	})
 }

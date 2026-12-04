@@ -292,7 +292,7 @@ The run parses each value as a `*time.Location`, and an unknown zone is a usage 
 
 ```sh error={2}
 $ deploy --zones eu=Europe/Lndon
-deploy: error: value for key "eu": unknown time zone Europe/Lndon for flag --zones
+deploy: error: value for key "eu": unknown time zone "Europe/Lndon" for flag --zones
 ```
 
 A `file`, `dir`, `exec`, or `symlink` predictor tag on a map completes paths after `key=` in the same way. A `predictor` tag naming your own predictor completes the whole entry, keys included, as [Complete a value in parts](/how-to/compute-completion-candidates/#complete-a-value-in-parts) shows.

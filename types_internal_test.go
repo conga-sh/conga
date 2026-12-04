@@ -101,6 +101,9 @@ func TestByteSizeError(t *testing.T) {
 		{name: "empty", err: &byteSizeError{kind: byteSizeErrorEmpty}, expected: "empty byte size"},
 		{name: "invalid", err: &byteSizeError{raw: "10G", kind: byteSizeErrorInvalid}, expected: `invalid byte size "10G"`},
 		{name: "invalid number", err: &byteSizeError{raw: "1.2.3", kind: byteSizeErrorInvalidNumber}, expected: `invalid byte size number "1.2.3"`},
+		{name: "leading zero bare count", err: &byteSizeError{raw: "0755", kind: byteSizeErrorLeadingZero}, expected: "invalid byte size \"0755\"\n  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"},
+		{name: "leading zero unit", err: &byteSizeError{raw: "010MB", unit: "MB", kind: byteSizeErrorLeadingZero}, expected: "invalid byte size \"010MB\"\n  note: a leading zero is not allowed"},
+		{name: "base prefix with unit", err: &byteSizeError{raw: "0x10MB", kind: byteSizeErrorBasePrefix}, expected: "invalid byte size \"0x10MB\"\n  note: a base prefix (0b, 0o, 0x) is only valid for a byte count without a unit"},
 		{name: "inexact fraction", err: &byteSizeError{raw: "0.5B", kind: byteSizeErrorInexactFraction}, expected: `byte size "0.5B" is not a whole number of bytes`},
 		{name: "out of range", err: &byteSizeError{raw: "10000PB", kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (under 8EiB)", cause: strconv.ErrRange},
 		{name: "out of range decimal units", err: &byteSizeError{raw: "10000PB", decimal: true, kind: byteSizeErrorOutOfRange}, expected: "byte size \"10000PB\" is out of range\n  note: max 9223372036854775807B (~9.22EB)", cause: strconv.ErrRange},
@@ -119,7 +122,7 @@ func TestByteSizeError(t *testing.T) {
 	}
 }
 
-func TestByteSizeError_BareCountOverflowKeepsParseIntError(t *testing.T) {
+func TestByteSizeError_BareCountOverflowUnwrapsToErrRange(t *testing.T) {
 	t.Parallel()
 
 	var size ByteSize
@@ -130,11 +133,6 @@ func TestByteSizeError_BareCountOverflowKeepsParseIntError(t *testing.T) {
 	assert.Equal(t, `byte size "99999999999999999999" is out of range`, err.Error())
 	assert.Equal(t, "max 9223372036854775807B (under 8EiB)", errlines.Note(err))
 	assert.IsError(t, err, strconv.ErrRange)
-
-	numberError, ok := errors.AsType[*strconv.NumError](err)
-
-	assert.True(t, ok)
-	assert.Equal(t, "99999999999999999999", numberError.Num)
 }
 
 // TestByteSizeStringIECFormatting pins the canonical IEC integer model for values

@@ -2,6 +2,7 @@ package system_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 	"github.com/conga-sh/conga/system"
@@ -442,4 +444,91 @@ func TestDomainTypes_ValueReceiverChaining(t *testing.T) {
 
 func itemValues(items []predict.Item) []string {
 	return slicex.Map(items, func(item predict.Item) string { return item.Value })
+}
+
+func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		decode   func(string) error
+		valid    string
+		emptyMsg string
+		zeroText string
+		zeroMsg  string
+		zeroNote string
+	}{
+		{
+			name:     "EnvVar",
+			decode:   func(s string) error { return new(system.EnvVar).UnmarshalText([]byte(s)) },
+			valid:    "PATH",
+			emptyMsg: `invalid environment variable name ""`,
+		},
+		{
+			name:     "Group",
+			decode:   func(s string) error { return new(system.Group).UnmarshalText([]byte(s)) },
+			valid:    "wheel",
+			emptyMsg: `invalid group ""`,
+		},
+		{
+			name:     "Locale",
+			decode:   func(s string) error { return new(system.Locale).UnmarshalText([]byte(s)) },
+			valid:    "en_US.UTF-8",
+			emptyMsg: `invalid locale ""`,
+		},
+		{
+			name:     "PID",
+			decode:   func(s string) error { return new(system.PID).UnmarshalText([]byte(s)) },
+			valid:    "123",
+			emptyMsg: `invalid PID ""`,
+			zeroText: "0",
+			zeroMsg:  `invalid PID "0"`,
+			zeroNote: "must be a positive integer",
+		},
+		{
+			name:     "Process",
+			decode:   func(s string) error { return new(system.Process).UnmarshalText([]byte(s)) },
+			valid:    "nginx",
+			emptyMsg: `invalid process ""`,
+		},
+		{
+			name:     "Signal",
+			decode:   func(s string) error { return new(system.Signal).UnmarshalText([]byte(s)) },
+			valid:    "SIGTERM",
+			emptyMsg: `invalid signal ""`,
+		},
+		{
+			name:     "User",
+			decode:   func(s string) error { return new(system.User).UnmarshalText([]byte(s)) },
+			valid:    "root",
+			emptyMsg: `invalid user ""`,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NoError(t, testCase.decode(testCase.valid))
+
+			for _, blank := range []string{"", "   ", "\t\n"} {
+				err := testCase.decode(blank)
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.emptyMsg, err.Error())
+				assert.Equal(t, "", errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, nil, errors.Unwrap(err))
+			}
+
+			if testCase.zeroText != "" {
+				err := testCase.decode(testCase.zeroText)
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.zeroMsg, err.Error())
+				assert.Equal(t, testCase.zeroNote, errlines.Note(err))
+				assert.Equal(t, nil, errors.Unwrap(err))
+			}
+		})
+	}
 }

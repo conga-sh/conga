@@ -35,6 +35,7 @@ func TestLookup_KnownSignals(t *testing.T) {
 		{name: "short name uppercase", raw: "HUP", expected: syscall.SIGHUP},
 		{name: "short name lowercase", raw: "term", expected: syscall.SIGTERM},
 		{name: "numeric POSIX signal", raw: "15", expected: syscall.SIGTERM},
+		{name: "hexadecimal POSIX signal", raw: "0x9", expected: syscall.Signal(9)},
 		{name: "numeric out of table", raw: "999", expected: syscall.Signal(999)},
 	}
 
@@ -60,6 +61,7 @@ func TestLookup_UnknownSignals(t *testing.T) {
 		{name: "empty", raw: ""},
 		{name: "whitespace only", raw: "   "},
 		{name: "zero", raw: "0"},
+		{name: "leading zero decimal", raw: "015"},
 		{name: "negative number", raw: "-1"},
 		{name: "unknown word", raw: "NOTASIGNAL"},
 		{name: "unknown SIG prefix", raw: "SIG_NOPE"},

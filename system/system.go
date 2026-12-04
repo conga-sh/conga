@@ -20,8 +20,11 @@
 //
 //	app := conga.New[CLI]().Use(system.RegisterSignal)
 //
-// Signals accept POSIX names (SIGHUP, SIGINT, TERM) or numeric values (15).
-// Users and groups resolve via os/user lookups.
+// Signals accept POSIX names (SIGHUP, SIGINT, TERM) or positive integer
+// literals (15, 0xf); numeric inputs share CONGA's integer syntax and reject
+// leading-zero decimals. The [RegisterUser], [RegisterGroup], and
+// [RegisterSignal] bindings trim input and reject empty values; failed user and
+// group lookups name the value while keeping the os/user error as the cause.
 //
 // See https://docs.conga.sh/reference/domain-types/ for the domain type
 // reference.
@@ -29,6 +32,7 @@ package system
 
 import (
 	"encoding"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -37,6 +41,7 @@ import (
 	"syscall"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/internal/signals"
 	"github.com/conga-sh/conga/predict"
 )
@@ -128,7 +133,12 @@ func (e EnvVar) MarshalText() ([]byte, error) {
 
 // UnmarshalText sets the environment variable name.
 func (e *EnvVar) UnmarshalText(text []byte) error {
-	*e = EnvVar(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("environment variable name")
+	}
+
+	*e = EnvVar(raw)
 
 	return nil
 }
@@ -175,7 +185,12 @@ func (g Group) MarshalText() ([]byte, error) {
 
 // UnmarshalText sets the group name.
 func (g *Group) UnmarshalText(text []byte) error {
-	*g = Group(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("group")
+	}
+
+	*g = Group(raw)
 
 	return nil
 }
@@ -208,7 +223,12 @@ func (l Locale) MarshalText() ([]byte, error) {
 
 // UnmarshalText sets the locale identifier.
 func (l *Locale) UnmarshalText(text []byte) error {
-	*l = Locale(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("locale")
+	}
+
+	*l = Locale(raw)
 
 	return nil
 }
@@ -249,18 +269,24 @@ func (p PID) MarshalText() ([]byte, error) {
 func (p *PID) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
-		*p = 0
-
-		return nil
+		return emptyValueError("PID")
 	}
 
-	value, err := strconv.Atoi(raw)
+	value, err := intx.ParseInt(raw, 0)
 	if err != nil {
-		return &pidSyntaxError{raw: raw, cause: err}
+		note := ""
+		if intErr, ok := errors.AsType[*intx.Error](err); ok {
+			note = intErr.Note()
+			if intErr.Kind == intx.KindSyntax {
+				note = "expected a numeric process ID"
+			}
+		}
+
+		return rejectedError{message: fmt.Sprintf("invalid PID %q", raw), note: note}
 	}
 
 	if value <= 0 {
-		return rejectedError{message: fmt.Sprintf("invalid PID %d", value), note: "must be a positive integer"}
+		return rejectedError{message: fmt.Sprintf("invalid PID %q", raw), note: "must be a positive integer"}
 	}
 
 	*p = PID(value)
@@ -298,7 +324,12 @@ func (p Process) MarshalText() ([]byte, error) {
 
 // UnmarshalText sets the process executable name.
 func (p *Process) UnmarshalText(text []byte) error {
-	*p = Process(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("process")
+	}
+
+	*p = Process(raw)
 
 	return nil
 }
@@ -344,14 +375,8 @@ func (s Signal) MarshalText() ([]byte, error) {
 // UnmarshalText validates that the text represents a recognized signal.
 func (s *Signal) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
-	if raw == "" {
-		*s = ""
-
-		return nil
-	}
-
-	if _, ok := signals.Lookup(raw); !ok {
-		return rejectedError{message: fmt.Sprintf("unknown or invalid signal %q", raw)}
+	if _, err := parseSignal(raw); err != nil {
+		return err
 	}
 
 	*s = Signal(raw)
@@ -401,30 +426,39 @@ func (u User) MarshalText() ([]byte, error) {
 
 // UnmarshalText sets the username.
 func (u *User) UnmarshalText(text []byte) error {
-	*u = User(strings.TrimSpace(string(text)))
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return emptyValueError("user")
+	}
+
+	*u = User(raw)
 
 	return nil
 }
 
 // RegisterGroup mounts *user.Group support onto the app builder: the parser
-// resolves group names with os/user.LookupGroup and completion offers the
-// host's groups. Apply with app.Use.
+// trims input, rejects empty values, and resolves group names with
+// os/user.LookupGroup (unknown-group failures name the group and keep the
+// os/user error as the cause), while completion offers the host's groups. Apply
+// with app.Use.
 func RegisterGroup[T any](app *conga.App[T]) {
-	app.RegisterType(user.LookupGroup, conga.WithPredictor(Groups()))
+	app.RegisterType(parseGroup, conga.WithPredictor(Groups()))
 }
 
 // RegisterSignal mounts syscall.Signal support onto the app builder: the parser
-// accepts POSIX signal names (SIGHUP, TERM) and numeric values (15), and
+// trims input, rejects empty values, accepts POSIX signal names (SIGHUP, TERM)
+// and positive integer literals (15, 0xf; rejecting leading-zero decimals), and
 // completion offers the platform's signal table. Apply with app.Use.
 func RegisterSignal[T any](app *conga.App[T]) {
 	app.RegisterType(parseSignal, conga.WithPredictor(Signals()))
 }
 
 // RegisterUser mounts *user.User support onto the app builder: the parser
-// resolves usernames with os/user.Lookup and completion offers the host's
-// users. Apply with app.Use.
+// trims input, rejects empty values, and resolves usernames with os/user.Lookup
+// (unknown-user failures name the user and keep the os/user error as the
+// cause), while completion offers the host's users. Apply with app.Use.
 func RegisterUser[T any](app *conga.App[T]) {
-	app.RegisterType(user.Lookup, conga.WithPredictor(Users()))
+	app.RegisterType(parseUser, conga.WithPredictor(Users()))
 }
 
 // EnvVars configures completion of environment variable names currently defined
@@ -493,32 +527,97 @@ func (e rejectedError) Note() string {
 	return e.note
 }
 
-// pidSyntaxError reports a PID that is not an integer. The strconv failure is
-// its cause.
-type pidSyntaxError struct {
-	raw   string
-	cause error
+// lookupError reports a failed standard-library lookup while keeping the
+// underlying lookup error as its cause.
+type lookupError struct {
+	message string
+	cause   error
 }
 
-func (e *pidSyntaxError) Error() string {
-	return fmt.Sprintf("invalid PID %q", e.raw)
+func (e *lookupError) Error() string {
+	return e.message
 }
 
-// Note says what a PID must be.
-func (e *pidSyntaxError) Note() string {
-	return "expected a numeric process ID"
-}
-
-func (e *pidSyntaxError) Unwrap() error {
+func (e *lookupError) Unwrap() error {
 	return e.cause
 }
 
-// parseSignal parses a signal by name (e.g. "SIGTERM", "TERM", "hup") or numeric string ("15").
+func emptyValueError(noun string) error {
+	return rejectedError{message: `invalid ` + noun + ` ""`}
+}
+
+func looksNumeric(raw string) bool {
+	if raw != "" && (raw[0] == '+' || raw[0] == '-') {
+		raw = raw[1:]
+	}
+
+	return raw != "" && raw[0] >= '0' && raw[0] <= '9'
+}
+
+func parseGroup(raw string) (*user.Group, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, emptyValueError("group")
+	}
+
+	group, err := user.LookupGroup(raw)
+	if err != nil {
+		if _, ok := errors.AsType[user.UnknownGroupError](err); ok {
+			return nil, &lookupError{
+				message: fmt.Sprintf("unknown group %q", raw),
+				cause:   err,
+			}
+		}
+
+		return nil, err
+	}
+
+	return group, nil
+}
+
+// parseSignal parses a signal by name (e.g. "SIGTERM", "TERM", "hup") or numeric string ("15", "0xf").
 func parseSignal(raw string) (syscall.Signal, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, emptyValueError("signal")
+	}
+
+	if looksNumeric(raw) {
+		if _, err := intx.ParseInt(raw, 0); err != nil {
+			note := ""
+			if intErr, ok := errors.AsType[*intx.Error](err); ok {
+				note = intErr.Note()
+			}
+
+			return 0, rejectedError{message: fmt.Sprintf("invalid signal %q", raw), note: note}
+		}
+	}
+
 	sig, ok := signals.Lookup(raw)
 	if !ok {
 		return 0, rejectedError{message: fmt.Sprintf("unknown or invalid signal %q", raw)}
 	}
 
 	return sig, nil
+}
+
+func parseUser(raw string) (*user.User, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, emptyValueError("user")
+	}
+
+	account, err := user.Lookup(raw)
+	if err != nil {
+		if _, ok := errors.AsType[user.UnknownUserError](err); ok {
+			return nil, &lookupError{
+				message: fmt.Sprintf("unknown user %q", raw),
+				cause:   err,
+			}
+		}
+
+		return nil, err
+	}
+
+	return account, nil
 }

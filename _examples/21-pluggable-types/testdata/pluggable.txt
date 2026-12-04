@@ -48,7 +48,7 @@ stdout '"value":"90%"'
 
 # 7. Error on unknown timezone
 exit-status 2 pluggable-types -z Bogus/Location
-stderr 'unknown time zone Bogus/Location'
+stderr 'unknown time zone "Bogus/Location"'
 
 # 8. Error on invalid signal
 exit-status 2 pluggable-types -s NOTASIGNAL

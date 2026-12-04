@@ -6,9 +6,11 @@
 // directory) and falls back to a built-in identifier list; UTC is always
 // included.
 //
-// Mount [RegisterLocation] to register *time.Location with time.LoadLocation
-// and enable IANA timezone completion on fields typed with the standard library
-// type:
+// Mount [RegisterLocation] to register *time.Location (trimming input,
+// rejecting empty and whitespace-only values, and wrapping time.LoadLocation
+// so lookup failures name the time zone while keeping the standard library
+// error as the cause) and enable IANA timezone completion on fields typed with
+// the standard library type:
 //
 //	type CLI struct {
 //		Zone conga.OptionalFlag[*time.Location] `help:"Server timezone"`
@@ -58,15 +60,37 @@ var defaultTimezoneNames = []string{
 }
 
 // RegisterLocation mounts *time.Location support onto the app builder: the
-// parser resolves IANA timezone identifiers with time.LoadLocation and
+// parser trims input, rejects empty and whitespace-only values, and resolves
+// IANA timezone identifiers with time.LoadLocation (lookup failures name the
+// time zone and keep the standard library error as the cause), while
 // completion offers the host's zones. Apply with app.Use.
 func RegisterLocation[T any](app *conga.App[T]) {
-	app.RegisterType(time.LoadLocation, conga.WithPredictor(Timezones()))
+	app.RegisterType(parseLocation, conga.WithPredictor(Timezones()))
 }
 
 // Timezones configures completion of IANA timezone identifiers (e.g. UTC, America/New_York, Europe/London).
 func Timezones() predict.Predictor {
 	return predict.Callback(actionTimezones)
+}
+
+// emptyTimeZoneError reports an empty or whitespace-only timezone input.
+type emptyTimeZoneError struct{}
+
+func (emptyTimeZoneError) Error() string { return `invalid time zone ""` }
+
+// lookupError reports a failed time.LoadLocation call while keeping the
+// underlying standard-library error as its cause.
+type lookupError struct {
+	message string
+	cause   error
+}
+
+func (e *lookupError) Error() string {
+	return e.message
+}
+
+func (e *lookupError) Unwrap() error {
+	return e.cause
 }
 
 func actionTimezones(ctx predict.Context) predict.Predictor {
@@ -254,4 +278,21 @@ func isNonZoneFile(name, rel string) bool {
 
 func shouldSkipZoneDir(name string) bool {
 	return name == "posix" || name == "right" || strings.HasPrefix(name, ".")
+}
+
+func parseLocation(raw string) (*time.Location, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, emptyTimeZoneError{}
+	}
+
+	loc, err := time.LoadLocation(raw)
+	if err != nil {
+		return nil, &lookupError{
+			message: fmt.Sprintf("unknown time zone %q", raw),
+			cause:   err,
+		}
+	}
+
+	return loc, nil
 }
