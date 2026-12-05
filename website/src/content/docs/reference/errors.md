@@ -94,7 +94,7 @@ tool: error: flags --to-file and --to-url are mutually exclusive
 
 Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`. Every non-CLI, non-unset input passed to `For(...)` emits one line in the order `For` named it.
 
-An error about a whole config file, such as an unknown field, names the file (`from: config file "tool.yaml"`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`cannot read config file`, `cannot parse config file`, `multiple conflicting config files found`) and from `.env` files (`cannot read .env file`, `cannot parse .env file`) name the file in line 1 and add no `from:` line.
+An error about a whole config file, such as an unknown key, names the file (`from: config file "tool.yaml"`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`cannot read config file`, `cannot parse config file`, `multiple conflicting config files found`) and from `.env` files (`cannot read .env file`, `cannot parse .env file`) name the file in line 1 and add no `from:` line.
 
 An error whose text is empty prints no lines at all.
 

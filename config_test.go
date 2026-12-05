@@ -107,7 +107,7 @@ var (
 	fixtureTierSys []byte
 
 	//go:embed testdata/fixtures/unknown_field.toml
-	fixtureUnknownField []byte
+	fixtureUnknownKey []byte
 )
 
 type MultiFormatServerCLI struct {
@@ -273,11 +273,11 @@ func TestConfig_HCLDecoder(t *testing.T) {
 	assert.Equal(t, conga.SourceConfig, cli.Host.Source())
 }
 
-func TestConfig_StrictUnknownFieldRejection(t *testing.T) {
+func TestConfig_StrictUnknownKeyRejection(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	err := os.WriteFile(cfgPath, fixtureUnknownField, 0o600)
+	err := os.WriteFile(cfgPath, fixtureUnknownKey, 0o600)
 	assert.NoError(t, err)
 
 	app := conga.New[MultiFormatServerCLI]().
@@ -289,7 +289,7 @@ func TestConfig_StrictUnknownFieldRejection(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, "unknown field \"clstr_name\" in command \"app\"", err.Error())
+	assert.Equal(t, "unknown key \"clstr_name\" in command \"app\"", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 	assert.Equal(t, `did you mean "cluster-name"?`, errlines.Hint(err))
 }
@@ -310,7 +310,7 @@ func TestConfig_ExcludedFieldRejection(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, "unknown field \"internal_key\" in command \"app\"", err.Error())
+	assert.Equal(t, "unknown key \"internal_key\" in command \"app\"", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 }
 
@@ -855,7 +855,7 @@ type NamespacedFlagAliasCLI struct {
 func (n *NamespacedFlagAliasCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
 // An explicit config tag replaces the flag's name and aliases as config keys,
-// so an alias inside the tag's section is an unknown field.
+// so an alias inside the tag's section is an unknown key.
 func TestConfig_NamespacedFlagAliasRejected(t *testing.T) {
 	t.Parallel()
 
@@ -872,13 +872,13 @@ func TestConfig_NamespacedFlagAliasRejected(t *testing.T) {
 	err = app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `unknown field "listen-port" in namespace "network"`, err.Error())
+	assert.Equal(t, `unknown key "listen-port" in namespace "network"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 	assert.False(t, cli.Port.IsSet())
 }
 
 // A section written for a scalar flag inside a namespace is reported the same
-// way as one at the command level: the field is not a map.
+// way as one at the command level: the flag takes one value, not a map.
 func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 	t.Parallel()
 
@@ -895,8 +895,8 @@ func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 	err = app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `field "port" in namespace "network" is not a map`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config key %q in config file %q", "network.port", cfgPath))
 	assert.False(t, cli.Port.IsSet())
 }
 
@@ -923,7 +923,7 @@ func TestConfig_OtherSpellingRejectedDeterministically(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `unknown field "dryRun" in command "app"`, err.Error())
+		assert.Equal(t, `unknown key "dryRun" in command "app"`, err.Error())
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 		assert.Equal(t, `did you mean "dry-run"?`, errlines.Hint(err))
 		assert.False(t, cli.DryRun.IsSet())

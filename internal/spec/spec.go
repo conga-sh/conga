@@ -407,6 +407,10 @@ type Flag struct {
 	Handle     any
 	Predictor  *PredictorSpec
 	TargetType reflect.Type
+	// RegisteredParser reports that the app registered a parser for the flag's
+	// value type: a slice's element type, a map's value type, the target type
+	// otherwise. Messages use it to name the type (see FriendlyTypeName).
+	RegisteredParser bool
 	// KeyCanonicalizer optionally canonicalizes keys during map tier merging.
 	KeyCanonicalizer func(string) string
 	// Feature holds the feature-gate expression declared through the feature

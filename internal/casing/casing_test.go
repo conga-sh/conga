@@ -192,3 +192,31 @@ func TestUppercaseWords(t *testing.T) {
 		})
 	}
 }
+
+func TestHumanWords(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"Port", "port"},
+		{"ByteSize", "byte size"},
+		{"MIMEType", "MIME type"},
+		{"URL", "URL"},
+		{"PID", "PID"},
+		{"Time", "time"},
+		{"Location", "location"},
+		{"HTTPMethod", "HTTP method"},
+		{"A", "a"},
+		{"", ""},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.input, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.expected, casing.HumanWords(testCase.input))
+		})
+	}
+}

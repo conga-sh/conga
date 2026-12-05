@@ -170,7 +170,7 @@ features:
 
 ```sh error={2} wrap
 $ feature-toggles -c features.yaml
-feature-toggles: error: unknown field "admin_api" in section "features"
+feature-toggles: error: unknown key "admin_api" in section "features"
   from: config file "features.yaml"
   hint: did you mean "admin-api"?
 ```

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -360,7 +361,7 @@ func TestBootstrapper_UnknownKeyFailsWithSuggestion(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `unknown field "hots" in command "app"`, err.Error())
+	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
 	assert.Equal(t, `did you mean "host"?`, errlines.Hint(err))
 	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
 }
@@ -380,7 +381,7 @@ func TestBootstrapper_ExcludedFlagRejected(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Contains(t, err.Error(), `field "secret" is excluded from config files in command "app"`)
+	assert.Contains(t, err.Error(), `key "secret" is excluded from config files in command "app"`)
 }
 
 func TestBootstrapper_SubcommandSection(t *testing.T) {
@@ -662,7 +663,7 @@ func TestBootstrapper_WhyValidationFailureReportsUniqueCandidate(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown field "hots"`)
+	assert.Contains(t, err.Error(), `unknown key "hots"`)
 }
 
 func TestBootstrapper_SessionAccessorsReportOrigins(t *testing.T) {
@@ -1153,7 +1154,7 @@ func TestBootstrapper_ContextLookupEnv(t *testing.T) {
 	assert.False(t, missing)
 }
 
-func TestConfigDocument_SetKeyOnScalarFlagReportsNotAMap(t *testing.T) {
+func TestConfigDocument_SetKeyOnScalarFlagReportsGotAMap(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
@@ -1168,8 +1169,8 @@ func TestConfigDocument_SetKeyOnScalarFlagReportsNotAMap(t *testing.T) {
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
-	assert.Equal(t, `field "port" in command "app" is not a map`, err.Error())
-	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
+	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
+	assert.Equal(t, []string{`config key "port" set by taskrc`}, errlines.Origins(err))
 }
 
 func TestBootstrapper_ScopedOriginWithSlashAndCollidingBasenames(t *testing.T) {
@@ -1202,4 +1203,203 @@ func TestBootstrapper_ScopedOriginWithSlashAndCollidingBasenames(t *testing.T) {
 	assert.NotContains(t, output, "config (release)")
 	assert.Contains(t, output, "/srv/prod/pipelines/pipeline.yaml")
 	assert.Contains(t, output, "/srv/dev/pipelines/pipeline.yaml")
+}
+
+// documentPointerStringList is a slice that renders itself through a
+// pointer-receiver String method, so a ConfigDocument treats it as a scalar.
+type documentPointerStringList []string
+
+func (l *documentPointerStringList) String() string { return strings.Join(*l, "+") }
+
+func TestConfigDocument_ListsBindItemsAsWritten(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		value any
+		want  []string
+	}{
+		{"strings keep commas", []string{"a,b", "c"}, []string{"a,b", "c"}},
+		{"any items", []any{"a", 2, true}, []string{"a", "2", "true"}},
+		{"int slice", []int{80, 443}, []string{"80", "443"}},
+		{"keeps spaces", []string{" a ", "b"}, []string{" a ", "b"}},
+		{"empty strings", []string{""}, []string{""}},
+		{"typed nil slice is an empty list", []string(nil), []string{}},
+		{"empty slice", []string{}, []string{}},
+		{"string splits like the command line", " a , b ", []string{"a", "b"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+				document.Set("tags", testCase.value, "embedded")
+			})}
+
+			err := bootstrapApp(cli).Args([]string{}).Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, cli.Tags.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+		})
+	}
+}
+
+func TestConfigDocument_NullListItemReportsItsKey(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("tags", []any{"a", nil}, "taskrc")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --tags item 2 is null`, err.Error())
+	assert.Equal(t, []string{`config key "tags" set by taskrc`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_MapForScalarFlagIsRejected(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("host", map[string]string{"a": "b"}, "taskrc")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --host takes one string, but got a map`, err.Error())
+	assert.Equal(t, []string{`config key "host" set by taskrc`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_ListForScalarFlagWithoutOriginNamesOnlyTheKey(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("port", []int{1, 2}, "")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --port takes one integer, but got a list`, err.Error())
+	assert.Equal(t, []string{`config key "port"`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_MapForSliceFlagIsRejected(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("tags", map[string]string{"a": "b"}, "taskrc")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --tags takes a list, but got a map`, err.Error())
+	assert.Equal(t, []string{`config key "tags" set by taskrc`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_ListForFeatureEntryIsRejected(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.SetKey("experiments", "force-all", []bool{true}, "taskrc")
+	})}
+
+	err := bootstrapApp(cli).EnableFeatures().Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `feature "force-all" takes one boolean, but got a list`, err.Error())
+	assert.Equal(t, []string{`config key "experiments.force-all" set by taskrc`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_ShapeErrorNamesTheScopedOrigin(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.SetScoped("host", []string{"a"}, "pipeline.yaml", "deploy step")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --host takes one string, but got a list`, err.Error())
+	assert.Equal(t, []string{`config key "host" set by pipeline.yaml › deploy step`}, errlines.Origins(err))
+}
+
+func TestConfigDocument_TextMarshalerAndStringerSlicesBindAsScalars(t *testing.T) {
+	t.Parallel()
+
+	ip := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("host", net.IPv4(10, 0, 0, 1), "embedded")
+	})}
+
+	assert.NoError(t, bootstrapApp(ip).Args([]string{}).Run())
+	assert.Equal(t, "10.0.0.1", ip.Host.Get())
+
+	stringer := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("host", documentPointerStringList{"a", "b"}, "embedded")
+	})}
+
+	assert.NoError(t, bootstrapApp(stringer).Args([]string{}).Run())
+	assert.Equal(t, "a+b", stringer.Host.Get())
+}
+
+func TestConfigDocument_ByteSliceIsAScalar(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("host", []byte("abc"), "embedded")
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, "abc", cli.Host.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+}
+
+func TestConfigDocument_TypedMapBindsASubcommandSection(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.Set("deploy", map[string]string{"replicas": "3"}, "taskrc")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{"deploy"}).Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, 3, cli.Deploy.Get().Replicas.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Replicas.Source())
+}
+
+func TestConfigDocument_TypedContainersForMapFlag(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		value   any
+		message string
+	}{
+		{"list of maps", []map[string]string{{"a": "b"}}, `flag --headers takes KEY=VALUE items, but item 1 is a map`},
+		{"list of lists", [][]string{{"a=b"}}, `flag --headers takes KEY=VALUE items, but item 1 is a list`},
+		{"list entry", map[string][]int{"api": {1, 2}}, `flag --headers takes one string per entry, but entry "api" is a list`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+				document.Set("headers", testCase.value, "taskrc")
+			})}
+
+			err := bootstrapApp(cli).Args([]string{}).Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))
+		})
+	}
 }

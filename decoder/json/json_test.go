@@ -52,7 +52,7 @@ func TestDecode_ValidFlat(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, any("testapp"), result["name"])
-	assert.Equal(t, any(float64(8080)), result["port"])
+	assert.Equal(t, any("8080"), result["port"])
 	assert.Equal(t, any(true), result["debug"])
 }
 
@@ -79,8 +79,8 @@ func TestDecode_ValidNested(t *testing.T) {
 
 	config, ok := node["config"].(map[string]any)
 	assert.True(t, ok)
-	assert.Equal(t, any(float64(30)), config["timeout"])
-	assert.Equal(t, any(float64(3)), config["retries"])
+	assert.Equal(t, any("30"), config["timeout"])
+	assert.Equal(t, any("3"), config["retries"])
 }
 
 func TestDecode_InvalidSyntax(t *testing.T) {
@@ -102,6 +102,7 @@ func TestDecode_InvalidArray(t *testing.T) {
 	_, err := json.Decode(fixtureInvalidArray)
 
 	assert.Error(t, err)
+	assert.Equal(t, "top-level JSON value must be an object", err.Error())
 
 	semanticErr, ok := errors.AsType[*jsonv2.SemanticError](err)
 	assert.True(t, ok)
@@ -131,30 +132,42 @@ func TestDecode_TrailingWhitespaceSucceeds(t *testing.T) {
 	assert.Equal(t, any("testapp"), result["name"])
 }
 
-func TestDecode_EmptyFails(t *testing.T) {
+func TestDecode_EmptyIsEmptyConfig(t *testing.T) {
 	t.Parallel()
 
-	_, err := json.Decode([]byte(""))
+	result, err := json.Decode([]byte(""))
 
-	assert.Error(t, err)
-	assert.IsError(t, err, io.ErrUnexpectedEOF)
-
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
-	assert.Equal(t, int64(0), syntacticErr.ByteOffset)
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{}, result)
 }
 
 func TestDecode_NilInput(t *testing.T) {
 	t.Parallel()
 
-	_, err := json.Decode(nil)
+	result, err := json.Decode(nil)
 
-	assert.Error(t, err)
-	assert.IsError(t, err, io.ErrUnexpectedEOF)
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{}, result)
+}
 
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
-	assert.Equal(t, int64(0), syntacticErr.ByteOffset)
+func TestDecode_WhitespaceOnlyIsEmptyConfig(t *testing.T) {
+	t.Parallel()
+
+	result, err := json.Decode([]byte(" \t\r\n  \n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{}, result)
+}
+
+func TestDecode_NonJSONWhitespaceIsSyntaxError(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{"\f", "\v", "\u00a0", " \f "} {
+		_, err := json.Decode([]byte(input))
+
+		_, ok := errors.AsType[*jsontext.SyntacticError](err)
+		assert.True(t, ok, "input %q", input)
+	}
 }
 
 func TestDecode_NullDocument(t *testing.T) {
@@ -193,59 +206,60 @@ func TestDecode_InvalidUTF8(t *testing.T) {
 	assert.Equal(t, int64(10), syntacticErr.ByteOffset)
 }
 
-func TestDecode_NumbersKeepIntegerPrecision(t *testing.T) {
+func TestDecode_NumbersKeepTheirLiteralText(t *testing.T) {
 	t.Parallel()
 
 	result, err := json.Decode(fixtureNumbers)
 
 	assert.NoError(t, err)
-	assert.Equal(t, any(int64(1000000)), result["million"])
-	assert.Equal(t, any(int64(9007199254740993)), result["exact"])
-	assert.Equal(t, any(uint64(18446744073709551615)), result["max_uint64"])
-	assert.Equal(t, any(int64(-9223372036854775808)), result["min_int64"])
-	assert.Equal(t, any(1.5), result["ratio"])
-	assert.Equal(t, any(map[string]any{"list": []any{int64(1), 2.0, int64(-3)}}), result["nested"])
+	assert.Equal(t, any("1000000"), result["million"])
+	assert.Equal(t, any("9007199254740993"), result["exact"])
+	assert.Equal(t, any("18446744073709551615"), result["max_uint64"])
+	assert.Equal(t, any("-9223372036854775808"), result["min_int64"])
+	assert.Equal(t, any("1.5"), result["ratio"])
+	assert.Equal(t, any(map[string]any{"list": []any{"1", "2.0", "-3"}}), result["nested"])
 }
 
-func TestDecode_IntegerAboveUint64Rejected(t *testing.T) {
+func TestDecode_NumbersOutsideEveryRangeAreText(t *testing.T) {
 	t.Parallel()
 
-	_, err := json.Decode([]byte(`{"id": 18446744073709551616}`))
+	result, err := json.Decode([]byte(`{"a": 1e500, "b": 99999999999999999999, "c": 1.10, "d": 8080.0, "e": 1e3, "f": [18446744073709551616], "g": {"h": -9223372036854775809}}`))
 
-	assert.Equal(t, `/id: integer 18446744073709551616 out of range`, err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"a": "1e500",
+		"b": "99999999999999999999",
+		"c": "1.10",
+		"d": "8080.0",
+		"e": "1e3",
+		"f": []any{"18446744073709551616"},
+		"g": map[string]any{"h": "-9223372036854775809"},
+	}, result)
 }
 
-func TestDecode_IntegerBelowInt64Rejected(t *testing.T) {
+func TestDecode_ListsAndMapsKeepCommasAndNulls(t *testing.T) {
 	t.Parallel()
 
-	_, err := json.Decode([]byte(`{"id": -9223372036854775809}`))
+	result, err := json.Decode([]byte(`{"tags": ["a,b", "c"], "nested": [["x"], {"k": 1}], "gone": null, "items": [null, true], "empty": []}`))
 
-	assert.Equal(t, `/id: integer -9223372036854775809 out of range`, err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"tags":   []any{"a,b", "c"},
+		"nested": []any{[]any{"x"}, map[string]any{"k": "1"}},
+		"gone":   nil,
+		"items":  []any{nil, true},
+		"empty":  []any{},
+	}, result)
 }
 
-func TestDecode_NestedIntegerOutOfRangeRejected(t *testing.T) {
+func TestDecode_ListOfMapsKeepsEachMap(t *testing.T) {
 	t.Parallel()
 
-	_, err := json.Decode([]byte(`{"a": {"b": [1, 99999999999999999999]}}`))
+	result, err := json.Decode([]byte(`{"servers": [{"name": "a", "port": 1}, {"name": "b"}]}`))
 
-	assert.Equal(t, `/a/b/1: integer 99999999999999999999 out of range`, err.Error())
-}
-
-func TestDecode_FloatOverflowRejected(t *testing.T) {
-	t.Parallel()
-
-	_, err := json.Decode([]byte(`{"ratio": 1e400}`))
-
-	assert.Equal(t, `/ratio: number 1e400 out of range`, err.Error())
-}
-
-func TestDecode_RangeErrorKeepsItsCause(t *testing.T) {
-	t.Parallel()
-
-	_, err := json.Decode([]byte(`{"ratio": 1e400}`))
-
-	cause := errors.Unwrap(err)
-
-	assert.Equal(t, "number 1e400 out of range", cause.Error())
-	assert.Equal(t, nil, errors.Unwrap(cause))
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"servers": []any{
+		map[string]any{"name": "a", "port": "1"},
+		map[string]any{"name": "b"},
+	}}, result)
 }

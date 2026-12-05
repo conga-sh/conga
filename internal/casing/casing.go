@@ -54,6 +54,22 @@ func UppercaseWords(s string) string {
 	return joinWords(s, "-", unicode.ToUpper)
 }
 
+// HumanWords converts a CamelCase type name into space-separated words for
+// prose, keeping an all-uppercase acronym of two or more letters as it is and
+// lowercasing every other word (ByteSize -> byte size, MIMEType -> MIME type,
+// URL -> URL).
+func HumanWords(s string) string {
+	words := strings.Fields(joinWords(s, " ", func(r rune) rune { return r }))
+
+	for i, word := range words {
+		if len(word) < 2 || strings.ToUpper(word) != word {
+			words[i] = strings.ToLower(word)
+		}
+	}
+
+	return strings.Join(words, " ")
+}
+
 // joinWords splits s into lowercase-delimited word tokens, treating '-', '_',
 // and '.' as separators and inserting a separator before an upper-case rune
 // that follows a lower-case rune or precedes a lower-case rune (which groups

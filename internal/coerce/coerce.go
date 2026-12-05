@@ -160,8 +160,14 @@ func Scalar(raw string, targetType reflect.Type) (any, error) {
 // decodeContext carries the owning field's declared custom tags and the
 // engine-configured standard streams for context-aware text unmarshaling of each element.
 func SliceWith(raws []string, sliceType reflect.Type, sep string, reg Registry, decodeContext DecodeContext) (any, error) {
+	return SliceElements(SliceItems(raws, sep, sliceType.Elem()), sliceType, reg, decodeContext)
+}
+
+// SliceElements converts items that are already separate, each one element of
+// sliceType, into a slice of sliceType using the supplied custom registry. It
+// keeps each item whole, spaces included. decodeContext is as for SliceWith.
+func SliceElements(items []string, sliceType reflect.Type, reg Registry, decodeContext DecodeContext) (any, error) {
 	elemType := sliceType.Elem()
-	items := SliceItems(raws, sep, elemType)
 	sliceValue := reflect.MakeSlice(sliceType, 0, len(items))
 
 	for _, item := range items {

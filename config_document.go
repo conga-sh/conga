@@ -21,9 +21,14 @@ import (
 //	document.SetScoped("log-level", "debug", "pipeline.yaml", "pipeline deploy")
 //	document.Set("deploy", map[string]any{"replicas": 3}, "taskrc")
 //
-// Scalar values stringify the same way decoded-file values do, and list values
-// comma-join before binding; supply a pre-joined string when the target flag
-// declares a custom sep. Map flags accept a nested map[string]any or
+// Scalar values stringify the same way decoded-file values do. A list (a []any,
+// a []string or any other slice, except a byte slice and a slice that renders
+// itself as text through encoding.TextMarshaler or fmt.Stringer, such as
+// net.IP, which are scalars) binds to a slice flag item by item, each item
+// as written. It is kept whole, without a sep split or a trim. A null, list
+// or map item is an error. A string for a slice flag is split on sep like
+// a command-line value. A list or map for a single-valued flag is an error.
+// Map flags accept a nested map[string]any or
 // map[string]string section, a []string or []any of key=value tokens, or a
 // flat token string. [ConfigDocument.SetKey] records a single map entry and
 // merges it key by key with earlier writes.
@@ -34,8 +39,8 @@ import (
 // scope within the origin; value attribution renders it as origin › scope while
 // the Config paths table lists the origin path once.
 //
-// Do not set nil values: like a null in a decoded file, a nil value stringifies
-// rather than being dropped.
+// An untyped nil sets the flag to the text "<nil>", as a null in a decoded
+// file does. A typed nil slice, such as []string(nil), is an empty list.
 type ConfigDocument struct {
 	entries []documentEntry
 	index   map[string]int

@@ -216,3 +216,66 @@ func assertDiagnosticError(t *testing.T, err error, wantLine, wantColumn int) {
 	assert.Equal(t, fmt.Sprintf("line %d, column %d: %s", wantLine, wantColumn, first.Summary), err.Error())
 	assert.Equal(t, first.Detail, errlines.Note(err))
 }
+
+func TestDecode_ListsKeepCommasAndNesting(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("tags = [\"a,b\", \"c\"]\nnested = [[\"x\"], [1, 2]]\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, any([]any{"a,b", "c"}), result["tags"])
+	assert.Equal(t, any([]any{[]any{"x"}, []any{int64(1), int64(2)}}), result["nested"])
+}
+
+func TestDecode_EmptyListIsAnEmptyList(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("tags = []\n"))
+
+	assert.NoError(t, err)
+
+	tags, ok := result["tags"].([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 0, len(tags))
+}
+
+func TestDecode_NullListItemStaysNil(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("tags = [\"a\", null]\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, any([]any{"a", nil}), result["tags"])
+}
+
+func TestDecode_FloatForStringKeepsOnlyItsValue(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("name = 1.10\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, any(1.1), result["name"])
+}
+
+func TestDecode_WhitespaceAndCommentOnlyFilesAreEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{" \n\t\n", "# only a comment\n", "// line comment\n", "/* block\ncomment */\n"} {
+		result, err := hcl.Decode([]byte(input))
+
+		assert.NoError(t, err, "input %q", input)
+		assert.Equal(t, map[string]any{}, result, "input %q", input)
+	}
+}
+
+func TestDecode_ListOfMapsKeepsEachMap(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("servers = [{name = \"a\", port = 1}, {name = \"b\"}]\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"servers": []any{
+		map[string]any{"name": "a", "port": int64(1)},
+		map[string]any{"name": "b"},
+	}}, result)
+}

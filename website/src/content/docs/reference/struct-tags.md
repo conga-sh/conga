@@ -31,7 +31,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `range` | ✅ | ✅ | – | Numeric or duration bounds (see [Bounds syntax](#bounds-syntax)). |
 | `safe` | ✅ | ✅ | ✅ | Controls value display in `--why` provenance (`true` or `false`). Boolean and counter flags default to `true`; other flags default to `false`. Values from `default` are always shown (see [the `--why` report](/reference/builtins/#the---why-report)). |
 | `section` | ✅ | ✅ | ✅ | Help-screen section title. Flags sharing a section render under their own titled section. |
-| `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). Disabling separators with `none`, `off`, or `-` disables multi-value splitting; `sep:"none"` preserves string elements verbatim, including whitespace. |
+| `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). Disabling separators with `none`, `off`, or `-` disables multi-value splitting; `sep:"none"` preserves string elements verbatim, including whitespace. A config list binds each item as written, with no `sep` split and no trim. A config string is split on `sep` like a command-line value. |
 | `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`). |
 | `xor` | ✅ | – | ✅ | Mutually exclusive group name: at most one member may be supplied. Optional flags only. Help names the other members that aren't deprecated (`[xor: --zstd]`). |
 
@@ -150,7 +150,7 @@ A command that declares `Command[T]` fields is a branch. It routes to its subcom
 
 Subcommands without an `envprefix` tag inherit their parent's prefix. Set the root command's prefix with `app.EnvPrefix(...)`.
 
-A subcommand's flags read config keys from a section named after the subcommand, nested one level per command. `--concurrency` on `deploy worker` reads `deploy` → `worker` → `concurrency`, which is a `[deploy.worker]` table in TOML. A dotted key such as `deploy.worker.concurrency: 4` in YAML is an unknown field (exit 1). [Nest subcommand settings](/how-to/manage-config-files/#nest-subcommand-settings) shows the layout.
+A subcommand's flags read config keys from a section named after the subcommand, nested one level per command. `--concurrency` on `deploy worker` reads `deploy` → `worker` → `concurrency`, which is a `[deploy.worker]` table in TOML. A dotted key such as `deploy.worker.concurrency: 4` in YAML is an unknown key (exit 1). [Nest subcommand settings](/how-to/manage-config-files/#nest-subcommand-settings) shows the layout.
 
 ### Command tree rules
 

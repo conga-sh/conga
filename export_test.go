@@ -193,9 +193,9 @@ func NewSessionForTest[T any](root *T) *Session {
 	}
 }
 
-// FriendlyTypeName exposes unexported friendlyTypeName for testing.
-func FriendlyTypeName(targetType reflect.Type) string {
-	return friendlyTypeName(targetType)
+// FriendlyTypeName forwards to spec.FriendlyTypeName for testing.
+func FriendlyTypeName(targetType reflect.Type, registered bool) string {
+	return spec.FriendlyTypeName(targetType, registered)
 }
 
 // TruncateForDisplay exposes unexported truncateForDisplay for testing.

@@ -2,8 +2,10 @@ package configengine
 
 import (
 	"cmp"
+	"encoding"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -47,8 +49,12 @@ type documentValidator struct {
 	scope   string
 	keyCase spec.KeyCase
 
-	// document reports that origin labels a programmatic document, not a
-	// file path.
+	// chain runs from the root command to the command being validated. It
+	// names the key a value error reports (spec.ConfigKeyPath).
+	chain []*spec.Command
+
+	// document reports that origin is the label of a programmatic document.
+	// Otherwise it is a file path.
 	document bool
 }
 
@@ -59,18 +65,65 @@ func newDocumentValidator(root *spec.Command, dest *configdata.Data, origin, sco
 		scope = ""
 	}
 
-	return &documentValidator{dest: dest, origin: origin, scope: scope, keyCase: root.ConfigSettings.KeyCase}
+	return &documentValidator{
+		dest:    dest,
+		origin:  origin,
+		scope:   scope,
+		keyCase: root.ConfigSettings.KeyCase,
+		chain:   []*spec.Command{root},
+	}
 }
 
-// fieldErrorf builds a strict-validation error whose origin line names the
+// keyErrorf builds a strict-validation error whose origin line names the
 // config file, or the document label with its scope.
-func (v *documentValidator) fieldErrorf(format string, args ...any) *configError {
-	return newFieldConfigError(v.value("").OriginText(), fmt.Sprintf(format, args...))
+func (v *documentValidator) keyErrorf(format string, args ...any) *configError {
+	return newKeyConfigError(v.value("").OriginText(), fmt.Sprintf(format, args...))
+}
+
+// sectionShapeError rejects a value that is not a map where a section is
+// expected. kind is "subcommand" or "namespace".
+func (v *documentValidator) sectionShapeError(keyPath, kind, name string, value any) *configError {
+	return v.shapeErrorf(keyPath, "%s %q takes a section, but got %s", kind, name, sectionShape(value))
+}
+
+// nullItemError rejects a null item. subject names the flag or section and
+// position is the item's 1-based position.
+func (v *documentValidator) nullItemError(keyPath, subject string, position int) *configError {
+	return v.shapeErrorf(keyPath, "%s item %d is null", subject, position)
+}
+
+// shapeErrorf builds a strict-validation error about the value at keyPath,
+// whose origin line names that config key and the file or document label.
+func (v *documentValidator) shapeErrorf(keyPath, format string, args ...any) *configError {
+	return newKeyConfigError(v.value("").KeyOriginText(keyPath), fmt.Sprintf(format, args...))
 }
 
 // value builds the stored value for raw with the document's origin.
 func (v *documentValidator) value(raw string) configdata.Value {
 	return configdata.Value{Raw: raw, Origin: v.origin, Scope: v.scope, Document: v.document}
+}
+
+// listValue builds the stored value for the items of a list with the
+// document's origin.
+func (v *documentValidator) listValue(items []string) configdata.Value {
+	stored := v.value("")
+	stored.List = true
+	stored.Items = items
+
+	return stored
+}
+
+// sectionKeyPath returns the key path of a section or key under the command
+// being validated, as the document spells it: the owning commands' section
+// names in the key case, then segments.
+func (v *documentValidator) sectionKeyPath(segments ...string) string {
+	path := make([]string, 0, len(v.chain)+len(segments))
+
+	for _, cmd := range v.chain[1:] {
+		path = append(path, v.keyCase.Apply(cmd.Name))
+	}
+
+	return strings.Join(append(path, segments...), ".")
 }
 
 // command validates one command's section; prefix is the command's section
@@ -86,52 +139,57 @@ func (v *documentValidator) command(prefix string, rawMap map[string]any, cmd *s
 }
 
 func (v *documentValidator) commandEntry(prefix, key string, value any, cmd *spec.Command) error {
-	if nestedMap, isMap := value.(map[string]any); isMap {
+	if nestedMap, isMap := asSection(value); isMap {
 		return v.nestedSection(prefix, key, nestedMap, cmd)
 	}
 
 	if flag := findFlag(cmd, prefix, []string{key}, v.keyCase); flag != nil {
 		if flag.ConfigKey == "-" {
-			return v.excludedFieldError(key, cmd.Name)
+			return v.excludedKeyError(key, cmd.Name)
 		}
 
 		return v.store(prefix, cmd, flag, value)
 	}
 
-	return v.fieldErrorf("unknown field %q in command %q", key, cmd.Name).
+	if value != nil {
+		if subcommand := findSubcommand(cmd, key, v.keyCase); subcommand != nil {
+			return v.sectionShapeError(v.sectionKeyPath(key), "subcommand", subcommand.Name, value)
+		}
+
+		if section := []string{key}; hasFlagUnder(cmd, prefix, section) {
+			return v.namespaceShapeError(prefix, section, value)
+		}
+	}
+
+	return v.keyErrorf("unknown key %q in command %q", key, cmd.Name).
 		withHint(suggestionHint(cmd, prefix, nil, key, v.keyCase))
 }
 
 func (v *documentValidator) nestedSection(prefix, key string, nestedMap map[string]any, cmd *spec.Command) error {
 	if subcommand := findSubcommand(cmd, key, v.keyCase); subcommand != nil {
-		return v.command(joinConfigPath(prefix, subcommand.Name), nestedMap, subcommand)
+		v.chain = append(v.chain, subcommand)
+		err := v.command(joinConfigPath(prefix, subcommand.Name), nestedMap, subcommand)
+		v.chain = v.chain[:len(v.chain)-1]
+
+		return err
 	}
 
 	flag := findFlag(cmd, prefix, []string{key}, v.keyCase)
+	section := []string{key}
 
-	if flag != nil && flag.IsMap {
+	if flag != nil && (flag.IsMap || !hasFlagUnder(cmd, prefix, section)) {
 		if flag.ConfigKey == "-" {
-			return v.excludedFieldError(key, cmd.Name)
+			return v.excludedKeyError(key, cmd.Name)
 		}
 
 		return v.store(prefix, cmd, flag, nestedMap)
-	}
-
-	section := []string{key}
-
-	if flag != nil && !hasFlagUnder(cmd, prefix, section) {
-		if flag.ConfigKey == "-" {
-			return v.excludedFieldError(key, cmd.Name)
-		}
-
-		return v.fieldErrorf("field %q in command %q is not a map", key, cmd.Name)
 	}
 
 	if hasFlagUnder(cmd, prefix, section) {
 		return v.namespace(prefix, section, nestedMap, cmd)
 	}
 
-	return v.fieldErrorf("unknown section %q in command %q", key, cmd.Name).
+	return v.keyErrorf("unknown section %q in command %q", key, cmd.Name).
 		withHint(suggestionHint(cmd, prefix, nil, key, v.keyCase))
 }
 
@@ -147,24 +205,19 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, rawMap
 
 		flag := findFlag(cmd, cmdPrefix, path, v.keyCase)
 
-		nestedMap, isMap := value.(map[string]any)
+		// A nested map goes to the map flag at a dotted config tag, which
+		// consumes the section itself (the check order of nestedSection: map
+		// flag before namespace recursion). Every other nested map gets
+		// nestedSection's checks.
+		if nestedMap, isMap := asSection(value); isMap {
+			if flag != nil && flag.IsMap {
+				if err := v.store(cmdPrefix, cmd, flag, nestedMap); err != nil {
+					return err
+				}
 
-		// A map flag addressed at a dotted config tag consumes the nested
-		// section itself, mirroring nestedSection's check order (map flag
-		// before namespace recursion); every other nested map keeps
-		// recursing into the namespace.
-		if flag != nil && flag.IsMap && isMap {
-			if err := v.store(cmdPrefix, cmd, flag, nestedMap); err != nil {
-				return err
+				continue
 			}
 
-			continue
-		}
-
-		// Every other nested map gets nestedSection's checks: a section for a
-		// scalar flag is not a map, a section with flags under it recurses,
-		// and any other section is unknown.
-		if isMap {
 			if err := v.namespaceSection(cmdPrefix, section, key, nestedMap, flag, cmd); err != nil {
 				return err
 			}
@@ -180,17 +233,32 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, rawMap
 			continue
 		}
 
-		return v.fieldErrorf("unknown field %q in namespace %q", key, displayNamespace).
+		if value != nil && hasFlagUnder(cmd, cmdPrefix, path) {
+			return v.namespaceShapeError(cmdPrefix, path, value)
+		}
+
+		return v.keyErrorf("unknown key %q in namespace %q", key, displayNamespace).
 			withHint(suggestionHint(cmd, cmdPrefix, section, key, v.keyCase))
 	}
 
 	return nil
 }
 
+// namespaceShapeError rejects a list or a scalar addressed at the namespace
+// section path, which holds flags and takes a map. The message names the
+// canonical path. The origin names the key path as the document spells it.
+func (v *documentValidator) namespaceShapeError(cmdPrefix string, path []string, value any) error {
+	name := joinConfigPath(cmdPrefix, strings.Join(path, "."))
+
+	return v.sectionShapeError(v.sectionKeyPath(strings.Join(path, ".")), "namespace", name, value)
+}
+
 // store records one config value for a flag under every bindable config key.
-// Scalar and slice values are stringified and replace whatever an earlier
-// file stored; map flags contribute structured per-key entries so cascading
-// files merge key by key at load time. cmd is the command declaring flag.
+// A scalar is stringified. A list is stored as its items, each as written. Both
+// replace whatever an earlier file stored. Map flags contribute structured
+// per-key entries so cascading files merge key by key at load time. A list or
+// map for a single value, a map for a list, and a list or null item fail. cmd
+// is the command declaring flag.
 func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.Flag, value any) error {
 	storageKeys := flagConfigKeys(prefix, flag)
 
@@ -200,30 +268,57 @@ func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.F
 		return v.storeMapEntries(cmd, flag, value, entries)
 	}
 
-	formatted := formatConfigValue(value)
+	stored, err := v.flagValue(flag, value)
+	if err != nil {
+		return err
+	}
+
 	for _, storageKey := range storageKeys {
-		v.dest.SetScalarValue(storageKey, v.value(formatted))
+		v.dest.SetScalarValue(storageKey, stored)
 	}
 
 	return nil
 }
 
+// flagValue builds the stored value of a scalar, slice or counter flag from
+// the document's value, checking its shape against the flag.
+func (v *documentValidator) flagValue(flag *spec.Flag, value any) (configdata.Value, error) {
+	keyPath := spec.ConfigKeyPath(flag, v.chain)
+	items, isList := asList(value)
+	_, isMap := asSection(value)
+
+	switch {
+	case flag.IsSlice && isMap:
+		return configdata.Value{}, v.shapeErrorf(keyPath, "flag --%s takes a list, but got a map", flag.Name)
+	case flag.IsSlice && isList:
+		stored := make([]string, len(items))
+
+		for i, item := range items {
+			if item == nil {
+				return configdata.Value{}, v.nullItemError(keyPath, "flag --"+flag.Name, i+1)
+			}
+
+			if shape := shapeOf(item); shape != "" {
+				return configdata.Value{}, v.shapeErrorf(keyPath, "flag --%s takes one %s per item, but item %d is a %s", flag.Name, spec.FlagTypeNoun(flag), i+1, shape)
+			}
+
+			stored[i] = stringx.Stringify(item)
+		}
+
+		return v.listValue(stored), nil
+	case isList || isMap:
+		return configdata.Value{}, v.shapeErrorf(keyPath, "flag --%s takes one %s, but got a %s", flag.Name, spec.FlagTypeNoun(flag), shapeOf(value))
+	default:
+		return v.value(stringx.Stringify(value)), nil
+	}
+}
+
 // storeMapEntries records a map flag's entries from a nested map, a list of
 // key=value tokens, or one separated string.
 func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, value any, entries map[string]configdata.Value) error {
-	if nestedMap, isMap := value.(map[string]any); isMap {
+	if nestedMap, isMap := asSection(value); isMap {
 		for _, key := range slices.Sorted(maps.Keys(nestedMap)) {
-			if err := v.storeMapEntry(cmd, flag, key, stringx.Stringify(nestedMap[key]), entries); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	}
-
-	if stringMap, isStringMap := value.(map[string]string); isStringMap {
-		for _, key := range slices.Sorted(maps.Keys(stringMap)) {
-			if err := v.storeMapEntry(cmd, flag, key, stringMap[key], entries); err != nil {
+			if err := v.storeMapEntry(cmd, flag, key, nestedMap[key], entries); err != nil {
 				return err
 			}
 		}
@@ -233,13 +328,16 @@ func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, 
 
 	var tokens []string
 
-	switch typedValue := value.(type) {
-	case []any:
-		tokens = slicex.Map(typedValue, stringx.Stringify)
-	case []string:
-		tokens = typedValue
-	default:
-		tokens = strings.Split(formatConfigValue(value), cmp.Or(flag.Sep, ","))
+	if items, isList := asList(value); isList {
+		for i, item := range items {
+			if err := v.checkMapToken(cmd, flag, i+1, item); err != nil {
+				return err
+			}
+
+			tokens = append(tokens, stringx.Stringify(item))
+		}
+	} else {
+		tokens = strings.Split(stringx.Stringify(value), cmp.Or(flag.Sep, ","))
 	}
 
 	for _, token := range tokens {
@@ -249,6 +347,28 @@ func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, 
 	}
 
 	return nil
+}
+
+// checkMapToken rejects a null, list or map item in a map flag's list of
+// KEY=VALUE tokens. position is the item's 1-based position.
+func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, position int, item any) error {
+	shape := shapeOf(item)
+	if item != nil && shape == "" {
+		return nil
+	}
+
+	subject := "flag --" + flag.Name
+	if flag == cmd.FeatureFlag {
+		subject = fmt.Sprintf("section %q", featuresSection(cmd, flag))
+	}
+
+	keyPath := spec.ConfigKeyPath(flag, v.chain)
+
+	if item == nil {
+		return v.nullItemError(keyPath, subject, position)
+	}
+
+	return v.shapeErrorf(keyPath, "%s takes KEY=VALUE items, but item %d is a %s", subject, position, shape)
 }
 
 // storeFlatMapToken parses one flat key=value token into entries, recording
@@ -275,26 +395,50 @@ func (v *documentValidator) storeFlatMapToken(cmd *spec.Command, flag *spec.Flag
 
 // storeMapEntry records one map entry. In the features section a key must be
 // a declared feature name spelled in the app's key case; another spelling of
-// a declared feature is an unknown field naming the expected one, and the
+// a declared feature is an unknown key naming the expected one, and the
 // entry is stored under the canonical feature name the binder reads. Names
-// that match no feature pass through for the binder to reject.
-func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, key, raw string, entries map[string]configdata.Value) error {
+// that match no feature pass through for the binder to reject. A list or map
+// value fails, for a feature and for any other map flag.
+func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, key string, value any, entries map[string]configdata.Value) error {
+	shape := shapeOf(value)
+
 	if flag == cmd.FeatureFlag {
-		if feature := cmd.FindFeature(casing.Kebab(key)); feature != nil {
-			if expected := v.keyCase.Apply(feature.Name); key != expected {
-				section := spec.ConfigKeyPath(flag, []*spec.Command{cmd})
-
-				return v.fieldErrorf("unknown field %q in section %q", key, section).
-					withHint(levenshtein.QuotedHint(expected))
-			}
-
-			key = feature.Name
+		canonical, err := v.featureEntryKey(cmd, flag, key, shape)
+		if err != nil {
+			return err
 		}
+
+		key = canonical
+	} else if shape != "" {
+		return v.shapeErrorf(spec.ConfigKeyPath(flag, v.chain), "flag --%s takes one %s per entry, but entry %q is a %s", flag.Name, spec.FlagTypeNoun(flag), key, shape)
 	}
 
-	entries[key] = v.value(raw)
+	entries[key] = v.value(stringx.Stringify(value))
 
 	return nil
+}
+
+// featureEntryKey validates one features-section entry key and shape and
+// returns the key to store: the declared feature's canonical name, or the key
+// as written when it matches no feature.
+func (v *documentValidator) featureEntryKey(cmd *spec.Command, flag *spec.Flag, key, shape string) (string, error) {
+	feature := cmd.FindFeature(casing.Kebab(key))
+	if feature == nil {
+		return key, nil
+	}
+
+	section := featuresSection(cmd, flag)
+
+	if expected := v.keyCase.Apply(feature.Name); key != expected {
+		return "", v.keyErrorf("unknown key %q in section %q", key, section).
+			withHint(levenshtein.QuotedHint(expected))
+	}
+
+	if shape != "" {
+		return "", v.shapeErrorf(section+"."+key, "feature %q takes one %s, but got a %s", feature.Name, featureNoun(feature), shape)
+	}
+
+	return feature.Name, nil
 }
 
 // namespaceSection validates a nested map at key inside the namespace section,
@@ -308,18 +452,35 @@ func (v *documentValidator) namespaceSection(cmdPrefix string, section []string,
 	}
 
 	if flag != nil {
-		return v.fieldErrorf("field %q in namespace %q is not a map", key, displayNamespace)
+		return v.store(cmdPrefix, cmd, flag, nestedMap)
 	}
 
-	return v.fieldErrorf("unknown section %q in namespace %q", key, displayNamespace).
+	return v.keyErrorf("unknown section %q in namespace %q", key, displayNamespace).
 		withHint(suggestionHint(cmd, cmdPrefix, section, key, v.keyCase))
 }
 
-// excludedFieldError rejects a configuration entry addressed at a
+// excludedKeyError rejects a configuration entry addressed at a
 // flag excluded from config files, the strict-validation counterpart of the
 // binder's refusal to read such keys.
-func (v *documentValidator) excludedFieldError(fieldKey, commandName string) error {
-	return v.fieldErrorf("field %q is excluded from config files in command %q", fieldKey, commandName)
+func (v *documentValidator) excludedKeyError(key, commandName string) error {
+	return v.keyErrorf("key %q is excluded from config files in command %q", key, commandName)
+}
+
+// featuresSection returns the config key path of the features section.
+func featuresSection(cmd *spec.Command, flag *spec.Flag) string {
+	return spec.ConfigKeyPath(flag, []*spec.Command{cmd})
+}
+
+// featureNoun names the type of one feature's value in a shape error.
+func featureNoun(feature *spec.FeatureField) string {
+	switch {
+	case feature.IsInt && feature.IsUnsigned:
+		return "unsigned integer"
+	case feature.IsInt:
+		return "integer"
+	default:
+		return "boolean"
+	}
 }
 
 // validateCommandConfig validates raw parsed configuration data against the
@@ -427,15 +588,89 @@ func flagConfigKeys(prefix string, flag *spec.Flag) []string {
 	return keys
 }
 
-func formatConfigValue(value any) string {
-	switch typedValue := value.(type) {
-	case []any:
-		return strings.Join(slicex.Map(typedValue, stringx.Stringify), ",")
-	case []string:
-		return strings.Join(typedValue, ",")
-	default:
-		return stringx.Stringify(value)
+// asSection reports whether value is a map, which names a section or a map
+// flag's entries, and returns it with its keys stringified. A map that renders
+// itself (an encoding.TextMarshaler or fmt.Stringer, itself or through its
+// pointer) is a scalar.
+func asSection(value any) (map[string]any, bool) {
+	if section, ok := value.(map[string]any); ok {
+		return section, true
 	}
+
+	reflected := reflect.ValueOf(value)
+	if !reflected.IsValid() || reflected.Kind() != reflect.Map || rendersItself(reflected.Type()) {
+		return nil, false
+	}
+
+	section := make(map[string]any, reflected.Len())
+
+	for iterator := reflected.MapRange(); iterator.Next(); {
+		section[stringx.Stringify(iterator.Key().Interface())] = iterator.Value().Interface()
+	}
+
+	return section, true
+}
+
+// asList reports whether value is a list and returns its items. Any slice is
+// one except a byte slice and a slice that renders itself (an
+// encoding.TextMarshaler or fmt.Stringer, itself or through its pointer, such
+// as net.IP), which are scalars.
+func asList(value any) ([]any, bool) {
+	switch typed := value.(type) {
+	case []any:
+		return typed, true
+	case []string:
+		return slicex.Map(typed, func(item string) any { return item }), true
+	}
+
+	reflected := reflect.ValueOf(value)
+	if !reflected.IsValid() || reflected.Kind() != reflect.Slice ||
+		reflected.Type().Elem().Kind() == reflect.Uint8 || rendersItself(reflected.Type()) {
+		return nil, false
+	}
+
+	items := make([]any, reflected.Len())
+	for i := range items {
+		items[i] = reflected.Index(i).Interface()
+	}
+
+	return items, true
+}
+
+// rendersItself reports whether a value of valueType renders as text through
+// encoding.TextMarshaler or fmt.Stringer, on the type or its pointer, which is
+// how internal/stringx stringifies it.
+func rendersItself(valueType reflect.Type) bool {
+	pointerType := reflect.PointerTo(valueType)
+	textMarshaler := reflect.TypeFor[encoding.TextMarshaler]()
+	stringer := reflect.TypeFor[fmt.Stringer]()
+
+	return valueType.Implements(textMarshaler) || pointerType.Implements(textMarshaler) ||
+		valueType.Implements(stringer) || pointerType.Implements(stringer)
+}
+
+// shapeOf names the shape of a value that is not a scalar: "list", "map", or ""
+// for a scalar or null.
+func shapeOf(value any) string {
+	if _, isList := asList(value); isList {
+		return "list"
+	}
+
+	if _, isMap := asSection(value); isMap {
+		return "map"
+	}
+
+	return ""
+}
+
+// sectionShape names what a section received instead of a map, for a message:
+// "a list" or "a single value".
+func sectionShape(value any) string {
+	if _, isList := asList(value); isList {
+		return "a list"
+	}
+
+	return "a single value"
 }
 
 // findClosestSuggestion offers the closest valid key for an unknown one.
@@ -466,6 +701,10 @@ func findClosestSuggestion(cmd *spec.Command, cmdPrefix string, section []string
 			candidates = append(candidates, keyCase.Apply(subcommand.Name))
 		}
 	}
+
+	// A key that is itself valid (a null for a section) is never its own
+	// suggestion.
+	candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == key })
 
 	return levenshtein.SuggestFor(key, candidates)
 }

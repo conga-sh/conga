@@ -9,7 +9,7 @@
 // A top-level TOML key matches a flag's config tag as written or, when it has
 // no tag, the flag name spelled in the app's key casing (conga.ConfigKeyCase,
 // kebab-case by default). Other spellings and letter cases are unknown
-// fields:
+// keys:
 //
 //	# config.toml
 //	http-port = 8080
@@ -17,6 +17,11 @@
 //	max-retries = 5
 //
 // Parse failures are returned as errors, and an empty document decodes to an empty map.
+//
+// # Typed values
+//
+// TOML values keep their types, so a number such as name = 1.10 reaches a
+// string flag as "1.1". Quote a value that must keep its spelling.
 package toml
 
 import (

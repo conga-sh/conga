@@ -141,3 +141,27 @@ func TestValue_OriginText(t *testing.T) {
 	assert.Equal(t, "set by profile dev", Value{Origin: "profile dev", Document: true}.OriginText())
 	assert.Equal(t, "set by profiles.yaml › dev", Value{Origin: "profiles.yaml", Scope: "dev", Document: true}.OriginText())
 }
+
+func TestValue_KeyOriginText(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		value    Value
+		expected string
+	}{
+		{"file", Value{Origin: "shop.yaml"}, `config key "deploy.replicas" in config file "shop.yaml"`},
+		{"file with scope", Value{Origin: "shop.yaml", Scope: "dev"}, `config key "deploy.replicas" in config file "shop.yaml › dev"`},
+		{"document", Value{Origin: "taskrc", Document: true}, `config key "deploy.replicas" set by taskrc`},
+		{"document with scope", Value{Origin: "pipeline.yaml", Scope: "deploy", Document: true}, `config key "deploy.replicas" set by pipeline.yaml › deploy`},
+		{"no origin", Value{Document: true}, `config key "deploy.replicas"`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.expected, testCase.value.KeyOriginText("deploy.replicas"))
+		})
+	}
+}

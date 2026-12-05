@@ -154,7 +154,7 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 					Args(nil).
 					RunContext(t.Context())
 			},
-			expected: `unknown field "prot" in command "app"`,
+			expected: `unknown key "prot" in command "app"`,
 		},
 		{
 			name: "a .env file",

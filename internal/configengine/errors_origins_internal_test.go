@@ -13,9 +13,9 @@ func TestConfigError_OriginsAndHint(t *testing.T) {
 	t.Run("a strict-validation error carries its origin and hint", func(t *testing.T) {
 		t.Parallel()
 
-		err := newFieldConfigError(`config file "tool.yaml"`, `unknown field "prot"`).withHint(`did you mean "port"?`)
+		err := newKeyConfigError(`config file "tool.yaml"`, `unknown key "prot"`).withHint(`did you mean "port"?`)
 
-		assert.Equal(t, `unknown field "prot"`, err.Error())
+		assert.Equal(t, `unknown key "prot"`, err.Error())
 		assert.Equal(t, []string{`config file "tool.yaml"`}, err.Origins())
 		assert.Equal(t, `did you mean "port"?`, err.Hint())
 	})
@@ -23,7 +23,7 @@ func TestConfigError_OriginsAndHint(t *testing.T) {
 	t.Run("a strict-validation error with no origin has no origin line", func(t *testing.T) {
 		t.Parallel()
 
-		err := newFieldConfigError("", `unknown field "prot"`)
+		err := newKeyConfigError("", `unknown key "prot"`)
 
 		assert.Zero(t, err.Origins())
 		assert.Equal(t, "", err.Hint())

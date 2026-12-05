@@ -240,7 +240,7 @@ func TestErrorOrigins_Documents(t *testing.T) {
 
 		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
 
-		assert.Equal(t, `unknown field "prot" in command "app"`, err.Error())
+		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Equal(t, []string{"set by profile dev"}, errlines.Origins(err))
 		assert.Equal(t, `did you mean "port"?`, errlines.Hint(err))
 	})
@@ -270,12 +270,12 @@ func TestErrorOrigins_Documents(t *testing.T) {
 
 //nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_WholeFileErrors(t *testing.T) {
-	t.Run("an unknown field names the config file", func(t *testing.T) {
+	t.Run("an unknown key names the config file", func(t *testing.T) {
 		path := writeConfigFile(t, `{"prot": 1}`)
 
 		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
 
-		assert.Equal(t, `unknown field "prot" in command "app"`, err.Error())
+		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Equal(t, []string{`config file "` + path + `"`}, errlines.Origins(err))
 		assert.Equal(t, `did you mean "port"?`, errlines.Hint(err))
 	})

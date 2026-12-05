@@ -9,7 +9,7 @@
 // A top-level HCL attribute matches a flag's config tag as written or, when
 // it has no tag, the flag name spelled in the app's key casing
 // (conga.ConfigKeyCase, kebab-case by default). Other spellings and letter
-// cases are unknown fields:
+// cases are unknown keys:
 //
 //	# config.hcl
 //	http-port = 8080
@@ -26,7 +26,8 @@
 // when they have a fraction. HCL keeps a number's value but not its spelling,
 // so a whole number outside both 64-bit integer ranges is rejected whether it
 // was written in full or with an exponent (1e30), as is a number that
-// overflows float64.
+// overflows float64. A number for a string flag reaches it as its value, so
+// name = 1.10 binds "1.1". Quote a value that must keep its spelling.
 //
 // # Errors
 //

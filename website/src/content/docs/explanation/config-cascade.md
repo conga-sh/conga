@@ -3,7 +3,7 @@ title: About the config cascade
 description: How config files are discovered, merged, and classified — the built-in XDG location, cascading, and error semantics.
 ---
 
-CONGA validates config files into the config source of the [value precedence order](/explanation/value-precedence/). Scalar and slice values flatten to strings, and map flags keep their per-key pairs with the contributing file recorded as their origin. Formats are opt-in packages, and only registered formats are linked into the application binary. The practical steps — registering decoders, declaring search paths, and cascading — live in [How to manage config files](/how-to/manage-config-files/).
+CONGA validates config files into the config source of the [value precedence order](/explanation/value-precedence/). Scalar values bind as text, a list binds to a slice flag item by item as written, and map flags keep their per-key pairs with the contributing file recorded as their origin. Formats are opt-in packages, and only registered formats are linked into the application binary. The practical steps — registering decoders, declaring search paths, and cascading — live in [How to manage config files](/how-to/manage-config-files/).
 
 ## Cascading merges
 

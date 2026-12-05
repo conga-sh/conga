@@ -137,3 +137,57 @@ func TestDecode_NilInput(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Zero(t, result)
 }
+
+func TestDecode_ListsKeepCommasAndNesting(t *testing.T) {
+	t.Parallel()
+
+	result, err := toml.Decode([]byte("tags = [\"a,b\", \"c\"]\nnested = [[\"x\"], [1, 2]]\nempty = []\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"tags":   []any{"a,b", "c"},
+		"nested": []any{[]any{"x"}, []any{int64(1), int64(2)}},
+		"empty":  []any{},
+	}, result)
+}
+
+func TestDecode_NumbersKeepTheirType(t *testing.T) {
+	t.Parallel()
+
+	result, err := toml.Decode([]byte("name = 1.10\nport = 8080\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"name": 1.1, "port": int64(8080)}, result)
+}
+
+func TestDecode_TopLevelArrayOfTablesIsAMap(t *testing.T) {
+	t.Parallel()
+
+	result, err := toml.Decode([]byte("[[servers]]\nname = \"a\"\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"servers": []any{map[string]any{"name": "a"}}}, result)
+}
+
+func TestDecode_WhitespaceAndCommentOnlyFilesAreEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{" \n\t\n", "# only a comment\n", "  # indented comment\n\n"} {
+		result, err := toml.Decode([]byte(input))
+
+		assert.NoError(t, err, "input %q", input)
+		assert.Equal(t, map[string]any{}, result, "input %q", input)
+	}
+}
+
+func TestDecode_ListOfMapsKeepsEachMap(t *testing.T) {
+	t.Parallel()
+
+	result, err := toml.Decode([]byte("servers = [{name = \"a\", port = 1}, {name = \"b\"}]\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"servers": []any{
+		map[string]any{"name": "a", "port": int64(1)},
+		map[string]any{"name": "b"},
+	}}, result)
+}
