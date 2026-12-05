@@ -36,8 +36,8 @@ func TestDecode_ValidFlat(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, any("testapp"), result["name"])
-	assert.Equal(t, any(8080), result["port"])
-	assert.Equal(t, any(true), result["debug"])
+	assert.Equal(t, any("8080"), result["port"])
+	assert.Equal(t, any("true"), result["debug"])
 }
 
 func TestDecode_ValidNested(t *testing.T) {
@@ -63,8 +63,8 @@ func TestDecode_ValidNested(t *testing.T) {
 
 	config, ok := node["config"].(map[string]any)
 	assert.True(t, ok)
-	assert.Equal(t, any(30), config["timeout"])
-	assert.Equal(t, any(3), config["retries"])
+	assert.Equal(t, any("30"), config["timeout"])
+	assert.Equal(t, any("3"), config["retries"])
 }
 
 func TestDecode_InvalidSyntax(t *testing.T) {
@@ -115,40 +115,163 @@ func TestDecode_NilInput(t *testing.T) {
 	assert.Zero(t, result)
 }
 
-func TestDecode_NumbersWithin64Bits(t *testing.T) {
+func TestDecode_NumbersKeepTheirSourceText(t *testing.T) {
 	t.Parallel()
 
 	result, err := yaml.Decode(fixtureNumbers)
 
 	assert.NoError(t, err)
-	assert.Equal(t, any(1000000), result["million"])
-	assert.Equal(t, any(uint64(18446744073709551615)), result["max_uint64"])
+	assert.Equal(t, any("1000000"), result["million"])
+	assert.Equal(t, any("18446744073709551615"), result["max_uint64"])
 	assert.Equal(t, any("999999999999999999999999999999"), result["quoted"])
 	assert.Equal(t, any(1e30), result["tagged"])
-	assert.Equal(t, any(8.0), result["leading_zero"])
-	assert.Equal(t, any(1000), result["underscored"])
+	assert.Equal(t, any("08"), result["leading_zero"])
+	assert.Equal(t, any("1_000"), result["underscored"])
 }
 
-func TestDecode_IntegerBeyond64BitsRejected(t *testing.T) {
+func TestDecode_PlainScalarsAreText(t *testing.T) {
 	t.Parallel()
 
-	_, err := yaml.Decode([]byte("id: 999999999999999999999999999999\n"))
+	input := "octal: 0755\nfloat: 1.10\nunderscore: 1_000\ndate: 2024-01-02\nexp: 1e21\nhex: 0x1F\ninf: .inf\n" +
+		"huge: 999999999999999999999999999999\nhexhuge: 0xFFFFFFFFFFFFFFFFFF\nbool: True\n"
 
-	assert.Equal(t, "line 1: integer 999999999999999999999999999999 out of range", err.Error())
+	result, err := yaml.Decode([]byte(input))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"octal":      "0755",
+		"float":      "1.10",
+		"underscore": "1_000",
+		"date":       "2024-01-02",
+		"exp":        "1e21",
+		"hex":        "0x1F",
+		"inf":        ".inf",
+		"huge":       "999999999999999999999999999999",
+		"hexhuge":    "0xFFFFFFFFFFFFFFFFFF",
+		"bool":       "True",
+	}, result)
 }
 
-func TestDecode_NestedIntegerBeyond64BitsRejected(t *testing.T) {
+func TestDecode_NullsStayNil(t *testing.T) {
 	t.Parallel()
 
-	_, err := yaml.Decode([]byte("nested:\n  list: [1, -99999999999999999999]\n"))
+	result, err := yaml.Decode([]byte("tilde: ~\nword: null\nbare:\nempty: ''\nlist: [a, null]\n"))
 
-	assert.Equal(t, "line 2: integer -99999999999999999999 out of range", err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"tilde": nil,
+		"word":  nil,
+		"bare":  nil,
+		"empty": "",
+		"list":  []any{"a", nil},
+	}, result)
 }
 
-func TestDecode_HexIntegerBeyond64BitsRejected(t *testing.T) {
+func TestDecode_TaggedScalarsKeepTheirTag(t *testing.T) {
 	t.Parallel()
 
-	_, err := yaml.Decode([]byte("mask: 0xFFFFFFFFFFFFFFFFFF\n"))
+	result, err := yaml.Decode([]byte("octal: !!int 07\nflag: !!bool true\n"))
 
-	assert.Equal(t, "line 1: integer 0xFFFFFFFFFFFFFFFFFF out of range", err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"octal": 7, "flag": true}, result)
+}
+
+func TestDecode_ListsKeepCommasAndNesting(t *testing.T) {
+	t.Parallel()
+
+	result, err := yaml.Decode([]byte("tags: [\"a,b\", c]\nnested: [[x], {k: 1}]\nempty: []\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"tags":   []any{"a,b", "c"},
+		"nested": []any{[]any{"x"}, map[string]any{"k": "1"}},
+		"empty":  []any{},
+	}, result)
+}
+
+func TestDecode_AnchorsAliasesAndMerges(t *testing.T) {
+	t.Parallel()
+
+	input := "base: &base\n  port: 80\n  host: h\nsingle:\n  <<: *base\n  host: x\nlisted:\n  <<: [*base]\nref: *base\n"
+
+	result, err := yaml.Decode([]byte(input))
+
+	assert.NoError(t, err)
+	assert.Equal(t, any(map[string]any{"port": "80", "host": "h"}), result["base"])
+	assert.Equal(t, any(map[string]any{"port": "80", "host": "x"}), result["single"])
+	assert.Equal(t, any(map[string]any{"port": "80", "host": "h"}), result["listed"])
+	assert.Equal(t, any(map[string]any{"port": "80", "host": "h"}), result["ref"])
+}
+
+func TestDecode_AliasCyclesFailWithoutCrashing(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		input   string
+		message string
+	}{
+		{"self", "t: &a [*a]\n", "yaml: anchor 'a' value contains itself"},
+		{"mutual", "a: &x [&y [*x, *y]]\n", "yaml: anchor 'x' value contains itself"},
+	}
+
+	for _, testCase := range testCases {
+		_, err := yaml.Decode([]byte(testCase.input))
+
+		assert.EqualError(t, err, testCase.message, testCase.name)
+	}
+}
+
+func TestDecode_ExcessiveAliasingFails(t *testing.T) {
+	t.Parallel()
+
+	input := "a: &a [x, x, x]\nb: &b [*a, *a, *a]\n" +
+		"c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c]\n" +
+		"e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d]\nf: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e]\n" +
+		"g: &g [*f, *f, *f, *f, *f, *f, *f, *f, *f]\nh: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g]\n" +
+		"i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]\n"
+
+	_, err := yaml.Decode([]byte(input))
+
+	assert.EqualError(t, err, "yaml: document contains excessive aliasing")
+}
+
+func TestDecode_NonMappingTopLevelFails(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{"[1, 2, 3]\n", "\"hello\"\n", "123\n", "hello\n"} {
+		_, err := yaml.Decode([]byte(input))
+
+		assert.EqualError(t, err, "top-level YAML document must be a mapping", "input %q", input)
+	}
+}
+
+func TestDecode_NullAndCommentOnlyDocumentsAreEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{"null\n", "~\n", "# only a comment\n", "---\n"} {
+		result, err := yaml.Decode([]byte(input))
+
+		assert.NoError(t, err, "input %q", input)
+		assert.Equal(t, map[string]any{}, result, "input %q", input)
+	}
+}
+
+func TestDecode_WhitespaceOnlyDocumentsAreEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{" \n  \n", "\r\n"} {
+		result, err := yaml.Decode([]byte(input))
+
+		assert.NoError(t, err, "input %q", input)
+		assert.Equal(t, map[string]any{}, result, "input %q", input)
+	}
+}
+
+func TestDecode_TabOnlyDocumentIsRejected(t *testing.T) {
+	t.Parallel()
+
+	_, err := yaml.Decode([]byte("\t\n"))
+
+	assert.EqualError(t, err, "yaml: found character that cannot start any token")
 }

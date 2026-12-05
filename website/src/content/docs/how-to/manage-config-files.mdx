@@ -250,7 +250,7 @@ A file that sets it is rejected:
 
 ```sh error={2} wrap
 $ cascading-searchpaths -c token.yaml
-cascading-searchpaths: error: field "token" is excluded from config files in command "cascading-searchpaths"
+cascading-searchpaths: error: key "token" is excluded from config files in command "cascading-searchpaths"
   from: config file "token.yaml"
 ```
 
@@ -294,7 +294,7 @@ The kebab-case key is now unknown:
 
 ```sh error={2} wrap
 $ cascading-searchpaths -c kebab.yaml
-cascading-searchpaths: error: unknown field "api-endpoint" in command "cascading-searchpaths"
+cascading-searchpaths: error: unknown key "api-endpoint" in command "cascading-searchpaths"
   from: config file "kebab.yaml"
   hint: did you mean "api_endpoint"?
 ```
@@ -474,14 +474,16 @@ A problem with the file itself, or with a value it supplies, exits 1. That inclu
 | An unknown key (`them: dark`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key in another spelling (`api_endpoint:` for `--api-endpoint`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key for a `config:"-"` field | Error, exit 1 |
+| A list or a map for a single value (`theme: [dark, light]`), or a map for a list | Error, exit 1, with a `from:` line naming the key and the file, even when the key belongs to a subcommand that is not run (`--help` still works) |
+| A list or a single value for a subcommand section (`deploy: fast`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value of the wrong type (`timeout: soon`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value outside `enum` or `range` (`theme: pink`) | Error, exit 1, with a `from:` line naming the key and the file |
 
 ```text no-copy error={1,4,7,8,11} wrap
-cascading-searchpaths: error: unknown field "them" in command "cascading-searchpaths"
+cascading-searchpaths: error: unknown key "them" in command "cascading-searchpaths"
   from: config file "typo.yaml"
   hint: did you mean "theme"?
-cascading-searchpaths: error: unknown field "api_endpoint" in command "cascading-searchpaths"
+cascading-searchpaths: error: unknown key "api_endpoint" in command "cascading-searchpaths"
   from: config file "snake.yaml"
   hint: did you mean "api-endpoint"?
 cascading-searchpaths: error: unsupported config file format ".toml" for "settings.toml"

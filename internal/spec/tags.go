@@ -739,6 +739,8 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		Predictor:      predSpec,
 		TargetType:     kindInfo.targetType,
 		Handle:         flagHandle,
+
+		RegisteredParser: hasRegisteredParser(kindInfo, opts),
 	}, nil
 }
 
@@ -1278,6 +1280,22 @@ func integerEnumDecimal(value string, elemType reflect.Type) (string, error) {
 	}
 
 	return "", schemaErrorf("enum value %q is not a valid %s", value, elemType.Kind()).withCause(err)
+}
+
+// hasRegisteredParser reports whether the app registered a parser for the
+// value type of a flag: a slice's element type, a map's value type, and the
+// target type otherwise.
+func hasRegisteredParser(info flagKindInfo, opts *Options) bool {
+	if opts == nil || opts.HasTypeParser == nil || info.targetType == nil {
+		return false
+	}
+
+	valueType := info.targetType
+	if info.isSlice || info.isMap {
+		valueType = valueType.Elem()
+	}
+
+	return opts.HasTypeParser(valueType)
 }
 
 // decodesAsBuiltinInteger reports whether the binder decodes elemType through

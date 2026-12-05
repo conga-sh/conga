@@ -12,8 +12,13 @@ const ScopeSeparator = " › "
 
 // Value is a resolved configuration value and the origin that supplied it.
 type Value struct {
-	// Raw is the stringified value.
+	// Raw is the stringified value of a scalar. It is empty for a list.
 	Raw string
+	// List reports that the value is a list, whose items are in Items. An empty
+	// list (List true, no Items) is a value, unlike a missing one.
+	List bool
+	// Items holds the items of a list, each as written and never joined.
+	Items []string
 	// Origin is the configuration file path that supplied the value;
 	// programmatic documents may supply other source labels.
 	Origin string
@@ -46,6 +51,23 @@ func (v Value) OriginText() string {
 	}
 
 	return "config file " + strconv.Quote(detail)
+}
+
+// KeyOriginText renders the value's origin for an error "from:" line that
+// names the config key keyPath: `config key "k" in config file "f"` for a
+// file, `config key "k" set by <label>` (with its scope) for a programmatic
+// document, and `config key "k"` when no origin was recorded.
+func (v Value) KeyOriginText(keyPath string) string {
+	detail := v.SourceDetail()
+
+	switch {
+	case detail == "":
+		return "config key " + strconv.Quote(keyPath)
+	case v.Document:
+		return "config key " + strconv.Quote(keyPath) + " set by " + detail
+	default:
+		return "config key " + strconv.Quote(keyPath) + " in config file " + strconv.Quote(detail)
+	}
 }
 
 // Data holds the validated configuration tier of one invocation: scalar values

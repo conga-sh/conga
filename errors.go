@@ -4,11 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -526,9 +524,8 @@ func (e *conversionError) Error() string {
 	}
 
 	if message == "" {
-		typeName := friendlyTypeName(e.valueType())
 		display := truncateForDisplay(e.value)
-		message = fmt.Sprintf("invalid %s value %q", typeName, display)
+		message = fmt.Sprintf("invalid %s value %q", e.typeNoun(), display)
 	}
 
 	return message + " for " + valueSubject(e.flag, e.arg)
@@ -544,13 +541,13 @@ func (e *conversionError) Unwrap() error {
 	return e.cause
 }
 
-// valueType returns the type the value was converted to.
-func (e *conversionError) valueType() reflect.Type {
+// typeNoun returns the noun naming the type the value was converted to.
+func (e *conversionError) typeNoun() string {
 	if e.flag != nil {
-		return e.flag.TargetType
+		return spec.FlagTypeNoun(e.flag)
 	}
 
-	return e.arg.TargetType
+	return spec.FriendlyTypeName(e.arg.TargetType, false)
 }
 
 // inputError reports input CONGA rejected: a converted value that broke a
@@ -736,14 +733,7 @@ func (origin valueOrigin) describe() string {
 			return ""
 		}
 
-		switch {
-		case origin.file == "":
-			return fmt.Sprintf("config key %q", origin.name)
-		case origin.document:
-			return fmt.Sprintf("config key %q set by %s", origin.name, origin.file)
-		default:
-			return fmt.Sprintf("config key %q in config file %q", origin.name, origin.file)
-		}
+		return configdata.Value{Origin: origin.file, Document: origin.document}.KeyOriginText(origin.name)
 	default:
 		return ""
 	}
@@ -919,35 +909,6 @@ func commandLineError(cmdChain []*spec.Command, err error) error {
 	}
 
 	return &UsageError{msg: input.Error(), cmdChain: cmdChain, shape: shape, cause: input.cause, inner: input}
-}
-
-func friendlyTypeName(targetType reflect.Type) string {
-	if targetType == nil {
-		return "type"
-	}
-
-	if targetType == reflect.TypeFor[time.Duration]() {
-		return "duration"
-	}
-
-	if targetType == reflect.TypeFor[*url.URL]() || targetType == reflect.TypeFor[url.URL]() {
-		return "URL"
-	}
-
-	switch targetType.Kind() {
-	case reflect.Bool:
-		return "boolean"
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return "integer"
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return "unsigned integer"
-	case reflect.Float32, reflect.Float64:
-		return "float"
-	case reflect.String:
-		return "string"
-	default:
-		return targetType.String()
-	}
 }
 
 // truncateForDisplay truncates a string for display in error messages.

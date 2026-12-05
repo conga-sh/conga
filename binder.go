@@ -661,9 +661,10 @@ type stdinClaim struct {
 
 // claim records the values of owner that read standard input: a "-" for a
 // FileContent, or for a File declaring stdin:"true", including each item of a
-// slice. A scalar owner claims stdin at most once, however often it repeats
-// "-": a repeated scalar keeps only its last value, so it never reads stdin
-// twice itself, yet an overridden "-" still claims stdin against other owners.
+// slice. The values of a slice owner are its items, already split. A scalar
+// owner claims stdin at most once, however often it repeats "-". A repeated
+// scalar keeps only its last value, so it never reads stdin twice itself, yet
+// an overridden "-" still claims stdin against other owners.
 // A second claim, from another flag or argument or from another slice item, is
 // a usage error when both values came from the command line; a conflicting
 // environment, configuration, or default value is an input error. It
@@ -678,7 +679,6 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 
 	if owner.targetType.Kind() == reflect.Slice && spec.IsCollection(owner.targetType) {
 		elemType = owner.targetType.Elem()
-		items = coerce.SliceItems(rawValues, owner.sep, elemType)
 	} else if slices.Contains(rawValues, "-") {
 		items = []string{"-"}
 	}
@@ -707,28 +707,31 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 	return nil
 }
 
-// claimFlag claims stdin for a flag's values from source.
+// claimFlag claims stdin for a flag's values from source. A slice flag's values
+// are its items, already split.
 func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source ValueSource) error {
-	owner := stdinOwner{name: "--" + flagSpec.Name, targetType: flagSpec.TargetType, tags: flagSpec.FieldTags, sep: flagSpec.Sep}
+	owner := stdinOwner{name: "--" + flagSpec.Name, targetType: flagSpec.TargetType, tags: flagSpec.FieldTags}
 
 	return c.claim(owner, values, source)
 }
 
 // claimArg claims stdin for a positional argument's values from source.
 func (c *stdinClaim) claimArg(arg *spec.Arg, values []string, source ValueSource) error {
-	owner := stdinOwner{name: valueSubject(nil, arg), targetType: arg.TargetType, tags: arg.FieldTags, sep: arg.Sep}
+	owner := stdinOwner{name: valueSubject(nil, arg), targetType: arg.TargetType, tags: arg.FieldTags}
+
+	if arg.TargetType != nil && arg.TargetType.Kind() == reflect.Slice && spec.IsCollection(arg.TargetType) {
+		values = coerce.SliceItems(values, arg.Sep, arg.TargetType.Elem())
+	}
 
 	return c.claim(owner, values, source)
 }
 
 // stdinOwner is a flag or argument that may claim stdin: the name a conflict
-// reports, and the type, tags, and separator that decide which of its values
-// read stdin.
+// reports, and the type and tags that decide which of its values read stdin.
 type stdinOwner struct {
 	name       string
 	targetType reflect.Type
 	tags       spec.FieldTags
-	sep        string
 }
 
 // stdinDashReader is implemented by the domain types whose "-" value reads
@@ -1227,10 +1230,13 @@ func (naming flagGroupNaming) origin(flagSpec *spec.Flag) string {
 // flagInput is the winning tier's contribution to a scalar, slice, or counter
 // flag: its raw values, their origin, and the detail recorded on the container
 // (the origin file for configuration values, otherwise the origin's name).
+// separate marks values that are already the items of a slice, as a config list
+// is, so they are kept whole, without a sep split or a trim.
 type flagInput struct {
-	values []string
-	origin valueOrigin
-	detail string
+	values   []string
+	origin   valueOrigin
+	detail   string
+	separate bool
 }
 
 // flagBinding is one flag being bound: the command that declares it, the chain
@@ -2400,21 +2406,25 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return newRepeatedFlagError(binding.cmdChain, flagSpec.Name)
 	}
 
-	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source); err != nil {
+	items := input.values
+
+	if flagSpec.IsSlice && !input.separate {
+		items = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
+	}
+
+	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
 		return err
 	}
 
 	decodeContext := state.decodeContext(flagSpec.FieldTags)
 
 	if flagSpec.IsSlice {
-		typedSlice, err := coerce.SliceWith(input.values, flagSpec.TargetType, flagSpec.Sep, state.TypeParsers, decodeContext)
+		typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
 		if err != nil {
 			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
 		}
 
-		elemType := flagSpec.TargetType.Elem()
-		spellings := enumSpellings(flagSpec.IntegerEnum, input.values, flagSpec.Sep, elemType)
-		state.recordEnumSpellings(flagSpec, spellings)
+		state.recordEnumSpellings(flagSpec, items)
 		flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
 
 		return nil
@@ -2511,7 +2521,12 @@ func applyFlagValue(binding flagBinding) error {
 		origin := configValueOrigin(configKey, configValue)
 		detail := cmp.Or(configValue.SourceDetail(), configKey)
 
-		return applyFlagCoercion(binding, flagInput{values: []string{configValue.Raw}, origin: origin, detail: detail})
+		input := flagInput{values: []string{configValue.Raw}, origin: origin, detail: detail}
+		if configValue.List {
+			input.values, input.separate = configValue.Items, true
+		}
+
+		return applyFlagCoercion(binding, input)
 	}
 
 	// Tier 4: Default Values
@@ -2830,7 +2845,7 @@ func lookupConfigValue(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.
 	ownerChain := flagOwnerChain(cmdChain, cmd)
 
 	for _, key := range candidateConfigKeys(flagSpec, cmd, cmdChain) {
-		if value, exists := data.ScalarValue(key); exists && (value.Raw != "" || isString) {
+		if value, exists := data.ScalarValue(key); exists && (value.Raw != "" || value.List || isString) {
 			return value, spec.ConfigKeyPath(flagSpec, ownerChain), true
 		}
 	}

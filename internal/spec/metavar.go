@@ -2,6 +2,7 @@ package spec
 
 import (
 	"reflect"
+	"time"
 
 	"github.com/conga-sh/conga/internal/casing"
 )
@@ -21,6 +22,71 @@ func FlagMetavar(flagSpec *Flag) string {
 		return "PATH"
 	default:
 		return typeMetavar(flagSpec.TargetType)
+	}
+}
+
+// FlagTypeNoun returns the noun naming one value of flagSpec in messages: the
+// element type's noun for a slice or map flag, "unsigned integer" for a
+// counter, and the target type's noun otherwise. See FriendlyTypeName.
+func FlagTypeNoun(flagSpec *Flag) string {
+	valueType := flagSpec.TargetType
+
+	switch {
+	case flagSpec.IsCounter:
+		return "unsigned integer"
+	case valueType != nil && (flagSpec.IsSlice || flagSpec.IsMap):
+		valueType = valueType.Elem()
+	}
+
+	return FriendlyTypeName(valueType, flagSpec.RegisteredParser)
+}
+
+// FriendlyTypeName returns the noun for a value of targetType in messages. A
+// type whose kind is basic uses the kind word (string, integer, unsigned
+// integer, float, boolean) unless it has a parser of its own: a registered one
+// (registered) or an UnmarshalText method. Predeclared and unnamed types always
+// use the kind word, and time.Duration is a duration. Any other named type uses
+// its name as words, keeping acronyms upper case (network.Port is port,
+// url.URL is URL), and an unnamed one its Go spelling.
+func FriendlyTypeName(targetType reflect.Type, registered bool) string {
+	if targetType == nil {
+		return "type"
+	}
+
+	for targetType.Kind() == reflect.Pointer {
+		targetType = targetType.Elem()
+	}
+
+	if targetType == reflect.TypeFor[time.Duration]() {
+		return "duration"
+	}
+
+	if word := kindNoun(targetType.Kind()); word != "" && (targetType.PkgPath() == "" || (!registered && !ParsesItself(targetType))) {
+		return word
+	}
+
+	if targetType.PkgPath() != "" {
+		return casing.HumanWords(targetType.Name())
+	}
+
+	return targetType.String()
+}
+
+// kindNoun returns the noun of a basic kind, or "" for any other kind.
+func kindNoun(kind reflect.Kind) string {
+	switch kind {
+	case reflect.Bool:
+		return "boolean"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return "integer"
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "unsigned integer"
+	case reflect.Float32, reflect.Float64:
+		return "float"
+	case reflect.String:
+		return "string"
+	default:
+		return ""
 	}
 }
 

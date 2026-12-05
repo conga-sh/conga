@@ -23,8 +23,19 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
+	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
+	"github.com/conga-sh/conga/system"
 )
+
+// pixelSize is a named integer that parses itself.
+type pixelSize int
+
+func (l *pixelSize) UnmarshalText(text []byte) error {
+	*l = pixelSize(len(text))
+
+	return nil
+}
 
 type TextUnmarshalerType struct {
 	Value string
@@ -2922,18 +2933,29 @@ func TestErrorCommandAndDiagnostics(t *testing.T) {
 	t.Run("FriendlyTypeName mappings", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "type", conga.FriendlyTypeName(nil))
-		assert.Equal(t, "duration", conga.FriendlyTypeName(reflect.TypeFor[time.Duration]()))
-		assert.Equal(t, "URL", conga.FriendlyTypeName(reflect.TypeFor[*url.URL]()))
-		assert.Equal(t, "URL", conga.FriendlyTypeName(reflect.TypeFor[url.URL]()))
-		assert.Equal(t, "boolean", conga.FriendlyTypeName(reflect.TypeFor[bool]()))
-		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[int]()))
-		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[int64]()))
-		assert.Equal(t, "unsigned integer", conga.FriendlyTypeName(reflect.TypeFor[uint]()))
-		assert.Equal(t, "unsigned integer", conga.FriendlyTypeName(reflect.TypeFor[uint32]()))
-		assert.Equal(t, "float", conga.FriendlyTypeName(reflect.TypeFor[float64]()))
-		assert.Equal(t, "string", conga.FriendlyTypeName(reflect.TypeFor[string]()))
-		assert.Equal(t, "struct {}", conga.FriendlyTypeName(reflect.TypeFor[struct{}]()))
+		assert.Equal(t, "type", conga.FriendlyTypeName(nil, false))
+		assert.Equal(t, "duration", conga.FriendlyTypeName(reflect.TypeFor[time.Duration](), false))
+		assert.Equal(t, "URL", conga.FriendlyTypeName(reflect.TypeFor[*url.URL](), false))
+		assert.Equal(t, "URL", conga.FriendlyTypeName(reflect.TypeFor[url.URL](), false))
+		assert.Equal(t, "boolean", conga.FriendlyTypeName(reflect.TypeFor[bool](), false))
+		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[int](), false))
+		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[int](), true))
+		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[int64](), false))
+		assert.Equal(t, "unsigned integer", conga.FriendlyTypeName(reflect.TypeFor[uint](), false))
+		assert.Equal(t, "unsigned integer", conga.FriendlyTypeName(reflect.TypeFor[uint32](), false))
+		assert.Equal(t, "float", conga.FriendlyTypeName(reflect.TypeFor[float64](), false))
+		assert.Equal(t, "string", conga.FriendlyTypeName(reflect.TypeFor[string](), false))
+		assert.Equal(t, "struct {}", conga.FriendlyTypeName(reflect.TypeFor[struct{}](), false))
+		assert.Equal(t, "port", conga.FriendlyTypeName(reflect.TypeFor[network.Port](), false))
+		assert.Equal(t, "location", conga.FriendlyTypeName(reflect.TypeFor[*time.Location](), false))
+		assert.Equal(t, "time", conga.FriendlyTypeName(reflect.TypeFor[time.Time](), false))
+		assert.Equal(t, "MIME type", conga.FriendlyTypeName(reflect.TypeFor[network.MIMEType](), false))
+		assert.Equal(t, "byte size", conga.FriendlyTypeName(reflect.TypeFor[conga.ByteSize](), false))
+		assert.Equal(t, "PID", conga.FriendlyTypeName(reflect.TypeFor[system.PID](), false))
+		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[time.Month](), false))
+		assert.Equal(t, "integer", conga.FriendlyTypeName(reflect.TypeFor[level](), false))
+		assert.Equal(t, "level", conga.FriendlyTypeName(reflect.TypeFor[level](), true))
+		assert.Equal(t, "pixel size", conga.FriendlyTypeName(reflect.TypeFor[pixelSize](), false))
 	})
 
 	t.Run("TruncateForDisplay", func(t *testing.T) {

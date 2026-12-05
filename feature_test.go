@@ -2977,7 +2977,7 @@ func TestFeature_DeterministicErrorAcrossIterations(t *testing.T) {
 }
 
 // A config section takes exact feature names. Other spellings, which the
-// command line and the environment accept, are unknown fields naming the
+// command line and the environment accept, are unknown keys naming the
 // declared feature.
 func TestFeature_ConfigOtherSpellingRejected(t *testing.T) {
 	t.Parallel()
@@ -3009,7 +3009,7 @@ func TestFeature_ConfigOtherSpellingRejected(t *testing.T) {
 			err := app.Run()
 
 			assertNotUsageError(t, err)
-			assert.Equal(t, fmt.Sprintf(`unknown field %q in section "experiments"`, testCase.key), err.Error())
+			assert.Equal(t, fmt.Sprintf(`unknown key %q in section "experiments"`, testCase.key), err.Error())
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 			assert.False(t, cli.Ran)
@@ -3037,7 +3037,7 @@ func TestFeature_ConfigOtherSpellingRejectedDeterministically(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `unknown field "gentleForce" in section "experiments"`, err.Error())
+		assert.Equal(t, `unknown key "gentleForce" in section "experiments"`, err.Error())
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	}

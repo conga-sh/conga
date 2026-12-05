@@ -8,6 +8,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/internal/spec"
+	"github.com/conga-sh/conga/network"
 )
 
 func TestFlagMetavar(t *testing.T) {
@@ -36,6 +37,42 @@ func TestFlagMetavar(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, testCase.expected, spec.FlagMetavar(testCase.flagSpec))
+		})
+	}
+}
+
+type noParserLevel int
+
+type registeredLevel int
+
+type parsingLevel int
+
+func (*parsingLevel) UnmarshalText([]byte) error { return nil }
+
+func TestFlagTypeNoun(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		flagSpec *spec.Flag
+		expected string
+	}{
+		{"counter", &spec.Flag{IsCounter: true, TargetType: reflect.TypeFor[int]()}, "unsigned integer"},
+		{"scalar", &spec.Flag{TargetType: reflect.TypeFor[string]()}, "string"},
+		{"slice names its element", &spec.Flag{IsSlice: true, TargetType: reflect.TypeFor[[]time.Duration]()}, "duration"},
+		{"map names its value", &spec.Flag{IsMap: true, TargetType: reflect.TypeFor[map[string]int]()}, "integer"},
+		{"slice of a CONGA domain type", &spec.Flag{IsSlice: true, TargetType: reflect.TypeFor[[]network.Port]()}, "port"},
+		{"named int without a parser", &spec.Flag{TargetType: reflect.TypeFor[noParserLevel]()}, "integer"},
+		{"named int with a registered parser", &spec.Flag{TargetType: reflect.TypeFor[registeredLevel](), RegisteredParser: true}, "registered level"},
+		{"named int with UnmarshalText", &spec.Flag{TargetType: reflect.TypeFor[parsingLevel]()}, "parsing level"},
+		{"no type", &spec.Flag{IsSlice: true}, "type"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.expected, spec.FlagTypeNoun(testCase.flagSpec))
 		})
 	}
 }

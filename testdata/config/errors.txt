@@ -4,9 +4,9 @@
 ! exec test-app --config-file nonexistent.yaml
 stderr 'cannot read config file'
 
-# 2. Unknown field in config file fails strict validation
+# 2. Unknown key in config file fails strict validation
 ! exec test-app --config-file invalid.yaml
-stderr 'unknown field "unrecognized_setting"'
+stderr 'unknown key "unrecognized_setting"'
 
 -- invalid.yaml --
 port: 8080

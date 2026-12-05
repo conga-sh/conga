@@ -23,7 +23,7 @@ type configError struct {
 	hint string
 }
 
-func newFieldConfigError(origin, msg string) *configError {
+func newKeyConfigError(origin, msg string) *configError {
 	return &configError{msg: msg, origin: origin}
 }
 

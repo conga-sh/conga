@@ -10,31 +10,34 @@
 // A top-level YAML key matches a flag's config tag as written or, when it has
 // no tag, the flag name spelled in the app's key casing (conga.ConfigKeyCase,
 // kebab-case by default). Other spellings and letter cases are unknown
-// fields:
+// keys:
 //
 //	# config.yaml
 //	http-port: 8080
 //	database-url: "postgres://localhost/db"
 //	max-retries: 5
 //
-// Parse failures are returned as errors, and an empty document decodes to an empty map.
+// Parse failures are returned as errors, and an empty document decodes to an
+// empty map. A top-level value that is not a mapping, such as a list or a
+// scalar, is an error. A null document decodes to an empty map.
 //
-// # Numbers and timestamps
+// # Scalars as written
 //
-// Integers decode to int, or to uint64 above the int64 range. A plain integer
-// literal outside both 64-bit ranges is an error instead of decoding to
-// an approximate float64 or a string. Unquoted timestamps decode to
-// time.Time, which binds to a time.Time flag and reaches a string flag in
-// RFC 3339 form.
+// A plain scalar reaches CONGA as the text written in the file, so "port:
+// 0755" is "0755", "name: 1.10" is "1.10", "when: 2024-01-02" is
+// "2024-01-02", and "limit: 1_000" is "1_000". CONGA coerces that text with
+// the same parser as a command-line value, so a literal the command line
+// rejects for the flag's type (0755 or 1_000 for an integer, .inf for a
+// float, a date that is not RFC 3339 for a time.Time) is rejected here too.
+// Null spellings (~, null, and an empty value) stay nil. A quoted scalar,
+// and a scalar with an explicit tag such as !!int 07 or !!float 1e30, keeps
+// its YAML type.
 package yaml
 
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
-	"math/big"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,9 +60,11 @@ func Decode(data []byte) (map[string]any, error) {
 		return nil, &trailingDocumentError{}
 	}
 
-	if err := checkIntegerRange(&document); err != nil {
+	if err := checkTopLevel(&document); err != nil {
 		return nil, err
 	}
+
+	asText(&document)
 
 	var result map[string]any
 	if err := document.Decode(&result); err != nil {
@@ -81,57 +86,42 @@ func (*trailingDocumentError) Error() string {
 	return "trailing garbage after YAML document"
 }
 
-// integerRangeError reports an integer literal that no 64-bit integer holds.
-type integerRangeError struct {
-	line    int
-	literal string
+// topLevelError reports a top-level YAML value that is not a mapping. The
+// decoder found the problem itself, so it has no cause.
+type topLevelError struct{}
+
+func (*topLevelError) Error() string {
+	return "top-level YAML document must be a mapping"
 }
 
-func (e *integerRangeError) Error() string {
-	return fmt.Sprintf("line %d: integer %s out of range", e.line, e.literal)
-}
-
-// checkIntegerRange rejects plain integer literals that no 64-bit integer
-// holds. yaml.v3 resolves such literals to an approximate float64 (decimal)
-// or to a string (0x, 0o, 0b), losing the value without an error.
-func checkIntegerRange(node *yaml.Node) error {
-	if node.Kind == yaml.AliasNode {
+// checkTopLevel rejects a document whose top-level value is neither a mapping
+// nor null, so the caller sees one message instead of yaml.v3's Go type error.
+func checkTopLevel(document *yaml.Node) error {
+	if len(document.Content) == 0 {
 		return nil
 	}
 
-	if node.Kind == yaml.ScalarNode && node.Style == 0 && node.ShortTag() != "!!int" && outsideIntegerRange(node.Value) {
-		return &integerRangeError{line: node.Line, literal: node.Value}
-	}
-
-	for _, child := range node.Content {
-		if err := checkIntegerRange(child); err != nil {
-			return err
-		}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode && root.ShortTag() != "!!null" {
+		return &topLevelError{}
 	}
 
 	return nil
 }
 
-// outsideIntegerRange reports whether literal is integer syntax (decimal, or
-// 0x, 0o, 0b prefixed, with optional sign and underscores) whose value fits
-// neither int64 nor uint64.
-func outsideIntegerRange(literal string) bool {
-	plain := strings.ReplaceAll(literal, "_", "")
-
-	unsigned := strings.TrimLeft(plain, "+-")
-	if unsigned == "" || len(plain)-len(unsigned) > 1 {
-		return false
+// asText tags every plain scalar except null, merge keys and strings as
+// !!str, so yaml.v3 decodes it to its source text. The walk follows Content and
+// never Alias, so it visits each node once and ends on a cyclic document.
+func asText(node *yaml.Node) {
+	if node.Kind == yaml.ScalarNode && node.Style == 0 {
+		switch node.ShortTag() {
+		case "!!null", "!!merge", "!!str":
+		default:
+			node.Tag = "!!str"
+		}
 	}
 
-	base := 10
-	if len(unsigned) > 1 && unsigned[0] == '0' && strings.ContainsRune("xob", rune(unsigned[1])) {
-		base = 0
+	for _, child := range node.Content {
+		asText(child)
 	}
-
-	integer, ok := new(big.Int).SetString(plain, base)
-	if !ok {
-		return false
-	}
-
-	return !integer.IsInt64() && !integer.IsUint64()
 }

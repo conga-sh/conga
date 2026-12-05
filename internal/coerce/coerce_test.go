@@ -1125,3 +1125,39 @@ func TestCoerce_DurationUnits(t *testing.T) {
 		})
 	}
 }
+
+func TestSliceElements(t *testing.T) {
+	t.Parallel()
+
+	t.Run("items are neither split nor trimmed", func(t *testing.T) {
+		t.Parallel()
+
+		value, err := coerce.SliceElements([]string{" a,b ", "c"}, reflect.TypeFor[[]string](), nil, coerce.DecodeContext{})
+
+		assert.NoError(t, err)
+
+		items, ok := value.([]string)
+		assert.True(t, ok)
+		assert.Equal(t, []string{" a,b ", "c"}, items)
+	})
+
+	t.Run("no items give an empty slice", func(t *testing.T) {
+		t.Parallel()
+
+		value, err := coerce.SliceElements(nil, reflect.TypeFor[[]int](), nil, coerce.DecodeContext{})
+
+		assert.NoError(t, err)
+
+		items, ok := value.([]int)
+		assert.True(t, ok)
+		assert.Equal(t, []int{}, items)
+	})
+
+	t.Run("an untrimmed number is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := coerce.SliceElements([]string{" 80 "}, reflect.TypeFor[[]int](), nil, coerce.DecodeContext{})
+
+		assert.Error(t, err)
+	})
+}
