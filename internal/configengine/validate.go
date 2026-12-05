@@ -401,23 +401,14 @@ func (v *documentValidator) storeFlatMapToken(cmd *spec.Command, flag *spec.Flag
 // value fails, for a feature and for any other map flag.
 func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, key string, value any, entries map[string]configdata.Value) error {
 	shape := shapeOf(value)
-	documentKey := key
 
 	if flag == cmd.FeatureFlag {
-		if feature := cmd.FindFeature(casing.Kebab(key)); feature != nil {
-			section := featuresSection(cmd, flag)
-
-			if expected := v.keyCase.Apply(feature.Name); key != expected {
-				return v.keyErrorf("unknown key %q in section %q", key, section).
-					withHint(levenshtein.QuotedHint(expected))
-			}
-
-			key = feature.Name
-
-			if shape != "" {
-				return v.shapeErrorf(section+"."+documentKey, "feature %q takes one %s, but got a %s", feature.Name, featureNoun(feature), shape)
-			}
+		canonical, err := v.featureEntryKey(cmd, flag, key, shape)
+		if err != nil {
+			return err
 		}
+
+		key = canonical
 	} else if shape != "" {
 		return v.shapeErrorf(spec.ConfigKeyPath(flag, v.chain), "flag --%s takes one %s per entry, but entry %q is a %s", flag.Name, spec.FlagTypeNoun(flag), key, shape)
 	}
@@ -425,6 +416,29 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, ke
 	entries[key] = v.value(stringx.Stringify(value))
 
 	return nil
+}
+
+// featureEntryKey validates one features-section entry key and shape and
+// returns the key to store: the declared feature's canonical name, or the key
+// as written when it matches no feature.
+func (v *documentValidator) featureEntryKey(cmd *spec.Command, flag *spec.Flag, key, shape string) (string, error) {
+	feature := cmd.FindFeature(casing.Kebab(key))
+	if feature == nil {
+		return key, nil
+	}
+
+	section := featuresSection(cmd, flag)
+
+	if expected := v.keyCase.Apply(feature.Name); key != expected {
+		return "", v.keyErrorf("unknown key %q in section %q", key, section).
+			withHint(levenshtein.QuotedHint(expected))
+	}
+
+	if shape != "" {
+		return "", v.shapeErrorf(section+"."+key, "feature %q takes one %s, but got a %s", feature.Name, featureNoun(feature), shape)
+	}
+
+	return feature.Name, nil
 }
 
 // namespaceSection validates a nested map at key inside the namespace section,

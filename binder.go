@@ -2369,34 +2369,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	check := valueCheck{flag: flagSpec, origin: origin}
 
 	if flagSpec.IsCounter {
-		totalCount := 0
-
-		for _, raw := range input.values {
-			// Command-line occurrences arrive as "1". An environment or
-			// configuration count is an unsigned integer that fits an int: no
-			// sign, so -1 and +2 are rejected like any other non-count value. A
-			// count beyond an int is out of range, reported as the interval of
-			// the Counter's range tag or of the counts an int holds.
-			parsedCount, err := intx.ParseUint(raw, strconv.IntSize-1)
-			if errors.Is(err, strconv.ErrRange) {
-				return check.conversion(raw, coerce.CounterOverflow(raw, err))
-			}
-
-			if err != nil {
-				return &inputError{
-					flag:   flagSpec,
-					origin: origin,
-					msg:    fmt.Sprintf("invalid unsigned integer value %q", raw),
-					cause:  err,
-				}
-			}
-
-			totalCount += int(parsedCount) //nolint:gosec // parsed with bitSize strconv.IntSize-1, so the value fits int
-		}
-
-		flagStateOf(flagSpec.Handle).setValue(totalCount, origin.source, input.detail)
-
-		return nil
+		return applyCounterCoercion(flagSpec, input, check)
 	}
 
 	// A scalar flag whose type reads its input while parsing cannot be
@@ -2449,6 +2422,41 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	}
 
 	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
+
+	return nil
+}
+
+// applyCounterCoercion sums a Counter's occurrences and records the total on
+// the flag container.
+func applyCounterCoercion(flagSpec *spec.Flag, input flagInput, check valueCheck) error {
+	origin := input.origin
+
+	totalCount := 0
+
+	for _, raw := range input.values {
+		// Command-line occurrences arrive as "1". An environment or
+		// configuration count is an unsigned integer that fits an int: no
+		// sign, so -1 and +2 are rejected like any other non-count value. A
+		// count beyond an int is out of range, reported as the interval of
+		// the Counter's range tag or of the counts an int holds.
+		parsedCount, err := intx.ParseUint(raw, strconv.IntSize-1)
+		if errors.Is(err, strconv.ErrRange) {
+			return check.conversion(raw, coerce.CounterOverflow(raw, err))
+		}
+
+		if err != nil {
+			return &inputError{
+				flag:   flagSpec,
+				origin: origin,
+				msg:    fmt.Sprintf("invalid unsigned integer value %q", raw),
+				cause:  err,
+			}
+		}
+
+		totalCount += int(parsedCount) //nolint:gosec // parsed with bitSize strconv.IntSize-1, so the value fits int
+	}
+
+	flagStateOf(flagSpec.Handle).setValue(totalCount, origin.source, input.detail)
 
 	return nil
 }
