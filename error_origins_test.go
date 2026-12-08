@@ -205,17 +205,19 @@ func TestErrorOrigins_Documents(t *testing.T) {
 	}{
 		{
 			name:    "a document label",
-			build:   func(document *conga.ConfigDocument) { document.Set("port", "abc", "profile dev") },
+			build:   func(document *conga.ConfigDocument) { document.From("profile dev").String("port", "abc") },
 			origins: []string{`config key "port" set by profile dev`},
 		},
 		{
-			name:    "a scoped document value",
-			build:   func(document *conga.ConfigDocument) { document.SetScoped("port", "abc", "profiles.yaml", "dev") },
+			name: "a scoped document value",
+			build: func(document *conga.ConfigDocument) {
+				document.From("profiles.yaml").Scope("dev").String("port", "abc")
+			},
 			origins: []string{`config key "port" set by profiles.yaml › dev`},
 		},
 		{
 			name:    "a document value with an empty origin",
-			build:   func(document *conga.ConfigDocument) { document.Set("port", "abc", "") },
+			build:   func(document *conga.ConfigDocument) { document.From("").String("port", "abc") },
 			origins: []string{`config key "port"`},
 		},
 	}
@@ -236,7 +238,7 @@ func TestErrorOrigins_Documents(t *testing.T) {
 	t.Run("a document with an unknown key names the label alone", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.Set("prot", "1", "profile dev") })}
+		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("profile dev").String("prot", "1") })}
 
 		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
 
@@ -249,7 +251,7 @@ func TestErrorOrigins_Documents(t *testing.T) {
 		t.Parallel()
 
 		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-			document.SetScoped("prot", "1", "profiles.yaml", "dev")
+			document.From("profiles.yaml").Scope("dev").String("prot", "1")
 		})}
 
 		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
@@ -260,7 +262,7 @@ func TestErrorOrigins_Documents(t *testing.T) {
 	t.Run("a document with an empty origin and an unknown key has no origin line", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.Set("prot", "1", "") })}
+		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("").String("prot", "1") })}
 
 		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
 
@@ -582,7 +584,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 		t.Parallel()
 
 		var document conga.ConfigDocument
-		document.SetScoped("labels", map[string]any{"env": 1}, "profiles.yaml", "dev")
+		document.From("profiles.yaml").Scope("dev").Map("labels", map[string]string{"env": "1"})
 
 		cli := &mapDocumentGroupCLI{doc: &document}
 
@@ -645,7 +647,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing.txt")
 
 		var document conga.ConfigDocument
-		document.Set("files", map[string]any{"main": missing}, "profile dev")
+		document.From("profile dev").Map("files", map[string]string{"main": missing})
 
 		cli := &fileMapCLI{doc: &document}
 

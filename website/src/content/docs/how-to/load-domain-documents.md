@@ -121,12 +121,14 @@ func (c *CLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 }
 
 func setSettings(document *conga.ConfigDocument, origin, scope string, parallelism int, logLevel string) {
+	config := document.From(origin).Scope(scope)
+
 	if parallelism != 0 {
-		document.SetScoped("parallelism", parallelism, origin, scope)
+		config.Int("parallelism", parallelism)
 	}
 
 	if logLevel != "" {
-		document.SetScoped("log-level", logLevel, origin, scope)
+		config.String("log-level", logLevel)
 	}
 }
 ```
@@ -185,13 +187,15 @@ bootstrapper: error: open pipeline.yaml: no such file or directory
 
 ## Record settings with origins
 
-Each `ConfigDocument` write takes an origin, a label you choose (here the file path), and `--why` shows it:
+`document.From(origin)` returns a `ConfigBuilder`. The origin is a label you choose (here the file path), and `--why` shows it. Every write goes through the builder:
 
 | Method | Records |
 |---|---|
-| `Set(key, value, origin)` | A whole value for one key: a scalar, a slice, or a nested map. `key` matches the flag's `config:"..."` tag exactly, or, when it has no tag, the flag name spelled in the app's key casing. |
-| `SetKey(key, entryKey, value, origin)` | One entry of a map flag, merged with earlier entries. |
-| `SetScoped(...)`, `SetKeyScoped(...)` | The same writes with a scope, shown as `pipeline.yaml › pipeline deploy`. |
+| `String`, `Bool`, `Int`, `Uint`, `Float`, `Duration`, `Text` | One typed value for one key. `key` matches the flag's `config:"..."` tag exactly, or, when it has no tag, the flag name spelled in the app's key casing. |
+| `List(key, items)` | A list for a slice flag. |
+| `Map(key, entries)` | The entries of a map flag, merged key by key with earlier entries. |
+| `Section(name)` | A builder whose writes land inside a subcommand, a namespace, or a map flag. For a tag such as `config:"meta.labels"`, write `Section("meta").Map("labels", labels)`. |
+| `Scope(scope)` | A builder whose writes carry a scope, shown as `pipeline.yaml › pipeline deploy`. |
 
 ```sh
 $ bootstrapper --pipeline deploy --why
@@ -207,7 +211,7 @@ Config paths:
   pipeline.yaml   loaded
 ```
 
-A later write to the same key replaces the earlier one, and a `Set` replaces any entries written with `SetKey`. Leaving out `SetConfig`, or passing it `nil`, contributes no settings. [The conga reference](/reference/conga/) has the signatures.
+A later write to the same key replaces the earlier one. Map entries merge key by key, so a later write replaces only the entries it names. Leaving out `SetConfig`, or passing it `nil`, contributes no settings. [The conga reference](/reference/conga/) has the signatures.
 
 ## Keep the command line and environment in charge
 
@@ -240,7 +244,7 @@ Any error that `Bootstrap` returns comes back as is ([Errors and exit codes](/re
 | The default `pipeline.yaml` is missing | Flags keep their defaults with the check from [Let the default file be missing](#let-the-default-file-be-missing). Without it, or with `--pipeline` set, the error `Bootstrap` returned, exit 1 |
 | `--pipeline` names a pipeline the file lacks | The error `Bootstrap` returned, exit 1 |
 | The file is not valid YAML | The error `Bootstrap` returned, exit 1 |
-| `Set` names a key that matches no flag, or a `config:"-"` field | Error, exit 1, with a `hint:` line for typos |
+| A write names a key that matches no flag, or a `config:"-"` field | Error, exit 1, with a `hint:` line for typos |
 | A value outside `enum` or `range` (`log_level: loud`) | Error, exit 1, naming the key |
 
 ```text no-copy error={1,2,3,4} wrap

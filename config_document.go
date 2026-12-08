@@ -1,125 +1,249 @@
 package conga
 
 import (
+	"encoding"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/configengine"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
+const (
+	documentEntryScalar documentEntryKind = iota
+	documentEntryList
+	documentEntryMarshalError
+)
+
 // ConfigDocument is a programmatically built configuration document: values in
 // the same key space a configuration decoder produces, each remembering the
-// origin it was set from. The zero value is ready to use.
+// origin it was written from. The zero value is ready to use.
 //
-// Keys address top-level document entries — a flag name, a config key, a
-// subcommand section, or a namespace section — and values accept the shapes a
-// decoder returns:
+// Writes go through a [ConfigBuilder] obtained from [ConfigDocument.From]:
 //
 //	document := &conga.ConfigDocument{}
-//	document.Set("port", 8080, "embedded defaults")
-//	document.SetKey("headers", "X-Region", "eu", "taskrc")
-//	document.SetScoped("log-level", "debug", "pipeline.yaml", "pipeline deploy")
-//	document.Set("deploy", map[string]any{"replicas": 3}, "taskrc")
+//	document.From("embedded defaults").Int("port", 8080)
+//	document.From("taskrc").Section("headers").String("X-Region", "eu")
+//	document.From("pipeline.yaml").Scope("pipeline deploy").String("log-level", "debug")
+//	document.From("taskrc").Section("deploy").Int("replicas", 3)
 //
-// Scalar values stringify the same way decoded-file values do. A list (a []any,
-// a []string or any other slice, except a byte slice and a slice that renders
-// itself as text through encoding.TextMarshaler or fmt.Stringer, such as
-// net.IP, which are scalars) binds to a slice flag item by item, each item
-// as written. It is kept whole, without a sep split or a trim. A null, list
-// or map item is an error. A string for a slice flag is split on sep like
-// a command-line value. A list or map for a single-valued flag is an error.
-// Map flags accept a nested map[string]any or
-// map[string]string section, a []string or []any of key=value tokens, or a
-// flat token string. [ConfigDocument.SetKey] records a single map entry and
-// merges it key by key with earlier writes.
+// Every value is formatted to a string or a list of strings when it is
+// written, the same shapes a decoded file produces. A list binds to a slice
+// flag item by item, each item as written, without a sep split or a trim. A
+// string for a slice flag is split on sep like a command-line value. A list
+// for a single-valued flag is an error.
+//
+// Maps merge leaf by leaf: a later write to a map entry replaces only that
+// entry, and entries written earlier survive. Every map write is a leaf write.
 //
 // The origin is a free-form label CONGA never parses; it surfaces in the --why
 // report and attributes each merged map key to the source that last wrote it.
-// [ConfigDocument.SetScoped] and [ConfigDocument.SetKeyScoped] add an optional
-// scope within the origin; value attribution renders it as origin › scope while
-// the Config paths table lists the origin path once.
-//
-// An untyped nil sets the flag to the text "<nil>", as a null in a decoded
-// file does. A typed nil slice, such as []string(nil), is an empty list.
+// [ConfigBuilder.Scope] adds an optional scope within the origin; value
+// attribution renders it as origin › scope while the Config paths table lists
+// the origin path once.
 type ConfigDocument struct {
 	entries []documentEntry
 	index   map[string]int
 }
 
-// Set records value under key with the given origin and returns the document
-// for chaining. A later Set of the same key replaces the earlier entry,
-// including every [ConfigDocument.SetKey] contribution recorded for it.
+// From returns a [ConfigBuilder] that records entries in the document
+// attributed to origin. An empty origin records no provenance label.
 //
 // Panics:
-//   - If the receiver is nil; mutate the zero value instead.
-func (d *ConfigDocument) Set(key string, value any, origin string) *ConfigDocument {
-	return d.set(key, value, origin, "")
+//   - If the receiver is nil. Use the zero value instead.
+func (d *ConfigDocument) From(origin string) ConfigBuilder {
+	if d == nil {
+		panic("conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)")
+	}
+
+	return ConfigBuilder{doc: d, origin: origin}
 }
 
-// SetScoped records value under key with the given origin and scope and
-// returns the document for chaining. It behaves like [ConfigDocument.Set]; the
-// scope names a region within the origin, such as a section of a configuration
-// file. Value attribution in the --why report renders the pair as
-// origin › scope, while the Config paths table lists the origin once.
+// ConfigBuilder writes typed entries into a [ConfigDocument] with a fixed
+// origin, an optional scope, and an optional section path. It is a value type:
+// [ConfigBuilder.Scope] and [ConfigBuilder.Section] return updated copies
+// without changing earlier builders, and every write method returns the
+// receiver for chaining. The zero value panics on its first write; obtain one
+// from [ConfigDocument.From].
 //
-// An empty scope is equivalent to [ConfigDocument.Set]. An empty origin
-// records no provenance detail and ignores the scope.
+// A section addresses a subcommand, a dotted config namespace, a map flag, or
+// the features flag: Section("deploy").Int("replicas", 3) writes the replicas
+// key of the deploy subcommand, and Section("labels").String("app", "web")
+// writes one entry of the labels map. For a flag whose config tag contains a
+// dot, such as config:"meta.labels", use Section("meta").Map("labels", m), not
+// Map("meta.labels", m). Map entry keys containing dots are never split. A map
+// flag also accepts String with a flat k=v token string and List with KEY=VALUE
+// tokens, as the command line does.
+type ConfigBuilder struct {
+	doc     *ConfigDocument
+	origin  string
+	scope   string
+	section []string
+}
+
+// Scope returns a builder that attributes its entries to a region within the
+// origin, such as a section of a configuration file. It replaces any earlier
+// scope, and an empty scope clears it. An empty origin ignores the scope.
+func (b ConfigBuilder) Scope(scope string) ConfigBuilder {
+	b.scope = scope
+
+	return b
+}
+
+// Section returns a builder whose writes land inside the named section, below
+// any section already selected.
 //
 // Panics:
-//   - If the receiver is nil; mutate the zero value instead.
-func (d *ConfigDocument) SetScoped(key string, value any, origin, scope string) *ConfigDocument {
-	return d.set(key, value, origin, scope)
+//   - If name is empty.
+func (b ConfigBuilder) Section(name string) ConfigBuilder {
+	if name == "" {
+		panic("conga: ConfigBuilder.Section: section name cannot be empty")
+	}
+
+	b.section = slices.Clip(append(slices.Clip(b.section), name))
+
+	return b
 }
 
-// SetKey records value under entryKey within the map entry named key with the
-// given origin and returns the document for chaining. It is the per-key
-// counterpart of [ConfigDocument.Set]: a later layer overlays a single map
-// entry without re-supplying the whole map.
-//
-// A SetKey entry merges key by key with a map recorded by Set: the later call
-// wins for the entry keys it names, while keys set by an earlier call survive.
-// A later Set of the same key replaces the whole entry and clears every
-// SetKey contribution recorded for it. Each entry key keeps the origin it was
-// last written with, so the --why report attributes map keys individually.
+// String records value verbatim under key, including the empty string.
 //
 // Panics:
-//   - If the receiver is nil; mutate the zero value instead.
-func (d *ConfigDocument) SetKey(key, entryKey string, value any, origin string) *ConfigDocument {
-	return d.setKey(key, entryKey, value, origin, "")
+//   - If the builder is the zero value.
+func (b ConfigBuilder) String(key, value string) ConfigBuilder {
+	return b.write(key, documentEntryScalar, value, nil)
 }
 
-// SetKeyScoped records value under entryKey within the map entry named key with
-// the given origin and scope and returns the document for chaining. It behaves
-// like [ConfigDocument.SetKey]; value attribution in the --why report renders
-// the pair as origin › scope, while the Config paths table lists the origin
-// once.
-//
-// An empty scope is equivalent to [ConfigDocument.SetKey]. An empty origin
-// records no provenance detail and ignores the scope.
+// Bool records value under key as true or false.
 //
 // Panics:
-//   - If the receiver is nil; mutate the zero value instead.
-func (d *ConfigDocument) SetKeyScoped(key, entryKey string, value any, origin, scope string) *ConfigDocument {
-	return d.setKey(key, entryKey, value, origin, scope)
+//   - If the builder is the zero value.
+func (b ConfigBuilder) Bool(key string, value bool) ConfigBuilder {
+	return b.write(key, documentEntryScalar, strconv.FormatBool(value), nil)
 }
 
-// documentEntry is one top-level configuration document entry: an optional
-// whole-key write and the ordered per-entry-key overlays recorded under it.
+// Int records value under key in decimal. Durations are rejected at compile
+// time. Use [ConfigBuilder.Duration] for them.
+//
+// Panics:
+//   - If the builder is the zero value.
+func (b ConfigBuilder) Int[T int | int8 | int16 | int32 | int64](key string, value T) ConfigBuilder {
+	return b.write(key, documentEntryScalar, strconv.FormatInt(int64(value), 10), nil)
+}
+
+// Uint records value under key in decimal. An untyped integer literal needs a
+// typed conversion such as uint(8080), or [ConfigBuilder.Int].
+//
+// Panics:
+//   - If the builder is the zero value.
+func (b ConfigBuilder) Uint[T uint | uint8 | uint16 | uint32 | uint64](key string, value T) ConfigBuilder {
+	return b.write(key, documentEntryScalar, strconv.FormatUint(uint64(value), 10), nil)
+}
+
+// Float records value under key in the shortest form that round-trips at its
+// own precision, so float32(0.1) is written as 0.1. An untyped integer literal
+// needs a decimal point (1.0) or a typed conversion.
+//
+// Panics:
+//   - If the builder is the zero value.
+func (b ConfigBuilder) Float[T float32 | float64](key string, value T) ConfigBuilder {
+	bitSize := 64
+	if _, isFloat32 := any(value).(float32); isFloat32 {
+		bitSize = 32
+	}
+
+	return b.write(key, documentEntryScalar, strconv.FormatFloat(float64(value), 'g', -1, bitSize), nil)
+}
+
+// Duration records value under key in the form time.ParseDuration reads back.
+//
+// Panics:
+//   - If the builder is the zero value.
+func (b ConfigBuilder) Duration(key string, value time.Duration) ConfigBuilder {
+	return b.write(key, documentEntryScalar, value.String(), nil)
+}
+
+// Text records the text value marshals to under key. The text must be one the
+// target flag's parser reads back. A type whose MarshalText returns something
+// else does not round-trip, for example the loaded contents of a file in place
+// of its path. A MarshalText error is reported when the document is validated,
+// naming the key and the origin.
+//
+// Panics:
+//   - If the builder is the zero value.
+//   - If value is a nil interface or a nil pointer.
+func (b ConfigBuilder) Text(key string, value encoding.TextMarshaler) ConfigBuilder {
+	b.requireDoc()
+
+	if value == nil || isNilTextMarshaler(value) {
+		panic("conga: ConfigBuilder.Text: nil TextMarshaler")
+	}
+
+	text, err := value.MarshalText()
+	if err != nil {
+		return b.write(key, documentEntryMarshalError, "", err)
+	}
+
+	return b.write(key, documentEntryScalar, string(text), nil)
+}
+
+// List records items under key as a list, each item kept as written. A nil or
+// empty slice is an empty list. The items are copied.
+//
+// Panics:
+//   - If the builder is the zero value.
+func (b ConfigBuilder) List(key string, items []string) ConfigBuilder {
+	b.requireDoc()
+
+	stored := slices.Clone(items)
+	if stored == nil {
+		stored = []string{}
+	}
+
+	entry := documentEntry{path: b.path(key), kind: documentEntryList, items: stored, origin: b.origin, scope: b.scope}
+	b.doc.record(entry)
+
+	return b
+}
+
+// Map records every entry of entries under key, in sorted key order, as
+// String writes into the section named key. A nil or empty map writes
+// nothing.
+//
+// Panics:
+//   - If the builder is the zero value.
+//   - If key is empty.
+func (b ConfigBuilder) Map(key string, entries map[string]string) ConfigBuilder {
+	b.requireDoc()
+
+	section := b.Section(key)
+	for _, entryKey := range slices.Sorted(maps.Keys(entries)) {
+		section.String(entryKey, entries[entryKey])
+	}
+
+	return b
+}
+
+// documentEntryKind tells how a document entry stores its payload.
+type documentEntryKind uint8
+
+// documentEntry is one leaf written to a document: its path, payload,
+// and the origin and scope it was written with. A slot with a nil path is a
+// superseded write.
 type documentEntry struct {
-	key      string
-	value    any
-	origin   string
-	scope    string
-	baseSet  bool
-	overlays []documentMapEntry
-}
-
-// documentMapEntry is one per-key overlay recorded by [ConfigDocument.SetKey].
-type documentMapEntry struct {
-	key    string
-	value  any
-	origin string
-	scope  string
+	path       []string
+	kind       documentEntryKind
+	raw        string
+	items      []string
+	marshalErr error
+	origin     string
+	scope      string
 }
 
 // parsedInvocation carries the parsed command line facts shared by
@@ -143,62 +267,21 @@ type configRequest struct {
 	tolerateBootstrap bool
 }
 
-func (d *ConfigDocument) set(key string, value any, origin, scope string) *ConfigDocument {
-	if d == nil {
-		panic("conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)")
-	}
-
+// record stores entry, superseding an earlier write to the same leaf path. The
+// superseded slot becomes a tombstone so surviving entries keep their write
+// order.
+func (d *ConfigDocument) record(entry documentEntry) {
 	if d.index == nil {
 		d.index = make(map[string]int)
 	}
 
-	entry := documentEntry{key: key, value: value, origin: origin, scope: scope, baseSet: true}
+	key := entryPathKey(entry.path)
 	if index, exists := d.index[key]; exists {
-		d.entries[index] = entry
-
-		return d
+		d.entries[index] = documentEntry{}
 	}
 
 	d.index[key] = len(d.entries)
 	d.entries = append(d.entries, entry)
-
-	return d
-}
-
-func (d *ConfigDocument) setKey(key, entryKey string, value any, origin, scope string) *ConfigDocument {
-	if d == nil {
-		panic("conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)")
-	}
-
-	if d.index == nil {
-		d.index = make(map[string]int)
-	}
-
-	overlay := documentMapEntry{key: entryKey, value: value, origin: origin, scope: scope}
-
-	index, exists := d.index[key]
-	if !exists {
-		d.index[key] = len(d.entries)
-		d.entries = append(d.entries, documentEntry{
-			key:      key,
-			overlays: []documentMapEntry{overlay},
-		})
-
-		return d
-	}
-
-	entry := &d.entries[index]
-	for overlayIndex := range entry.overlays {
-		if entry.overlays[overlayIndex].key == entryKey {
-			entry.overlays[overlayIndex] = overlay
-
-			return d
-		}
-	}
-
-	entry.overlays = append(entry.overlays, overlay)
-
-	return d
 }
 
 // validate validates every entry against the command schema, populating dest
@@ -210,29 +293,87 @@ func (d *ConfigDocument) setKey(key, entryKey string, value any, origin, scope s
 func (d *ConfigDocument) validate(cmd *spec.Command, dest *configdata.Data) ([]string, error) {
 	var origins []string
 
-	record := func(origin string) {
-		if origin != "" {
-			origins = append(origins, origin)
-		}
-	}
-
 	for _, entry := range d.entries {
-		if entry.baseSet {
-			record(entry.origin)
-
-			if err := configengine.ValidateDocument(map[string]any{entry.key: entry.value}, cmd, dest, entry.origin, entry.scope); err != nil {
-				return slicex.Unique(origins), err
-			}
+		if entry.path == nil {
+			continue
 		}
 
-		for _, overlay := range entry.overlays {
-			record(overlay.origin)
+		if entry.origin != "" {
+			origins = append(origins, entry.origin)
+		}
 
-			if err := configengine.ValidateDocument(map[string]any{entry.key: map[string]any{overlay.key: overlay.value}}, cmd, dest, overlay.origin, overlay.scope); err != nil {
-				return slicex.Unique(origins), err
-			}
+		if entry.kind == documentEntryMarshalError {
+			return slicex.Unique(origins), marshalEntryError(entry)
+		}
+
+		var payload any = entry.raw
+		if entry.kind == documentEntryList {
+			payload = entry.items
+		}
+
+		if err := configengine.ValidateDocument(nestEntry(entry.path, payload), cmd, dest, entry.origin, entry.scope); err != nil {
+			return slicex.Unique(origins), err
 		}
 	}
 
 	return slicex.Unique(origins), nil
+}
+
+func (b ConfigBuilder) requireDoc() {
+	if b.doc == nil {
+		panic("conga: zero ConfigBuilder; obtain one from ConfigDocument.From")
+	}
+}
+
+func (b ConfigBuilder) path(key string) []string {
+	return append(slices.Clip(b.section), key)
+}
+
+func (b ConfigBuilder) write(key string, kind documentEntryKind, raw string, marshalErr error) ConfigBuilder {
+	b.requireDoc()
+
+	b.doc.record(documentEntry{
+		path:       b.path(key),
+		kind:       kind,
+		raw:        raw,
+		marshalErr: marshalErr,
+		origin:     b.origin,
+		scope:      b.scope,
+	})
+
+	return b
+}
+
+func isNilTextMarshaler(value encoding.TextMarshaler) bool {
+	reflected := reflect.ValueOf(value)
+
+	return reflected.Kind() == reflect.Pointer && reflected.IsNil()
+}
+
+// entryPathKey encodes a path with a length prefix on each segment, so paths
+// whose segments contain dots or other separators never collide.
+func entryPathKey(path []string) string {
+	var builder strings.Builder
+
+	for _, segment := range path {
+		builderx.WriteStrings(&builder, strconv.Itoa(len(segment)), ":", segment)
+	}
+
+	return builder.String()
+}
+
+// nestEntry wraps payload in one map per path segment.
+func nestEntry(path []string, payload any) map[string]any {
+	for i := len(path) - 1; i > 0; i-- {
+		payload = map[string]any{path[i]: payload}
+	}
+
+	return map[string]any{path[0]: payload}
+}
+
+func marshalEntryError(entry documentEntry) error {
+	keyPath := strings.Join(entry.path, ".")
+	origin := configdata.Value{Origin: entry.origin, Scope: entry.scope, Document: true}.KeyOriginText(keyPath)
+
+	return &inputError{origins: []string{origin}, msg: entry.marshalErr.Error(), cause: entry.marshalErr}
 }
