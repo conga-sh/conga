@@ -3,11 +3,14 @@ package conga_test
 import (
 	"bytes"
 	"context"
+	"encoding"
 	"errors"
 	"net"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -157,7 +160,7 @@ func TestBootstrapper_DocumentOverridesDefault(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", "document.example.com", "embedded")
+		document.From("embedded").String("host", "document.example.com")
 	})}
 
 	app := bootstrapApp(cli).
@@ -176,7 +179,7 @@ func TestBootstrapper_EnvOverridesDocument(t *testing.T) {
 	t.Setenv("CONGA_TEST_LOADER_HOST", "env.example.com")
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", "document.example.com", "embedded")
+		document.From("embedded").String("host", "document.example.com")
 	})}
 
 	app := bootstrapApp(cli).
@@ -194,7 +197,7 @@ func TestBootstrapper_CLIOverridesDocument(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", "document.example.com", "embedded")
+		document.From("embedded").String("host", "document.example.com")
 	})}
 
 	app := bootstrapApp(cli).
@@ -211,7 +214,7 @@ func TestBootstrapper_SliceFlagFromDocument(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("tags", []string{"alpha", "beta"}, "embedded")
+		document.From("embedded").List("tags", []string{"alpha", "beta"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -228,7 +231,7 @@ func TestBootstrapper_SliceFlagCLIOverridesDocument(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("tags", []string{"alpha", "beta"}, "embedded")
+		document.From("embedded").List("tags", []string{"alpha", "beta"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -245,7 +248,7 @@ func TestBootstrapper_CounterFromDocument(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentCounterCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("verbosity", "2", "embedded")
+		document.From("embedded").String("verbosity", "2")
 	})}
 
 	app := bootstrapApp(cli).
@@ -262,7 +265,7 @@ func TestBootstrapper_MapFlagMergesAcrossTiers(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("headers", map[string]string{"region": "eu", "shared": "document"}, "taskrc")
+		document.From("taskrc").Map("headers", map[string]string{"region": "eu", "shared": "document"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -275,11 +278,11 @@ func TestBootstrapper_MapFlagMergesAcrossTiers(t *testing.T) {
 	assert.Equal(t, conga.SourceCLI, cli.Headers.Source())
 }
 
-func TestBootstrapper_MapFlagNestedAnySection(t *testing.T) {
+func TestBootstrapper_MapFlagSectionStringifiesTypedEntries(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("headers", map[string]any{"Region": "eu", "team": 3}, "taskrc")
+		document.From("taskrc").Section("headers").String("Region", "eu").Int("team", 3)
 	})}
 
 	app := bootstrapApp(cli).
@@ -350,7 +353,7 @@ func TestBootstrapper_UnknownKeyFailsWithSuggestion(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("hots", "typo.example.com", "taskrc")
+		document.From("taskrc").String("hots", "typo.example.com")
 	})}
 
 	app := bootstrapApp(cli).
@@ -370,7 +373,7 @@ func TestBootstrapper_ExcludedFlagRejected(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentExcludedCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("secret", "leaked", "taskrc")
+		document.From("taskrc").String("secret", "leaked")
 	})}
 
 	app := bootstrapApp(cli).
@@ -388,7 +391,7 @@ func TestBootstrapper_SubcommandSection(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("deploy", map[string]any{"replicas": 3}, "taskrc")
+		document.From("taskrc").Section("deploy").Int("replicas", 3)
 	})}
 
 	app := bootstrapApp(cli).
@@ -405,7 +408,7 @@ func TestBootstrapper_NamespaceSection(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentNamespaceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("network", map[string]any{"port": 9090}, "taskrc")
+		document.From("taskrc").Section("network").Int("port", 9090)
 	})}
 
 	app := bootstrapApp(cli).
@@ -422,7 +425,7 @@ func TestBootstrapper_EnumViolationMatchesFileMessageShape(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentEnumCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("mode", "staging", "taskrc")
+		document.From("taskrc").String("mode", "staging")
 	})}
 
 	app := bootstrapApp(cli).
@@ -449,7 +452,7 @@ func TestBootstrapper_RangeViolationMatchesFileMessageShape(t *testing.T) {
 	}
 
 	cli := &RangeCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("workers", 64, "taskrc")
+		document.From("taskrc").Int("workers", 64)
 	})}
 
 	app := bootstrapApp(cli).
@@ -467,7 +470,7 @@ func TestBootstrapper_CoercionViolationAttributesToConfig(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("port", "not-a-number", "taskrc")
+		document.From("taskrc").String("port", "not-a-number")
 	})}
 
 	app := bootstrapApp(cli).
@@ -488,7 +491,7 @@ func TestBootstrapper_WhyReportsOrigins(t *testing.T) {
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("headers", map[string]string{"region": "eu"}, "taskrc")
+		document.From("taskrc").Map("headers", map[string]string{"region": "eu"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -514,7 +517,7 @@ func TestBootstrapper_SourceDetailReportsOrigin(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("port", 7100, "profile dev")
+		document.From("profile dev").Int("port", 7100)
 	})}
 
 	app := bootstrapApp(cli).
@@ -534,7 +537,7 @@ func TestBootstrapper_SourceDetailFallsBackToConfigKey(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("port", 7100, "")
+		document.From("").Int("port", 7100)
 	})}
 
 	app := bootstrapApp(cli).
@@ -553,7 +556,7 @@ func TestBootstrapper_ScopedOriginSeparatesDetailFromConfigPath(t *testing.T) {
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetScoped("port", 9200, "pipeline.local.yaml", "pipeline deploy")
+		document.From("pipeline.local.yaml").Scope("pipeline deploy").Int("port", 9200)
 	})}
 
 	app := bootstrapApp(cli).
@@ -576,13 +579,13 @@ func TestBootstrapper_ScopedOriginSeparatesDetailFromConfigPath(t *testing.T) {
 	assert.NotContains(t, configPaths, "pipeline deploy")
 }
 
-func TestBootstrapper_SetKeyScopedSeparatesDetailFromConfigPath(t *testing.T) {
+func TestBootstrapper_ScopedSectionSeparatesDetailFromConfigPath(t *testing.T) {
 	t.Parallel()
 
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKeyScoped("headers", "region", "eu", "taskrc", "profile dev")
+		document.From("taskrc").Scope("profile dev").Section("headers").String("region", "eu")
 	})}
 
 	app := bootstrapApp(cli).
@@ -609,10 +612,10 @@ func TestBootstrapper_SessionAccessorsExcludeScope(t *testing.T) {
 
 	cli := &documentSessionCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.SetScoped("host", "document.example.com", "taskrc", "profile dev")
+			document.From("taskrc").Scope("profile dev").String("host", "document.example.com")
 		},
 		func(document *conga.ConfigDocument) {
-			document.SetScoped("port", 9200, "taskrc", "profile prod")
+			document.From("taskrc").Scope("profile prod").Int("port", 9200)
 		},
 	)}
 
@@ -651,7 +654,7 @@ func TestBootstrapper_WhyValidationFailureReportsUniqueCandidate(t *testing.T) {
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("hots", "typo.example.com", "taskrc")
+		document.From("taskrc").String("hots", "typo.example.com")
 	})}
 
 	app := bootstrapApp(cli).
@@ -671,10 +674,10 @@ func TestBootstrapper_SessionAccessorsReportOrigins(t *testing.T) {
 
 	cli := &documentSessionCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.Set("host", "document.example.com", "taskrc")
+			document.From("taskrc").String("host", "document.example.com")
 		},
 		func(document *conga.ConfigDocument) {
-			document.Set("port", 9200, "embedded")
+			document.From("embedded").Int("port", 9200)
 		},
 	)}
 
@@ -692,7 +695,7 @@ func TestBootstrapper_FeatureGateFromDocument(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("experiments", map[string]string{"force-all": "true"}, "taskrc")
+		document.From("taskrc").Map("experiments", map[string]string{"force-all": "true"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -743,7 +746,7 @@ func TestBootstrapper_FeatureInvalidValueIsNotAUsageError(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("experiments", map[string]string{"force-all": "maybe"}, "taskrc")
+		document.From("taskrc").Map("experiments", map[string]string{"force-all": "maybe"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -763,7 +766,7 @@ func TestBootstrapper_CompletionReflectsDocumentGate(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("experiments", map[string]string{"force-all": "true"}, "taskrc")
+		document.From("taskrc").Map("experiments", map[string]string{"force-all": "true"})
 	})}
 
 	app := bootstrapApp(cli).
@@ -878,7 +881,7 @@ func TestBootstrapper_RunsForHelpWhenFeaturesEnabled(t *testing.T) {
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("experiments", map[string]string{"force-all": "true"}, "taskrc")
+		document.From("taskrc").Map("experiments", map[string]string{"force-all": "true"})
 	})}
 	cli.onBootstrap = func(handle *conga.Bootstrap) error {
 		invocations.Add(1)
@@ -945,25 +948,15 @@ func TestBootstrapper_VersionSkipsBootstrap(t *testing.T) {
 	assert.Equal(t, int32(0), invocations.Load())
 }
 
-func TestConfigDocument_SetOnNilPanics(t *testing.T) {
-	t.Parallel()
-
-	var document *conga.ConfigDocument
-
-	assertx.PanicsWithValue(t, "conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)", func() {
-		document.Set("host", "value", "origin")
-	})
-}
-
-func TestConfigDocument_RepeatedSetLastValueWins(t *testing.T) {
+func TestConfigDocument_RepeatedStringLastValueWins(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.Set("host", "first.example.com", "first")
+			document.From("first").String("host", "first.example.com")
 		},
 		func(document *conga.ConfigDocument) {
-			document.Set("host", "second.example.com", "second")
+			document.From("second").String("host", "second.example.com")
 		},
 	)}
 
@@ -976,11 +969,11 @@ func TestConfigDocument_RepeatedSetLastValueWins(t *testing.T) {
 	assert.Equal(t, "second.example.com", cli.Host.Get())
 }
 
-func TestConfigDocument_SetKeyRecordsMapEntry(t *testing.T) {
+func TestConfigDocument_SectionRecordsMapEntry(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKey("headers", "region", "eu", "taskrc")
+		document.From("taskrc").Section("headers").String("region", "eu")
 	})}
 
 	app := bootstrapApp(cli).
@@ -993,11 +986,11 @@ func TestConfigDocument_SetKeyRecordsMapEntry(t *testing.T) {
 	assert.Equal(t, conga.SourceConfig, cli.Headers.Source())
 }
 
-func TestConfigDocument_SetKeyAcceptsTypedValue(t *testing.T) {
+func TestConfigDocument_SectionAcceptsTypedValue(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKey("experiments", "force-all", true, "taskrc")
+		document.From("taskrc").Section("experiments").Bool("force-all", true)
 	})}
 
 	app := bootstrapApp(cli).
@@ -1011,15 +1004,15 @@ func TestConfigDocument_SetKeyAcceptsTypedValue(t *testing.T) {
 	assert.True(t, cli.ForceAll.Get())
 }
 
-func TestConfigDocument_SetKeyOverlaysEarlierSet(t *testing.T) {
+func TestConfigDocument_SectionOverlaysEarlierMap(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.Set("headers", map[string]string{"region": "eu", "shared": "base"}, "base")
+			document.From("base").Map("headers", map[string]string{"region": "eu", "shared": "base"})
 		},
 		func(document *conga.ConfigDocument) {
-			document.SetKey("headers", "shared", "overlay", "workspace")
+			document.From("workspace").Section("headers").String("shared", "overlay")
 		},
 	)}
 
@@ -1032,15 +1025,15 @@ func TestConfigDocument_SetKeyOverlaysEarlierSet(t *testing.T) {
 	assert.Equal(t, map[string]string{"region": "eu", "shared": "overlay"}, cli.Headers.Get())
 }
 
-func TestConfigDocument_SetReplacesEarlierSetKeyOverlays(t *testing.T) {
+func TestConfigDocument_MapWriteMergesWithEarlierEntries(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.SetKey("headers", "region", "eu", "overlay")
+			document.From("overlay").Section("headers").String("region", "eu")
 		},
 		func(document *conga.ConfigDocument) {
-			document.Set("headers", map[string]string{"team": "core"}, "replacement")
+			document.From("replacement").Map("headers", map[string]string{"team": "core"})
 		},
 	)}
 
@@ -1050,18 +1043,18 @@ func TestConfigDocument_SetReplacesEarlierSetKeyOverlays(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, map[string]string{"team": "core"}, cli.Headers.Get())
+	assert.Equal(t, map[string]string{"region": "eu", "team": "core"}, cli.Headers.Get())
 }
 
-func TestConfigDocument_RepeatedSetKeyLastValueWins(t *testing.T) {
+func TestConfigDocument_RepeatedSectionEntryLastValueWins(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(
 		func(document *conga.ConfigDocument) {
-			document.SetKey("headers", "region", "eu", "first")
+			document.From("first").Section("headers").String("region", "eu")
 		},
 		func(document *conga.ConfigDocument) {
-			document.SetKey("headers", "region", "us", "second")
+			document.From("second").Section("headers").String("region", "us")
 		},
 	)}
 
@@ -1074,21 +1067,11 @@ func TestConfigDocument_RepeatedSetKeyLastValueWins(t *testing.T) {
 	assert.Equal(t, map[string]string{"region": "us"}, cli.Headers.Get())
 }
 
-func TestConfigDocument_SetKeyOnNilPanics(t *testing.T) {
-	t.Parallel()
-
-	var document *conga.ConfigDocument
-
-	assertx.PanicsWithValue(t, "conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)", func() {
-		document.SetKey("headers", "region", "eu", "origin")
-	})
-}
-
-func TestConfigDocument_SetKeyUnknownKeyIsNotAUsageError(t *testing.T) {
+func TestConfigDocument_UnknownSectionIsNotAUsageError(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKey("header", "region", "eu", "taskrc")
+		document.From("taskrc").Section("header").String("region", "eu")
 	})}
 
 	app := bootstrapApp(cli).
@@ -1154,11 +1137,11 @@ func TestBootstrapper_ContextLookupEnv(t *testing.T) {
 	assert.False(t, missing)
 }
 
-func TestConfigDocument_SetKeyOnScalarFlagReportsGotAMap(t *testing.T) {
+func TestConfigDocument_SectionOnScalarFlagReportsGotAMap(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKey("port", "http", 8080, "taskrc")
+		document.From("taskrc").Section("port").Int("http", 8080)
 	})}
 
 	app := bootstrapApp(cli).
@@ -1179,8 +1162,8 @@ func TestBootstrapper_ScopedOriginWithSlashAndCollidingBasenames(t *testing.T) {
 	var stdoutBuffer bytes.Buffer
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetScoped("host", "prod.example.com", "/srv/prod/pipelines/pipeline.yaml", "jobs/deploy")
-		document.SetScoped("port", 9200, "/srv/dev/pipelines/pipeline.yaml", "jobs/release")
+		document.From("/srv/prod/pipelines/pipeline.yaml").Scope("jobs/deploy").String("host", "prod.example.com")
+		document.From("/srv/dev/pipelines/pipeline.yaml").Scope("jobs/release").Int("port", 9200)
 	})}
 
 	app := bootstrapApp(cli).
@@ -1205,28 +1188,20 @@ func TestBootstrapper_ScopedOriginWithSlashAndCollidingBasenames(t *testing.T) {
 	assert.Contains(t, output, "/srv/dev/pipelines/pipeline.yaml")
 }
 
-// documentPointerStringList is a slice that renders itself through a
-// pointer-receiver String method, so a ConfigDocument treats it as a scalar.
-type documentPointerStringList []string
-
-func (l *documentPointerStringList) String() string { return strings.Join(*l, "+") }
-
 func TestConfigDocument_ListsBindItemsAsWritten(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
 		name  string
-		value any
+		write func(builder conga.ConfigBuilder) conga.ConfigBuilder
 		want  []string
 	}{
-		{"strings keep commas", []string{"a,b", "c"}, []string{"a,b", "c"}},
-		{"any items", []any{"a", 2, true}, []string{"a", "2", "true"}},
-		{"int slice", []int{80, 443}, []string{"80", "443"}},
-		{"keeps spaces", []string{" a ", "b"}, []string{" a ", "b"}},
-		{"empty strings", []string{""}, []string{""}},
-		{"typed nil slice is an empty list", []string(nil), []string{}},
-		{"empty slice", []string{}, []string{}},
-		{"string splits like the command line", " a , b ", []string{"a", "b"}},
+		{"strings keep commas", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.List("tags", []string{"a,b", "c"}) }, []string{"a,b", "c"}},
+		{"keeps spaces", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.List("tags", []string{" a ", "b"}) }, []string{" a ", "b"}},
+		{"empty strings", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.List("tags", []string{"a", ""}) }, []string{"a", ""}},
+		{"nil list is an empty list", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.List("tags", nil) }, []string{}},
+		{"empty list", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.List("tags", []string{}) }, []string{}},
+		{"string splits like the command line", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.String("tags", " a , b ") }, []string{"a", "b"}},
 	}
 
 	for _, testCase := range testCases {
@@ -1234,7 +1209,7 @@ func TestConfigDocument_ListsBindItemsAsWritten(t *testing.T) {
 			t.Parallel()
 
 			cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-				document.Set("tags", testCase.value, "embedded")
+				testCase.write(document.From("embedded"))
 			})}
 
 			err := bootstrapApp(cli).Args([]string{}).Run()
@@ -1246,25 +1221,25 @@ func TestConfigDocument_ListsBindItemsAsWritten(t *testing.T) {
 	}
 }
 
-func TestConfigDocument_NullListItemReportsItsKey(t *testing.T) {
+func TestConfigDocument_ListIsCopiedWhenWritten(t *testing.T) {
 	t.Parallel()
 
+	items := []string{"a", "b"}
+
 	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("tags", []any{"a", nil}, "taskrc")
+		document.From("embedded").List("tags", items)
+		items[0] = "changed"
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
-
-	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --tags item 2 is null`, err.Error())
-	assert.Equal(t, []string{`config key "tags" set by taskrc`}, errlines.Origins(err))
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, []string{"a", "b"}, cli.Tags.Get())
 }
 
 func TestConfigDocument_MapForScalarFlagIsRejected(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", map[string]string{"a": "b"}, "taskrc")
+		document.From("taskrc").Map("host", map[string]string{"a": "b"})
 	})}
 
 	err := bootstrapApp(cli).Args([]string{}).Run()
@@ -1278,7 +1253,7 @@ func TestConfigDocument_ListForScalarFlagWithoutOriginNamesOnlyTheKey(t *testing
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("port", []int{1, 2}, "")
+		document.From("").List("port", []string{"1", "2"})
 	})}
 
 	err := bootstrapApp(cli).Args([]string{}).Run()
@@ -1292,7 +1267,7 @@ func TestConfigDocument_MapForSliceFlagIsRejected(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("tags", map[string]string{"a": "b"}, "taskrc")
+		document.From("taskrc").Map("tags", map[string]string{"a": "b"})
 	})}
 
 	err := bootstrapApp(cli).Args([]string{}).Run()
@@ -1306,7 +1281,7 @@ func TestConfigDocument_ListForFeatureEntryIsRejected(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetKey("experiments", "force-all", []bool{true}, "taskrc")
+		document.From("taskrc").Section("experiments").List("force-all", []string{"true"})
 	})}
 
 	err := bootstrapApp(cli).EnableFeatures().Args([]string{}).Run()
@@ -1320,7 +1295,7 @@ func TestConfigDocument_ShapeErrorNamesTheScopedOrigin(t *testing.T) {
 	t.Parallel()
 
 	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.SetScoped("host", []string{"a"}, "pipeline.yaml", "deploy step")
+		document.From("pipeline.yaml").Scope("deploy step").List("host", []string{"a"})
 	})}
 
 	err := bootstrapApp(cli).Args([]string{}).Run()
@@ -1330,61 +1305,575 @@ func TestConfigDocument_ShapeErrorNamesTheScopedOrigin(t *testing.T) {
 	assert.Equal(t, []string{`config key "host" set by pipeline.yaml › deploy step`}, errlines.Origins(err))
 }
 
-func TestConfigDocument_TextMarshalerAndStringerSlicesBindAsScalars(t *testing.T) {
-	t.Parallel()
+func documentByteSize(t *testing.T, text string) conga.ByteSize {
+	t.Helper()
 
-	ip := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", net.IPv4(10, 0, 0, 1), "embedded")
-	})}
+	var size conga.ByteSize
 
-	assert.NoError(t, bootstrapApp(ip).Args([]string{}).Run())
-	assert.Equal(t, "10.0.0.1", ip.Host.Get())
+	assert.NoError(t, size.UnmarshalText([]byte(text)))
 
-	stringer := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", documentPointerStringList{"a", "b"}, "embedded")
-	})}
-
-	assert.NoError(t, bootstrapApp(stringer).Args([]string{}).Run())
-	assert.Equal(t, "a+b", stringer.Host.Get())
+	return size
 }
 
-func TestConfigDocument_ByteSliceIsAScalar(t *testing.T) {
-	t.Parallel()
-
-	cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("host", []byte("abc"), "embedded")
-	})}
-
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
-	assert.Equal(t, "abc", cli.Host.Get())
-	assert.Equal(t, conga.SourceConfig, cli.Host.Source())
-}
-
-func TestConfigDocument_TypedMapBindsASubcommandSection(t *testing.T) {
-	t.Parallel()
-
-	cli := &documentSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.Set("deploy", map[string]string{"replicas": "3"}, "taskrc")
-	})}
-
-	err := bootstrapApp(cli).Args([]string{"deploy"}).Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, 3, cli.Deploy.Get().Replicas.Get())
-	assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Replicas.Source())
-}
-
-func TestConfigDocument_TypedContainersForMapFlag(t *testing.T) {
+func TestConfigDocument_TextBindsMarshaledValue(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name    string
-		value   any
-		message string
+		name  string
+		value encoding.TextMarshaler
+		want  string
 	}{
-		{"list of maps", []map[string]string{{"a": "b"}}, `flag --headers takes KEY=VALUE items, but item 1 is a map`},
-		{"list of lists", [][]string{{"a=b"}}, `flag --headers takes KEY=VALUE items, but item 1 is a list`},
-		{"list entry", map[string][]int{"api": {1, 2}}, `flag --headers takes one string per entry, but entry "api" is a list`},
+		{"net.IP", net.IPv4(10, 0, 0, 1), "10.0.0.1"},
+		{"nil net.IP marshals to empty", net.IP(nil), ""},
+		{"time.Time", time.Date(2026, 2, 1, 3, 4, 5, 0, time.UTC), "2026-02-01T03:04:05Z"},
+		{"netip.Addr", netip.MustParseAddr("192.0.2.7"), "192.0.2.7"},
+		{"conga.ByteSize", documentByteSize(t, "2KiB"), "2KiB"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+				document.From("embedded").Text("host", testCase.value)
+			})}
+
+			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			assert.Equal(t, testCase.want, cli.Host.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		})
+	}
+}
+
+// documentSizeCLI has one flag per typed ConfigBuilder value method.
+type documentSizeCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Name    conga.OptionalFlag[string]
+	Verbose conga.OptionalFlag[bool]
+	Count   conga.OptionalFlag[int64]
+	Small   conga.OptionalFlag[int8]
+	Limit   conga.OptionalFlag[uint64]
+	Byte    conga.OptionalFlag[uint8]
+	Ratio   conga.OptionalFlag[float64]
+	Single  conga.OptionalFlag[float32]
+	Timeout conga.OptionalFlag[time.Duration]
+}
+
+func TestConfigDocument_TypedValueMethodsBind(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSizeCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		var (
+			count   int64   = -9000000000
+			limit   uint64  = 18446744073709551615
+			ratio           = 0.25
+			single  float32 = 0.1
+			byteVal uint8   = 255
+		)
+
+		document.From("embedded").
+			String("name", "web").
+			Bool("verbose", true).
+			Int("count", count).
+			Int("small", int8(-8)).
+			Uint("limit", limit).
+			Uint("byte", byteVal).
+			Float("ratio", ratio).
+			Float("single", single).
+			Duration("timeout", 90*time.Minute)
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, "web", cli.Name.Get())
+	assert.True(t, cli.Verbose.Get())
+	assert.Equal(t, int64(-9000000000), cli.Count.Get())
+	assert.Equal(t, int8(-8), cli.Small.Get())
+	assert.Equal(t, uint64(18446744073709551615), cli.Limit.Get())
+	assert.Equal(t, uint8(255), cli.Byte.Get())
+	assert.Equal(t, 0.25, cli.Ratio.Get())
+	assert.Equal(t, float32(0.1), cli.Single.Get())
+	assert.Equal(t, 90*time.Minute, cli.Timeout.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Timeout.Source())
+}
+
+func TestConfigDocument_TypedValueMethodsFormatTheStoredText(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		write func(builder conga.ConfigBuilder) conga.ConfigBuilder
+		want  string
+	}{
+		{"int", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Int("name", 42) }, "42"},
+		{"int16", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Int("name", int16(-16)) }, "-16"},
+		{"int32", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Int("name", int32(32)) }, "32"},
+		{"uint", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Uint("name", uint(8080)) }, "8080"},
+		{"uint16", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Uint("name", uint16(65535)) }, "65535"},
+		{"uint32", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Uint("name", uint32(7)) }, "7"},
+		{"float32 keeps its own precision", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Float("name", float32(0.1)) }, "0.1"},
+		{"float64", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Float("name", 1.5) }, "1.5"},
+		{"decimal literal", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Float("name", 1.0) }, "1"},
+		{"duration", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Duration("name", 5*time.Second) }, "5s"},
+		{"false", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Bool("name", false) }, "false"},
+		{"empty string", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.String("name", "") }, ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentSizeCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+				testCase.write(document.From("embedded"))
+			})}
+
+			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			assert.Equal(t, testCase.want, cli.Name.Get())
+		})
+	}
+}
+
+func TestConfigDocument_ScopeReplacesAndClears(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		origin string
+		scope  func(builder conga.ConfigBuilder) conga.ConfigBuilder
+		want   string
+	}{
+		{"replaced", "f.yaml", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Scope("a").Scope("b") }, "f.yaml › b"},
+		{"cleared", "f.yaml", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Scope("a").Scope("") }, "f.yaml"},
+		{"ignored without an origin", "", func(b conga.ConfigBuilder) conga.ConfigBuilder { return b.Scope("dev") }, "host"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+				testCase.scope(document.From(testCase.origin)).String("host", "h")
+			})}
+
+			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			assert.Equal(t, testCase.want, cli.Host.SourceDetail())
+		})
+	}
+}
+
+func TestConfigDocument_BuildersAreValues(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		base := document.From("f.yaml")
+		scoped := base.Scope("deploy step")
+		section := scoped.Section("deploy")
+
+		section.Int("replicas", 3)
+		base.String("other", "")
+	})}
+
+	app := bootstrapApp(cli).Name("app").Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown key "other" in command "app"`, err.Error())
+	assert.Equal(t, []string{`set by f.yaml`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+type documentPoolCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	MaxConns conga.OptionalFlag[int]    `config:"db.pool.max" default:"1"`
+	Host     conga.OptionalFlag[string] `config:"db.host"`
+}
+
+func TestConfigDocument_NestedSectionsBindMultiLevelNamespaces(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentPoolCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		db := document.From("f.yaml").Section("db")
+		db.Section("pool").Int("max", 5)
+		db.String("host", "db1")
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, 5, cli.MaxConns.Get())
+	assert.Equal(t, "db1", cli.Host.Get())
+}
+
+type documentMetaCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Labels conga.OptionalFlag[map[string]string] `config:"meta.labels"`
+}
+
+func TestConfigDocument_MapUnderDottedTagUsesSection(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMetaCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("f.yaml").Section("meta").Map("labels", map[string]string{"b": "2", "a": "1"})
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Labels.Get())
+}
+
+func TestConfigDocument_DottedMapEntryKeysAreNotSplit(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("f.yaml").Section("headers").String("app.kubernetes.io/name", "web")
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, map[string]string{"app.kubernetes.io/name": "web"}, cli.Headers.Get())
+}
+
+func TestConfigDocument_DepthThreeMapAndSiblingWrites(t *testing.T) {
+	t.Parallel()
+
+	type depthCLI struct {
+		noopRunner
+		documentBootstrapper
+
+		Labels conga.OptionalFlag[map[string]string] `config:"deploy.meta.labels"`
+	}
+
+	cli := &depthCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		meta := document.From("f.yaml").Section("deploy").Section("meta")
+		meta.Map("labels", map[string]string{"a": "1", "b": "2"})
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Labels.Get())
+
+	siblings := &depthCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		labels := document.From("f.yaml").Section("deploy").Section("meta").Section("labels")
+		labels.String("a", "1")
+		labels.String("b", "2")
+	})}
+
+	assert.NoError(t, bootstrapApp(siblings).Args([]string{}).Run())
+	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, siblings.Labels.Get())
+}
+
+func TestConfigDocument_PathsWithDotsDoNotCollide(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one").Section("headers").Section("a.b").String("c", "x")
+		document.From("two").Section("headers").Section("a").String("b.c", "y")
+	})}
+
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --headers takes one string per entry, but entry "a.b" is a map`, err.Error())
+	assert.Equal(t, []string{`config key "headers" set by one`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+func TestConfigDocument_KeysInOneSectionKeepIndependentOrigins(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one.yaml").Scope("s1").Section("deploy").Int("replicas", 3)
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	assert.Equal(t, "one.yaml › s1", cli.Deploy.Get().Replicas.SourceDetail())
+
+	type twoCLI struct {
+		noopRunner
+		documentBootstrapper
+
+		Host conga.OptionalFlag[string] `config:"app.host"`
+		Port conga.OptionalFlag[int]    `config:"app.port"`
+	}
+
+	two := &twoCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one.yaml").Scope("s1").Section("app").String("host", "h")
+		document.From("two.yaml").Scope("s2").Section("app").Int("port", 9)
+	})}
+
+	assert.NoError(t, bootstrapApp(two).Args([]string{}).Run())
+	assert.Equal(t, "one.yaml › s1", two.Host.SourceDetail())
+	assert.Equal(t, "two.yaml › s2", two.Port.SourceDetail())
+}
+
+func TestConfigDocument_MixedWritesKeepChronologicalOrder(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one").Section("headers").String("a", "1")
+		document.From("two").String("headers", "a=2,b=2")
+		document.From("three").Section("headers").String("a", "3")
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "3", "b": "2"}, cli.Headers.Get())
+}
+
+func TestConfigDocument_EmptyMapWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one").Map("headers", nil)
+		document.From("one").Map("headers", map[string]string{})
+	})}
+
+	err := bootstrapApp(cli).Args([]string{}).Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, conga.SourceNone, cli.Headers.Source())
+}
+
+func TestConfigDocument_ListClearsAnOptionalList(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentSliceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one").List("tags", []string{"a"})
+		document.From("two").List("tags", nil)
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	assert.Equal(t, []string{}, cli.Tags.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+}
+
+// documentFailingText is a TextMarshaler whose MarshalText fails.
+type documentFailingText struct{ err error }
+
+func (t documentFailingText) MarshalText() ([]byte, error) { return nil, t.err }
+
+type documentWhenCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Host conga.OptionalFlag[string]
+}
+
+func TestConfigDocument_TextMarshalErrorIsReportedOnValidate(t *testing.T) {
+	t.Parallel()
+
+	errBoom := errors.New("boom")
+	badTime := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	badMessage := "Time.MarshalText: year outside of range [0,9999]"
+
+	testCases := []struct {
+		name    string
+		write   func(document *conga.ConfigDocument)
+		message string
+		origins []string
+	}{
+		{
+			name:    "labeled",
+			write:   func(d *conga.ConfigDocument) { d.From("taskrc").Text("host", badTime) },
+			message: badMessage,
+			origins: []string{`config key "host" set by taskrc`},
+		},
+		{
+			name:    "scoped",
+			write:   func(d *conga.ConfigDocument) { d.From("f.yaml").Scope("dev").Text("host", badTime) },
+			message: badMessage,
+			origins: []string{`config key "host" set by f.yaml › dev`},
+		},
+		{
+			name:    "empty origin",
+			write:   func(d *conga.ConfigDocument) { d.From("").Text("host", badTime) },
+			message: badMessage,
+			origins: []string{`config key "host"`},
+		},
+		{
+			name:    "empty key",
+			write:   func(d *conga.ConfigDocument) { d.From("taskrc").Text("", badTime) },
+			message: badMessage,
+			origins: []string{`config key "" set by taskrc`},
+		},
+		{
+			name:    "nested section",
+			write:   func(d *conga.ConfigDocument) { d.From("taskrc").Section("deploy").Text("when", badTime) },
+			message: badMessage,
+			origins: []string{`config key "deploy.when" set by taskrc`},
+		},
+		{
+			name:    "custom marshaler",
+			write:   func(d *conga.ConfigDocument) { d.From("taskrc").Text("host", documentFailingText{err: errBoom}) },
+			message: "boom",
+			origins: []string{`config key "host" set by taskrc`},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentWhenCLI{doc: documentWith(testCase.write)}
+
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.origins, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
+
+	t.Run("the cause is reachable", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &documentWhenCLI{doc: documentWith(func(d *conga.ConfigDocument) {
+			d.From("taskrc").Text("host", documentFailingText{err: errBoom})
+		})}
+
+		err := bootstrapApp(cli).Args([]string{}).Run()
+
+		assert.IsError(t, err, errBoom)
+	})
+}
+
+func TestConfigDocument_BuilderPanics(t *testing.T) {
+	t.Parallel()
+
+	const zeroMessage = "conga: zero ConfigBuilder; obtain one from ConfigDocument.From"
+
+	var nilTime *time.Time
+
+	testCases := []struct {
+		name    string
+		message string
+		action  func()
+	}{
+		{"nil document", "conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)", func() { (*conga.ConfigDocument)(nil).From("x") }},
+		{"zero String", zeroMessage, func() { conga.ConfigBuilder{}.String("k", "v") }},
+		{"zero Bool", zeroMessage, func() { conga.ConfigBuilder{}.Bool("k", true) }},
+		{"zero Int", zeroMessage, func() { conga.ConfigBuilder{}.Int("k", 1) }},
+		{"zero Uint", zeroMessage, func() { conga.ConfigBuilder{}.Uint("k", uint(1)) }},
+		{"zero Float", zeroMessage, func() { conga.ConfigBuilder{}.Float("k", 1.0) }},
+		{"zero Duration", zeroMessage, func() { conga.ConfigBuilder{}.Duration("k", time.Second) }},
+		{"zero List", zeroMessage, func() { conga.ConfigBuilder{}.List("k", nil) }},
+		{"zero Map", zeroMessage, func() { conga.ConfigBuilder{}.Map("k", map[string]string{"a": "b"}) }},
+		{"zero Map with nil map", zeroMessage, func() { conga.ConfigBuilder{}.Map("k", nil) }},
+		{"zero Text", zeroMessage, func() { conga.ConfigBuilder{}.Text("k", net.IP(nil)) }},
+		{"zero Text does not marshal", zeroMessage, func() { conga.ConfigBuilder{}.Text("k", documentPanickingText{}) }},
+		{"zero chained through Scope and Section", zeroMessage, func() { conga.ConfigBuilder{}.Scope("s").Section("a").String("k", "v") }},
+		{"empty Section", "conga: ConfigBuilder.Section: section name cannot be empty", func() { (&conga.ConfigDocument{}).From("x").Section("") }},
+		{"empty Map key", "conga: ConfigBuilder.Section: section name cannot be empty", func() { (&conga.ConfigDocument{}).From("x").Map("", nil) }},
+		{"empty Map key with entries", "conga: ConfigBuilder.Section: section name cannot be empty", func() { (&conga.ConfigDocument{}).From("x").Map("", map[string]string{"a": "b"}) }},
+		{"nil Text", "conga: ConfigBuilder.Text: nil TextMarshaler", func() { (&conga.ConfigDocument{}).From("x").Text("k", nil) }},
+		{"typed nil Text", "conga: ConfigBuilder.Text: nil TextMarshaler", func() { (&conga.ConfigDocument{}).From("x").Text("k", nilTime) }},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertx.PanicsWithValue(t, testCase.message, testCase.action)
+		})
+	}
+}
+
+// documentPanickingText fails the test run if it is marshaled.
+type documentPanickingText struct{}
+
+func (documentPanickingText) MarshalText() ([]byte, error) { panic("MarshalText called") }
+
+type documentLabelsDeploySubcommand struct {
+	Replicas conga.OptionalFlag[int]    `default:"1"`
+	Region   conga.OptionalFlag[string] `default:"us"`
+	Labels   conga.OptionalFlag[map[string]string]
+}
+
+func (s *documentLabelsDeploySubcommand) Run(_ context.Context, session *conga.Session) error {
+	session.Root[documentLabelsSubcommandCLI]().loaded = session.LoadedConfigFiles()
+
+	return nil
+}
+
+type documentLabelsSubcommandCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Deploy conga.Command[documentLabelsDeploySubcommand]
+
+	loaded []string
+}
+
+func TestConfigDocument_MapInsideSubcommandSection(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentLabelsSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("taskrc").Section("deploy").Section("labels").String("app", "web")
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	assert.Equal(t, map[string]string{"app": "web"}, cli.Deploy.Get().Labels.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Labels.Source())
+}
+
+func TestConfigDocument_KeysInOneSubcommandSectionKeepIndependentOrigins(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentLabelsSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("one").Scope("s1").Section("deploy").Int("replicas", 3)
+		document.From("two").Section("deploy").String("region", "eu")
+	})}
+
+	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	assert.Equal(t, 3, cli.Deploy.Get().Replicas.Get())
+	assert.Equal(t, "eu", cli.Deploy.Get().Region.Get())
+	assert.Equal(t, "one › s1", cli.Deploy.Get().Replicas.SourceDetail())
+	assert.Equal(t, "two", cli.Deploy.Get().Region.SourceDetail())
+
+	assert.Equal(t, []string{"one", "two"}, cli.loaded)
+}
+
+func TestConfigDocument_MapEntriesAreWrittenInSortedKeyOrder(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentNamespaceCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("taskrc").Map("network", map[string]string{"zeta": "1", "mid": "2", "alpha": "3"})
+	})}
+
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown key "alpha" in namespace "network"`, err.Error())
+	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+func TestConfigDocument_MapFlagAcceptsFlatTokens(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		write func(builder conga.ConfigBuilder)
+	}{
+		{"List", func(builder conga.ConfigBuilder) { builder.List("headers", []string{"a=1", "b=2"}) }},
+		{"String", func(builder conga.ConfigBuilder) { builder.String("headers", "a=1,b=2") }},
 	}
 
 	for _, testCase := range testCases {
@@ -1392,14 +1881,30 @@ func TestConfigDocument_TypedContainersForMapFlag(t *testing.T) {
 			t.Parallel()
 
 			cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-				document.Set("headers", testCase.value, "taskrc")
+				testCase.write(document.From("taskrc"))
 			})}
 
-			err := bootstrapApp(cli).Args([]string{}).Run()
-
-			assertNotUsageError(t, err)
-			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))
+			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Headers.Get())
 		})
 	}
+}
+
+func TestConfigDocument_ListInsideMapEntryIsRejected(t *testing.T) {
+	t.Parallel()
+
+	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("taskrc").Section("headers").List("api", []string{"x"})
+	})}
+
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --headers takes one string per entry, but entry "api" is a list`, err.Error())
+	assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }

@@ -3021,7 +3021,7 @@ type whyBootstrapCLI struct {
 
 func (c *whyBootstrapCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
 	document := &conga.ConfigDocument{}
-	document.Set("experiments", map[string]any{"alpha": true}, "pipeline.yaml")
+	document.From("pipeline.yaml").Section("experiments").Bool("alpha", true)
 	b.SetConfig(document)
 
 	return nil

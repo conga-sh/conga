@@ -184,8 +184,8 @@ type errorBuilderDocumentDateCLI struct {
 
 func (c *errorBuilderDocumentDateCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 	var document conga.ConfigDocument
-	document.Set("since", "2026-02-01", "profile dev")
-	document.Set("token", "abc", "profile dev")
+	document.From("profile dev").String("since", "2026-02-01")
+	document.From("profile dev").String("token", "abc")
 	handle.SetConfig(&document)
 
 	return nil

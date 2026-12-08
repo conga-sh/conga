@@ -104,8 +104,8 @@ type BootstrapCLI struct {
 
 func (c *BootstrapCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
 	document := &conga.ConfigDocument{}
-	document.Set("host", "document.example.com", "embedded defaults")
-	document.Set("port", 9200, "embedded defaults")
+	document.From("embedded defaults").String("host", "document.example.com")
+	document.From("embedded defaults").Int("port", 9200)
 	b.SetConfig(document)
 
 	return nil

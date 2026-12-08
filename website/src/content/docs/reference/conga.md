@@ -123,7 +123,7 @@ by walking the selected `Command[T]` fields (`root.Cluster.Get()`).
 
 The App snapshots standard streams at the start of execution for the active session.
 
-`CandidateConfigFiles`/`LoadedConfigFiles` report the configuration sources the run evaluated. These are file paths for file-based resolution, plus the distinct origin paths the application recorded when a [`conga.Bootstrapper`](/how-to/load-domain-documents/) supplies a document with `Bootstrap.SetConfig`. Document scopes recorded with `ConfigDocument.SetScoped` are not part of the reported path.
+`CandidateConfigFiles`/`LoadedConfigFiles` report the configuration sources the run evaluated. These are file paths for file-based resolution, plus the distinct origin paths the application recorded when a [`conga.Bootstrapper`](/how-to/load-domain-documents/) supplies a document with `Bootstrap.SetConfig`. Document scopes recorded with `ConfigBuilder.Scope` are not part of the reported path.
 
 `Help`, `Synopsis`, and `Version` are the formatting primitives behind the built-in `help` and `version` commands. `Help` returns the active command's help screen as a string, `Synopsis` returns the command's `Usage:` syntax lines as a string, and `Version` returns the formatted version summary line as a string, falling back to the module version (or `dev`) plus the embedded build metadata when no version string was configured.
 
@@ -214,13 +214,21 @@ func (b *Bootstrap) SetConfig(doc *ConfigDocument)
 
 type ConfigDocument struct{ /* ... */ }
 
-func (d *ConfigDocument) Set(key string, value any, origin string) *ConfigDocument
+func (d *ConfigDocument) From(origin string) ConfigBuilder
 
-func (d *ConfigDocument) SetScoped(key string, value any, origin, scope string) *ConfigDocument
+type ConfigBuilder struct{ /* ... */ }
 
-func (d *ConfigDocument) SetKey(key, entryKey string, value any, origin string) *ConfigDocument
-
-func (d *ConfigDocument) SetKeyScoped(key, entryKey string, value any, origin, scope string) *ConfigDocument
+func (b ConfigBuilder) Scope(scope string) ConfigBuilder
+func (b ConfigBuilder) Section(name string) ConfigBuilder
+func (b ConfigBuilder) String(key, value string) ConfigBuilder
+func (b ConfigBuilder) Bool(key string, value bool) ConfigBuilder
+func (b ConfigBuilder) Int[T int | int8 | int16 | int32 | int64](key string, value T) ConfigBuilder
+func (b ConfigBuilder) Uint[T uint | uint8 | uint16 | uint32 | uint64](key string, value T) ConfigBuilder
+func (b ConfigBuilder) Float[T float32 | float64](key string, value T) ConfigBuilder
+func (b ConfigBuilder) Duration(key string, value time.Duration) ConfigBuilder
+func (b ConfigBuilder) Text(key string, value encoding.TextMarshaler) ConfigBuilder
+func (b ConfigBuilder) List(key string, items []string) ConfigBuilder
+func (b ConfigBuilder) Map(key string, entries map[string]string) ConfigBuilder
 ```
 
 A command struct that implements `Bootstrapper` runs `Bootstrap` after the bootstrap pass, which binds the fields tagged `bootstrap:"true"` from the command line, environment, and defaults. The normal binding pass then binds every field, the tagged ones included, with config added. An error returned from `Bootstrap` comes back as is ([Errors and exit codes](/reference/errors/)). It exits 1, or with the code of an `ExitCoder`.
@@ -236,11 +244,21 @@ A command struct that implements `Bootstrapper` runs `Bootstrap` after the boots
 
 The document is the highest-precedence part of the config source and overlays file values key by key, giving `CLI > environment > document > config file > default`. Each entry's origin appears in `--why`.
 
+`ConfigDocument.From(origin)` returns a `ConfigBuilder`, a value type that writes entries attributed to `origin`. `Scope` and `Section` return updated copies and leave earlier builders unchanged. Every write method returns the builder for chaining. Every value is formatted to a string or a list of strings when written.
+
 | `ConfigDocument` method | Effect |
 |---|---|
-| `Set(key, value, origin)` | Records a whole value for `key`. A later `Set` of the same key replaces the entry, including its `SetKey` entries |
-| `SetKey(key, entryKey, value, origin)` | Records one entry of the map value `key`, merging key by key with earlier writes, so a later layer overrides only the map keys it names |
-| `SetScoped(key, value, origin, scope)` | `Set` with a scope within the origin. `--why` attributes the value as `origin › scope`, and the Config paths table lists the origin once |
-| `SetKeyScoped(key, entryKey, value, origin, scope)` | `SetKey` with a scope, attributed the same way |
+| `From(origin)` | Returns a `ConfigBuilder` for `origin`. An empty origin records no provenance label. Panics on a nil receiver |
 
-All four methods return the document for chaining, and panic on a nil receiver. An empty scope behaves like the unscoped method. See [How to load domain documents](/how-to/load-domain-documents/).
+| `ConfigBuilder` method | Effect |
+|---|---|
+| `Scope(scope)` | Returns a builder whose writes carry the scope within the origin. `--why` attributes the value as `origin › scope`, and the Config paths table lists the origin once. An empty scope clears it, and an empty origin ignores it |
+| `Section(name)` | Writes land inside the named subcommand, namespace, map flag, or features section. Sections nest. An empty name panics |
+| `String(key, value)`, `Bool(key, value)` | Records the value as written |
+| `Int(key, value)`, `Uint(key, value)`, `Float(key, value)` | Records the number as decimal text for the built-in sized numeric types. `Duration` takes `time.Duration`. An untyped integer literal for `Uint` or `Float` needs a typed conversion (`uint(8080)`) or, for `Float`, a decimal point (`1.0`). `Int` accepts the literal as is. |
+| `Duration(key, value)` | Records the duration in the form `time.ParseDuration` reads |
+| `Text(key, value)` | Records what an `encoding.TextMarshaler` marshals to. The text must be one the flag's parser reads back. A `MarshalText` error fails the run, naming the key and the origin. A nil value panics |
+| `List(key, items)` | Records a list, each item as written. A nil or empty list is an empty list |
+| `Map(key, entries)` | Records each entry of `entries` in sorted key order in the section `key`. A nil or empty map writes nothing |
+
+Maps merge leaf by leaf: a later write to an entry replaces only that entry, and entries written earlier survive. For a flag with a dotted config tag such as `config:"meta.labels"`, write `Section("meta").Map("labels", labels)`. Map entry keys that contain dots are never split. Writing to the zero `ConfigBuilder` panics. See [How to load domain documents](/how-to/load-domain-documents/).

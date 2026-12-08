@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/conga-sh/conga"
@@ -79,15 +77,15 @@ func (c *CLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 // later layer overrides only the variables it names. The scope names the
 // pipeline section when the settings come from a selected pipeline.
 func applySettings(document *conga.ConfigDocument, origin, scope string, settings pipelineSettings) {
+	config := document.From(origin).Scope(scope)
+
 	if settings.Parallelism != nil {
-		document.SetScoped("parallelism", *settings.Parallelism, origin, scope)
+		config.Int("parallelism", *settings.Parallelism)
 	}
 
 	if settings.LogLevel != nil {
-		document.SetScoped("log-level", *settings.LogLevel, origin, scope)
+		config.String("log-level", *settings.LogLevel)
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(settings.Env)) {
-		document.SetKeyScoped("env", key, settings.Env[key], origin, scope)
-	}
+	config.Map("env", settings.Env)
 }

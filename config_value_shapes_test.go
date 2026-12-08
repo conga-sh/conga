@@ -508,7 +508,7 @@ func TestConfigValueShapes_TypedNilSliceFromDocumentReplacesFileList(t *testing.
 
 	var document conga.ConfigDocument
 
-	document.Set("tags", []string(nil), "override")
+	document.From("override").List("tags", nil)
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: [a, b]\n"))
 	cli := new(shapeDocumentCLI)

@@ -58,6 +58,7 @@ func TestMinimalHello_BootstrapDocumentEliminated(t *testing.T) {
 
 	for symbol := range symbols {
 		assert.False(t, strings.Contains(symbol, "ConfigDocument).validate"), "linker must drop bootstrap document validation: "+symbol)
+		assert.False(t, strings.Contains(symbol, "ConfigBuilder"), "linker must drop the bootstrap document builder: "+symbol)
 	}
 }
 

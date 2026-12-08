@@ -430,7 +430,10 @@ Developer misuse of the API panics with a fixed message instead of returning an 
 | A second `Run` or `RunContext` on the same `App` | `conga: App already executed` |
 | `session.Root[T]()` with a `T` other than the root command type | `conga: Session.Root[<T>] called, but root command type is <root>` |
 | `session.Error().For(...)` passed an unbound or unselected `Input` on an initialized session | `conga: Session.Error().For: input is not bound to the active command` |
-| A method called on a nil `*ConfigDocument` | `conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)` |
+| `From` called on a nil `*ConfigDocument` | `conga: nil ConfigDocument; use the zero value (var document conga.ConfigDocument)` |
+| A write method on the zero `conga.ConfigBuilder` | `conga: zero ConfigBuilder; obtain one from ConfigDocument.From` |
+| `ConfigBuilder.Section("")` or `ConfigBuilder.Map("", ...)` | `conga: ConfigBuilder.Section: section name cannot be empty` |
+| `ConfigBuilder.Text` with a nil `encoding.TextMarshaler` or a nil pointer | `conga: ConfigBuilder.Text: nil TextMarshaler` |
 
 A panic whose message starts with `conga: invariant violation:` is a bug in CONGA, not misuse, and is worth reporting.
 

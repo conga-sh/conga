@@ -110,14 +110,15 @@ func (d *Deploy) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 	}
 
 	document := &conga.ConfigDocument{}
+	cfg := document.From(path)
 	if d.project.Region != "" {
-		document.Set("region", d.project.Region, path)
+		cfg.String("region", d.project.Region)
 	}
 	if d.project.Replicas != 0 {
-		document.Set("replicas", d.project.Replicas, path)
+		cfg.Int("replicas", d.project.Replicas)
 	}
 	if d.project.Cluster != "" {
-		document.Set("cluster", d.project.Cluster, path)
+		cfg.String("cluster", d.project.Cluster)
 	}
 	handle.SetConfig(document)
 
