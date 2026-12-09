@@ -251,7 +251,7 @@ A file that sets it is rejected:
 ```sh error={2} wrap
 $ cascading-searchpaths -c token.yaml
 cascading-searchpaths: error: key "token" is excluded from config files in command "cascading-searchpaths"
-  from: config file "token.yaml"
+  from: config file "token.yaml", line 1, column 1
 ```
 
 ## Choose the key casing
@@ -295,7 +295,7 @@ The kebab-case key is now unknown:
 ```sh error={2} wrap
 $ cascading-searchpaths -c kebab.yaml
 cascading-searchpaths: error: unknown key "api-endpoint" in command "cascading-searchpaths"
-  from: config file "kebab.yaml"
+  from: config file "kebab.yaml", line 1, column 1
   hint: did you mean "api_endpoint"?
 ```
 
@@ -397,34 +397,33 @@ Config paths:
 
 ## Add a format of your own
 
-A decoder is a function with the signature `func(data []byte) (map[string]any, error)` that turns the file into a map of keys to values, with nested maps for subcommand sections. This one reads `key = value` lines:
+A decoder is a `decoder.Func`. It turns the file's bytes into an `Object` of keys and values, with a nested `Object` for each subcommand section. `Object.At(pos)` records where a key sits, so errors about it name the line and column. This one reads `key = value` lines:
 
 ```go title="main.go"
-func iniDecoder(data []byte) (map[string]any, error) {
-	result := make(map[string]any)
-	scanner := bufio.NewScanner(bytes.NewReader(data))
+func iniDecoder(data []byte) (*decoder.Object, error) {
+	object := decoder.NewObject()
 
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for number, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
 
 		key, value, found := strings.Cut(line, "=")
 		if !found {
-			return nil, fmt.Errorf("malformed line: %q", line)
+			return nil, fmt.Errorf("line %d, column 1: malformed line %q", number+1, line)
 		}
 
-		result[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		object.At(decoder.Pos{Line: number + 1, Column: 1}).
+			Set(strings.TrimSpace(key)).
+			String(strings.TrimSpace(value))
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-
-	return result, nil
+	return object, nil
 }
 ```
+
+The [package decoder](/reference/decoders/#package-decoder) page lists every value constructor and the rules for sections, repeated keys and positions.
 
 Register it like a built-in decoder, and `.ini` joins the formats listed in `--help`:
 
@@ -436,7 +435,7 @@ An error from the decoder names the file:
 
 ```sh error={2}
 $ cascading-searchpaths -c bad.ini
-cascading-searchpaths: error: cannot parse config file "bad.ini": malformed line: "theme light"
+cascading-searchpaths: error: cannot parse config file "bad.ini": line 1, column 1: malformed line "theme light"
 ```
 
 For files that mix configuration with application data, such as a Taskfile, use a [`conga.Bootstrapper`](/how-to/load-domain-documents/) instead of a decoder.
@@ -481,17 +480,17 @@ A problem with the file itself, or with a value it supplies, exits 1. That inclu
 
 ```text no-copy error={1,4,7,8,11} wrap
 cascading-searchpaths: error: unknown key "them" in command "cascading-searchpaths"
-  from: config file "typo.yaml"
+  from: config file "typo.yaml", line 1, column 1
   hint: did you mean "theme"?
 cascading-searchpaths: error: unknown key "api_endpoint" in command "cascading-searchpaths"
-  from: config file "snake.yaml"
+  from: config file "snake.yaml", line 1, column 1
   hint: did you mean "api-endpoint"?
 cascading-searchpaths: error: unsupported config file format ".toml" for "settings.toml"
 cascading-searchpaths: error: invalid duration "soon" for flag --timeout
-  from: config key "timeout" in config file "soon.yaml"
+  from: config key "timeout" in config file "soon.yaml", line 1, column 10
   note: accepted units: ns, us (or µs), ms, s, m, h
 cascading-searchpaths: error: invalid value "pink" for flag --theme
-  from: config key "theme" in config file "pink.yaml"
+  from: config key "theme" in config file "pink.yaml", line 1, column 8
   note: accepted values: dark, light, solarized, system
 ```
 

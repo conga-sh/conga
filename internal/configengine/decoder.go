@@ -5,33 +5,37 @@
 package configengine
 
 import (
-	"maps"
 	"slices"
 	"strings"
+
+	"github.com/conga-sh/conga/decoder"
 )
 
-// Decoder parses raw configuration bytes into the generic key-value map validated against the Command AST during configuration resolution.
-type Decoder func(data []byte) (map[string]any, error)
+// Decoder parses raw configuration bytes into the typed object validated
+// against the Command AST during configuration resolution.
+type Decoder = decoder.Func
 
 // Registry holds one application's locally registered configuration decoders.
 type Registry struct {
-	decoders map[string]Decoder
+	// decoders are stored as any so binaries that register none do not link the
+	// decoder package (TestMinimalHello_DecoderPackageEliminated guards this).
+	decoders map[string]any
 }
 
 // NewRegistry returns an empty per-application decoder registry.
 func NewRegistry() *Registry {
 	return &Registry{
-		decoders: make(map[string]Decoder),
+		decoders: make(map[string]any),
 	}
 }
 
 // Register adds or replaces the decoder for a file extension (e.g. ".json", ".toml").
-func (r *Registry) Register(extension string, decoder Decoder) {
+func (r *Registry) Register(extension string, decode Decoder) {
 	if r == nil {
 		return
 	}
 
-	r.decoders[normalizeExtension(extension)] = decoder
+	r.decoders[normalizeExtension(extension)] = decode
 }
 
 // Decoder returns the registered decoder for a file extension, or nil if none
@@ -41,7 +45,12 @@ func (r *Registry) Decoder(extension string) Decoder {
 		return nil
 	}
 
-	return r.decoders[normalizeExtension(extension)]
+	decode, isDecoder := r.decoders[normalizeExtension(extension)].(Decoder)
+	if !isDecoder {
+		return nil
+	}
+
+	return decode
 }
 
 // Extensions returns the sorted decoder file extensions registered in the registry.
@@ -50,7 +59,11 @@ func (r *Registry) Extensions() []string {
 		return nil
 	}
 
-	extensions := slices.Collect(maps.Keys(r.decoders))
+	extensions := make([]string, 0, len(r.decoders))
+	for extension := range r.decoders {
+		extensions = append(extensions, extension)
+	}
+
 	slices.Sort(extensions)
 
 	return extensions

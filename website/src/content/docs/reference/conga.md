@@ -165,7 +165,7 @@ type CompletionOption interface{ /* sealed */ }
 
 ## Configuration options
 
-`app.ConfigOptions` takes `conga.ConfigOption` values from four constructors. `conga.ConfigPaths(paths...)` sets the search paths, `conga.ConfigExplicit(path)` names one file that must exist, and `conga.ConfigCascading()` merges every file found instead of taking the first. `ConfigExplicit` cannot be combined with `ConfigPaths` or `ConfigCascading`. `conga.ConfigKeyCase(keyCase)` sets the casing of keys derived from flag, subcommand, and feature names: `conga.KebabCase` (the default), `conga.SnakeCase`, or `conga.CamelCase`. Each key has exactly one spelling, explicit `config` tags are read as written, and an unknown `KeyCase` value panics. `conga.ConfigDecoder` is the decoder type `app.RegisterDecoder` takes, `func(data []byte) (map[string]any, error)`.
+`app.ConfigOptions` takes `conga.ConfigOption` values from four constructors. `conga.ConfigPaths(paths...)` sets the search paths, `conga.ConfigExplicit(path)` names one file that must exist, and `conga.ConfigCascading()` merges every file found instead of taking the first. `ConfigExplicit` cannot be combined with `ConfigPaths` or `ConfigCascading`. `conga.ConfigKeyCase(keyCase)` sets the casing of keys derived from flag, subcommand, and feature names to `conga.KebabCase` (the default), `conga.SnakeCase`, or `conga.CamelCase`. Each key has exactly one spelling, explicit `config` tags are read as written, and an unknown `KeyCase` value panics. `conga.ConfigDecoder` is the decoder type `app.RegisterDecoder` takes, `func(data []byte) (*decoder.Object, error)` (`decoder.Func`, see [package decoder](/reference/decoders/#package-decoder)).
 
 ### Config file resolution
 

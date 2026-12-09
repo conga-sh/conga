@@ -941,7 +941,7 @@ func (fold stringMapFold) config(entries map[string]configdata.Value, configKey 
 
 	for key, entry := range entries {
 		fold.merged[key] = entry.Raw
-		fold.provenance.record(key, SourceConfig, configdata.Value{Origin: entry.Origin, Scope: entry.Scope, Document: entry.Document})
+		fold.provenance.record(key, SourceConfig, entry.Provenance())
 	}
 
 	fold.result.hasValues = true
@@ -1088,7 +1088,7 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 		}
 
 		fold.merged.SetMapIndex(key, value)
-		fold.recordKey(key, SourceConfig, configdata.Value{Origin: entry.Origin, Scope: entry.Scope, Document: entry.Document})
+		fold.recordKey(key, SourceConfig, entry.Provenance())
 
 		result.highestTier = SourceConfig
 		result.highestName = configKey
@@ -3845,7 +3845,9 @@ func orderedConfigOrigins(state *bindingState, entries map[string]configdata.Val
 
 // singleConfigOriginValue returns the shared configdata.Value when every entry
 // in entries shares one non-empty SourceDetail() and Document flag, and the
-// zero Value otherwise.
+// zero Value otherwise. A value position survives only when every entry has
+// the same one, and a key position likewise, so an error about several
+// entries never names one entry's position.
 func singleConfigOriginValue(entries map[string]configdata.Value) configdata.Value {
 	if len(entries) == 0 {
 		return configdata.Value{}
@@ -3867,6 +3869,14 @@ func singleConfigOriginValue(entries map[string]configdata.Value) configdata.Val
 
 		if detail != shared.SourceDetail() || entry.Document != shared.Document {
 			return configdata.Value{}
+		}
+
+		if entry.Line != shared.Line || entry.Column != shared.Column {
+			shared.Line, shared.Column = 0, 0
+		}
+
+		if entry.KeyLine != shared.KeyLine || entry.KeyColumn != shared.KeyColumn {
+			shared.KeyLine, shared.KeyColumn = 0, 0
 		}
 	}
 

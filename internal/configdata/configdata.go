@@ -29,6 +29,18 @@ type Value struct {
 	// Document reports that Origin labels a programmatic document, not a
 	// configuration file path.
 	Document bool
+	// Line and Column are the 1-based position of the value in its file. They
+	// are zero when the decoder recorded none, and for a document.
+	Line, Column int
+	// KeyLine and KeyColumn are the 1-based position of the key in its file,
+	// zero when the decoder recorded none.
+	KeyLine, KeyColumn int
+}
+
+// Provenance returns the origin, scope, document flag and positions that
+// attribute the value, without its content.
+func (v Value) Provenance() Value {
+	return Value{Origin: v.Origin, Scope: v.Scope, Document: v.Document, Line: v.Line, Column: v.Column, KeyLine: v.KeyLine, KeyColumn: v.KeyColumn}
 }
 
 // SourceDetail renders the origin with its optional scope for value
@@ -38,8 +50,10 @@ func (v Value) SourceDetail() string {
 }
 
 // OriginText renders the value's origin for an error "from:" line with no
-// key: `config file "<path>"` for a file, `set by <label>` (with its scope)
-// for a programmatic document, and "" when no origin was recorded.
+// key. It returns config file "<path>" for a file, followed by the key's
+// position when one was recorded (the value's when the key has none), set by
+// <label> (with its scope) for a programmatic document, and "" when no origin
+// was recorded.
 func (v Value) OriginText() string {
 	detail := v.SourceDetail()
 	if detail == "" {
@@ -50,13 +64,19 @@ func (v Value) OriginText() string {
 		return "set by " + detail
 	}
 
-	return "config file " + strconv.Quote(detail)
+	line, column := v.KeyLine, v.KeyColumn
+	if line == 0 {
+		line, column = v.Line, v.Column
+	}
+
+	return "config file " + strconv.Quote(detail) + positionText(line, column)
 }
 
 // KeyOriginText renders the value's origin for an error "from:" line that
-// names the config key keyPath: `config key "k" in config file "f"` for a
-// file, `config key "k" set by <label>` (with its scope) for a programmatic
-// document, and `config key "k"` when no origin was recorded.
+// names the config key keyPath. It returns config key "k" in config file "f"
+// for a file, followed by the value's position when one was recorded, config
+// key "k" set by <label> (with its scope) for a programmatic document, and
+// config key "k" when no origin was recorded.
 func (v Value) KeyOriginText(keyPath string) string {
 	detail := v.SourceDetail()
 
@@ -66,7 +86,7 @@ func (v Value) KeyOriginText(keyPath string) string {
 	case v.Document:
 		return "config key " + strconv.Quote(keyPath) + " set by " + detail
 	default:
-		return "config key " + strconv.Quote(keyPath) + " in config file " + strconv.Quote(detail)
+		return "config key " + strconv.Quote(keyPath) + " in config file " + strconv.Quote(detail) + positionText(v.Line, v.Column)
 	}
 }
 
@@ -174,4 +194,19 @@ func JoinOriginScope(origin, scope string) string {
 	}
 
 	return origin + ScopeSeparator + scope
+}
+
+// positionText renders a position as ", line N, column N", as ", line N" when
+// it has no column, and as "" when it has no line. It reimplements
+// decoder.Pos.String because calling that would link it into minimal
+// binaries.
+func positionText(line, column int) string {
+	switch {
+	case line <= 0:
+		return ""
+	case column <= 0:
+		return ", line " + strconv.Itoa(line)
+	default:
+		return ", line " + strconv.Itoa(line) + ", column " + strconv.Itoa(column)
+	}
 }

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/conga-sh/conga/internal/configengine"
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -34,24 +34,33 @@ type ConfigOption interface {
 // subcommand, and feature names, for [ConfigKeyCase].
 type KeyCase uint8
 
-// ConfigDecoder parses raw configuration bytes into a generic key-value map.
+// ConfigDecoder parses raw configuration bytes into a typed [decoder.Object].
 //
 // Application code supplies decoders to [App.RegisterDecoder], which
-// associates one with a file extension. A decoder unmarshals the file into a
-// nested map with string keys, for example:
+// associates one with a file extension. A decoder builds an object with the
+// [decoder] package's builders, recording each key's and value's source
+// position when the format exposes it, for example:
 //
-//	func Decode(data []byte) (map[string]any, error) {
-//		var parsed map[string]any
+//	func Decode(data []byte) (*decoder.Object, error) {
+//		var parsed map[string]string
 //		if err := json.Unmarshal(data, &parsed); err != nil {
 //			return nil, fmt.Errorf("decode json config: %w", err)
 //		}
 //
-//		return parsed, nil
+//		object := decoder.NewObject()
+//		for _, key := range slices.Sorted(maps.Keys(parsed)) {
+//			object.Set(key).String(parsed[key])
+//		}
+//
+//		return object, nil
 //	}
+//
+// A decoder that cannot see the file's key order returns the entries sorted.
+// A nil object is an empty document.
 //
 // Decoders for JSON, YAML, TOML, and HCL ship with CONGA in the
 // decoder/json, decoder/yaml, decoder/toml, and decoder/hcl packages.
-type ConfigDecoder = configengine.Decoder
+type ConfigDecoder = decoder.Func
 
 // ConfigPaths declares the author configuration search tier for
 // [App.ConfigOptions]: the paths are probed in precedence order and the first

@@ -104,6 +104,7 @@ func TestErrorSources(t *testing.T) {
 		run        func(t *testing.T, config string) classificationRunResult
 		message    string
 		from       string // the origin line, or "" for none
+		position   string // the position a config origin ends with, or "" for none
 		note       string // the note line, or "" for none
 		causeType  string
 		usage      bool
@@ -166,6 +167,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `invalid integer value "abc" for flag --port`,
 			from:       `config key "port"`,
+			position:   `, line 1, column 10`,
 			causeType:  "*coerce.numError",
 			usage:      false,
 			exitCode:   1,
@@ -202,6 +204,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `invalid unsigned integer value "-1" for flag --v`,
 			from:       `config key "v"`,
+			position:   `, line 1, column 7`,
 			causeType:  "*intx.Error",
 			usage:      false,
 			exitCode:   1,
@@ -233,6 +236,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `value for key "a": invalid integer value "x" for flag --limits`,
 			from:       `config key "limits"`,
+			position:   `, line 1, column 18`,
 			causeType:  "*conga.mapEntryError",
 			usage:      false,
 			exitCode:   1,
@@ -284,6 +288,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `invalid value "mid" for flag --level`,
 			from:       `config key "level"`,
+			position:   `, line 1, column 11`,
 			note:       `accepted values: low, high`,
 			usage:      false,
 			exitCode:   1,
@@ -313,6 +318,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `value 11 is out of range [1..10] for flag --size`,
 			from:       `config key "size"`,
+			position:   `, line 1, column 10`,
 			usage:      false,
 			exitCode:   1,
 			usageShown: false,
@@ -362,6 +368,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `item count 1 is out of range [2..3] for flag --zones`,
 			from:       `config key "zones"`,
+			position:   `, line 1, column 11`,
 			usage:      false,
 			exitCode:   1,
 			usageShown: false,
@@ -423,6 +430,7 @@ func TestErrorSources(t *testing.T) {
 			run:        flagsRun(),
 			message:    `value 3 is odd for flag --evens entry "a"`,
 			from:       `config key "evens"`,
+			position:   `, line 1, column 17`,
 			causeType:  "*errors.errorString",
 			usage:      false,
 			exitCode:   1,
@@ -513,7 +521,7 @@ func TestErrorSources(t *testing.T) {
 
 					assert.Equal(t, 1, len(origins))
 					assert.True(t, strings.HasPrefix(origins[0], from+` in config file "`))
-					assert.True(t, strings.HasSuffix(origins[0], `config.json"`))
+					assert.True(t, strings.HasSuffix(origins[0], `config.json"`+testCase.position))
 
 					from = origins[0]
 				}

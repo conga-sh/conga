@@ -1113,43 +1113,49 @@ func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "missing.txt")
 
-	newApp := func(t *testing.T, config string) *conga.App[configKeyAncestorCLI] {
+	newApp := func(t *testing.T, config string) (*conga.App[configKeyAncestorCLI], string) {
 		t.Helper()
 
-		return conga.New[configKeyAncestorCLI]().
+		configPath := writeConfigFile(t, config)
+		app := conga.New[configKeyAncestorCLI]().
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, config))).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{"deploy"})
+
+		return app, configPath
 	}
 
 	t.Run("coercion", func(t *testing.T) {
 		t.Parallel()
 
-		err := newApp(t, `{"port": "abc"}`).Run()
+		app, configPath := newApp(t, `{"port": "abc"}`)
+		err := app.Run()
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "port"`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
 	})
 
 	t.Run("self validation", func(t *testing.T) {
 		t.Parallel()
 
-		err := newApp(t, fmt.Sprintf(`{"in": %q}`, missing)).Run()
+		app, configPath := newApp(t, fmt.Sprintf(`{"in": %q}`, missing))
+		err := app.Run()
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --in", missing), err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "in" in config file "`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "in" in config file %q, line 1, column 8`, configPath)}, errlines.Origins(err))
 	})
 
 	t.Run("map entry", func(t *testing.T) {
 		t.Parallel()
 
-		err := newApp(t, `{"counts": {"a": "abc"}}`).Run()
+		app, configPath := newApp(t, `{"counts": {"a": "abc"}}`)
+		err := app.Run()
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, `value for key "a": invalid integer value "abc" for flag --counts`, err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "counts"`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "counts" in config file %q, line 1, column 18`, configPath)}, errlines.Origins(err))
 	})
 }
 

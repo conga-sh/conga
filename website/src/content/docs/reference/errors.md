@@ -49,7 +49,7 @@ tool: error: port 80 is privileged
   hint: use a port of 1024 or higher
 ```
 
-- `from:` says where the value came from. It shows `environment variable TOOL_PORT`, `config key "port" in config file "/home/alice/.config/tool/config.yaml"`, `config key "port" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. CONGA's own value errors name the flag on line 1, so `from:` omits it, while an error built by `session.Error()` or a group conflict starts the line with the flag (`--port: `). A command-line value has no `from:` line.
+- `from:` says where the value came from. It shows `environment variable TOOL_PORT`, `config key "port" in config file "/home/alice/.config/tool/config.yaml"`, with `, line N, column N` after the file for a YAML, JSON or HCL file (`config key "port" in config file "/home/alice/.config/tool/config.yaml", line 3, column 9`), `config key "port" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. CONGA's own value errors name the flag on line 1, so `from:` omits it, while an error built by `session.Error()` or a group conflict starts the line with the flag (`--port: `). A command-line value has no `from:` line.
 - `note:` gives more detail on the issue line 1 states, such as the accepted values or units.
 - `hint:` says what to do about it, as an imperative or a "did you mean" suggestion.
 
@@ -89,12 +89,12 @@ A flag group conflict has one `from:` line per member that did not come from the
 ```text no-copy
 tool: error: flags --to-file and --to-url are mutually exclusive
   from: --to-file: environment variable TOOL_TO_FILE
-  from: --to-url: config key "to-url" in config file "tool.yaml"
+  from: --to-url: config key "to-url" in config file "tool.yaml", line 3, column 9
 ```
 
 Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`. Every non-CLI, non-unset input passed to `For(...)` emits one line in the order `For` named it.
 
-An error about a whole config file, such as an unknown key, names the file (`from: config file "tool.yaml"`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`cannot read config file`, `cannot parse config file`, `multiple conflicting config files found`) and from `.env` files (`cannot read .env file`, `cannot parse .env file`) name the file in line 1 and add no `from:` line.
+An error about a whole config file, such as an unknown key, names the file and, for a YAML, JSON or HCL file, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`cannot read config file`, `cannot parse config file`, `multiple conflicting config files found`) and from `.env` files (`cannot read .env file`, `cannot parse .env file`) name the file in line 1 and add no `from:` line.
 
 An error whose text is empty prints no lines at all.
 
@@ -280,7 +280,7 @@ app: error: invalid integer value "abc" for flag --port
 
 # from a config file
 app: error: invalid integer value "abc" for flag --port
-  from: config key "port" in config file "/home/alice/.config/app/config.yaml"
+  from: config key "port" in config file "/home/alice/.config/app/config.yaml", line 2, column 7
 
 # from a default tag
 app: error: invalid integer value "abc" for flag --port

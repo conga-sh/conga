@@ -11,6 +11,7 @@ import (
 
 	hashicorphcl "github.com/hashicorp/hcl/v2"
 
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/internal/errlines"
 )
@@ -52,10 +53,13 @@ func TestDecode_ValidFlat(t *testing.T) {
 
 	result, err := hcl.Decode(fixtureValidFlat)
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("name").At(at(1, 8)).String("testapp")
+	want.At(at(2, 1)).Set("port").At(at(2, 8)).Int(int64(8080))
+	want.At(at(3, 1)).Set("debug").At(at(3, 9)).Bool(true)
+
 	assert.NoError(t, err)
-	assert.Equal(t, any("testapp"), result["name"])
-	assert.Equal(t, any(int64(8080)), result["port"])
-	assert.Equal(t, any(true), result["debug"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_ValidNested(t *testing.T) {
@@ -63,26 +67,24 @@ func TestDecode_ValidNested(t *testing.T) {
 
 	result, err := hcl.Decode(fixtureValidNested)
 
+	config := decoder.NewObject()
+	config.At(at(10, 7)).Set("timeout").At(at(10, 17)).Int(int64(30))
+	config.At(at(11, 7)).Set("retries").At(at(11, 17)).Int(int64(3))
+
+	node := decoder.NewObject()
+	node.At(at(7, 5)).Set("zone").At(at(7, 12)).String("us-east-1a")
+	node.At(at(9, 5)).Set("config").At(at(9, 5)).Object(config)
+
+	cluster := decoder.NewObject()
+	cluster.At(at(4, 3)).Set("region").At(at(4, 12)).String("us-east-1")
+	cluster.At(at(6, 3)).Set("node").At(at(6, 3)).Object(node)
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("tags").At(at(1, 8)).List(decoder.String("prod").At(at(1, 9)), decoder.String("v2").At(at(1, 17)))
+	want.At(at(3, 1)).Set("cluster").At(at(3, 1)).Object(cluster)
+
 	assert.NoError(t, err)
-
-	tags, ok := result["tags"].([]any)
-	assert.True(t, ok)
-	assert.Equal(t, 2, len(tags))
-	assert.Equal(t, any("prod"), tags[0])
-	assert.Equal(t, any("v2"), tags[1])
-
-	cluster, ok := result["cluster"].(map[string]any)
-	assert.True(t, ok)
-	assert.Equal(t, any("us-east-1"), cluster["region"])
-
-	node, ok := cluster["node"].(map[string]any)
-	assert.True(t, ok)
-	assert.Equal(t, any("us-east-1a"), node["zone"])
-
-	config, ok := node["config"].(map[string]any)
-	assert.True(t, ok)
-	assert.Equal(t, any(int64(30)), config["timeout"])
-	assert.Equal(t, any(int64(3)), config["retries"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_InvalidSyntax(t *testing.T) {
@@ -115,10 +117,13 @@ func TestDecode_NullAndFloatValues(t *testing.T) {
 
 	result, err := hcl.Decode(fixtureNullAndFloat)
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("name").At(at(1, 8)).String("testapp")
+	want.At(at(2, 1)).Set("ratio").At(at(2, 9)).Float(0.25)
+	want.At(at(3, 1)).Set("missing").At(at(3, 11)).Null()
+
 	assert.NoError(t, err)
-	assert.Equal(t, any("testapp"), result["name"])
-	assert.Equal(t, nil, result["missing"])
-	assert.Equal(t, any(0.25), result["ratio"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_LargeNumbers(t *testing.T) {
@@ -126,8 +131,11 @@ func TestDecode_LargeNumbers(t *testing.T) {
 
 	result, err := hcl.Decode(fixtureLargeNumber)
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("large_uint").At(at(1, 14)).Uint(uint64(18446744073709551615))
+
 	assert.NoError(t, err)
-	assert.Equal(t, any(uint64(18446744073709551615)), result["large_uint"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_IntegerBeyond64BitsRejected(t *testing.T) {
@@ -186,7 +194,7 @@ func TestDecode_EmptyValid(t *testing.T) {
 	result, err := hcl.Decode([]byte(""))
 
 	assert.NoError(t, err)
-	assert.Zero(t, result)
+	assert.Equal(t, decoder.NewObject(), result)
 }
 
 func TestDecode_NilInput(t *testing.T) {
@@ -195,7 +203,7 @@ func TestDecode_NilInput(t *testing.T) {
 	result, err := hcl.Decode(nil)
 
 	assert.NoError(t, err)
-	assert.Zero(t, result)
+	assert.Equal(t, decoder.NewObject(), result)
 }
 
 func assertDiagnosticError(t *testing.T, err error, wantLine, wantColumn int) {
@@ -222,9 +230,15 @@ func TestDecode_ListsKeepCommasAndNesting(t *testing.T) {
 
 	result, err := hcl.Decode([]byte("tags = [\"a,b\", \"c\"]\nnested = [[\"x\"], [1, 2]]\n"))
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("tags").At(at(1, 8)).List(decoder.String("a,b").At(at(1, 9)), decoder.String("c").At(at(1, 16)))
+	want.At(at(2, 1)).Set("nested").At(at(2, 10)).List(
+		decoder.List(decoder.String("x").At(at(2, 12))).At(at(2, 11)),
+		decoder.List(decoder.Int(int64(1)).At(at(2, 19)), decoder.Int(int64(2)).At(at(2, 22))).At(at(2, 18)),
+	)
+
 	assert.NoError(t, err)
-	assert.Equal(t, any([]any{"a,b", "c"}), result["tags"])
-	assert.Equal(t, any([]any{[]any{"x"}, []any{int64(1), int64(2)}}), result["nested"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_EmptyListIsAnEmptyList(t *testing.T) {
@@ -232,20 +246,23 @@ func TestDecode_EmptyListIsAnEmptyList(t *testing.T) {
 
 	result, err := hcl.Decode([]byte("tags = []\n"))
 
-	assert.NoError(t, err)
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("tags").At(at(1, 8)).List()
 
-	tags, ok := result["tags"].([]any)
-	assert.True(t, ok)
-	assert.Equal(t, 0, len(tags))
+	assert.NoError(t, err)
+	assert.Equal(t, want, result)
 }
 
-func TestDecode_NullListItemStaysNil(t *testing.T) {
+func TestDecode_NullListItemStaysNull(t *testing.T) {
 	t.Parallel()
 
 	result, err := hcl.Decode([]byte("tags = [\"a\", null]\n"))
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("tags").At(at(1, 8)).List(decoder.String("a").At(at(1, 9)), decoder.Null().At(at(1, 14)))
+
 	assert.NoError(t, err)
-	assert.Equal(t, any([]any{"a", nil}), result["tags"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_FloatForStringKeepsOnlyItsValue(t *testing.T) {
@@ -253,8 +270,11 @@ func TestDecode_FloatForStringKeepsOnlyItsValue(t *testing.T) {
 
 	result, err := hcl.Decode([]byte("name = 1.10\n"))
 
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("name").At(at(1, 8)).Float(1.1)
+
 	assert.NoError(t, err)
-	assert.Equal(t, any(1.1), result["name"])
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_WhitespaceAndCommentOnlyFilesAreEmpty(t *testing.T) {
@@ -264,7 +284,7 @@ func TestDecode_WhitespaceAndCommentOnlyFilesAreEmpty(t *testing.T) {
 		result, err := hcl.Decode([]byte(input))
 
 		assert.NoError(t, err, "input %q", input)
-		assert.Equal(t, map[string]any{}, result, "input %q", input)
+		assert.Equal(t, decoder.NewObject(), result, "input %q", input)
 	}
 }
 
@@ -273,11 +293,18 @@ func TestDecode_ListOfMapsKeepsEachMap(t *testing.T) {
 
 	result, err := hcl.Decode([]byte("servers = [{name = \"a\", port = 1}, {name = \"b\"}]\n"))
 
+	first := decoder.NewObject()
+	first.At(at(1, 13)).Set("name").At(at(1, 20)).String("a")
+	first.At(at(1, 25)).Set("port").At(at(1, 32)).Int(int64(1))
+
+	second := decoder.NewObject()
+	second.At(at(1, 37)).Set("name").At(at(1, 44)).String("b")
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("servers").At(at(1, 11)).List(decoder.ObjectValue(first).At(at(1, 12)), decoder.ObjectValue(second).At(at(1, 36)))
+
 	assert.NoError(t, err)
-	assert.Equal(t, map[string]any{"servers": []any{
-		map[string]any{"name": "a", "port": int64(1)},
-		map[string]any{"name": "b"},
-	}}, result)
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_ObjectKeysAndForExpressionsFail(t *testing.T) {
@@ -344,14 +371,33 @@ func TestDecode_ObjectKeysAcceptedAsWritten(t *testing.T) {
 		"m = { foo = 1, my-key = 2, \"1.10\" = \"x\", \"a b\" = 3, true = 4, false = 5, null = 6 }\n" +
 			"b = { (true) = 7 }\nw = { \"${1}\" = \"x\" }\nt = { \"v${1}\" = \"y\" }\nl = [for x in [\"a\"] : x]\n"))
 
+	mapping := decoder.NewObject()
+	mapping.At(at(1, 7)).Set("foo").At(at(1, 13)).Int(int64(1))
+	mapping.At(at(1, 16)).Set("my-key").At(at(1, 25)).Int(int64(2))
+	mapping.At(at(1, 28)).Set("1.10").At(at(1, 37)).String("x")
+	mapping.At(at(1, 42)).Set("a b").At(at(1, 50)).Int(int64(3))
+	mapping.At(at(1, 53)).Set("true").At(at(1, 60)).Int(int64(4))
+	mapping.At(at(1, 63)).Set("false").At(at(1, 71)).Int(int64(5))
+	mapping.At(at(1, 74)).Set("null").At(at(1, 81)).Int(int64(6))
+
+	bracketed := decoder.NewObject()
+	bracketed.At(at(2, 7)).Set("true").At(at(2, 16)).Int(int64(7))
+
+	wrapped := decoder.NewObject()
+	wrapped.At(at(3, 7)).Set("1").At(at(3, 16)).String("x")
+
+	templated := decoder.NewObject()
+	templated.At(at(4, 7)).Set("v1").At(at(4, 17)).String("y")
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("m").At(at(1, 5)).Object(mapping)
+	want.At(at(2, 1)).Set("b").At(at(2, 5)).Object(bracketed)
+	want.At(at(3, 1)).Set("w").At(at(3, 5)).Object(wrapped)
+	want.At(at(4, 1)).Set("t").At(at(4, 5)).Object(templated)
+	want.At(at(5, 1)).Set("l").At(at(5, 5)).List(decoder.String("a").At(at(5, 5)))
+
 	assert.NoError(t, err)
-	assert.Equal(t, map[string]any{
-		"m": map[string]any{"foo": int64(1), "my-key": int64(2), "1.10": "x", "a b": int64(3), "true": int64(4), "false": int64(5), "null": int64(6)},
-		"b": map[string]any{"true": int64(7)},
-		"w": map[string]any{"1": "x"},
-		"t": map[string]any{"v1": "y"},
-		"l": []any{"a"},
-	}, result)
+	assert.Equal(t, want, result)
 }
 
 func TestDecode_ObjectKeyErrorsFollowSourceOrder(t *testing.T) {
@@ -362,4 +408,95 @@ func TestDecode_ObjectKeyErrorsFollowSourceOrder(t *testing.T) {
 
 		assert.EqualError(t, err, "line 1, column 7: object key 2 must be a name or a quoted string")
 	}
+}
+
+func at(line, column int) decoder.Pos {
+	return decoder.Pos{Line: line, Column: column}
+}
+
+func TestDecode_DeclarationOrderAcrossAttributesAndBlocks(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("zeta = 1\nalpha {\n  y = 1\n  x = 2\n}\nmid = 3\n"))
+
+	alpha := decoder.NewObject()
+	alpha.At(at(3, 3)).Set("y").At(at(3, 7)).Int(int64(1))
+	alpha.At(at(4, 3)).Set("x").At(at(4, 7)).Int(int64(2))
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("zeta").At(at(1, 8)).Int(int64(1))
+	want.At(at(2, 1)).Set("alpha").At(at(2, 1)).Object(alpha)
+	want.At(at(6, 1)).Set("mid").At(at(6, 7)).Int(int64(3))
+
+	assert.NoError(t, err)
+	assert.Equal(t, want, result)
+
+	keys := make([]string, 0, result.Len())
+	for _, entry := range result.Entries() {
+		keys = append(keys, entry.Key)
+	}
+
+	assert.Equal(t, []string{"zeta", "alpha", "mid"}, keys)
+}
+
+func TestDecode_EvaluatedExpressionElementsTakeTheExpressionPosition(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("m = true ? { b = 1, a = 2 } : {}\n"))
+
+	conditional := decoder.NewObject()
+	conditional.At(at(1, 5)).Set("a").At(at(1, 5)).Int(int64(2))
+	conditional.At(at(1, 5)).Set("b").At(at(1, 5)).Int(int64(1))
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("m").At(at(1, 5)).Object(conditional)
+
+	assert.NoError(t, err)
+	assert.Equal(t, want, result)
+}
+
+func TestDecode_UTF8ColumnsCountCharacters(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte("name = \"é\" \nport = 1\n"))
+
+	want := decoder.NewObject()
+	want.At(at(1, 1)).Set("name").At(at(1, 8)).String("é")
+	want.At(at(2, 1)).Set("port").At(at(2, 8)).Int(int64(1))
+
+	assert.NoError(t, err)
+	assert.Equal(t, want, result)
+}
+
+func TestDecode_DuplicateObjectLiteralKeysRejected(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"bare", "m = { a = 1, a = 2 }\n", `line 1, column 14: duplicate key "a", first declared at line 1, column 7`},
+		{"quoted over bare", "m = {\n  a = 1\n  \"a\" = 2\n}\n", `line 3, column 3: duplicate key "a", first declared at line 2, column 3`},
+		{"computed", "m = { (true) = 1, true = 2 }\n", `line 1, column 19: duplicate key "true", first declared at line 1, column 7`},
+		{"template", "m = { \"${1}\" = 1, \"1\" = 2 }\n", `line 1, column 19: duplicate key "1", first declared at line 1, column 7`},
+		{"nested", "m = { a = { b = 1, b = 2 } }\n", `line 1, column 20: duplicate key "b", first declared at line 1, column 13`},
+		{"in list", "m = [{ a = 1, a = 2 }]\n", `line 1, column 15: duplicate key "a", first declared at line 1, column 8`},
+	}
+
+	for _, testCase := range testCases {
+		_, err := hcl.Decode([]byte(testCase.input))
+
+		assert.EqualError(t, err, testCase.want, testCase.name)
+		assert.Equal(t, "", errlines.Note(err), testCase.name)
+		assert.Zero(t, errors.Unwrap(err), testCase.name)
+	}
+}
+
+func TestDecode_BlockErrorsFollowDeclarationOrder(t *testing.T) {
+	t.Parallel()
+
+	_, err := hcl.Decode([]byte("a {\n}\nb \"x\" {\n}\nc = 1\nc2 { }\nc2 { }\n"))
+
+	assert.EqualError(t, err, `line 3, column 1: block "b" has labels ["x"]`)
 }

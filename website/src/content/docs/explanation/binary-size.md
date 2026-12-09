@@ -20,6 +20,8 @@ CONGA deliberately uses the first style. Completion, configuration, `.env` loadi
 - `app.RegisterDecoder(...)` / `app.ConfigOptions(...)` install the config resolver.
 - `app.Dotenv(...)` installs the `.env` loader hook.
 
+The `decoder` package that defines `decoder.Func` and its `Object` tree has no package-level initializers, and the registry stores decoders untyped, so a binary that calls neither `RegisterDecoder` nor `ConfigOptions` drops it completely.
+
 An application that calls none of these leaves every hook nil; the linker proves each call site unreachable and eliminates the subsystem. A checked-in DCE guard (`task test:size`) asserts the payloads are absent, so the property cannot silently regress. See [How to enable shell completion](/how-to/enable-shell-completion/), [How to load .env files](/how-to/load-env-files/), and [How to manage config files](/how-to/manage-config-files/) for the opt-in calls.
 
 Cobra and urfave/cli manage the same subsystems through runtime switches. `DisableDefaultCmd` and `EnableShellCompletion: false` control whether a completion command is registered; the completion code stays linked either way, which is why each framework's "off" build is byte-identical to its "on" build in the measured ladder.

@@ -83,7 +83,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		err := originApp("").Args([]string{"--config-file", path, "--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("the config file environment variable", func(t *testing.T) {
@@ -93,7 +93,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 
 		err := originApp("").EnvPrefix("TOOL_").Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("ConfigExplicit", func(t *testing.T) {
@@ -101,7 +101,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 
 		err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("the XDG tier", func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		err := conga.New[originCLI]().Name("tool").RegisterDecoder(".json", json.Decode).
 			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("search paths", func(t *testing.T) {
@@ -128,7 +128,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 			ConfigOptions(conga.ConfigPaths(path)).
 			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("cascading names the file that holds the bad value", func(t *testing.T) {
@@ -139,7 +139,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 			ConfigOptions(conga.ConfigPaths(badPath, goodPath), conga.ConfigCascading()).
 			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "` + badPath + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + badPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("a relative path is shown as typed", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 
 		err := originApp("tool.json").Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "port" in config file "tool.json"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "tool.json", line 1, column 10`}, errlines.Origins(err))
 	})
 }
 
@@ -161,7 +161,7 @@ func TestErrorOrigins_MapEntryFromConfigFile(t *testing.T) {
 	err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
 	assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
-	assert.Equal(t, []string{`config key "limits" in config file "` + path + `"`}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "limits" in config file "` + path + `", line 1, column 18`}, errlines.Origins(err))
 }
 
 func TestErrorOrigins_Defaults(t *testing.T) {
@@ -278,7 +278,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
 
 		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
-		assert.Equal(t, []string{`config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + path + `", line 1, column 2`}, errlines.Origins(err))
 		assert.Equal(t, `did you mean "port"?`, errlines.Hint(err))
 	})
 
@@ -334,7 +334,7 @@ func TestErrorOrigins_Features(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
 
 		assert.Equal(t, `invalid value "9" for feature "level"`, err.Error())
-		assert.Equal(t, []string{`config key "experiments.level" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "experiments.level" in config file "` + path + `", line 1, column 27`}, errlines.Origins(err))
 		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 	})
 
@@ -478,7 +478,7 @@ func TestErrorOrigins_PostBindConstraints(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
 
 		assert.Equal(t, "value 11 is out of range [1..10] for flag --size", err.Error())
-		assert.Equal(t, []string{`config key "size" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "size" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("a range violation from a .env file names the file", func(t *testing.T) {
@@ -507,7 +507,7 @@ func TestErrorOrigins_SelfValidator(t *testing.T) {
 		err := conga.New[existingCLI]().RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
 
-		assert.Equal(t, []string{`config key "input" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "input" in config file "` + path + `", line 1, column 11`}, errlines.Origins(err))
 	})
 
 	t.Run("a .env value names the .env file", func(t *testing.T) {
@@ -577,7 +577,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 			Args([]string{"--target", "prod"}).RunContext(t.Context())
 
 		assertUsageError(t, err)
-		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + path + `", line 1, column 20`}, errlines.Origins(err))
 	})
 
 	t.Run("xor group conflict with a map flag from a scoped ConfigDocument names the document", func(t *testing.T) {
@@ -631,7 +631,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
 
 		assert.Equal(t, `map policy rejected for flag --limits`, err.Error())
-		assert.Equal(t, []string{`config key "limits" in config file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "limits" in config file "` + path + `", line 1, column 20`}, errlines.Origins(err))
 	})
 
 	t.Run("map[string]conga.File from a ConfigDocument names the document", func(t *testing.T) {

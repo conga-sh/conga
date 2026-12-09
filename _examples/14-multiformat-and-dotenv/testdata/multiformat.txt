@@ -62,15 +62,15 @@ stdout '--service-name\s+string\s+hcl-service\s+● config config\.hcl'
 exit-status 1 multiformat-and-dotenv -c typo.yaml
 stderr 'unknown key "prt"'
 stderr 'hint: did you mean "port"\?'
-stderr 'from: config file "typo.yaml"'
+stderr 'from: config file "typo.yaml", line 1, column 1'
 
 # 9. Unsupported config file extension fails with a clean error (exit 1)
 exit-status 1 multiformat-and-dotenv -c config.xml
 stderr 'unsupported config file format "\.xml"'
 
-# 10. Duplicate JSON object keys are rejected (RFC 7493 strictness, exit 1)
+# 10. Duplicate JSON object keys are rejected and name both positions (RFC 7493 strictness, exit 1)
 exit-status 1 multiformat-and-dotenv -c duplicate.json
-stderr 'duplicate object member name "port"'
+stderr 'line 4, column 3: duplicate key "port", first declared at line 3, column 3'
 
 -- .env --
 # Database and service defaults (variable expansion supported)

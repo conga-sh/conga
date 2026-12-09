@@ -280,7 +280,7 @@ A bad config value stops the report, so the user fixes the value first. The erro
 
 ```text no-copy error={1}
 server: error: invalid integer value "eighty" for flag --port
-  from: config key "port" in config file "/etc/server/server.yaml"
+  from: config key "port" in config file "/etc/server/server.yaml", line 3, column 7
 ```
 
 The report also lists [feature toggles](/how-to/gate-behind-features/#check-which-source-set-each-feature) and the flags of parent commands. Color and markers appear only on a terminal.

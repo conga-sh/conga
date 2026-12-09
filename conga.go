@@ -323,9 +323,10 @@ func (a *App[T]) ConfigOptions(options ...ConfigOption) *App[T] {
 // stripped, whitespace is trimmed, and characters are converted to lowercase.
 // For example, ".yaml", "yaml", and "*.YAML" are all equivalent.
 //
-// The decoder callback receives the raw file bytes and unmarshals them into a
-// nested map[string]any with string keys. Registering an extension that was previously
-// registered overwrites the earlier registration.
+// The decoder callback receives the raw file bytes and returns them as a typed
+// decoder.Object, with source positions when the format exposes them (see
+// [ConfigDecoder]). Registering an extension that was previously registered
+// overwrites the earlier registration.
 //
 // Decoders for JSON, YAML, TOML, and HCL ship with CONGA in the decoder/json,
 // decoder/yaml, decoder/toml, and decoder/hcl packages.

@@ -1,12 +1,18 @@
 ---
 title: package decoder
-description: Opt-in wire-format decoders — json, yaml, toml, hcl.
+description: Opt-in wire-format decoders for JSON, YAML, TOML and HCL.
 ---
 
-Each subpackage exposes a single function matching `conga.ConfigDecoder`:
+A decoder is a `decoder.Func`, the type `conga.ConfigDecoder` aliases:
 
 ```go
-func Decode(data []byte) (map[string]any, error)
+type Func func(data []byte) (*decoder.Object, error)
+```
+
+Each subpackage exposes one such function:
+
+```go
+func Decode(data []byte) (*decoder.Object, error)
 ```
 
 | Package | Import |
@@ -16,7 +22,79 @@ func Decode(data []byte) (map[string]any, error)
 | TOML | `github.com/conga-sh/conga/decoder/toml` |
 | HCL | `github.com/conga-sh/conga/decoder/hcl` |
 
-For malformed input a decoder returns the error of its parsing library, or an error it builds that names the rejected construct. CONGA reports it as `cannot parse config file "<path>": <decoder error>` and exits 1.
+For malformed input every decoder returns an error whose message starts with the position, `line N, column N: <message>` (a column starts at 1 and counts runes, except in HCL, which counts grapheme clusters). When the parsing library reports the error, its own error is behind `Unwrap()` and any detail it gives is the `Note()`. An error the decoder raises itself (a top-level value that is not an object, a YAML tag, an HCL block or object key) has no cause, and carries a note only where it explains why the input is rejected. CONGA reports it as `cannot parse config file "<path>": line N, column N: <message>` and exits 1. The decoder sees only the file's bytes, so the position carries no file name and the `cannot parse config file` line names the file.
+
+## Positions in errors
+
+HCL, JSON and YAML record where each key and value sits in the file. An error about a key (an unknown key, an excluded key, a repeated key) adds `, line N, column N` of the key to the `from:` line, and an error about a value (a shape error, a failed conversion) adds the position of the value:
+
+```text no-copy
+tool: error: unknown key "prt" in command "tool"
+  from: config file "tool.yaml", line 1, column 1
+  hint: did you mean "port"?
+```
+
+A YAML value that comes from an alias, and a key that comes from a merge (`<<`), carries the position of the alias or of the `<<` key, the place that put it in the file. The values under a merged key carry the `<<` position too. TOML records no positions, so its `from:` lines name the file only. `--why` and `session.LoadedConfigFiles()` name the file without a position, and so does a value set through a `ConfigDocument`.
+
+## Package decoder
+
+`package decoder` (`github.com/conga-sh/conga/decoder`) holds the contract a decoder meets. It imports only `slices` and `strconv` from the standard library, and its values carry a `Kind`, text and `Pos`, so a decoder cannot lose a number's spelling or an entry's position by going through a Go map.
+
+| Symbol | Role |
+|---|---|
+| `Func` | The decoder signature, `func(data []byte) (*Object, error)` |
+| `Object` | Entries in declaration order. `NewObject`, `Set`, `At`, `Section`, `Entries`, `Len` and `Duplicate` build and read it |
+| `EntryBuilder`, `KeyBuilder` | What `Object.Set` and `Object.At` return, to attach a value (`String`, `Bool`, `Number`, `Int`, `Uint`, `Float`, `Time`, `Null`, `List`, `Object`) and positions |
+| `Value` | One value with its `Kind`, text, items or nested object, and `Pos`. `decoder.String`, `decoder.Number` and the other constructors make one |
+| `Kind` | `KindNull`, `KindString`, `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat`, `KindTime`, `KindList`, `KindObject` |
+| `Pos` | A line and a column, both from 1. The zero `Pos` means unknown |
+| `Entry`, `DuplicateKey` | One key with its value and positions, and the first key an `Object` saw twice |
+
+A nested `Object` is a section, which names a subcommand, a namespace such as `db`, or a map flag. `Object.Section(name)` returns the section under `name`, creating it on first use. A scalar becomes the text CONGA parses with the flag's type. A `KindNumber` keeps the literal text it was given, `Int`, `Uint` and `Float` format their argument, a `KindBool` is `true` or `false`, and `KindNull` is the empty text.
+
+### Write a decoder
+
+A decoder builds an `Object` and returns it. This one reads `key = value` lines and records where each key sits:
+
+```go
+func iniDecoder(data []byte) (*decoder.Object, error) {
+	object := decoder.NewObject()
+
+	for number, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		key, value, found := strings.Cut(line, "=")
+		if !found {
+			return nil, fmt.Errorf("line %d, column 1: malformed line %q", number+1, line)
+		}
+
+		object.At(decoder.Pos{Line: number + 1, Column: 1}).
+			Set(strings.TrimSpace(key)).
+			String(strings.TrimSpace(value))
+	}
+
+	return object, nil
+}
+```
+
+Returning a nil `*Object` with a nil error is an empty document. Positions are optional, and a decoder that records none gets `from:` lines that name the file.
+
+### Declaration order and repeated keys
+
+CONGA validates entries in the order the `Object` holds them. A file with two bad keys reports the one declared first, in HCL, JSON and YAML. A YAML mapping reports the keys it inherits from a `<<` merge after the keys it writes, in sorted order. TOML returns its entries sorted by key, because the TOML library does not expose the file order, so it reports the first bad key in sorted order.
+
+Setting a key twice keeps the first value and records the repeat. CONGA reports it when it starts validating the object that holds the key, before that object's entries, so the repeat wins over an earlier bad key in the same object:
+
+```text no-copy
+tool: error: duplicate key "port"
+  from: config file "tool.conf", line 2, column 1
+  note: first declared at line 1, column 1
+```
+
+The `note:` line appears only when the first position is known. JSON and YAML reject a repeated key while decoding, with the `duplicate key "port", first declared at line 3, column 3` wording. HCL uses that wording for a repeated block and for a repeated key in an object literal. A repeated attribute gets the HCL parser's own `Attribute redefined`.
 
 ## Registration
 
@@ -33,14 +111,14 @@ app.RegisterDecoder("yaml", yaml.Decode)
 
 ## Value types
 
-JSON and YAML pass each scalar to CONGA as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value. A value therefore binds to a flag when the same text would bind on the command line.
+JSON passes each number as the literal text written in the file (`KindNumber`) and each `true` or `false` as a `KindBool`. YAML passes every scalar as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value. A value therefore binds to a flag when the same text would bind on the command line.
 
 | Value in the file | JSON | YAML | TOML | HCL |
 |---|---|---|---|---|
-| Number | the literal text (`1.10`, `8080.0`, `1e3`) | the plain scalar's text (`0755`, `1.10`, `1_000`, `.inf`) | `int64` or `float64` | `int64`, `uint64` above the `int64` range, or `float64` |
-| Datetime with an offset | string | the plain scalar's text | `time.Time` | string |
-| Local datetime, local date, local time | string | the plain scalar's text | the text as written | string |
-| `null` | `nil` | `nil` (`~`, `null`, a bare key) | – | `nil` |
+| Number | `KindNumber` with the literal text (`1.10`, `8080.0`, `1e3`) | the plain scalar's text (`0755`, `1.10`, `1_000`, `.inf`) | `Int` or `Float` | `Int`, `Uint` above the `int64` range, or `Float` |
+| Datetime with an offset | `KindString` | the plain scalar's text | `KindTime` | `KindString` |
+| Local datetime, local date, local time | `KindString` | the plain scalar's text | `KindTime`, with a `T` separator for a local datetime | `KindString` |
+| `null` | `KindNull` | `KindNull` (`~`, `null`, a bare key) | – | `KindNull` |
 
 A number for a string flag binds as written in JSON and YAML, so `name: 1.10` and `{"name": 1.10}` give `1.10`. TOML and HCL turn `name = 1.10` into the float `1.1`, so quote a value there that must keep its spelling.
 
@@ -53,7 +131,7 @@ tool: error: cannot parse config file "tool.yaml": line 1, column 11: YAML tag "
   note: values are read as written, without resolving tags
 ```
 
-A TOML local datetime or local date carries no offset. A string flag receives it as written, and a `time.Time` flag rejects it, as it rejects `--when 1979-05-27T07:32:00` on the command line:
+A TOML local datetime or local date carries no offset. A string flag receives it in RFC 3339 form, and a `time.Time` flag rejects it, as it rejects `--when 1979-05-27T07:32:00` on the command line:
 
 ```text no-copy
 invalid time "1979-05-27T07:32:00" for flag --when
@@ -71,7 +149,7 @@ A list or a map for a single-valued flag fails (exit 1), and so does a map for a
 
 ```text no-copy
 flag --name takes one string, but got a list
-  from: config key "name" in config file "shop.yaml"
+  from: config key "name" in config file "shop.yaml", line 3, column 7
 ```
 
 A map flag takes a map of entries, or a list of `KEY=VALUE` strings. An entry whose value is a list or a map fails.
@@ -90,7 +168,7 @@ An unlabeled block decodes as a nested section keyed by its block type, so `serv
 | A second `server { }` block | `duplicate block "server", first declared at line 1, column 1` |
 | An attribute `server = 1` and a block `server { }` | `block "server" conflicts with the attribute of the same name at line 1, column 1` |
 
-Each message starts with the position of the offending block, such as `line 5, column 1`. The HCL decoder sees only the file's bytes, so its positions carry no file name, and the `cannot parse config file` line names the file.
+Each message starts with the position of the offending block, such as `line 5, column 1`.
 
 A syntax or evaluation error from the HCL parser gives the parser's summary in line 1 and its detail as the `note:` line:
 
@@ -112,6 +190,8 @@ The HCL decoder rejects an object key written as a number and an object built wi
 tool: error: cannot parse config file "tool.hcl": line 1, column 12: object key 1.10 must be a name or a quoted string
   note: HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")
 ```
+
+A literal object with a repeated key, `labels = { a = "1", a = "2" }`, fails the same way as a repeated key in the other formats (`line 1, column 21: duplicate key "a", first declared at line 1, column 12`).
 
 ## Missing decoders
 

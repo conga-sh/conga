@@ -84,7 +84,7 @@ A config file holds settings that outlast any one run, and an environment variab
 ```sh error={2}
 $ feature-toggles --config-file features.yaml
 feature-toggles: error: invalid boolean value "maybe" for feature "http3"
-  from: config key "features.http3" in config file "features.yaml"
+  from: config key "features.http3" in config file "features.yaml", line 2, column 10
   note: expected true or false (or 1 or 0)
 ```
 

@@ -165,3 +165,74 @@ func TestValue_KeyOriginText(t *testing.T) {
 		})
 	}
 }
+
+func TestValue_OriginTextWithPositions(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		value     Value
+		origin    string
+		keyOrigin string
+	}{
+		{
+			name:      "no position",
+			value:     Value{Origin: "app.yaml"},
+			origin:    `config file "app.yaml"`,
+			keyOrigin: `config key "port" in config file "app.yaml"`,
+		},
+		{
+			name:      "the key position names the file, the value position names the key",
+			value:     Value{Origin: "app.yaml", KeyLine: 2, KeyColumn: 3, Line: 2, Column: 9},
+			origin:    `config file "app.yaml", line 2, column 3`,
+			keyOrigin: `config key "port" in config file "app.yaml", line 2, column 9`,
+		},
+		{
+			name:      "the value position stands in for a missing key position",
+			value:     Value{Origin: "app.yaml", Line: 4, Column: 7},
+			origin:    `config file "app.yaml", line 4, column 7`,
+			keyOrigin: `config key "port" in config file "app.yaml", line 4, column 7`,
+		},
+		{
+			name:      "a key position alone leaves the key origin bare",
+			value:     Value{Origin: "app.yaml", KeyLine: 2, KeyColumn: 3},
+			origin:    `config file "app.yaml", line 2, column 3`,
+			keyOrigin: `config key "port" in config file "app.yaml"`,
+		},
+		{
+			name:      "a line without a column",
+			value:     Value{Origin: "app.yaml", KeyLine: 2, Line: 5},
+			origin:    `config file "app.yaml", line 2`,
+			keyOrigin: `config key "port" in config file "app.yaml", line 5`,
+		},
+		{
+			name:      "a document ignores positions",
+			value:     Value{Origin: "defaults", Scope: "dev", Document: true, KeyLine: 2, KeyColumn: 3, Line: 2, Column: 9},
+			origin:    "set by defaults › dev",
+			keyOrigin: `config key "port" set by defaults › dev`,
+		},
+		{
+			name:      "no origin ignores positions",
+			value:     Value{KeyLine: 2, KeyColumn: 3, Line: 2, Column: 9},
+			origin:    "",
+			keyOrigin: `config key "port"`,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.origin, testCase.value.OriginText())
+			assert.Equal(t, testCase.keyOrigin, testCase.value.KeyOriginText("port"))
+		})
+	}
+}
+
+func TestValue_ProvenanceKeepsOnlyAttribution(t *testing.T) {
+	t.Parallel()
+
+	value := Value{Raw: "x", List: true, Items: []string{"a"}, Origin: "o", Scope: "s", Document: true, Line: 1, Column: 2, KeyLine: 3, KeyColumn: 4}
+
+	assert.Equal(t, Value{Origin: "o", Scope: "s", Document: true, Line: 1, Column: 2, KeyLine: 3, KeyColumn: 4}, value.Provenance())
+}

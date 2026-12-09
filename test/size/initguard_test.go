@@ -23,12 +23,13 @@ import (
 // startup (internal/errlines is always linked too: root conga reads error lines
 // through it). Error sentinels for these packages
 // live in the always-linked internal/sentinel leaf instead. Packages not yet
-// converted (network, system, internal/filex, internal/signals, decoder/*) are
+// converted (network, system, internal/filex, internal/signals, decoder/json, decoder/yaml, decoder/toml, decoder/hcl) are
 // intentionally absent until their sentinels move there; the network and system
 // kits additionally build static lookup tables at package scope.
 //
 //nolint:gochecknoglobals // static package policy list shared by the guard subtests
 var optInInitGuardPackages = []string{
+	"decoder",
 	"internal/builderx",
 	"internal/completion",
 	"internal/completion/bash",

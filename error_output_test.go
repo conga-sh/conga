@@ -1552,7 +1552,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			Args([]string{}).
 			RunContext(t.Context())
 
-		assertSurfaces(t, err, "app: error: dev failure for flag --size\n  from: config key \"size\" in config file \""+path+"\"\n  hint: pick another\n", "", "pick another")
+		assertSurfaces(t, err, "app: error: dev failure for flag --size\n  from: config key \"size\" in config file \""+path+"\", line 1, column 10\n  hint: pick another\n", "", "pick another")
 	})
 
 	t.Run("a SelfValidator hint from a default", func(t *testing.T) {
@@ -1578,7 +1578,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			Args([]string{}).
 			RunContext(t.Context())
 
-		assertSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: config key \"limit\" in config file \""+path+"\"\n  note: "+unitNote+"\n", unitNote, "")
+		assertSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: config key \"limit\" in config file \""+path+"\", line 1, column 11\n  note: "+unitNote+"\n", unitNote, "")
 	})
 
 	t.Run("a ByteSize note from a default", func(t *testing.T) {

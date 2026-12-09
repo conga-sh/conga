@@ -739,7 +739,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, []string{
-			`--since: config key "since" in config file "` + configPath + `"`,
+			`--since: config key "since" in config file "` + configPath + `", line 1, column 10`,
 			"--until: default value",
 		}, diagnostic.Origins())
 	})
@@ -790,7 +790,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
-		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + configPath + `"`}, conga.DiagnosticOf(err).Origins())
+		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + configPath + `", line 1, column 32`}, conga.DiagnosticOf(err).Origins())
 	})
 
 	t.Run("map flag mixed CLI and config classifies as CLI", func(t *testing.T) {
