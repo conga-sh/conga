@@ -234,6 +234,42 @@ func TestConfigValues_HCLIntegerBeyond64BitsRejected(t *testing.T) {
 	assert.Equal(t, "", cli.Count.Get())
 }
 
+func TestConfigValues_YAMLTagRejected(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "config.yaml", []byte("password: !secret db\n"))
+	app := conga.New[decodedCountCLI]().
+		RegisterDecoder(".yaml", yaml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, fmt.Sprintf(`cannot parse config file %q: line 1, column 11: YAML tag "!secret" is not supported`, cfgPath), err.Error())
+	assert.Equal(t, "values are read as written, without resolving tags", conga.DiagnosticOf(err).Note())
+	assert.Equal(t, "", conga.DiagnosticOf(err).Hint())
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+func TestConfigValues_HCLNumberObjectKeyRejected(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "config.hcl", []byte("labels = { 1.10 = \"x\" }\n"))
+	app := conga.New[decodedCountCLI]().
+		RegisterDecoder(".hcl", hcl.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, fmt.Sprintf(`cannot parse config file %q: line 1, column 12: object key 1.10 must be a name or a quoted string`, cfgPath), err.Error())
+	assert.Equal(t, `HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")`, conga.DiagnosticOf(err).Note())
+	assert.Equal(t, "", conga.DiagnosticOf(err).Hint())
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
 func TestConfigValues_TOMLDatetimesBind(t *testing.T) {
 	t.Parallel()
 

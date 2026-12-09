@@ -279,3 +279,87 @@ func TestDecode_ListOfMapsKeepsEachMap(t *testing.T) {
 		map[string]any{"name": "b"},
 	}}, result)
 }
+
+func TestDecode_ObjectKeysAndForExpressionsFail(t *testing.T) {
+	t.Parallel()
+
+	const note = `HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")`
+
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"float", "labels = { 1.10 = \"x\" }\n", "line 1, column 12: object key 1.10 must be a name or a quoted string"},
+		{"integer", "labels = { 80 = \"http\" }\n", "line 1, column 12: object key 80 must be a name or a quoted string"},
+		{"negative", "m = { -1 = \"x\" }\n", "line 1, column 7: object key -1 must be a name or a quoted string"},
+		{"sum", "m = { 1 + 1 = \"x\" }\n", "line 1, column 7: object key 1 + 1 must be a name or a quoted string"},
+		{"bracketed", "m = { (1.10) = \"x\" }\n", "line 1, column 7: object key (1.10) must be a name or a quoted string"},
+		{"multi-line", "m = {\n  (\n    1 +\n    1\n  ) = \"x\"\n}\n", "line 2, column 3: object key must be a name or a quoted string"},
+		{"nested object", "m = { a = { 1.5 = \"x\" } }\n", "line 1, column 13: object key 1.5 must be a name or a quoted string"},
+		{"in list", "m = [{ 2 = \"x\" }]\n", "line 1, column 8: object key 2 must be a name or a quoted string"},
+		{"in brackets", "m = ({ 1.10 = \"x\" })\n", "line 1, column 8: object key 1.10 must be a name or a quoted string"},
+		{"in conditional", "m = true ? { 1.10 = \"x\" } : {}\n", "line 1, column 14: object key 1.10 must be a name or a quoted string"},
+		{"in block", "b {\n  m = { 3 = \"x\" }\n}\n", "line 2, column 9: object key 3 must be a name or a quoted string"},
+		{"for literal list", "m = { for k in [1.10] : k => \"x\" }\n", "line 1, column 5: an object built with a for expression is not supported"},
+		{"for string list", "m = { for k in [\"a\"] : k => 1 }\n", "line 1, column 5: an object built with a for expression is not supported"},
+		{"for variable", "m = { for k in var.x : k => 1 }\n", "line 1, column 5: an object built with a for expression is not supported"},
+	}
+
+	for _, testCase := range testCases {
+		_, err := hcl.Decode([]byte(testCase.input))
+
+		assert.EqualError(t, err, testCase.want, testCase.name)
+		assert.Equal(t, note, errlines.Note(err), testCase.name)
+		assert.Equal(t, "", errlines.Hint(err), testCase.name)
+		assert.Zero(t, errors.Unwrap(err), testCase.name)
+	}
+}
+
+func TestDecode_ObjectKeysHCLRejectsKeepItsDiagnostic(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		input  string
+		column int
+	}{
+		{"dotted", "m = { log.level = \"x\" }\n", 7},
+		{"variable", "m = { (a) = \"x\" }\n", 8},
+		{"typed null", "m = { (true ? null : 1) = \"x\" }\n", 27},
+	}
+
+	for _, testCase := range testCases {
+		_, err := hcl.Decode([]byte(testCase.input))
+
+		assertDiagnosticError(t, err, 1, testCase.column)
+		assert.Equal(t, "", errlines.Hint(err), testCase.name)
+	}
+}
+
+func TestDecode_ObjectKeysAcceptedAsWritten(t *testing.T) {
+	t.Parallel()
+
+	result, err := hcl.Decode([]byte(
+		"m = { foo = 1, my-key = 2, \"1.10\" = \"x\", \"a b\" = 3, true = 4, false = 5, null = 6 }\n" +
+			"b = { (true) = 7 }\nw = { \"${1}\" = \"x\" }\nt = { \"v${1}\" = \"y\" }\nl = [for x in [\"a\"] : x]\n"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"m": map[string]any{"foo": int64(1), "my-key": int64(2), "1.10": "x", "a b": int64(3), "true": int64(4), "false": int64(5), "null": int64(6)},
+		"b": map[string]any{"true": int64(7)},
+		"w": map[string]any{"1": "x"},
+		"t": map[string]any{"v1": "y"},
+		"l": []any{"a"},
+	}, result)
+}
+
+func TestDecode_ObjectKeyErrorsFollowSourceOrder(t *testing.T) {
+	t.Parallel()
+
+	for range 20 {
+		_, err := hcl.Decode([]byte("b = { 2 = \"x\" }\na = { 1 = \"x\" }\n"))
+
+		assert.EqualError(t, err, "line 1, column 7: object key 2 must be a name or a quoted string")
+	}
+}

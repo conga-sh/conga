@@ -46,7 +46,12 @@ A number for a string flag binds as written in JSON and YAML, so `name: 1.10` an
 
 Because the text is parsed as a command-line value, a literal the command line rejects fails here too. JSON `8080.0` and `1e3`, YAML `0755`, `02`, and `1_000` for an integer flag fail with `invalid integer value "8080.0" for flag --port` and a `from:` line naming the config key. YAML `.inf` fails for a float flag, and an unquoted YAML date such as `2024-01-02` fails for a `time.Time` flag, as it does in TOML. JSON `1e500`, a literal outside every Go numeric range, decodes without error. A string flag binds `1e500`, and a numeric flag rejects it with the command line's message (`invalid integer value "1e500" for flag --port`, `value "1e500" is out of range for float64 for flag --ratio`).
 
-A scalar with an explicit YAML tag (`!!int 07`) and a quoted scalar keep their YAML type.
+A quoted scalar keeps its YAML type. Every explicit YAML tag fails to load the file with a decoder error (exit 1). This covers core tags such as `!!int 07` and local tags such as `!secret`:
+
+```text no-copy
+tool: error: cannot parse config file "tool.yaml": line 1, column 11: YAML tag "!secret" is not supported
+  note: values are read as written, without resolving tags
+```
 
 A TOML local datetime or local date carries no offset. A string flag receives it as written, and a `time.Time` flag rejects it, as it rejects `--when 1979-05-27T07:32:00` on the command line:
 
@@ -92,6 +97,20 @@ A syntax or evaluation error from the HCL parser gives the parser's summary in l
 ```text no-copy
 tool: error: cannot parse config file "tool.hcl": line 1, column 11: Invalid expression
   note: Expected the start of an expression, but found an invalid expression token.
+```
+
+## HCL object keys
+
+The HCL decoder rejects an object key written as a number and an object built with a `for` expression. HCL converts such a key to text in its own number format, which can change it (`1.10` becomes `"1.1"`). Each message starts with the position of the key or the `for` expression and carries the same `note:` line. A key that spans several lines is reported without its text (`object key must be a name or a quoted string`):
+
+| HCL input | Error | Accepted form |
+|---|---|---|
+| `labels = { 1.10 = "x" }` | `object key 1.10 must be a name or a quoted string` | `labels = { "1.10" = "x" }` |
+| `m = { for k in ["a"] : k => 1 }` | `an object built with a for expression is not supported` | `m = { a = 1 }` |
+
+```text no-copy
+tool: error: cannot parse config file "tool.hcl": line 1, column 12: object key 1.10 must be a name or a quoted string
+  note: HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")
 ```
 
 ## Missing decoders
