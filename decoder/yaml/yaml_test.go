@@ -2,6 +2,7 @@ package yaml_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -11,6 +12,7 @@ import (
 	yamlv4 "go.yaml.in/yaml/v4"
 
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 var (
@@ -141,7 +143,6 @@ func TestDecode_NumbersKeepTheirSourceText(t *testing.T) {
 	assert.Equal(t, any("1000000"), result["million"])
 	assert.Equal(t, any("18446744073709551615"), result["max_uint64"])
 	assert.Equal(t, any("999999999999999999999999999999"), result["quoted"])
-	assert.Equal(t, any(1e30), result["tagged"])
 	assert.Equal(t, any("08"), result["leading_zero"])
 	assert.Equal(t, any("1_000"), result["underscored"])
 }
@@ -184,13 +185,50 @@ func TestDecode_NullsStayNil(t *testing.T) {
 	}, result)
 }
 
-func TestDecode_TaggedScalarsKeepTheirTag(t *testing.T) {
+func TestDecode_ExplicitTagsFail(t *testing.T) {
 	t.Parallel()
 
-	result, err := yaml.Decode([]byte("octal: !!int 07\nflag: !!bool true\n"))
+	testCases := []struct {
+		name   string
+		input  string
+		tag    string
+		line   int
+		column int
+	}{
+		{"local", "a: !secret x\n", "!secret", 1, 4},
+		{"local quoted", "a: !secret \"quoted\"\n", "!secret", 1, 4},
+		{"int", "a: !!int 7\n", "!!int", 1, 4},
+		{"empty str", "a: !!str\n", "!!str", 1, 4},
+		{"float", "a: !!float 1e3\n", "!!float", 1, 4},
+		{"bool", "a: !!bool true\n", "!!bool", 1, 4},
+		{"null", "a: !!null\n", "!!null", 1, 4},
+		{"null document", "--- !!null\n", "!!null", 1, 5},
+		{"binary", "a: !!binary aGVsbG8=\n", "!!binary", 1, 4},
+		{"timestamp", "a: !!timestamp 2024-01-02\n", "!!timestamp", 1, 4},
+		{"verbatim", "a: !<tag:yaml.org,2002:str> x\n", "!!str", 1, 4},
+		{"tagged key", "!!str k: v\n", "!!str", 1, 1},
+		{"tagged list", "a: !reset [1, 2]\n", "!reset", 1, 4},
+		{"tagged sequence", "a: !!seq [1]\n", "!!seq", 1, 4},
+		{"tagged map", "a: !!map {b: 1}\n", "!!map", 1, 4},
+		{"tagged root", "--- !foo\na: 1\n", "!foo", 1, 5},
+		{"handle", "%TAG !e! tag:example.com,2000:\n---\na: !e!x y\n", "tag:example.com,2000:x", 3, 4},
+		{"nested", "a:\n  b:\n    c: !secret x\n", "!secret", 3, 8},
+		{"alias to tagged anchor", "x: &b !foo y\nc: *b\n", "!foo", 1, 4},
+		{"bare", "a: ! 5\n", "!", 1, 4},
+		{"bare empty", "a: !\n", "!", 1, 4},
+		{"bare null", "a: ! ~\n", "!", 1, 4},
+		{"bare list", "a: ! [1, 2]\n", "!", 1, 4},
+	}
 
-	assert.NoError(t, err)
-	assert.Equal(t, map[string]any{"octal": 7, "flag": true}, result)
+	for _, testCase := range testCases {
+		_, err := yaml.Decode([]byte(testCase.input))
+
+		want := fmt.Sprintf("line %d, column %d: YAML tag %q is not supported", testCase.line, testCase.column, testCase.tag)
+		assert.EqualError(t, err, want, testCase.name)
+		assert.Equal(t, "values are read as written, without resolving tags", errlines.Note(err), testCase.name)
+		assert.Equal(t, "", errlines.Hint(err), testCase.name)
+		assert.Zero(t, errors.Unwrap(err), testCase.name)
+	}
 }
 
 func TestDecode_ListsKeepCommasAndNesting(t *testing.T) {
@@ -291,7 +329,7 @@ func TestDecode_DuplicateKeys(t *testing.T) {
 func TestDecode_NonMappingTopLevelFails(t *testing.T) {
 	t.Parallel()
 
-	for _, input := range []string{"[1, 2, 3]\n", "\"hello\"\n", "123\n", "hello\n"} {
+	for _, input := range []string{"[1, 2, 3]\n", "\"hello\"\n", "123\n", "hello\n", "--- !!str x\n"} {
 		_, err := yaml.Decode([]byte(input))
 
 		assert.EqualError(t, err, "top-level YAML document must be a mapping", "input %q", input)

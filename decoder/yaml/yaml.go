@@ -29,14 +29,21 @@
 // the same parser as a command-line value, so a literal the command line
 // rejects for the flag's type (0755 or 1_000 for an integer, .inf for a
 // float, a date that is not RFC 3339 for a time.Time) is rejected here too.
-// Null spellings (~, null, and an empty value) stay nil. A quoted scalar,
-// and a scalar with an explicit tag such as !!int 07 or !!float 1e30, keeps
+// Null spellings (~, null, and an empty value) stay nil. A quoted scalar keeps
 // its YAML type.
+//
+// # Tags
+//
+// Every explicit tag is an error. This covers core tags such as !!int 07 and
+// local tags such as !secret, because values are read as written and tags are
+// not resolved. The error names the tag and its position as "line N, column
+// N".
 package yaml
 
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 
 	"go.yaml.in/yaml/v4"
@@ -68,7 +75,9 @@ func Decode(data []byte) (map[string]any, error) {
 		return nil, err
 	}
 
-	asText(&document)
+	if err := asText(&document); err != nil {
+		return nil, err
+	}
 
 	var result map[string]any
 	if err := document.Decode(&result); err != nil {
@@ -98,6 +107,23 @@ func (*topLevelError) Error() string {
 	return "top-level YAML document must be a mapping"
 }
 
+// tagError reports an explicit YAML tag. The decoder found the problem
+// itself, so it has no cause.
+type tagError struct {
+	tag    string
+	line   int
+	column int
+}
+
+func (e *tagError) Error() string {
+	return fmt.Sprintf("line %d, column %d: YAML tag %q is not supported", e.line, e.column, e.tag)
+}
+
+// Note says why a tag has no meaning.
+func (*tagError) Note() string {
+	return "values are read as written, without resolving tags"
+}
+
 // checkTopLevel rejects a document whose top-level value is neither a mapping
 // nor null, so the caller sees one message instead of go-yaml v4's Go type
 // error.
@@ -114,11 +140,17 @@ func checkTopLevel(document *yaml.Node) error {
 	return nil
 }
 
-// asText tags every plain scalar except null, merge keys and strings as
-// !!str, so go-yaml v4 decodes it to its source text. The walk follows
+// asText returns a tagError for the first node with an explicit tag. go-yaml v4
+// keeps the bare tag ! without setting TaggedStyle, so the check also tests for
+// it by name. Every other plain scalar except null, merge keys and strings is
+// tagged !!str, so go-yaml v4 decodes it to its source text. The walk follows
 // Content and never Alias, so it visits each node once and ends on a cyclic
 // document.
-func asText(node *yaml.Node) {
+func asText(node *yaml.Node) error {
+	if node.Style&yaml.TaggedStyle != 0 || node.Tag == "!" {
+		return &tagError{tag: node.Tag, line: node.Line, column: node.Column}
+	}
+
 	if node.Kind == yaml.ScalarNode && node.Style == 0 {
 		switch node.ShortTag() {
 		case "!!null", "!!merge", "!!str":
@@ -128,6 +160,10 @@ func asText(node *yaml.Node) {
 	}
 
 	for _, child := range node.Content {
-		asText(child)
+		if err := asText(child); err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
