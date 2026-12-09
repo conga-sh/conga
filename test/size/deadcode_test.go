@@ -49,6 +49,22 @@ func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 	}
 }
 
+// The decoder package has no package-level initializers and the registry stores
+// decoders as any, so the minimal example links none of its symbols.
+func TestMinimalHello_DecoderPackageEliminated(t *testing.T) {
+	t.Parallel()
+
+	symbols := buildAndListSymbols(t, minimalExamplePath)
+
+	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
+
+	for symbol := range symbols {
+		if strings.HasPrefix(symbol, "github.com/conga-sh/conga/decoder.") {
+			t.Errorf("linker must drop the decoder package: %s", symbol)
+		}
+	}
+}
+
 func TestMinimalHello_BootstrapDocumentEliminated(t *testing.T) {
 	t.Parallel()
 
@@ -203,6 +219,7 @@ func TestMinimalHello_OptInInitializersEliminated(t *testing.T) {
 	for _, symbol := range []string{
 		"github.com/conga-sh/conga/internal/dotenv.init",
 		"github.com/conga-sh/conga/internal/configengine.init",
+		"github.com/conga-sh/conga/decoder.init",
 		"github.com/conga-sh/conga/internal/style.init",
 		"github.com/conga-sh/conga/internal/why.init",
 		"github.com/conga-sh/conga/internal/filex.init",

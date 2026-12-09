@@ -907,7 +907,7 @@ type OtherSpellingCLI struct {
 }
 
 // A key has one spelling. A file with several other spellings of it reports
-// the same first error on every run instead of resolving in map order.
+// the first one it declares on every run instead of resolving in map order.
 func TestConfig_OtherSpellingRejectedDeterministically(t *testing.T) {
 	t.Parallel()
 
@@ -923,8 +923,8 @@ func TestConfig_OtherSpellingRejectedDeterministically(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `unknown key "dryRun" in command "app"`, err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+		assert.Equal(t, `unknown key "dry_run" in command "app"`, err.Error())
+		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q, line 1, column 19", cfgPath))
 		assert.Equal(t, `did you mean "dry-run"?`, errlines.Hint(err))
 		assert.False(t, cli.DryRun.IsSet())
 	}

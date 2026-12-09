@@ -171,7 +171,7 @@ features:
 ```sh error={2} wrap
 $ feature-toggles -c features.yaml
 feature-toggles: error: unknown key "admin_api" in section "features"
-  from: config file "features.yaml"
+  from: config file "features.yaml", line 2, column 3
   hint: did you mean "admin-api"?
 ```
 
@@ -235,14 +235,14 @@ feature-toggles: error: invalid boolean value "maybe" for feature "http3"
   note: expected true or false (or 1 or 0)
 ```
 
-The config-file errors name the file on a `from:` line:
+The config-file errors name the file, with the line and column of the key, on a `from:` line:
 
 ```text no-copy error={1,4} wrap
 feature-toggles: error: unknown feature "htt3" in section "features"
-  from: config file "features.yaml"
+  from: config file "features.yaml", line 2, column 3
   hint: did you mean "http3"?
 feature-toggles: error: flag --quic requires feature "http3"
-  from: config file "features.yaml"
+  from: config file "features.yaml", line 1, column 1
 ```
 
 A file that sets `--quic` is still valid when the feature is off only because the command line or the environment turned it off. With `http3: true` and `quic: true` in `features.yaml`, `--feature-gates http3=false` runs without `--quic`:
@@ -256,7 +256,7 @@ A bad value in the file names the key and the file it came from and exits 1:
 
 ```text no-copy error={1} wrap
 feature-toggles: error: invalid boolean value "maybe" for feature "http3"
-  from: config key "features.http3" in config file "features.yaml"
+  from: config key "features.http3" in config file "features.yaml", line 2, column 10
   note: expected true or false (or 1 or 0)
 ```
 

@@ -2,6 +2,7 @@ package conga_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os/exec"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 // emptyPathCLI declares one File, Dir, and FileContent flag per capability tag
@@ -191,19 +193,22 @@ func TestEmptyPathConfig(t *testing.T) {
 		t.Run(value.name, func(t *testing.T) {
 			t.Parallel()
 
+			configPath := writeConfigFile(t, `{"`+value.key+`": "`+value.value+`"}`)
+			origin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, value.key, configPath, len(value.key)+6)
+
 			cli := new(emptyPathCLI)
 			app := conga.New(cli).
 				RegisterDecoder(".json", json.Decode).
-				ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"`+value.key+`": "`+value.value+`"}`))).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
 				Args([]string{})
 
 			result := runClassification(t, app)
 
 			assert.Equal(t, `empty path for flag --`+value.key, result.err.Error())
-			assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: config key "`+value.key+`" in config file "`)
+			assert.Equal(t, []string{origin}, errlines.Origins(result.err))
 			assertNotUsageError(t, result.err)
 			assert.Equal(t, 1, result.exitCode)
-			assert.True(t, strings.HasPrefix(result.output, "app: error: empty path for flag --"+value.key+"\n  from: config key \""+value.key+"\" in config file \""))
+			assert.Equal(t, "app: error: empty path for flag --"+value.key+"\n  from: "+origin+"\n", result.output)
 			assert.Equal(t, make([]conga.ValueSource, 10), emptyPathSources(cli))
 		})
 	}

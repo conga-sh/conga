@@ -82,32 +82,33 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 		content string
 		message string
 		key     string
+		line    string
 	}{
-		{"list for string", "name: [alice, bob]\n", `flag --name takes one string, but got a list`, "name"},
-		{"map for string", "name: {first: alice}\n", `flag --name takes one string, but got a map`, "name"},
-		{"list for subcommand integer", "deploy: {replicas: [1, 2]}\n", `flag --replicas takes one integer, but got a list`, "deploy.replicas"},
-		{"nested list in string slice", "tags: [[a], b]\n", `flag --tags takes one string per item, but item 1 is a list`, "tags"},
-		{"nested list in port slice", "ports: [80, [443, 8443]]\n", `flag --ports takes one port per item, but item 2 is a list`, "ports"},
-		{"map item in integer slice", "counts: [1, {a: 2}]\n", `flag --counts takes one integer per item, but item 2 is a map`, "counts"},
-		{"list as map flag entry", "limits: {api: [10, 20]}\n", `flag --limits takes one integer per entry, but entry "api" is a list`, "limits"},
-		{"map as map flag entry", "limits: {api: {a: 1}}\n", `flag --limits takes one integer per entry, but entry "api" is a map`, "limits"},
-		{"map for slice", "tags: {a: 1}\n", `flag --tags takes a list, but got a map`, "tags"},
-		{"list for subcommand", "deploy: [eu, us]\n", `subcommand "deploy" takes a section, but got a list`, "deploy"},
-		{"scalar for subcommand", "deploy: fast\n", `subcommand "deploy" takes a section, but got a single value`, "deploy"},
-		{"scalar for namespace", "db: localhost\n", `namespace "db" takes a section, but got a single value`, "db"},
-		{"list for namespace", "db: [a, b]\n", `namespace "db" takes a section, but got a list`, "db"},
-		{"list for nested namespace", "db: {pool: [a, b]}\n", `namespace "db.pool" takes a section, but got a list`, "db.pool"},
-		{"scalar for nested namespace", "db: {pool: x}\n", `namespace "db.pool" takes a section, but got a single value`, "db.pool"},
-		{"map for namespaced flag", "db: {host: {a: b}}\n", `flag --host takes one string, but got a map`, "db.host"},
-		{"map item for map flag", "limits: [{api: 10}]\n", `flag --limits takes KEY=VALUE items, but item 1 is a map`, "limits"},
-		{"list item for map flag", "limits: [[\"a=1\"]]\n", `flag --limits takes KEY=VALUE items, but item 1 is a list`, "limits"},
-		{"null item for map flag", "limits: [\"a=1\", null]\n", `flag --limits item 2 is null`, "limits"},
-		{"null item for slice", "tags: [a, null]\n", `flag --tags item 2 is null`, "tags"},
-		{"list for counter", "verbose: [1]\n", `flag --verbose takes one unsigned integer, but got a list`, "verbose"},
-		{"list for duration", "timeout: [1s]\n", `flag --timeout takes one duration, but got a list`, "timeout"},
-		{"list for byte size", "size: [1kb]\n", `flag --size takes one byte size, but got a list`, "size"},
-		{"map for time", "when: {a: b}\n", `flag --when takes one time, but got a map`, "when"},
-		{"list for excluded flag", "secret: [a]\n", `key "secret" is excluded from config files in command "shop"`, ""},
+		{"list for string", "name: [alice, bob]\n", `flag --name takes one string, but got a list`, "name", ", line 1, column 7"},
+		{"map for string", "name: {first: alice}\n", `flag --name takes one string, but got a map`, "name", ", line 1, column 7"},
+		{"list for subcommand integer", "deploy: {replicas: [1, 2]}\n", `flag --replicas takes one integer, but got a list`, "deploy.replicas", ", line 1, column 20"},
+		{"nested list in string slice", "tags: [[a], b]\n", `flag --tags takes one string per item, but item 1 is a list`, "tags", ", line 1, column 8"},
+		{"nested list in port slice", "ports: [80, [443, 8443]]\n", `flag --ports takes one port per item, but item 2 is a list`, "ports", ", line 1, column 13"},
+		{"map item in integer slice", "counts: [1, {a: 2}]\n", `flag --counts takes one integer per item, but item 2 is a map`, "counts", ", line 1, column 13"},
+		{"list as map flag entry", "limits: {api: [10, 20]}\n", `flag --limits takes one integer per entry, but entry "api" is a list`, "limits", ", line 1, column 15"},
+		{"map as map flag entry", "limits: {api: {a: 1}}\n", `flag --limits takes one integer per entry, but entry "api" is a map`, "limits", ", line 1, column 15"},
+		{"map for slice", "tags: {a: 1}\n", `flag --tags takes a list, but got a map`, "tags", ", line 1, column 7"},
+		{"list for subcommand", "deploy: [eu, us]\n", `subcommand "deploy" takes a section, but got a list`, "deploy", ", line 1, column 9"},
+		{"scalar for subcommand", "deploy: fast\n", `subcommand "deploy" takes a section, but got a single value`, "deploy", ", line 1, column 9"},
+		{"scalar for namespace", "db: localhost\n", `namespace "db" takes a section, but got a single value`, "db", ", line 1, column 5"},
+		{"list for namespace", "db: [a, b]\n", `namespace "db" takes a section, but got a list`, "db", ", line 1, column 5"},
+		{"list for nested namespace", "db: {pool: [a, b]}\n", `namespace "db.pool" takes a section, but got a list`, "db.pool", ", line 1, column 12"},
+		{"scalar for nested namespace", "db: {pool: x}\n", `namespace "db.pool" takes a section, but got a single value`, "db.pool", ", line 1, column 12"},
+		{"map for namespaced flag", "db: {host: {a: b}}\n", `flag --host takes one string, but got a map`, "db.host", ", line 1, column 12"},
+		{"map item for map flag", "limits: [{api: 10}]\n", `flag --limits takes KEY=VALUE items, but item 1 is a map`, "limits", ", line 1, column 10"},
+		{"list item for map flag", "limits: [[\"a=1\"]]\n", `flag --limits takes KEY=VALUE items, but item 1 is a list`, "limits", ", line 1, column 10"},
+		{"null item for map flag", "limits: [\"a=1\", null]\n", `flag --limits item 2 is null`, "limits", ", line 1, column 17"},
+		{"null item for slice", "tags: [a, null]\n", `flag --tags item 2 is null`, "tags", ", line 1, column 11"},
+		{"list for counter", "verbose: [1]\n", `flag --verbose takes one unsigned integer, but got a list`, "verbose", ", line 1, column 10"},
+		{"list for duration", "timeout: [1s]\n", `flag --timeout takes one duration, but got a list`, "timeout", ", line 1, column 10"},
+		{"list for byte size", "size: [1kb]\n", `flag --size takes one byte size, but got a list`, "size", ", line 1, column 7"},
+		{"map for time", "when: {a: b}\n", `flag --when takes one time, but got a map`, "when", ", line 1, column 7"},
+		{"list for excluded flag", "secret: [a]\n", `key "secret" is excluded from config files in command "shop"`, "", ", line 1, column 1"},
 	}
 
 	for _, testCase := range testCases {
@@ -119,9 +120,9 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
 
-			want := fmt.Sprintf(`config key %q in config file %q`, testCase.key, cfgPath)
+			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
 			if testCase.key == "" {
-				want = fmt.Sprintf(`config file %q`, cfgPath)
+				want = fmt.Sprintf(`config file %q%s`, cfgPath, testCase.line)
 			}
 
 			assert.Equal(t, []string{want}, errlines.Origins(err))
@@ -141,7 +142,7 @@ func TestConfigValueShapes_NullSectionStaysUnknownKeyWithoutSelfSuggestion(t *te
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, message, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config file %q`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config file %q, line 1, column 1`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	}
 }
@@ -155,7 +156,7 @@ func TestConfigValueShapes_ShapeErrorFailsEveryRunButHelp(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `flag --replicas takes one integer, but got a list`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 1, column 20`, cfgPath)}, errlines.Origins(err))
 
 	for _, args := range [][]string{{"--help"}, {"status", "--help"}} {
 		_, _, err := runShape(t, "shop.yaml", content, args...)
@@ -194,7 +195,7 @@ func TestConfigValueShapes_ListItemsAreNotTrimmed(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid integer value " 80 " for flag --counts`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "counts" in config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{fmt.Sprintf(`config key "counts" in config file %q, line 1, column 9`, cfgPath)}, errlines.Origins(err))
 }
 
 func TestConfigValueShapes_StringForSliceIsSplitAndTrimmed(t *testing.T) {
@@ -218,7 +219,7 @@ func TestConfigValueShapes_EmptyStringItemIsAValue(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid port "" for flag --ports`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "ports" in config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{fmt.Sprintf(`config key "ports" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
 }
 
 func TestConfigValueShapes_EmptyListIsAValue(t *testing.T) {
@@ -246,16 +247,16 @@ func TestConfigValueShapes_EmptyListIsAValue(t *testing.T) {
 func TestConfigValueShapes_NullItemFailsInEveryFormat(t *testing.T) {
 	t.Parallel()
 
-	for name, content := range map[string]string{
-		"shop.yaml": "tags: [a, null]\n",
-		"shop.json": `{"tags": ["a", null]}`,
-		"shop.hcl":  "tags = [\"a\", null]\n",
+	for name, testCase := range map[string]struct{ content, line string }{
+		"shop.yaml": {"tags: [a, null]\n", ", line 1, column 11"},
+		"shop.json": {`{"tags": ["a", null]}`, ", line 1, column 16"},
+		"shop.hcl":  {"tags = [\"a\", null]\n", ", line 1, column 14"},
 	} {
-		_, cfgPath, err := runShape(t, name, content, "status")
+		_, cfgPath, err := runShape(t, name, testCase.content, "status")
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, `flag --tags item 2 is null`, err.Error(), name)
-		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q`, cfgPath)}, errlines.Origins(err), name)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err), name)
 	}
 }
 
@@ -287,11 +288,11 @@ func TestConfigValueShapes_MapFlagStillTakesKeyValueTokens(t *testing.T) {
 func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 	t.Parallel()
 
-	for key, testCase := range map[string]struct{ content, message, from string }{
-		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `flag --max-retries takes one integer, but got a list`, `dry_run.max_retries`},
-		"subcommand":      {"dry_run: [a]\n", `subcommand "dry-run" takes a section, but got a list`, `dry_run`},
-		"namespace":       {"dry_run: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dry_run.db.pool`},
-		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `flag --host takes one string, but got a list`, `dry_run.db.host`},
+	for key, testCase := range map[string]struct{ content, message, from, line string }{
+		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `flag --max-retries takes one integer, but got a list`, `dry_run.max_retries`, ", line 1, column 24"},
+		"subcommand":      {"dry_run: [a]\n", `subcommand "dry-run" takes a section, but got a list`, `dry_run`, ", line 1, column 10"},
+		"namespace":       {"dry_run: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dry_run.db.pool`, ", line 1, column 22"},
+		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `flag --host takes one string, but got a list`, `dry_run.db.host`, ", line 1, column 22"},
 	} {
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
 		err := conga.New[snakeValueShapeCLI]().
@@ -303,7 +304,7 @@ func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, testCase.message, err.Error(), key)
-		assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q`, testCase.from, cfgPath)}, errlines.Origins(err), key)
+		assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.from, cfgPath, testCase.line)}, errlines.Origins(err), key)
 	}
 }
 
@@ -341,13 +342,14 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 		content string
 		message string
 		key     string
+		line    string
 	}{
-		{"list for boolean", "features: {tracing: [true, false]}\n", `feature "tracing" takes one boolean, but got a list`, "features.tracing"},
-		{"list for signed", "features: {rollout: [1, 2]}\n", `feature "rollout" takes one integer, but got a list`, "features.rollout"},
-		{"map for unsigned", "features: {quota: {a: 1}}\n", `feature "quota" takes one unsigned integer, but got a map`, "features.quota"},
-		{"map token", "features: [{tracing: true}]\n", `section "features" takes KEY=VALUE items, but item 1 is a map`, "features"},
-		{"list token", "features: [[\"tracing=true\"]]\n", `section "features" takes KEY=VALUE items, but item 1 is a list`, "features"},
-		{"null token", "features: [null]\n", `section "features" item 1 is null`, "features"},
+		{"list for boolean", "features: {tracing: [true, false]}\n", `feature "tracing" takes one boolean, but got a list`, "features.tracing", ", line 1, column 21"},
+		{"list for signed", "features: {rollout: [1, 2]}\n", `feature "rollout" takes one integer, but got a list`, "features.rollout", ", line 1, column 21"},
+		{"map for unsigned", "features: {quota: {a: 1}}\n", `feature "quota" takes one unsigned integer, but got a map`, "features.quota", ", line 1, column 19"},
+		{"map token", "features: [{tracing: true}]\n", `section "features" takes KEY=VALUE items, but item 1 is a map`, "features", ", line 1, column 12"},
+		{"list token", "features: [[\"tracing=true\"]]\n", `section "features" takes KEY=VALUE items, but item 1 is a list`, "features", ", line 1, column 12"},
+		{"null token", "features: [null]\n", `section "features" item 1 is null`, "features", ", line 1, column 12"},
 	}
 
 	for _, testCase := range testCases {
@@ -365,7 +367,7 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q`, testCase.key, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 		})
 	}
 }
@@ -384,7 +386,7 @@ func TestConfigValueShapes_UnknownFeatureWithListPassesThrough(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `unknown feature "bogus" in section "features"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 12", cfgPath)}, errlines.Origins(err))
 }
 
 type shapeRequiredCLI struct {
@@ -435,8 +437,8 @@ func TestConfigValueShapes_EmptyListCountsAsSuppliedInGroups(t *testing.T) {
 
 	assert.Equal(t, "flags --tags and --name are mutually exclusive", err.Error())
 	assert.Equal(t, []string{
-		fmt.Sprintf(`--tags: config key "tags" in config file %q`, cfgPath),
-		fmt.Sprintf(`--name: config key "name" in config file %q`, cfgPath),
+		fmt.Sprintf(`--tags: config key "tags" in config file %q, line 1, column 7`, cfgPath),
+		fmt.Sprintf(`--name: config key "name" in config file %q, line 2, column 7`, cfgPath),
 	}, errlines.Origins(err))
 
 	oneOfPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\n"))
@@ -638,10 +640,11 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 		content string
 		message string
 		key     string
+		line    string
 	}{
-		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `flag --max-retries takes one integer, but got a list`, `dryRun.maxRetries`},
-		{"namespace", "dryRun: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dryRun.db.pool`},
-		{"subcommand", "dryRun: [1]\n", `subcommand "dry-run" takes a section, but got a list`, `dryRun`},
+		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `flag --max-retries takes one integer, but got a list`, `dryRun.maxRetries`, ", line 1, column 22"},
+		{"namespace", "dryRun: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dryRun.db.pool`, ", line 1, column 21"},
+		{"subcommand", "dryRun: [1]\n", `subcommand "dry-run" takes a section, but got a list`, `dryRun`, ", line 1, column 9"},
 	}
 
 	for _, testCase := range testCases {
@@ -658,7 +661,7 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q`, testCase.key, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 		})
 	}
 }
@@ -685,16 +688,17 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 		content string
 		message string
 		key     string
+		line    string
 	}{
-		{"unsigned", "unsigned: [1]\n", `flag --unsigned takes one unsigned integer, but got a list`, "unsigned"},
-		{"float", "ratio: [1.5]\n", `flag --ratio takes one float, but got a list`, "ratio"},
-		{"boolean", "enabled: [true]\n", `flag --enabled takes one boolean, but got a list`, "enabled"},
-		{"location", "zone: [UTC]\n", `flag --zone takes one location, but got a list`, "zone"},
-		{"time pointer map", "moment: {a: b}\n", `flag --moment takes one time, but got a map`, "moment"},
-		{"url", "link: [\"http://a\"]\n", `flag --link takes one URL, but got a list`, "link"},
-		{"named int without parser", "month: [1]\n", `flag --month takes one integer, but got a list`, "month"},
-		{"net interface", "card: [eth0]\n", `flag --card takes one interface, but got a list`, "card"},
-		{"user", "account: [root]\n", `flag --account takes one user, but got a list`, "account"},
+		{"unsigned", "unsigned: [1]\n", `flag --unsigned takes one unsigned integer, but got a list`, "unsigned", ", line 1, column 11"},
+		{"float", "ratio: [1.5]\n", `flag --ratio takes one float, but got a list`, "ratio", ", line 1, column 8"},
+		{"boolean", "enabled: [true]\n", `flag --enabled takes one boolean, but got a list`, "enabled", ", line 1, column 10"},
+		{"location", "zone: [UTC]\n", `flag --zone takes one location, but got a list`, "zone", ", line 1, column 7"},
+		{"time pointer map", "moment: {a: b}\n", `flag --moment takes one time, but got a map`, "moment", ", line 1, column 9"},
+		{"url", "link: [\"http://a\"]\n", `flag --link takes one URL, but got a list`, "link", ", line 1, column 7"},
+		{"named int without parser", "month: [1]\n", `flag --month takes one integer, but got a list`, "month", ", line 1, column 8"},
+		{"net interface", "card: [eth0]\n", `flag --card takes one interface, but got a list`, "card", ", line 1, column 7"},
+		{"user", "account: [root]\n", `flag --account takes one user, but got a list`, "account", ", line 1, column 10"},
 	}
 
 	for _, testCase := range testCases {
@@ -714,7 +718,7 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q`, testCase.key, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 		})
 	}
 }

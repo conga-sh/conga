@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/configengine"
@@ -306,12 +307,7 @@ func (d *ConfigDocument) validate(cmd *spec.Command, dest *configdata.Data) ([]s
 			return slicex.Unique(origins), marshalEntryError(entry)
 		}
 
-		var payload any = entry.raw
-		if entry.kind == documentEntryList {
-			payload = entry.items
-		}
-
-		if err := configengine.ValidateDocument(nestEntry(entry.path, payload), cmd, dest, entry.origin, entry.scope); err != nil {
+		if err := configengine.ValidateDocument(entryObject(entry), cmd, dest, entry.origin, entry.scope); err != nil {
 			return slicex.Unique(origins), err
 		}
 	}
@@ -362,13 +358,26 @@ func entryPathKey(path []string) string {
 	return builder.String()
 }
 
-// nestEntry wraps payload in one map per path segment.
-func nestEntry(path []string, payload any) map[string]any {
-	for i := len(path) - 1; i > 0; i-- {
-		payload = map[string]any{path[i]: payload}
+// entryObject builds the object that holds one entry: a section for every
+// path segment but the last, then the value as a string, or a list of strings.
+// Document values carry no position.
+func entryObject(entry documentEntry) *decoder.Object {
+	root := decoder.NewObject()
+	section := root
+
+	for _, segment := range entry.path[:len(entry.path)-1] {
+		section = section.Section(segment)
 	}
 
-	return map[string]any{path[0]: payload}
+	last := section.Set(entry.path[len(entry.path)-1])
+
+	if entry.kind == documentEntryList {
+		last.List(slicex.Map(entry.items, decoder.String)...)
+	} else {
+		last.String(entry.raw)
+	}
+
+	return root
 }
 
 func marshalEntryError(entry documentEntry) error {

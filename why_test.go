@@ -16,6 +16,7 @@ import (
 	stdjson "encoding/json"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
@@ -133,10 +134,10 @@ func TestBuiltinHoist_VersionSkipsConfigResolutionWithoutFeatures(t *testing.T) 
 	assert.NoError(t, err)
 
 	decodeCount := 0
-	decode := func(_ []byte) (map[string]any, error) {
+	decode := func(_ []byte) (*decoder.Object, error) {
 		decodeCount++
 
-		return map[string]any{}, nil
+		return decoder.NewObject(), nil
 	}
 
 	var buffer bytes.Buffer
@@ -163,10 +164,10 @@ func TestBuiltinHoist_HelpSkipsConfigResolutionWithoutFeatures(t *testing.T) {
 	assert.NoError(t, err)
 
 	decodeCount := 0
-	decode := func(_ []byte) (map[string]any, error) {
+	decode := func(_ []byte) (*decoder.Object, error) {
 		decodeCount++
 
-		return map[string]any{}, nil
+		return decoder.NewObject(), nil
 	}
 
 	var buffer bytes.Buffer
@@ -192,10 +193,10 @@ func TestBuiltinHoist_WhyResolvesConfigOnceWithoutFeatures(t *testing.T) {
 	assert.NoError(t, err)
 
 	decodeCount := 0
-	decode := func(_ []byte) (map[string]any, error) {
+	decode := func(_ []byte) (*decoder.Object, error) {
 		decodeCount++
 
-		return map[string]any{}, nil
+		return decoder.NewObject(), nil
 	}
 
 	var buffer bytes.Buffer
@@ -2685,10 +2686,10 @@ func TestBuiltinWhy_EnabledJSONInvalidBeforeBootstrapAndConfig(t *testing.T) {
 	assert.NoError(t, os.WriteFile(configPath, []byte(`{}`), 0o600))
 
 	decodeCount := 0
-	decode := func(_ []byte) (map[string]any, error) {
+	decode := func(_ []byte) (*decoder.Object, error) {
 		decodeCount++
 
-		return map[string]any{}, nil
+		return decoder.NewObject(), nil
 	}
 
 	var (

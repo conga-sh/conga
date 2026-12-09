@@ -157,3 +157,23 @@ func TestConfigError_Unwrap(t *testing.T) {
 	assert.Equal(t, cause, (&configError{path: "app.json", cause: cause}).Unwrap())
 	assert.Equal(t, nil, (&configError{path: "app.json"}).Unwrap())
 }
+
+func TestConfigError_NoteOwnWinsAndCauseFills(t *testing.T) {
+	t.Parallel()
+
+	cause := &noteCauseError{note: "from the cause"}
+
+	assert.Equal(t, "own note", (&configError{msg: "m", cause: cause}).withNote("own note").Note())
+	assert.Equal(t, "from the cause", (&configError{msg: "m", cause: cause}).Note())
+	assert.Equal(t, "", (&configError{msg: "m", cause: errors.New("plain")}).Note())
+	assert.Equal(t, "", (&configError{msg: "m"}).Note())
+	assert.Equal(t, "own note", errlines.Note((&configError{msg: "m"}).withNote("own note")))
+}
+
+// noteCauseError is a decoder error that supplies a note.
+type noteCauseError struct {
+	note string
+}
+
+func (e *noteCauseError) Error() string { return "decode failed" }
+func (e *noteCauseError) Note() string  { return e.note }

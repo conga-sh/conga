@@ -1,6 +1,7 @@
 package conga_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
@@ -171,20 +173,21 @@ func TestConfigValues_NumericLiteralsAreParsedAsText(t *testing.T) {
 		message   string
 		key       string
 		note      string
+		line      string
 		wantFlagI int
 	}{
-		{"json fraction for int", "config.json", `{"i": 8080.0}`, `invalid integer value "8080.0" for flag --i`, "i", "", 0},
-		{"json exponent for int", "config.json", `{"i": 1e3}`, `invalid integer value "1e3" for flag --i`, "i", "", 0},
-		{"json beyond float64 for int", "config.json", `{"i": 1e500}`, `invalid integer value "1e500" for flag --i`, "i", "", 0},
-		{"json beyond int64 for int", "config.json", `{"i": 99999999999999999999}`, `value 99999999999999999999 is out of range [-9223372036854775808..9223372036854775807] for flag --i`, "i", "", 0},
-		{"json beyond float64 for float", "config.json", `{"f": 1e500}`, `value "1e500" is out of range for float64 for flag --f`, "f", "", 0},
-		{"yaml leading zero for int", "config.yaml", "i: 02\n", `invalid integer value "02" for flag --i`, "i", "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", 0},
-		{"yaml octal for int", "config.yaml", "i: 0755\n", `invalid integer value "0755" for flag --i`, "i", "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", 0},
-		{"yaml underscore for int", "config.yaml", "i: 1_000\n", `invalid integer value "1_000" for flag --i`, "i", "", 0},
-		{"yaml inf for float", "config.yaml", "f: .inf\n", `invalid float value ".inf" for flag --f`, "f", "", 0},
-		{"yaml hex for int", "config.yaml", "i: 0x1F\n", "", "i", "", 31},
-		{"yaml explicit octal for int", "config.yaml", "i: 0o17\n", "", "i", "", 15},
-		{"yaml plus sign for int", "config.yaml", "i: +12\n", "", "i", "", 12},
+		{"json fraction for int", "config.json", `{"i": 8080.0}`, `invalid integer value "8080.0" for flag --i`, "i", "", ", line 1, column 7", 0},
+		{"json exponent for int", "config.json", `{"i": 1e3}`, `invalid integer value "1e3" for flag --i`, "i", "", ", line 1, column 7", 0},
+		{"json beyond float64 for int", "config.json", `{"i": 1e500}`, `invalid integer value "1e500" for flag --i`, "i", "", ", line 1, column 7", 0},
+		{"json beyond int64 for int", "config.json", `{"i": 99999999999999999999}`, `value 99999999999999999999 is out of range [-9223372036854775808..9223372036854775807] for flag --i`, "i", "", ", line 1, column 7", 0},
+		{"json beyond float64 for float", "config.json", `{"f": 1e500}`, `value "1e500" is out of range for float64 for flag --f`, "f", "", ", line 1, column 7", 0},
+		{"yaml leading zero for int", "config.yaml", "i: 02\n", `invalid integer value "02" for flag --i`, "i", "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", ", line 1, column 4", 0},
+		{"yaml octal for int", "config.yaml", "i: 0755\n", `invalid integer value "0755" for flag --i`, "i", "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", ", line 1, column 4", 0},
+		{"yaml underscore for int", "config.yaml", "i: 1_000\n", `invalid integer value "1_000" for flag --i`, "i", "", ", line 1, column 4", 0},
+		{"yaml inf for float", "config.yaml", "f: .inf\n", `invalid float value ".inf" for flag --f`, "f", "", ", line 1, column 4", 0},
+		{"yaml hex for int", "config.yaml", "i: 0x1F\n", "", "i", "", ", line 1, column 4", 31},
+		{"yaml explicit octal for int", "config.yaml", "i: 0o17\n", "", "i", "", ", line 1, column 4", 15},
+		{"yaml plus sign for int", "config.yaml", "i: +12\n", "", "i", "", ", line 1, column 4", 12},
 	}
 
 	for _, testCase := range testCases {
@@ -210,7 +213,7 @@ func TestConfigValues_NumericLiteralsAreParsedAsText(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q`, testCase.key, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
 		})
 	}
@@ -354,4 +357,504 @@ func writeConfigFixture(t *testing.T, name string, content []byte) string {
 	assert.NoError(t, os.WriteFile(cfgPath, content, 0o600))
 
 	return cfgPath
+}
+
+type positionCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int]
+	Name conga.OptionalFlag[string]
+}
+
+func runPositionApp(t *testing.T, name, content string) (string, *conga.App[positionCLI], error) {
+	t.Helper()
+
+	cfgPath := writeConfigFixture(t, name, []byte(content))
+	app := conga.New[positionCLI]().
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".yaml", yaml.Decode).
+		RegisterDecoder(".hcl", hcl.Decode).
+		RegisterDecoder(".toml", toml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	return cfgPath, app, err
+}
+
+func TestConfigPositions_FirstBadKeyInFileOrder(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		content string
+		message string
+		line    string
+	}{
+		{"shop.json", "{\"zeta\": 1,\n \"alpha\": 2}", `unknown key "zeta" in command "shop"`, ", line 1, column 2"},
+		{"shop.yaml", "zeta: 1\nalpha: 2\n", `unknown key "zeta" in command "shop"`, ", line 1, column 1"},
+		{"shop.hcl", "zeta = 1\nalpha = 2\n", `unknown key "zeta" in command "shop"`, ", line 1, column 1"},
+		{"shop.toml", "zeta = 1\nalpha = 2\n", `unknown key "alpha" in command "shop"`, ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath, app, err := runPositionApp(t, testCase.name, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, "", app.UsageBlock(err))
+		})
+	}
+}
+
+func TestConfigPositions_ValueErrorNamesTheValueInEveryFormat(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{"shop.json", `{"port": [1]}`, ", line 1, column 10"},
+		{"shop.yaml", "port: [1]\n", ", line 1, column 7"},
+		{"shop.hcl", "port = [1]\n", ", line 1, column 8"},
+		{"shop.toml", "port = [1]\n", ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath, app, err := runPositionApp(t, testCase.name, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `flag --port takes one integer, but got a list`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, "", app.UsageBlock(err))
+		})
+	}
+}
+
+func TestConfigPositions_CoercionErrorNamesTheValue(t *testing.T) {
+	t.Parallel()
+
+	cfgPath, app, err := runPositionApp(t, "shop.yaml", "name: shop\nport: abc\n")
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 2, column 7`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+func TestConfigPositions_TOMLNumbersBindAsExactText(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]int{
+		"port = 8080.0\n": 8080,
+		"port = 1e3\n":    1000,
+		"port = 8080\n":   8080,
+	}
+
+	for content, want := range testCases {
+		cfgPath := writeConfigFixture(t, "shop.toml", []byte(content))
+		cli := new(positionCLI)
+		err := conga.New(cli).
+			Name("shop").
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{}).
+			Run()
+
+		assert.NoError(t, err, content)
+		assert.Equal(t, want, cli.Port.Get(), content)
+	}
+}
+
+func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a value under an alias names the alias", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: &n [1, 2]\ndeploy: {replicas: *n}\n"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
+
+		err := app.Run()
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, `flag --replicas takes one integer, but got a list`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 2, column 20`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+	})
+
+	t.Run("a map entry under an alias names the alias", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("labels: &l\n  a: x\nlimits: *l\n"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
+
+		err := app.Run()
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 3, column 9`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+	})
+
+	t.Run("a merged map entry names the merge key", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("labels: &l\n  a: x\nlimits:\n  <<: *l\n  b: 2\n"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
+
+		err := app.Run()
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 4, column 3`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+	})
+}
+
+type positionMapGroupCLI struct {
+	noopRunner
+
+	Labels conga.OptionalFlag[map[string]int] `name:"labels" xor:"target"`
+	Target conga.OptionalFlag[string]         `name:"target" xor:"target"`
+}
+
+func TestConfigPositions_MapErrorsKeepOnlyASharedPosition(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{"one entry", "labels:\n  a: 1\n", ", line 2, column 6"},
+		{"entries on different lines", "labels:\n  a: 1\n  b: 2\n", ""},
+		{"entries from one merge", "labels:\n  <<: {a: 1, b: 2}\n", ", line 2, column 3"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
+			app := conga.New[positionMapGroupCLI]().
+				RegisterDecoder(".yaml", yaml.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{"--target", "prod"})
+
+			err := app.Run()
+
+			assertUsageError(t, err)
+			assert.Equal(t, "flags --labels and --target are mutually exclusive", err.Error())
+			assert.Equal(t, "Usage:\n  app [flags]\n\nRun 'app --help' for more information.", app.UsageBlock(err))
+			assert.Equal(t, []string{fmt.Sprintf(`--labels: config key "labels" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, 2, app.ExitCode(err))
+		})
+	}
+}
+
+type positionFeatureSet struct {
+	Alpha bool
+}
+
+type positionGatedCLI struct {
+	noopRunner
+
+	Features conga.Features[positionFeatureSet]    `config:"features" env:"-"`
+	Labels   conga.OptionalFlag[map[string]string] `feature:"alpha"   name:"labels"`
+}
+
+func TestConfigPositions_GatedFlagNamesTheKeyOnlyWhenItIsUnambiguous(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{"one entry", "labels:\n  a: x\n", ", line 2, column 3"},
+		{"entries on different lines", "labels:\n  a: x\n  b: y\n", ""},
+		{"a scalar token list", "labels: [a=x]\n", ", line 1, column 1"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
+			app := conga.New[positionGatedCLI]().
+				EnableFeatures().
+				RegisterDecoder(".yaml", yaml.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `flag --labels requires feature "alpha"`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, "", app.UsageBlock(err))
+		})
+	}
+}
+
+type positionGatedCascadeCLI struct {
+	noopRunner
+
+	Config   conga.ConfigFile                      `multi:"true"`
+	Features conga.Features[positionFeatureSet]    `config:"features" env:"-"`
+	Labels   conga.OptionalFlag[map[string]string] `feature:"alpha"   name:"labels"`
+}
+
+func TestConfigPositions_GatedMapFromSeveralFilesNamesNoOrigin(t *testing.T) {
+	t.Parallel()
+
+	firstPath := writeConfigFixture(t, "g1.yaml", []byte("labels:\n  team: web\n"))
+	secondPath := writeConfigFixture(t, "g2.yaml", []byte("labels:\n  env: prod\n"))
+	app := conga.New[positionGatedCascadeCLI]().
+		EnableFeatures().
+		RegisterDecoder(".yaml", yaml.Decode).
+		ConfigOptions(conga.ConfigPaths(firstPath, secondPath), conga.ConfigCascading()).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --labels requires feature "alpha"`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+func TestConfigPositions_UnknownFeatureKeyNamesTheKey(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features:\n  alpa: true\n"))
+	app := conga.New[positionGatedCLI]().
+		EnableFeatures().
+		RegisterDecoder(".yaml", yaml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown feature "alpa" in section "features"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, `did you mean "alpha"?`, errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+// customDecode returns a decoder that ignores the file and returns the object
+// build makes.
+func customDecode(build func() *decoder.Object) conga.ConfigDecoder {
+	return func(_ []byte) (*decoder.Object, error) { return build(), nil }
+}
+
+func TestConfigPositions_CustomDecoderRepeatedKey(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		build   func() *decoder.Object
+		message string
+		line    string
+		note    string
+	}{
+		{
+			name: "at the root with positions",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(decoder.Pos{Line: 1, Column: 1}).Set("port").String("1")
+				object.At(decoder.Pos{Line: 2, Column: 1}).Set("port").String("2")
+
+				return object
+			},
+			message: `duplicate key "port"`,
+			line:    ", line 2, column 1",
+			note:    "first declared at line 1, column 1",
+		},
+		{
+			name: "nested with positions",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				section := object.At(decoder.Pos{Line: 1, Column: 1}).Section("limits")
+				section.At(decoder.Pos{Line: 2, Column: 3}).Set("a").String("1")
+				section.At(decoder.Pos{Line: 3, Column: 3}).Set("a").String("2")
+
+				return object
+			},
+			message: `duplicate key "limits.a"`,
+			line:    ", line 3, column 3",
+			note:    "first declared at line 2, column 3",
+		},
+		{
+			name: "without positions",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.Set("port").String("1")
+				object.Set("port").String("2")
+
+				return object
+			},
+			message: `duplicate key "port"`,
+			line:    "",
+			note:    "",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+			app := conga.New[valueShapeCLI]().
+				Name("shop").
+				RegisterDecoder(".conf", customDecode(testCase.build)).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{"status"})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, "", app.UsageBlock(err))
+		})
+	}
+}
+
+func TestConfigPositions_CustomDecoderWithoutPositionsNamesTheFile(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+	app := conga.New[positionCLI]().
+		Name("shop").
+		RegisterDecoder(".conf", customDecode(func() *decoder.Object {
+			object := decoder.NewObject()
+			object.Set("port").List(decoder.String("1"))
+
+			return object
+		})).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `flag --port takes one integer, but got a list`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+func TestConfigPositions_CustomDecoderNilObjectIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+	err := conga.New[positionCLI]().
+		Name("shop").
+		RegisterDecoder(".conf", func(_ []byte) (*decoder.Object, error) { return nil, nil }). //nolint:nilnil // a nil object is the documented empty document
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{}).
+		Run()
+
+	assert.NoError(t, err)
+}
+
+func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+	cli := new(positionCLI)
+	err := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".conf", customDecode(func() *decoder.Object {
+			object := decoder.NewObject()
+			object.Set("port").Uint(uint16(8080))
+			object.Set("name").Float(float32(0.1))
+
+			return object
+		})).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{}).
+		Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, 8080, cli.Port.Get())
+	assert.Equal(t, "0.1", cli.Name.Get())
+}
+
+func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		content string
+	}{
+		{"shop.yaml", "port: 8080\n"},
+		{"shop.json", "{\n  \"port\": 8080\n}"},
+		{"shop.hcl", "port = 8080\n"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, testCase.name, []byte(testCase.content))
+
+			for _, why := range []string{"--why", "--why=json"} {
+				var buffer bytes.Buffer
+
+				err := conga.New[positionCLI]().
+					Name("shop").
+					EnableWhy(conga.WhyOptionJSON()).
+					Stdout(&buffer).
+					RegisterDecoder(".json", json.Decode).
+					RegisterDecoder(".yaml", yaml.Decode).
+					RegisterDecoder(".hcl", hcl.Decode).
+					ConfigOptions(conga.ConfigExplicit(cfgPath)).
+					Args([]string{why}).
+					Run()
+
+				assert.NoError(t, err, why)
+				assert.Contains(t, buffer.String(), testCase.name, why)
+				assert.NotContains(t, buffer.String(), "line 1", why)
+				assert.NotContains(t, buffer.String(), "line 2", why)
+				assert.NotContains(t, buffer.String(), "column", why)
+			}
+		})
+	}
 }

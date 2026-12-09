@@ -3,6 +3,7 @@ package conga_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -617,7 +618,7 @@ func TestBinder_MapFlagMergesTiers(t *testing.T) {
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
 		assert.Contains(t, err.Error(), "for flag --sizes")
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "sizes" in config file "`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)}, errlines.Origins(err))
 	})
 
 	t.Run("no tier leaves map unset", func(t *testing.T) {
@@ -883,7 +884,7 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
 		assert.Contains(t, err.Error(), "invalid key-value pair")
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "tags" in config file "`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
 	})
 }
 

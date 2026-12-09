@@ -21,6 +21,9 @@ type configError struct {
 
 	// hint is the action that fixes the error, or "".
 	hint string
+
+	// note is the detail about the error, or "".
+	note string
 }
 
 func newKeyConfigError(origin, msg string) *configError {
@@ -71,6 +74,17 @@ func (e *configError) Hint() string {
 	return errlines.Hint(e.cause)
 }
 
+// Note returns the detail about the error, such as where a repeated key was
+// first declared. When the error has none it returns its cause's, by the chain
+// rule, or "".
+func (e *configError) Note() string {
+	if e.note != "" {
+		return e.note
+	}
+
+	return errlines.Note(e.cause)
+}
+
 func (e *configError) Unwrap() error {
 	return e.cause
 }
@@ -78,6 +92,13 @@ func (e *configError) Unwrap() error {
 // withHint sets the action that fixes the error.
 func (e *configError) withHint(hint string) *configError {
 	e.hint = hint
+
+	return e
+}
+
+// withNote sets the detail about the error.
+func (e *configError) withNote(note string) *configError {
+	e.note = note
 
 	return e
 }

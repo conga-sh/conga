@@ -16,7 +16,7 @@
 //	database-url = "postgres://localhost/db"
 //	max-retries = 5
 //
-// Blocks decode as nested maps keyed by block type. A labeled block
+// Blocks decode as nested objects keyed by block type. A labeled block
 // (server "web" { ... }), a repeated block type, and a block that shares its
 // name with an attribute are rejected.
 //
@@ -30,9 +30,9 @@
 //
 // # Numbers
 //
-// Numbers decode to int64, or to uint64 above the int64 range, or to float64
-// when they have a fraction. HCL keeps a number's value but not its spelling,
-// so a whole number outside both 64-bit integer ranges is rejected whether it
+// Numbers decode to an Int value, or to a Uint value above the int64 range, or
+// to a Float value when they have a fraction. HCL keeps a number's value but
+// not its spelling, so a whole number outside both 64-bit integer ranges is rejected whether it
 // was written in full or with an exponent (1e30), as is a number that
 // overflows float64. A number for a string flag reaches it as its value, so
 // name = 1.10 binds "1.1". Quote a value that must keep its spelling.
@@ -40,19 +40,21 @@
 // # Errors
 //
 // Parse and semantic failures (undefined variables) and these rejections are
-// returned as errors, and an empty document decodes to an empty map. An error
-// names its position as "line N, column N" and no file name. The decoder sees
-// only the bytes, and the configuration engine names the file in the message
-// it wraps the error in. A parse or semantic failure's message is the first
-// HCL diagnostic's summary, its Note method returns that diagnostic's detail,
-// and the HCL library's Diagnostics value stays reachable through errors.As.
+// returned as errors, and an empty document decodes to an empty object. A
+// repeated key in an object written as { a = 1, a = 2 } is rejected like a
+// repeated block. An error names its position as "line N, column N" and no
+// file name. The decoder sees only the bytes, and the configuration engine
+// names the file in the message it wraps the error in. A parse or semantic
+// failure's message is the first HCL diagnostic's summary, its Note method
+// returns that diagnostic's detail, and the HCL library's Diagnostics value
+// stays reachable through errors.As.
 package hcl
 
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"math/big"
 	"slices"
@@ -60,6 +62,9 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
+
+	"github.com/conga-sh/conga/decoder"
 )
 
 const (
@@ -69,10 +74,13 @@ const (
 	structureAttributeConflict                      // a block shares an attribute's name
 	structureObjectKey                              // an object key evaluates to a number
 	structureObjectFor                              // an object is built with a for expression
+	structureDuplicateKey                           // an object literal repeats a key
 )
 
-// Decode decodes HCL bytes into the generic map[string]any structure the configuration engine matches against flag bindings.
-func Decode(data []byte) (map[string]any, error) {
+// Decode decodes HCL bytes into the object the configuration engine matches
+// against flag bindings. Every key and value carries
+// its source position.
+func Decode(data []byte) (*decoder.Object, error) {
 	file, diags := hclsyntax.ParseConfig(data, "", hcl.Pos{Line: 1, Column: 1})
 	if diags.HasErrors() {
 		return nil, &diagnosticsError{diagnostics: diags}
@@ -174,7 +182,7 @@ type structureError struct {
 	labels    []string  // the block's labels (structureLabeledBlock)
 	other     hcl.Range // the first declaration or the conflicting attribute
 	bodyType  string    // the unexpected body's type (structureBodyType)
-	key       string    // the key as written, empty when it spans lines (structureObjectKey)
+	key       string    // the key as written, empty when it spans lines (structureObjectKey), or the repeated key (structureDuplicateKey)
 }
 
 func (e *structureError) Error() string {
@@ -196,6 +204,8 @@ func (e *structureError) Error() string {
 		return position(e.position) + ": object key" + keyText + " must be a name or a quoted string"
 	case structureObjectFor:
 		return position(e.position) + ": an object built with a for expression is not supported"
+	case structureDuplicateKey:
+		return fmt.Sprintf("%s: duplicate key %q, first declared at %s", position(e.position), e.key, position(e.other))
 	default:
 		return "invalid HCL structure"
 	}
@@ -214,37 +224,28 @@ func (e *structureError) Note() string {
 	}
 }
 
-func decodeHCLBody(body *hclsyntax.Body, data []byte) (map[string]any, error) {
-	result := make(map[string]any)
+// bodyItem is one attribute or block of a body, ordered by where it starts.
+type bodyItem struct {
+	attribute *hclsyntax.Attribute
+	block     *hclsyntax.Block
+	start     int
+}
 
-	attributes := slices.Collect(maps.Values(body.Attributes))
-	slices.SortFunc(attributes, func(left, right *hclsyntax.Attribute) int {
-		return cmp.Compare(left.SrcRange.Start.Byte, right.SrcRange.Start.Byte)
-	})
-
-	for _, attr := range attributes {
-		name := attr.Name
-
-		if err := checkObjectKeys(attr.Expr, data); err != nil {
-			return nil, err
-		}
-
-		value, diags := attr.Expr.Value(nil)
-		if diags.HasErrors() {
-			return nil, &diagnosticsError{diagnostics: diags}
-		}
-
-		converted, err := convertCtyValue(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: attribute %q: %w", position(attr.SrcRange), name, err)
-		}
-
-		result[name] = converted
-	}
-
+func decodeHCLBody(body *hclsyntax.Body, data []byte) (*decoder.Object, error) {
+	result := decoder.NewObject()
 	firstBlocks := make(map[string]hcl.Range)
 
-	for _, block := range body.Blocks {
+	for _, item := range bodyItems(body) {
+		if item.attribute != nil {
+			if err := decodeAttribute(result, item.attribute, data); err != nil {
+				return nil, err
+			}
+
+			continue
+		}
+
+		block := item.block
+
 		if len(block.Labels) > 0 {
 			return nil, &structureError{kind: structureLabeledBlock, position: block.DefRange(), blockType: block.Type, labels: block.Labels}
 		}
@@ -264,10 +265,129 @@ func decodeHCLBody(body *hclsyntax.Body, data []byte) (map[string]any, error) {
 			return nil, err
 		}
 
-		result[block.Type] = nested
+		blockPos := toPos(block.DefRange().Start)
+		result.At(blockPos).Set(block.Type).At(blockPos).Object(nested)
 	}
 
 	return result, nil
+}
+
+// bodyItems returns the attributes and blocks of a body in the order the file
+// declares them.
+func bodyItems(body *hclsyntax.Body) []*bodyItem {
+	items := make([]*bodyItem, 0, len(body.Attributes)+len(body.Blocks))
+
+	for _, attr := range body.Attributes {
+		items = append(items, &bodyItem{attribute: attr, start: attr.SrcRange.Start.Byte})
+	}
+
+	for _, block := range body.Blocks {
+		items = append(items, &bodyItem{block: block, start: block.DefRange().Start.Byte})
+	}
+
+	slices.SortFunc(items, func(left, right *bodyItem) int {
+		return cmp.Compare(left.start, right.start)
+	})
+
+	return items
+}
+
+// decodeAttribute evaluates one attribute and records it in result.
+func decodeAttribute(result *decoder.Object, attr *hclsyntax.Attribute, data []byte) error {
+	if err := checkObjectKeys(attr.Expr, data); err != nil {
+		return err
+	}
+
+	// Evaluate the whole expression first so HCL's own diagnostics, with their
+	// count, are reported as before.
+	if _, diags := attr.Expr.Value(nil); diags.HasErrors() {
+		return &diagnosticsError{diagnostics: diags}
+	}
+
+	converted, err := convertExpression(attr.Expr)
+	if err != nil {
+		if _, isRange := errors.AsType[*numberRangeError](err); isRange {
+			return fmt.Errorf("%s: attribute %q: %w", position(attr.SrcRange), attr.Name, err)
+		}
+
+		return err
+	}
+
+	result.At(toPos(attr.NameRange.Start)).Set(attr.Name).Value(converted)
+
+	return nil
+}
+
+// convertExpression converts an expression to a value with positions. A
+// literal object or tuple is walked in declaration order so each entry and
+// item keeps its own position. Any other expression is evaluated, and its
+// elements take the expression's position.
+func convertExpression(expr hclsyntax.Expression) (decoder.Value, error) {
+	pos := toPos(expr.Range().Start)
+
+	switch typed := expr.(type) {
+	case *hclsyntax.ObjectConsExpr:
+		object, err := convertObjectLiteral(typed)
+		if err != nil {
+			return decoder.Value{}, err
+		}
+
+		return decoder.ObjectValue(object).At(pos), nil
+	case *hclsyntax.TupleConsExpr:
+		items := make([]decoder.Value, 0, len(typed.Exprs))
+
+		for _, element := range typed.Exprs {
+			item, err := convertExpression(element)
+			if err != nil {
+				return decoder.Value{}, err
+			}
+
+			items = append(items, item)
+		}
+
+		return decoder.List(items...).At(pos), nil
+	}
+
+	value, diags := expr.Value(nil)
+	if diags.HasErrors() {
+		return decoder.Value{}, &diagnosticsError{diagnostics: diags}
+	}
+
+	return convertCtyValue(value, pos)
+}
+
+// convertObjectLiteral converts a literal object in declaration order,
+// rejecting a repeated key.
+func convertObjectLiteral(literal *hclsyntax.ObjectConsExpr) (*decoder.Object, error) {
+	object := decoder.NewObject()
+	firstKeys := make(map[string]hcl.Range, len(literal.Items))
+
+	for _, item := range literal.Items {
+		keyValue, diags := item.KeyExpr.Value(nil)
+		if diags.HasErrors() {
+			return nil, &diagnosticsError{diagnostics: diags}
+		}
+
+		// The attribute's whole expression has already evaluated.
+		keyText, _ := convert.Convert(keyValue, cty.String) //nolint:errcheck // an earlier whole-expression evaluation rejects null, unknown and non-convertible keys
+		key := keyText.AsString()
+		keyRange := item.KeyExpr.Range()
+
+		if first, isDuplicate := firstKeys[key]; isDuplicate {
+			return nil, &structureError{kind: structureDuplicateKey, position: keyRange, key: key, other: first}
+		}
+
+		firstKeys[key] = keyRange
+
+		value, err := convertExpression(item.ValueExpr)
+		if err != nil {
+			return nil, err
+		}
+
+		object.At(toPos(keyRange.Start)).Set(key).Value(value)
+	}
+
+	return object, nil
 }
 
 // checkObjectKeys returns a structureError for the first offending node of the
@@ -298,7 +418,7 @@ func checkObjectKeys(expr hclsyntax.Expression, data []byte) error {
 		return nil
 	})
 
-	// Return an untyped nil, not a typed-nil *structureError.
+	// Return an untyped nil so the caller's error compares equal to nil.
 	if first == nil {
 		return nil
 	}
@@ -331,78 +451,85 @@ func numberKeyError(keyExpr *hclsyntax.ObjectConsKeyExpr, data []byte) *structur
 	return failure
 }
 
-func convertCtyValue(value cty.Value) (any, error) {
+// convertCtyValue converts an evaluated value. Every value and element it
+// produces starts at pos.
+func convertCtyValue(value cty.Value, pos decoder.Pos) (decoder.Value, error) {
 	if value.IsNull() || !value.IsKnown() {
-		return nil, nil //nolint:nilnil // a null HCL value decodes to a nil map entry, which is not an error
+		return decoder.Null().At(pos), nil
 	}
 
 	switch value.Type() {
 	case cty.String:
-		return value.AsString(), nil
+		return decoder.String(value.AsString()).At(pos), nil
 	case cty.Bool:
-		return value.True(), nil
+		return decoder.Bool(value.True()).At(pos), nil
 	case cty.Number:
-		return convertCtyNumber(value.AsBigFloat())
+		converted, err := convertCtyNumber(value.AsBigFloat())
+		if err != nil {
+			return decoder.Value{}, err
+		}
+
+		return converted.At(pos), nil
 	default:
 		if !value.CanIterateElements() {
-			return value.GoString(), nil
+			return decoder.String(value.GoString()).At(pos), nil
 		}
 
 		if value.Type().IsObjectType() || value.Type().IsMapType() {
-			result := make(map[string]any)
+			object := decoder.NewObject()
 
 			for it := value.ElementIterator(); it.Next(); {
 				key, elem := it.Element()
 
-				converted, err := convertCtyValue(elem)
+				converted, err := convertCtyValue(elem, pos)
 				if err != nil {
-					return nil, err
+					return decoder.Value{}, err
 				}
 
-				result[key.AsString()] = converted
+				object.At(pos).Set(key.AsString()).Value(converted)
 			}
 
-			return result, nil
+			return decoder.ObjectValue(object).At(pos), nil
 		}
 
-		var list []any
+		var items []decoder.Value
 
 		for it := value.ElementIterator(); it.Next(); {
 			_, elem := it.Element()
 
-			converted, err := convertCtyValue(elem)
+			converted, err := convertCtyValue(elem, pos)
 			if err != nil {
-				return nil, err
+				return decoder.Value{}, err
 			}
 
-			list = append(list, converted)
+			items = append(items, converted)
 		}
 
-		return list, nil
+		return decoder.List(items...).At(pos), nil
 	}
 }
 
 // convertCtyNumber narrows an HCL number to int64, uint64, or float64,
 // rejecting values no 64-bit type holds.
-func convertCtyNumber(bigFloat *big.Float) (any, error) {
+func convertCtyNumber(bigFloat *big.Float) (decoder.Value, error) {
 	if bigFloat.IsInt() {
 		if signed, accuracy := bigFloat.Int64(); accuracy == big.Exact {
-			return signed, nil
+			return decoder.Int(signed), nil
 		}
 
 		if unsigned, accuracy := bigFloat.Uint64(); accuracy == big.Exact {
-			return unsigned, nil
+			return decoder.Uint(unsigned), nil
 		}
 
-		return nil, &numberRangeError{literal: formatOversized(bigFloat)}
+		return decoder.Value{}, &numberRangeError{literal: formatOversized(bigFloat)}
 	}
 
 	number, _ := bigFloat.Float64()
 	if math.IsInf(number, 0) {
-		return nil, &numberRangeError{literal: formatOversized(bigFloat)}
+		return decoder.Value{}, &numberRangeError{literal: formatOversized(bigFloat)}
 	}
 
-	return number, nil
+	return decoder.Float(number), nil
 }
 
 // formatOversized renders an out-of-range number for an error message: in
@@ -422,4 +549,9 @@ func formatOversized(bigFloat *big.Float) string {
 // parses bytes, so the caller names the file.
 func position(r hcl.Range) string {
 	return fmt.Sprintf("line %d, column %d", r.Start.Line, r.Start.Column)
+}
+
+// toPos converts an HCL position to a decoder position.
+func toPos(pos hcl.Pos) decoder.Pos {
+	return decoder.Pos{Line: pos.Line, Column: pos.Column}
 }

@@ -64,7 +64,7 @@ func TestConfigKeyCase_CamelCaseRejectsKebabKey(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `unknown key "api-endpoint" in command "app"`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, `did you mean "apiEndpoint"?`, errlines.Hint(err))
 	assert.Equal(t, conga.SourceNone, cli.APIEndpoint.Source())
 	assert.Equal(t, "", cli.APIEndpoint.Get())

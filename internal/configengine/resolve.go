@@ -306,15 +306,15 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 
 	extension := strings.ToLower(filepath.Ext(path))
 
-	decoder := r.Registry.Decoder(extension)
-	if decoder == nil {
+	decode := r.Registry.Decoder(extension)
+	if decode == nil {
 		return &configError{
 			path: path,
 			msg:  fmt.Sprintf("unsupported config file format %q for %q", extension, path),
 		}
 	}
 
-	rawMap, err := decoder(data)
+	object, err := decode(data)
 	if err != nil {
 		return &configError{
 			path:  path,
@@ -323,7 +323,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 		}
 	}
 
-	return validateCommandConfig(rawMap, cmd, dest, path)
+	return validateCommandConfig(object, cmd, dest, path)
 }
 
 // findConfigFiles resolves the configuration files to load and reports their

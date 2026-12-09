@@ -1,12 +1,15 @@
 package configengine
 
 import (
-	"net"
+	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
@@ -21,7 +24,7 @@ func TestValidateCommandConfig_ExcludedFlagByName(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"token": "secret"}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"token": "secret"}, cmd, dest, "config.yaml")
 
 	assert.Equal(t, `key "token" is excluded from config files in command "app"`, err.Error())
 
@@ -40,7 +43,7 @@ func TestValidateCommandConfig_ExcludedFlagAliasIsUnknown(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"auth-token": "secret"}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"auth-token": "secret"}, cmd, dest, "config.yaml")
 
 	assert.Equal(t, `unknown key "auth-token" in command "app"`, err.Error())
 
@@ -58,7 +61,7 @@ func TestValidateCommandConfig_UnknownSection(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"cache": map[string]any{"ttl": "30"}}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"cache": map[string]any{"ttl": "30"}}, cmd, dest, "config.yaml")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `unknown section "cache" in command "app"`)
@@ -73,7 +76,7 @@ func TestValidateCommandConfig_UnknownKeyInNamespace(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"cache": map[string]any{"port": "80"}}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"cache": map[string]any{"port": "80"}}, cmd, dest, "config.yaml")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `unknown key "port" in namespace "cache"`)
@@ -89,10 +92,10 @@ func TestValidateCommandConfig_MapMergesAcrossFiles(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": map[string]any{"shared": "sys", "a": "1"}}, cmd, dest, "sys.toml")
+	err := validateMap(map[string]any{"tags": map[string]any{"shared": "sys", "a": "1"}}, cmd, dest, "sys.toml")
 	assert.NoError(t, err)
 
-	err = validateCommandConfig(map[string]any{"tags": map[string]any{"shared": "local", "b": "2"}}, cmd, dest, "local.toml")
+	err = validateMap(map[string]any{"tags": map[string]any{"shared": "local", "b": "2"}}, cmd, dest, "local.toml")
 	assert.NoError(t, err)
 
 	entries := dest.Map("tags")
@@ -116,7 +119,7 @@ func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"remote": map[string]any{
 			"pairs": map[string]any{"shared": "low", "onlyLow": "1"},
 		},
@@ -124,7 +127,7 @@ func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
 	}, cmd, dest, "low.toml")
 	assert.NoError(t, err)
 
-	err = validateCommandConfig(map[string]any{
+	err = validateMap(map[string]any{
 		"remote": map[string]any{
 			"pairs": map[string]any{"shared": "high", "onlyHigh": "2"},
 		},
@@ -156,7 +159,7 @@ func TestValidateCommandConfig_FlatStringFormStoresEntries(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": "a=1,b=2"}, cmd, dest, "app.toml")
+	err := validateMap(map[string]any{"tags": "a=1,b=2"}, cmd, dest, "app.toml")
 	assert.NoError(t, err)
 
 	entries := dest.Map("tags")
@@ -176,7 +179,7 @@ func TestValidateCommandConfig_ListFormStoresEntries(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": []any{"a=1", "b=2"}}, cmd, dest, "app.toml")
+	err := validateMap(map[string]any{"tags": []any{"a=1", "b=2"}}, cmd, dest, "app.toml")
 	assert.NoError(t, err)
 
 	entries := dest.Map("tags")
@@ -196,7 +199,7 @@ func TestValidateCommandConfig_EmptyMapSectionStoresEmptyMap(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": map[string]any{}}, cmd, dest, "app.toml")
+	err := validateMap(map[string]any{"tags": map[string]any{}}, cmd, dest, "app.toml")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(dest.Map("tags")))
 	assert.True(t, dest.HasKey("tags"))
@@ -215,7 +218,7 @@ func TestValidateNamespaceConfig_MapFlagAtDottedConfigKey(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"remote": map[string]any{
 			"insecure": true,
 			"pairs":    map[string]any{"a": "1"},
@@ -245,7 +248,7 @@ func TestValidateNamespaceConfig_NonMapFlagWithNestedValueStillErrors(t *testing
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"remote": map[string]any{
 			"tags": map[string]any{"a": "1"},
 		},
@@ -268,7 +271,7 @@ func TestValidateNamespaceConfig_UnknownNestedSectionRejected(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"db": map[string]any{
 			"hots": map[string]any{"a": "1"},
 		},
@@ -296,7 +299,7 @@ func TestValidateNamespaceConfig_SubcommandScalarFlagReportsGotAMap(t *testing.T
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"deploy": map[string]any{
 			"cache": map[string]any{
 				"port": map[string]any{"http": 8080},
@@ -326,7 +329,7 @@ func TestValidateCommandConfig_SubcommandNamespaceErrorLabel(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{
+	err := validateMap(map[string]any{
 		"deploy": map[string]any{
 			"cache": map[string]any{"bogus": "1"},
 		},
@@ -346,7 +349,7 @@ func TestValidateCommandConfig_ExcludedMapSectionRejected(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": map[string]any{"a": "1"}}, cmd, dest, "app.toml")
+	err := validateMap(map[string]any{"tags": map[string]any{"a": "1"}}, cmd, dest, "app.toml")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `key "tags" is excluded from config files in command "app"`)
@@ -363,7 +366,7 @@ func TestValidateCommandConfig_ArrayFormSplitsPerElement(t *testing.T) {
 
 	dest := configdata.New()
 
-	err := validateCommandConfig(map[string]any{"tags": []any{"a=1", "b=2"}}, cmd, dest, "app.toml")
+	err := validateMap(map[string]any{"tags": []any{"a=1", "b=2"}}, cmd, dest, "app.toml")
 
 	assert.NoError(t, err)
 
@@ -383,7 +386,7 @@ func TestValidateDocument_ScalarStoresOrigin(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := ValidateDocument(map[string]any{"host": "doc.example.com"}, cmd, dest, "embedded defaults", "")
+	err := validateDocumentMap(map[string]any{"host": "doc.example.com"}, cmd, dest, "embedded defaults", "")
 
 	assert.NoError(t, err)
 
@@ -402,7 +405,7 @@ func TestValidateDocument_StringMapSectionStoresOrigin(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := ValidateDocument(map[string]any{"headers": map[string]string{"Region": "eu"}}, cmd, dest, "taskrc", "")
+	err := validateDocumentMap(map[string]any{"headers": map[string]string{"Region": "eu"}}, cmd, dest, "taskrc", "")
 
 	assert.NoError(t, err)
 
@@ -420,7 +423,7 @@ func TestValidateDocument_UnknownKeyAttributesOrigin(t *testing.T) {
 		Flags: []*spec.Flag{{Name: "host"}},
 	}
 
-	err := ValidateDocument(map[string]any{"hots": "x"}, cmd, configdata.New(), "taskrc", "")
+	err := validateDocumentMap(map[string]any{"hots": "x"}, cmd, configdata.New(), "taskrc", "")
 
 	assert.Error(t, err)
 	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
@@ -436,7 +439,7 @@ func TestValidateDocument_ScopedOriginNamesLabelAndScope(t *testing.T) {
 		Flags: []*spec.Flag{{Name: "host"}},
 	}
 
-	err := ValidateDocument(map[string]any{"hots": "x"}, cmd, configdata.New(), "profiles.yaml", "dev")
+	err := validateDocumentMap(map[string]any{"hots": "x"}, cmd, configdata.New(), "profiles.yaml", "dev")
 
 	assert.Error(t, err)
 	assert.Equal(t, []string{`set by profiles.yaml › dev`}, errlines.Origins(err))
@@ -450,7 +453,7 @@ func TestValidateDocument_EmptyOriginHasNoOriginLine(t *testing.T) {
 		Flags: []*spec.Flag{{Name: "host"}},
 	}
 
-	err := ValidateDocument(map[string]any{"hots": "x"}, cmd, configdata.New(), "", "dev")
+	err := validateDocumentMap(map[string]any{"hots": "x"}, cmd, configdata.New(), "", "dev")
 
 	assert.Error(t, err)
 	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
@@ -466,7 +469,7 @@ func TestValidateDocument_StoresOriginAndScope(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := ValidateDocument(map[string]any{
+	err := validateDocumentMap(map[string]any{
 		"host":    "doc.example.com",
 		"headers": map[string]any{"Region": "eu"},
 	}, cmd, dest, "pipeline.yaml", "jobs/deploy")
@@ -490,7 +493,7 @@ func TestValidateDocument_EmptyOriginIgnoresScope(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := ValidateDocument(map[string]any{"host": "localhost"}, cmd, dest, "", "jobs/deploy")
+	err := validateDocumentMap(map[string]any{"host": "localhost"}, cmd, dest, "", "jobs/deploy")
 
 	assert.NoError(t, err)
 
@@ -509,7 +512,7 @@ func TestHandleNestedSection_ScalarFlagReportsGotAMap(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"port": map[string]any{"http": 8080}}, cmd, dest, "taskrc")
+	err := validateMap(map[string]any{"port": map[string]any{"http": 8080}}, cmd, dest, "taskrc")
 
 	assert.Error(t, err)
 	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
@@ -538,7 +541,7 @@ func TestValidateCommandConfig_OtherSpellingsRejected(t *testing.T) {
 			}
 
 			dest := configdata.New()
-			err := validateCommandConfig(map[string]any{key: "true"}, cmd, dest, "config.yaml")
+			err := validateMap(map[string]any{key: "true"}, cmd, dest, "config.yaml")
 
 			assert.Equal(t, message, err.Error())
 		})
@@ -554,7 +557,7 @@ func TestValidateCommandConfig_FlagNameBinds(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"dry-run": "true"}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"dry-run": "true"}, cmd, dest, "config.yaml")
 
 	assert.NoError(t, err)
 
@@ -576,7 +579,7 @@ func TestValidateCommandConfig_FirstErrorIsStable(t *testing.T) {
 
 	for range 50 {
 		dest := configdata.New()
-		err := validateCommandConfig(map[string]any{"dry-run": "true", "dry_run": "false", "dryRun": "x"}, cmd, dest, "config.yaml")
+		err := validateMap(map[string]any{"dry-run": "true", "dry_run": "false", "dryRun": "x"}, cmd, dest, "config.yaml")
 
 		assert.Equal(t, `unknown key "dryRun" in command "app"`, err.Error())
 
@@ -599,7 +602,7 @@ func TestValidateCommandConfig_SubcommandAliasSectionRejected(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"d": map[string]any{"region": "eu"}}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"d": map[string]any{"region": "eu"}}, cmd, dest, "config.yaml")
 
 	assert.Equal(t, `unknown section "d" in command "app"`, err.Error())
 
@@ -620,7 +623,7 @@ func TestValidateCommandConfig_SubcommandSectionOtherSpellingRejected(t *testing
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"deploy_app": map[string]any{"region": "eu"}}, cmd, dest, "config.yaml")
+	err := validateMap(map[string]any{"deploy_app": map[string]any{"region": "eu"}}, cmd, dest, "config.yaml")
 
 	assert.Equal(t, `unknown section "deploy_app" in command "app"`, err.Error())
 
@@ -638,7 +641,7 @@ func TestValidateNamespaceConfig_RootFlagNameRejectedInSection(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"db": map[string]any{"host": "h", "port": 99}}, cmd, dest, "config.toml")
+	err := validateMap(map[string]any{"db": map[string]any{"host": "h", "port": 99}}, cmd, dest, "config.toml")
 
 	assert.Equal(t, `unknown key "port" in namespace "db"`, err.Error())
 
@@ -656,7 +659,7 @@ func TestValidateNamespaceConfig_ExcludedRootFlagReportedUnknown(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"db": map[string]any{"port": 99}}, cmd, dest, "config.toml")
+	err := validateMap(map[string]any{"db": map[string]any{"port": 99}}, cmd, dest, "config.toml")
 
 	assert.Equal(t, `unknown key "port" in namespace "db"`, err.Error())
 
@@ -674,7 +677,7 @@ func TestValidateNamespaceConfig_SuggestsKeyInSection(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"db": map[string]any{"hots": "h"}}, cmd, dest, "config.toml")
+	err := validateMap(map[string]any{"db": map[string]any{"hots": "h"}}, cmd, dest, "config.toml")
 
 	assert.Equal(t, `unknown key "hots" in namespace "db"`, err.Error())
 
@@ -702,7 +705,7 @@ func TestValidateCommandConfig_DottedTagOnlyMatchesNestedSections(t *testing.T) 
 			}
 
 			dest := configdata.New()
-			err := validateCommandConfig(map[string]any{key: "x"}, cmd, dest, "config.toml")
+			err := validateMap(map[string]any{key: "x"}, cmd, dest, "config.toml")
 
 			assert.Equal(t, message, err.Error())
 		})
@@ -718,7 +721,7 @@ func TestValidateCommandConfig_DottedTagBindsAsNestedSections(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"db": map[string]any{"host": "h"}}, cmd, dest, "config.toml")
+	err := validateMap(map[string]any{"db": map[string]any{"host": "h"}}, cmd, dest, "config.toml")
 
 	assert.NoError(t, err)
 
@@ -746,7 +749,7 @@ func TestValidateCommandConfig_ConfigTagReplacesFlagName(t *testing.T) {
 			}
 
 			dest := configdata.New()
-			err := validateCommandConfig(map[string]any{key: "x"}, cmd, dest, "config.toml")
+			err := validateMap(map[string]any{key: "x"}, cmd, dest, "config.toml")
 
 			assert.Equal(t, message, err.Error())
 		})
@@ -762,7 +765,7 @@ func TestValidateCommandConfig_ConfigTagBinds(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"endpoint": "x"}, cmd, dest, "config.toml")
+	err := validateMap(map[string]any{"endpoint": "x"}, cmd, dest, "config.toml")
 
 	assert.NoError(t, err)
 
@@ -798,7 +801,7 @@ func TestValidateCommandConfig_FeatureKeyOtherSpellingRejected(t *testing.T) {
 			t.Parallel()
 
 			dest := configdata.New()
-			err := validateCommandConfig(map[string]any{"experiments": section}, featureMapCommand(spec.KeyCaseKebab), dest, "config.yaml")
+			err := validateMap(map[string]any{"experiments": section}, featureMapCommand(spec.KeyCaseKebab), dest, "config.yaml")
 
 			assert.Equal(t, `unknown key "gentle_force" in section "experiments"`, err.Error())
 
@@ -813,7 +816,7 @@ func TestValidateCommandConfig_FeatureKeyExactNameBinds(t *testing.T) {
 	t.Parallel()
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"experiments": map[string]any{"gentle-force": true}}, featureMapCommand(spec.KeyCaseKebab), dest, "config.yaml")
+	err := validateMap(map[string]any{"experiments": map[string]any{"gentle-force": true}}, featureMapCommand(spec.KeyCaseKebab), dest, "config.yaml")
 
 	assert.NoError(t, err)
 
@@ -846,7 +849,7 @@ func TestValidateCommandConfig_KeyCaseSpellsDerivedKeys(t *testing.T) {
 			}
 
 			dest := configdata.New()
-			err := validateCommandConfig(document, cmd, dest, "config.yaml")
+			err := validateMap(document, cmd, dest, "config.yaml")
 
 			assert.NoError(t, err)
 
@@ -880,7 +883,7 @@ func TestValidateCommandConfig_KeyCaseRejectsOtherCasings(t *testing.T) {
 			}
 
 			dest := configdata.New()
-			err := validateCommandConfig(map[string]any{key: "true"}, cmd, dest, "config.yaml")
+			err := validateMap(map[string]any{key: "true"}, cmd, dest, "config.yaml")
 
 			assert.Equal(t, message, err.Error())
 		})
@@ -897,8 +900,8 @@ func TestValidateCommandConfig_KeyCaseLeavesConfigTagAsWritten(t *testing.T) {
 	}
 
 	dest := configdata.New()
-	errTag := validateCommandConfig(map[string]any{"api-url": "x"}, cmd, dest, "config.yaml")
-	errCased := validateCommandConfig(map[string]any{"api_url": "x"}, cmd, dest, "config.yaml")
+	errTag := validateMap(map[string]any{"api-url": "x"}, cmd, dest, "config.yaml")
+	errCased := validateMap(map[string]any{"api_url": "x"}, cmd, dest, "config.yaml")
 
 	assert.NoError(t, errTag)
 	assert.Equal(t, `unknown key "api_url" in command "app"`, errCased.Error())
@@ -910,7 +913,7 @@ func TestValidateCommandConfig_KeyCaseSpellsFeatureKeys(t *testing.T) {
 	t.Parallel()
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"experiments": map[string]any{"gentle_force": true}}, featureMapCommand(spec.KeyCaseSnake), dest, "config.yaml")
+	err := validateMap(map[string]any{"experiments": map[string]any{"gentle_force": true}}, featureMapCommand(spec.KeyCaseSnake), dest, "config.yaml")
 
 	assert.NoError(t, err)
 
@@ -923,7 +926,7 @@ func TestValidateCommandConfig_KeyCaseRejectsKebabFeatureKey(t *testing.T) {
 	t.Parallel()
 
 	dest := configdata.New()
-	err := validateCommandConfig(map[string]any{"experiments": map[string]any{"gentle-force": true}}, featureMapCommand(spec.KeyCaseCamel), dest, "config.yaml")
+	err := validateMap(map[string]any{"experiments": map[string]any{"gentle-force": true}}, featureMapCommand(spec.KeyCaseCamel), dest, "config.yaml")
 
 	assert.Equal(t, `unknown key "gentle-force" in section "experiments"`, err.Error())
 
@@ -932,62 +935,382 @@ func TestValidateCommandConfig_KeyCaseRejectsKebabFeatureKey(t *testing.T) {
 	assert.Equal(t, `did you mean "gentleForce"?`, errlines.Hint(err))
 }
 
-type renderedList []string
+// object converts a test document written as Go values to the decoder's
+// typed tree. Strings, bools, ints, nil, nested maps, and lists convert.
+func object(document map[string]any) *decoder.Object {
+	result := decoder.NewObject()
 
-func (l *renderedList) String() string { return "rendered" }
+	for _, key := range slices.Sorted(maps.Keys(document)) {
+		result.Set(key).Value(objectValue(document[key]))
+	}
 
-type renderedMap map[string]string
+	return result
+}
 
-func (m renderedMap) String() string { return "rendered" }
+func objectValue(value any) decoder.Value {
+	switch typed := value.(type) {
+	case nil:
+		return decoder.Null()
+	case string:
+		return decoder.String(typed)
+	case bool:
+		return decoder.Bool(typed)
+	case int:
+		return decoder.Int(typed)
+	case []any:
+		items := make([]decoder.Value, len(typed))
+		for i, item := range typed {
+			items[i] = objectValue(item)
+		}
 
-func TestAsList_ClassifiesStructurally(t *testing.T) {
-	t.Parallel()
+		return decoder.List(items...)
+	case map[string]any:
+		return decoder.ObjectValue(object(typed))
+	case map[string]string:
+		nested := decoder.NewObject()
 
-	items, isList := asList([]string{"a", "b"})
-	assert.True(t, isList)
-	assert.Equal(t, []any{"a", "b"}, items)
+		for _, key := range slices.Sorted(maps.Keys(typed)) {
+			nested.Set(key).String(typed[key])
+		}
 
-	items, isList = asList([]int{1, 2})
-	assert.True(t, isList)
-	assert.Equal(t, []any{1, 2}, items)
-
-	items, isList = asList([]string(nil))
-	assert.True(t, isList)
-	assert.Equal(t, 0, len(items))
-
-	for name, value := range map[string]any{
-		"nil":                nil,
-		"string":             "a,b",
-		"bytes":              []byte("ab"),
-		"ip":                 net.IPv4(1, 2, 3, 4),
-		"pointer stringer":   renderedList{"a"},
-		"map":                map[string]any{"a": 1},
-		"number":             5,
-		"typed map stringer": renderedMap{"a": "b"},
-	} {
-		_, isList = asList(value)
-		assert.False(t, isList, name)
+		return decoder.ObjectValue(nested)
+	default:
+		panic(fmt.Sprintf("unsupported test value %T", value))
 	}
 }
 
-func TestAsSection_ClassifiesStructurally(t *testing.T) {
+func validateMap(document map[string]any, cmd *spec.Command, dest *configdata.Data, origin string) error {
+	return validateCommandConfig(object(document), cmd, dest, origin)
+}
+
+func validateDocumentMap(document map[string]any, cmd *spec.Command, dest *configdata.Data, origin, scope string) error {
+	return ValidateDocument(object(document), cmd, dest, origin, scope)
+}
+
+func at(line, column int) decoder.Pos {
+	return decoder.Pos{Line: line, Column: column}
+}
+
+func TestValidateCommandConfig_EntriesAreVisitedInDeclarationOrder(t *testing.T) {
 	t.Parallel()
 
-	section, isMap := asSection(map[string]string{"a": "b"})
-	assert.True(t, isMap)
-	assert.Equal(t, map[string]any{"a": "b"}, section)
+	cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{{Name: "port"}}}
 
-	section, isMap = asSection(map[int][]int{1: {2}})
-	assert.True(t, isMap)
-	assert.Equal(t, map[string]any{"1": []int{2}}, section)
+	document := decoder.NewObject()
+	document.At(at(1, 1)).Set("zeta").At(at(1, 7)).String("1")
+	document.At(at(2, 1)).Set("alpha").At(at(2, 8)).String("2")
 
-	for name, value := range map[string]any{
-		"nil":      nil,
-		"list":     []any{"a"},
-		"string":   "a",
-		"stringer": renderedMap{"a": "b"},
-	} {
-		_, isMap = asSection(value)
-		assert.False(t, isMap, name)
+	err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+	assert.Equal(t, `unknown key "zeta" in command "app"`, err.Error())
+	assert.Equal(t, []string{`config file "app.yaml", line 1, column 1`}, errlines.Origins(err))
+}
+
+func TestValidateCommandConfig_NilObjectIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{{Name: "port"}}}
+	dest := configdata.New()
+
+	assert.NoError(t, validateCommandConfig(nil, cmd, dest, "app.yaml"))
+	assert.False(t, dest.HasKey("port"))
+}
+
+func TestValidateCommandConfig_StoredValuesCarryTheirPositions(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{{Name: "port"}, {Name: "tags", IsSlice: true}, {Name: "host"}}}
+	dest := configdata.New()
+
+	document := decoder.NewObject()
+	document.At(at(1, 1)).Set("port").At(at(1, 7)).String("80")
+	document.At(at(2, 1)).Set("tags").At(at(2, 7)).List(decoder.String("a").At(at(2, 8)))
+	document.At(at(3, 1)).Set("host").String("h")
+
+	assert.NoError(t, validateCommandConfig(document, cmd, dest, "app.yaml"))
+
+	port, _ := dest.ScalarValue("port")
+	assert.Equal(t, configdata.Value{Raw: "80", Origin: "app.yaml", Line: 1, Column: 7, KeyLine: 1, KeyColumn: 1}, port)
+
+	tags, _ := dest.ScalarValue("tags")
+	assert.Equal(t, configdata.Value{List: true, Items: []string{"a"}, Origin: "app.yaml", Line: 2, Column: 7, KeyLine: 2, KeyColumn: 1}, tags)
+
+	host, _ := dest.ScalarValue("host")
+	assert.Equal(t, configdata.Value{Raw: "h", Origin: "app.yaml", Line: 3, Column: 1, KeyLine: 3, KeyColumn: 1}, host)
+}
+
+func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name:  "app",
+		Flags: []*spec.Flag{{Name: "port"}, {Name: "tags", IsSlice: true}, {Name: "token", ConfigKey: "-"}},
+		Subcommands: []*spec.Command{
+			{Name: "deploy", Flags: []*spec.Flag{{Name: "replicas"}}},
+		},
+	}
+
+	testCases := []struct {
+		name    string
+		build   func() *decoder.Object
+		message string
+		origin  string
+	}{
+		{
+			name: "an unknown key names the key",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(4, 3)).Set("bogus").At(at(4, 11)).String("x")
+
+				return object
+			},
+			message: `unknown key "bogus" in command "app"`,
+			origin:  `config file "app.yaml", line 4, column 3`,
+		},
+		{
+			name: "an excluded key names the key",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(2, 1)).Set("token").At(at(2, 8)).String("x")
+
+				return object
+			},
+			message: `key "token" is excluded from config files in command "app"`,
+			origin:  `config file "app.yaml", line 2, column 1`,
+		},
+		{
+			name: "a shape error names the value",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(3, 1)).Set("port").At(at(3, 7)).List(decoder.String("1"))
+
+				return object
+			},
+			message: `flag --port takes one type, but got a list`,
+			origin:  `config key "port" in config file "app.yaml", line 3, column 7`,
+		},
+		{
+			name: "a shape error falls back to the key when the value has no position",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(3, 1)).Set("port").List(decoder.String("1"))
+
+				return object
+			},
+			message: `flag --port takes one type, but got a list`,
+			origin:  `config key "port" in config file "app.yaml", line 3, column 1`,
+		},
+		{
+			name: "a null item names the item",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.String("a").At(at(5, 8)), decoder.Null().At(at(5, 13)))
+
+				return object
+			},
+			message: `flag --tags item 2 is null`,
+			origin:  `config key "tags" in config file "app.yaml", line 5, column 13`,
+		},
+		{
+			name: "an item without a position falls back to the list",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.Null())
+
+				return object
+			},
+			message: `flag --tags item 1 is null`,
+			origin:  `config key "tags" in config file "app.yaml", line 5, column 7`,
+		},
+		{
+			name: "a section shape error names the value",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(6, 1)).Set("deploy").At(at(6, 9)).String("fast")
+
+				return object
+			},
+			message: `subcommand "deploy" takes a section, but got a single value`,
+			origin:  `config key "deploy" in config file "app.yaml", line 6, column 9`,
+		},
+		{
+			name: "a nested key reports its own line",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(1, 1)).Set("deploy").At(at(2, 3)).Object(decoder.NewObject())
+				object.Section("deploy").At(at(2, 3)).Set("bogus").At(at(2, 10)).String("x")
+
+				return object
+			},
+			message: `unknown key "bogus" in command "deploy"`,
+			origin:  `config file "app.yaml", line 2, column 3`,
+		},
+		{
+			name: "no position names the file only",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.Set("bogus").String("x")
+
+				return object
+			},
+			message: `unknown key "bogus" in command "app"`,
+			origin:  `config file "app.yaml"`,
+		},
+		{
+			name: "a line without a column",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(9, 0)).Set("bogus").String("x")
+
+				return object
+			},
+			message: `unknown key "bogus" in command "app"`,
+			origin:  `config file "app.yaml", line 9`,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validateCommandConfig(testCase.build(), cmd, configdata.New(), "app.yaml")
+
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
+		})
+	}
+}
+
+func TestValidateDocument_EntriesCarryNoPositions(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{{Name: "host"}}}
+	dest := configdata.New()
+
+	assert.NoError(t, validateDocumentMap(map[string]any{"host": "doc.example.com"}, cmd, dest, "embedded defaults", ""))
+
+	host, _ := dest.ScalarValue("host")
+	assert.Equal(t, configdata.Value{Raw: "doc.example.com", Origin: "embedded defaults", Document: true}, host)
+
+	err := validateDocumentMap(map[string]any{"hots": "x"}, cmd, dest, "embedded defaults", "")
+
+	assert.Equal(t, []string{"set by embedded defaults"}, errlines.Origins(err))
+}
+
+func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
+	t.Parallel()
+
+	namespaced := &spec.Flag{Name: "host", ConfigKey: "db.host"}
+	mapFlag := &spec.Flag{Name: "tags", IsMap: true}
+
+	cmd := &spec.Command{
+		Name:  "app",
+		Flags: []*spec.Flag{{Name: "port"}, mapFlag, namespaced},
+		Subcommands: []*spec.Command{
+			{Name: "deploy", Flags: []*spec.Flag{{Name: "replicas"}}},
+		},
+	}
+
+	testCases := []struct {
+		name    string
+		build   func() *decoder.Object
+		message string
+		origin  string
+		note    string
+	}{
+		{
+			name: "at the root",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(1, 1)).Set("port").String("1")
+				object.At(at(2, 1)).Set("port").String("2")
+
+				return object
+			},
+			message: `duplicate key "port"`,
+			origin:  `config file "app.conf", line 2, column 1`,
+			note:    "first declared at line 1, column 1",
+		},
+		{
+			name: "in a subcommand section",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				deploy := object.At(at(1, 1)).Section("deploy")
+				deploy.At(at(2, 3)).Set("replicas").String("1")
+				deploy.At(at(3, 3)).Set("replicas").String("2")
+
+				return object
+			},
+			message: `duplicate key "deploy.replicas"`,
+			origin:  `config file "app.conf", line 3, column 3`,
+			note:    "first declared at line 2, column 3",
+		},
+		{
+			name: "in a namespace section",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				db := object.At(at(1, 1)).Section("db")
+				db.At(at(2, 3)).Set("host").String("a")
+				db.At(at(3, 3)).Set("host").String("b")
+
+				return object
+			},
+			message: `duplicate key "db.host"`,
+			origin:  `config file "app.conf", line 3, column 3`,
+			note:    "first declared at line 2, column 3",
+		},
+		{
+			name: "in a map flag section",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				tags := object.At(at(1, 1)).Section("tags")
+				tags.At(at(2, 3)).Set("a").String("1")
+				tags.At(at(3, 3)).Set("a").String("2")
+
+				return object
+			},
+			message: `duplicate key "tags.a"`,
+			origin:  `config file "app.conf", line 3, column 3`,
+			note:    "first declared at line 2, column 3",
+		},
+		{
+			name: "a key declared again as a section",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.At(at(1, 1)).Set("port").String("1")
+				object.At(at(2, 1)).Section("port")
+
+				return object
+			},
+			message: `duplicate key "port"`,
+			origin:  `config file "app.conf", line 2, column 1`,
+			note:    "first declared at line 1, column 1",
+		},
+		{
+			name: "without positions the origin names the file and there is no note",
+			build: func() *decoder.Object {
+				object := decoder.NewObject()
+				object.Set("port").String("1")
+				object.Set("port").String("2")
+
+				return object
+			},
+			message: `duplicate key "port"`,
+			origin:  `config file "app.conf"`,
+			note:    "",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validateCommandConfig(testCase.build(), cmd, configdata.New(), "app.conf")
+
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
 	}
 }

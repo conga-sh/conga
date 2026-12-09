@@ -224,9 +224,10 @@ func TestFileExistingValidation(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "config-missing.txt")
+		configPath := writeConfigFile(t, `{"input": "`+missing+`"}`)
 		app := conga.New[FileExistingCLI]().
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": "`+missing+`"}`))).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{})
 
 		err := app.RunContext(t.Context())
@@ -234,7 +235,7 @@ func TestFileExistingValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
 		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --input", missing), err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "input" in config file "`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
 
 	t.Run("slice elements validated with index context", func(t *testing.T) {
@@ -468,9 +469,10 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "config-missing.txt")
+		configPath := writeConfigFile(t, `{"input": "`+missing+`"}`)
 		app := conga.New[FileConfigCLI]().
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": "`+missing+`"}`))).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{})
 
 		err := app.Run()
@@ -478,7 +480,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
 		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --input", missing), err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "input" in config file "`)
+		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
 }
 

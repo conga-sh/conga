@@ -696,6 +696,10 @@ type valueOrigin struct {
 	// document reports that file labels a programmatic document, not a path.
 	document bool
 
+	// line and column are the position of a config value in its file, zero
+	// when the decoder recorded none.
+	line, column int
+
 	// dotenv is the .env file that set the environment variable, or "" for
 	// a variable the shell exported.
 	dotenv string
@@ -733,7 +737,7 @@ func (origin valueOrigin) describe() string {
 			return ""
 		}
 
-		return configdata.Value{Origin: origin.file, Document: origin.document}.KeyOriginText(origin.name)
+		return configdata.Value{Origin: origin.file, Document: origin.document, Line: origin.line, Column: origin.column}.KeyOriginText(origin.name)
 	default:
 		return ""
 	}
@@ -835,7 +839,7 @@ func (b ErrorBuilder) build(message string, cause error) error {
 
 // configValueOrigin is the origin of a config value stored under key.
 func configValueOrigin(key string, value configdata.Value) valueOrigin {
-	return valueOrigin{source: SourceConfig, name: key, file: value.SourceDetail(), document: value.Document}
+	return valueOrigin{source: SourceConfig, name: key, file: value.SourceDetail(), document: value.Document, line: value.Line, column: value.Column}
 }
 
 // envValueOrigin is the origin of an environment value read from variable name,

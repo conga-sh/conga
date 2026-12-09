@@ -694,19 +694,13 @@ func featureGateFlagMessage(flagName string, featureExpr string) string {
 }
 
 // configKeyOrigin returns the value that set key in the configuration tier: a
-// scalar, or the first entry in key order of a map section that recorded an
-// origin. It is the zero value when the tier recorded no origin.
+// scalar, or for a map section the origin its entries share (see
+// singleConfigOriginValue). It is the zero value when the tier recorded no
+// origin.
 func configKeyOrigin(configData *configdata.Data, key string) configdata.Value {
 	if value, ok := configData.ScalarValue(key); ok {
 		return value
 	}
 
-	entries := configData.Map(key)
-	for _, name := range slices.Sorted(maps.Keys(entries)) {
-		if entries[name].SourceDetail() != "" {
-			return entries[name]
-		}
-	}
-
-	return configdata.Value{}
+	return singleConfigOriginValue(configData.Map(key))
 }

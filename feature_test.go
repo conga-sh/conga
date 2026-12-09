@@ -15,6 +15,7 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -2416,7 +2417,7 @@ func TestFeature_WhyResolvesConfigOnce(t *testing.T) {
 
 	var loads atomic.Int64
 
-	decode := func(data []byte) (map[string]any, error) {
+	decode := func(data []byte) (*decoder.Object, error) {
 		loads.Add(1)
 
 		return yaml.Decode(data)
@@ -2537,7 +2538,7 @@ func TestFeature_VersionSkipsConfigResolution(t *testing.T) {
 
 	var loads atomic.Int64
 
-	decode := func(data []byte) (map[string]any, error) {
+	decode := func(data []byte) (*decoder.Object, error) {
 		loads.Add(1)
 
 		return yaml.Decode(data)
@@ -3037,8 +3038,8 @@ func TestFeature_ConfigOtherSpellingRejectedDeterministically(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `unknown key "gentleForce" in section "experiments"`, err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+		assert.Equal(t, `unknown key "gentle_force" in section "experiments"`, err.Error())
+		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q, line 1, column 18", cfgPath))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	}
 }
@@ -4265,7 +4266,8 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 
 		t.Run(testCase.name+"/config", func(t *testing.T) {
 			configPath := writeConfigFile(t, fmt.Sprintf(`{"features": {%q: %s}}`, testCase.feature, testCase.jsonValue))
-			origin := fmt.Sprintf(`config key "features.%s" in config file %q`, testCase.feature, configPath)
+			// The value starts after `{"features": {"<feature>": `, on line 1.
+			origin := fmt.Sprintf(`config key "features.%s" in config file %q, line 1, column %d`, testCase.feature, configPath, 19+len(testCase.feature))
 
 			app := conga.New[featureErrorMatrixCombinedCLI]().
 				Name("task").

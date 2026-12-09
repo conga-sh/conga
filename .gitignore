@@ -64,6 +64,7 @@
 /website/node_modules/
 
 /third_party
+/PLANS/
 
 .agents
 .omp
