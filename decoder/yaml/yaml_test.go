@@ -1,13 +1,14 @@
 package yaml_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	_ "embed"
 
-	yamlv3 "gopkg.in/yaml.v3"
+	yamlv4 "go.yaml.in/yaml/v4"
 
 	"github.com/conga-sh/conga/decoder/yaml"
 )
@@ -70,12 +71,18 @@ func TestDecode_ValidNested(t *testing.T) {
 func TestDecode_InvalidSyntax(t *testing.T) {
 	t.Parallel()
 
-	wantErr := yamlv3.Unmarshal(fixtureInvalidSyntax, new(map[string]any))
-	assert.Error(t, wantErr)
+	wantErr := yamlv4.Load(fixtureInvalidSyntax, new(map[string]any))
+	wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
+	assert.True(t, ok)
 
 	_, err := yaml.Decode(fixtureInvalidSyntax)
 
-	assert.Error(t, err)
+	loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
+	assert.True(t, ok)
+	assert.Equal(t, wantLoadErr.Stage, loadErr.Stage)
+	assert.Equal(t, wantLoadErr.Message, loadErr.Message)
+	assert.Equal(t, 2, loadErr.Mark.Line)
+	assert.Equal(t, 7, loadErr.Mark.Column)
 	assert.Equal(t, wantErr.Error(), err.Error())
 }
 
@@ -91,6 +98,16 @@ func TestDecode_TrailingWhitespaceSucceeds(t *testing.T) {
 	t.Parallel()
 
 	payload := []byte("name: testapp\n  \n")
+	result, err := yaml.Decode(payload)
+
+	assert.NoError(t, err)
+	assert.Equal(t, any("testapp"), result["name"])
+}
+
+func TestDecode_TrailingTabLineSucceeds(t *testing.T) {
+	t.Parallel()
+
+	payload := []byte("name: testapp\n\t\n")
 	result, err := yaml.Decode(payload)
 
 	assert.NoError(t, err)
@@ -207,18 +224,29 @@ func TestDecode_AliasCyclesFailWithoutCrashing(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name    string
-		input   string
-		message string
+		name   string
+		input  string
+		line   int
+		column int
 	}{
-		{"self", "t: &a [*a]\n", "yaml: anchor 'a' value contains itself"},
-		{"mutual", "a: &x [&y [*x, *y]]\n", "yaml: anchor 'x' value contains itself"},
+		{"self", "t: &a [*a]\n", 1, 8},
+		{"mutual", "a: &x [&y [*x, *y]]\n", 1, 12},
 	}
 
 	for _, testCase := range testCases {
+		wantErr := yamlv4.Load([]byte(testCase.input), new(map[string]any))
+		wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
+		assert.True(t, ok, testCase.name)
+
 		_, err := yaml.Decode([]byte(testCase.input))
 
-		assert.EqualError(t, err, testCase.message, testCase.name)
+		loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
+		assert.True(t, ok, testCase.name)
+		assert.Equal(t, wantLoadErr.Stage, loadErr.Stage, testCase.name)
+		assert.Equal(t, wantLoadErr.Message, loadErr.Message, testCase.name)
+		assert.Equal(t, testCase.line, loadErr.Mark.Line, testCase.name)
+		assert.Equal(t, testCase.column, loadErr.Mark.Column, testCase.name)
+		assert.Equal(t, wantErr.Error(), err.Error(), testCase.name)
 	}
 }
 
@@ -231,9 +259,33 @@ func TestDecode_ExcessiveAliasingFails(t *testing.T) {
 		"g: &g [*f, *f, *f, *f, *f, *f, *f, *f, *f]\nh: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g]\n" +
 		"i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]\n"
 
+	wantErr := yamlv4.Load([]byte(input), new(map[string]any))
+	wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
+	assert.True(t, ok)
+
 	_, err := yaml.Decode([]byte(input))
 
-	assert.EqualError(t, err, "yaml: document contains excessive aliasing")
+	loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
+	assert.True(t, ok)
+	assert.Equal(t, wantLoadErr.Stage, loadErr.Stage)
+	assert.Equal(t, wantLoadErr.Message, loadErr.Message)
+	assert.Equal(t, 2, loadErr.Mark.Line)
+	assert.Equal(t, 16, loadErr.Mark.Column)
+	assert.Equal(t, wantErr.Error(), err.Error())
+}
+
+func TestDecode_DuplicateKeys(t *testing.T) {
+	t.Parallel()
+
+	_, err := yaml.Decode([]byte("a: 1\na: 2\n"))
+
+	_, ok := errors.AsType[*yamlv4.LoadErrors](err)
+	assert.True(t, ok)
+
+	loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
+	assert.True(t, ok)
+	assert.Equal(t, 2, loadErr.Mark.Line)
+	assert.Equal(t, 1, loadErr.Mark.Column)
 }
 
 func TestDecode_NonMappingTopLevelFails(t *testing.T) {
@@ -249,7 +301,7 @@ func TestDecode_NonMappingTopLevelFails(t *testing.T) {
 func TestDecode_NullAndCommentOnlyDocumentsAreEmpty(t *testing.T) {
 	t.Parallel()
 
-	for _, input := range []string{"null\n", "~\n", "# only a comment\n", "---\n"} {
+	for _, input := range []string{"null\n", "~\n", "# only a comment\n", "---\n", "...\n"} {
 		result, err := yaml.Decode([]byte(input))
 
 		assert.NoError(t, err, "input %q", input)
@@ -260,18 +312,10 @@ func TestDecode_NullAndCommentOnlyDocumentsAreEmpty(t *testing.T) {
 func TestDecode_WhitespaceOnlyDocumentsAreEmpty(t *testing.T) {
 	t.Parallel()
 
-	for _, input := range []string{" \n  \n", "\r\n"} {
+	for _, input := range []string{" \n  \n", "\r\n", "\t\n"} {
 		result, err := yaml.Decode([]byte(input))
 
 		assert.NoError(t, err, "input %q", input)
 		assert.Equal(t, map[string]any{}, result, "input %q", input)
 	}
-}
-
-func TestDecode_TabOnlyDocumentIsRejected(t *testing.T) {
-	t.Parallel()
-
-	_, err := yaml.Decode([]byte("\t\n"))
-
-	assert.EqualError(t, err, "yaml: found character that cannot start any token")
 }

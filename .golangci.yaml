@@ -174,7 +174,7 @@ linters:
           deny:
             - pkg: "encoding/json"
               desc: "JSON decoder is modular and must only be imported in decoder/json"
-            - pkg: "gopkg.in/yaml.v3"
+            - pkg: "go.yaml.in/yaml/v4"
               desc: "YAML decoder is modular and must only be imported in decoder/yaml"
             - pkg: "github.com/pelletier/go-toml/v2"
               desc: "TOML decoder is modular and must only be imported in decoder/toml"

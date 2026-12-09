@@ -39,15 +39,19 @@ import (
 	"errors"
 	"io"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Decode decodes YAML bytes into the generic map[string]any structure the configuration engine matches against flag bindings.
 func Decode(data []byte) (map[string]any, error) {
 	var document yaml.Node
 
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(&document); err != nil {
+	loader, err := yaml.NewLoader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := loader.Load(&document); err != nil {
 		if errors.Is(err, io.EOF) {
 			return make(map[string]any), nil
 		}
@@ -55,8 +59,8 @@ func Decode(data []byte) (map[string]any, error) {
 		return nil, err
 	}
 
-	var extra any
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+	var extra yaml.Node
+	if err := loader.Load(&extra); !errors.Is(err, io.EOF) {
 		return nil, &trailingDocumentError{}
 	}
 
@@ -95,7 +99,8 @@ func (*topLevelError) Error() string {
 }
 
 // checkTopLevel rejects a document whose top-level value is neither a mapping
-// nor null, so the caller sees one message instead of yaml.v3's Go type error.
+// nor null, so the caller sees one message instead of go-yaml v4's Go type
+// error.
 func checkTopLevel(document *yaml.Node) error {
 	if len(document.Content) == 0 {
 		return nil
@@ -110,8 +115,9 @@ func checkTopLevel(document *yaml.Node) error {
 }
 
 // asText tags every plain scalar except null, merge keys and strings as
-// !!str, so yaml.v3 decodes it to its source text. The walk follows Content and
-// never Alias, so it visits each node once and ends on a cyclic document.
+// !!str, so go-yaml v4 decodes it to its source text. The walk follows
+// Content and never Alias, so it visits each node once and ends on a cyclic
+// document.
 func asText(node *yaml.Node) {
 	if node.Kind == yaml.ScalarNode && node.Style == 0 {
 		switch node.ShortTag() {
