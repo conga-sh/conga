@@ -73,7 +73,7 @@ A map flag takes a map of entries, or a list of `KEY=VALUE` strings. An entry wh
 
 ## Top-level values and empty files
 
-JSON requires an object at the top level (`top-level JSON value must be an object`), and YAML a mapping (`top-level YAML document must be a mapping`). An empty file, and a file of only spaces and line breaks, decodes to an empty config in every format. A file of only comments is empty too, except in JSON, which has no comments. JSON accepts only the whitespace of RFC 8259, so a form feed is a syntax error, and YAML rejects a tab in a file with no content.
+JSON requires an object at the top level (`top-level JSON value must be an object`), and YAML a mapping (`top-level YAML document must be a mapping`). An empty file, and a file of only spaces, tabs and line breaks, decodes to an empty config in every format. A file of only comments is empty too, except in JSON, which has no comments. JSON accepts only the whitespace of RFC 8259, so a form feed is a syntax error.
 
 ## HCL blocks
 
@@ -100,4 +100,4 @@ A named configuration target (an explicit `--config-file`, an environment variab
 
 ## Isolation guarantee
 
-Decoder packages import their wire-format library (e.g. `gopkg.in/yaml.v3`, `github.com/pelletier/go-toml/v2`), keeping those dependencies out of core CONGA packages. Only the decoders an application registers are linked into its binary.
+Decoder packages import their wire-format library (e.g. `go.yaml.in/yaml/v4`, `github.com/pelletier/go-toml/v2`), keeping those dependencies out of core CONGA packages. Only the decoders an application registers are linked into its binary.

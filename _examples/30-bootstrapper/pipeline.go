@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"slices"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // pipelineVersion is the only supported pipeline file version.
@@ -60,16 +59,13 @@ type loadedPipelineFile struct {
 	file pipelineFile
 }
 
-// parsePipelineFile decodes one domain document. KnownFields rejects keys the
-// runner does not understand, including misspelled configuration keys that a
-// generic decoder would silently bind or ignore.
+// parsePipelineFile decodes one domain document. WithKnownFields rejects keys
+// the runner does not understand, including misspelled configuration keys that
+// a generic decoder would silently bind or ignore.
 func parsePipelineFile(path string, data []byte) (pipelineFile, error) {
 	var file pipelineFile
 
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	decoder.KnownFields(true)
-
-	if err := decoder.Decode(&file); err != nil {
+	if err := yaml.Load(data, &file, yaml.WithKnownFields()); err != nil {
 		return pipelineFile{}, fmt.Errorf("parse pipeline file %q: %w", path, err)
 	}
 
