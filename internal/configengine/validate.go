@@ -1,13 +1,13 @@
 package configengine
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/casing"
+	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/levenshtein"
@@ -376,14 +376,18 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 }
 
 // storeMapEntries records a map flag's entries from a nested object, a list of
-// key=value tokens, or one separated string.
+// key=value tokens, or one separated string. A null is skipped.
 func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, entries map[string]configdata.Value) error {
 	value := entry.Value
+	keyPath := spec.ConfigKeyPath(flag, v.chain)
 
-	if value.Kind() == decoder.KindObject {
+	switch value.Kind() {
+	case decoder.KindNull:
+		return nil
+	case decoder.KindObject:
 		nested := value.Object()
 
-		if err := v.duplicateError(spec.ConfigKeyPath(flag, v.chain), nested); err != nil {
+		if err := v.duplicateError(keyPath, nested); err != nil {
 			return err
 		}
 
@@ -394,24 +398,42 @@ func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, 
 		}
 
 		return nil
-	}
-
-	var tokens []string
-
-	if value.Kind() == decoder.KindList {
+	case decoder.KindList:
 		for i, item := range value.Items() {
 			if err := v.checkMapToken(cmd, flag, i+1, item, valuePos(entry)); err != nil {
 				return err
 			}
 
-			tokens = append(tokens, item.Text())
+			itemPos := effectivePos(item.Pos(), valuePos(entry))
+
+			if strings.TrimSpace(item.Text()) == "" {
+				return v.shapeErrorf(keyPath, itemPos, "%s item %d is empty", mapSubject(cmd, flag), i+1)
+			}
+
+			if err := v.storeMapTokens(cmd, flag, item.Text(), "none", entry, itemPos, entries); err != nil {
+				return err
+			}
 		}
-	} else {
-		tokens = strings.Split(value.Text(), cmp.Or(flag.Sep, ","))
+
+		return nil
+	default:
+		return v.storeMapTokens(cmd, flag, value.Text(), flag.Sep, entry, valuePos(entry), entries)
+	}
+}
+
+// storeMapTokens parses text, split by sep, into key=value pairs and records
+// each one. Each pair is stored as a string at pos, so a malformed token, an
+// empty value or an empty item fails here with the position of the text.
+func (v *documentValidator) storeMapTokens(cmd *spec.Command, flag *spec.Flag, text, sep string, entry decoder.Entry, pos decoder.Pos, entries map[string]configdata.Value) error {
+	pairs, err := coerce.MapEntries([]string{text}, sep)
+	if err != nil {
+		return v.flagValueError(spec.ConfigKeyPath(flag, v.chain), cmd, flag, pos, err)
 	}
 
-	for _, token := range tokens {
-		if err := v.storeFlatMapToken(cmd, flag, token, entry, entries); err != nil {
+	for _, pair := range pairs {
+		pairEntry := decoder.Entry{Key: pair.Key, KeyPos: entry.KeyPos, Value: decoder.String(pair.Value).At(pos)}
+
+		if err := v.storeMapEntry(cmd, flag, pairEntry, entries); err != nil {
 			return err
 		}
 	}
@@ -428,11 +450,7 @@ func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, po
 		return nil
 	}
 
-	subject := "flag --" + flag.Name
-	if flag == cmd.FeatureFlag {
-		subject = fmt.Sprintf("section %q", featuresSection(cmd, flag))
-	}
-
+	subject := mapSubject(cmd, flag)
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
 	itemPos := effectivePos(item.Pos(), listPos)
 
@@ -443,29 +461,14 @@ func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, po
 	return v.shapeErrorf(keyPath, itemPos, "%s takes KEY=VALUE items, but item %d is a %s", subject, position, shape)
 }
 
-// storeFlatMapToken parses one flat key=value token into entries, recording
-// tokens without a separator or key as malformed pairs so binding surfaces
-// them with config attribution. Each token is one pair: a value containing
-// the flag's sep is never re-split. entry is the flag's own entry, which
-// positions its tokens.
-func (v *documentValidator) storeFlatMapToken(cmd *spec.Command, flag *spec.Flag, token string, entry decoder.Entry, entries map[string]configdata.Value) error {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return nil
-	}
+// flagValueError reports err, a failure to split or parse a map flag's value,
+// at pos, naming the flag or the features section. err stays the cause, so
+// its note comes through.
+func (v *documentValidator) flagValueError(keyPath string, cmd *spec.Command, flag *spec.Flag, pos decoder.Pos, err error) *configError {
+	failure := v.shapeErrorf(keyPath, pos, "%s for %s", err, mapSubject(cmd, flag))
+	failure.cause = err
 
-	key, value, ok := strings.Cut(token, "=")
-
-	key = strings.TrimSpace(key)
-	if !ok || key == "" {
-		entries[""] = v.entryValue(token, entry)
-
-		return nil
-	}
-
-	tokenEntry := decoder.Entry{Key: key, KeyPos: entry.KeyPos, Value: decoder.String(strings.TrimSpace(value)).At(entry.Value.Pos())}
-
-	return v.storeMapEntry(cmd, flag, tokenEntry, entries)
+	return failure
 }
 
 // storeMapEntry records one map entry. In the features section a key must be
@@ -475,6 +478,12 @@ func (v *documentValidator) storeFlatMapToken(cmd *spec.Command, flag *spec.Flag
 // that match no feature pass through for the binder to reject. A list or
 // object value fails, for a feature and for any other map flag.
 func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, entries map[string]configdata.Value) error {
+	if strings.TrimSpace(entry.Key) == "" {
+		err := coerce.EmptyKeyError("=" + entry.Value.Text())
+
+		return v.flagValueError(spec.ConfigKeyPath(flag, v.chain), cmd, flag, entry.KeyPos, err)
+	}
+
 	shape := shapeOf(entry.Value)
 	key := entry.Key
 
@@ -542,6 +551,16 @@ func (v *documentValidator) namespaceSection(cmdPrefix string, section []string,
 // binder's refusal to read such keys.
 func (v *documentValidator) excludedKeyError(entry decoder.Entry, commandName string) error {
 	return v.keyErrorf(entry.KeyPos, "key %q is excluded from config files in command %q", entry.Key, commandName)
+}
+
+// mapSubject names what a map flag's config error is about: the flag, or the
+// features section for the synthesized feature map.
+func mapSubject(cmd *spec.Command, flag *spec.Flag) string {
+	if flag == cmd.FeatureFlag {
+		return fmt.Sprintf("section %q", featuresSection(cmd, flag))
+	}
+
+	return "flag --" + flag.Name
 }
 
 // effectivePos returns the position of a value, or fallback when the decoder

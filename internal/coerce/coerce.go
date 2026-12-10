@@ -156,16 +156,9 @@ func Scalar(raw string, targetType reflect.Type) (any, error) {
 	return scalar(raw, targetType, DecodeContext{})
 }
 
-// SliceWith converts a slice of raw string tokens into a slice of targetType using the supplied custom registry.
-// decodeContext carries the owning field's declared custom tags and the
-// engine-configured standard streams for context-aware text unmarshaling of each element.
-func SliceWith(raws []string, sliceType reflect.Type, sep string, reg Registry, decodeContext DecodeContext) (any, error) {
-	return SliceElements(SliceItems(raws, sep, sliceType.Elem()), sliceType, reg, decodeContext)
-}
-
 // SliceElements converts items that are already separate, each one element of
 // sliceType, into a slice of sliceType using the supplied custom registry. It
-// keeps each item whole, spaces included. decodeContext is as for SliceWith.
+// keeps each item whole, spaces included. decodeContext carries the owning field's declared custom tags and the engine-configured standard streams for context-aware text unmarshaling of each element.
 func SliceElements(items []string, sliceType reflect.Type, reg Registry, decodeContext DecodeContext) (any, error) {
 	elemType := sliceType.Elem()
 	sliceValue := reflect.MakeSlice(sliceType, 0, len(items))
@@ -182,48 +175,96 @@ func SliceElements(items []string, sliceType reflect.Type, reg Registry, decodeC
 	return sliceValue.Interface(), nil
 }
 
-// SliceItems splits raw slice tokens into the element items SliceWith
+// SliceItems splits raw slice tokens into the element items SliceElements
 // coerces: each token is split by sep, and items are whitespace-trimmed unless
-// splitting is disabled for a string element. Callers that inspect items
-// before coercion (the binder's stdin check) use it so both agree on the items.
-func SliceItems(raws []string, sep string, elemType reflect.Type) []string {
-	preserveWhitespace := sep != "" && sepDisabled(sep) && elemType.Kind() == reflect.String
+// splitting is disabled for a string element. An empty token or an empty item
+// fails. Callers that inspect items before coercion (the binder's stdin check)
+// use it so both agree on the items.
+func SliceItems(raws []string, sep string, elemType reflect.Type) ([]string, error) {
+	trim := !sepDisabled(sep) || elemType.Kind() != reflect.String
 
 	var items []string
 
 	for _, raw := range raws {
-		for _, item := range splitMultiValue(raw, sep) {
-			if !preserveWhitespace {
-				item = strings.TrimSpace(item)
-			}
-
-			items = append(items, item)
+		split, err := SplitItems(raw, sep, trim)
+		if err != nil {
+			return nil, err
 		}
+
+		items = append(items, split...)
 	}
 
-	return items
+	return items, nil
 }
 
-// SplitMapItems splits raw string tokens into trimmed KEY=VALUE items using sep.
-func SplitMapItems(raws []string, sep string) []string {
+// SplitItems splits one raw value on sep. A whole value that is empty after
+// trimming (when trim) fails with an empty-value error. The value is split as
+// given unless sep disables splitting, each item is trimmed when trim, and an
+// item that is then empty fails with an empty-item error naming raw.
+func SplitItems(raw, sep string, trim bool) ([]string, error) {
+	whole := raw
+	if trim {
+		whole = strings.TrimSpace(raw)
+	}
+
+	if whole == "" {
+		return nil, &emptyInputError{}
+	}
+
+	if sepDisabled(sep) || !strings.Contains(raw, sep) {
+		if trim {
+			return []string{whole}, nil
+		}
+
+		return []string{raw}, nil
+	}
+
+	items := strings.Split(raw, sep)
+	for i, item := range items {
+		if trim {
+			item = strings.TrimSpace(item)
+		}
+
+		if item == "" {
+			return nil, &emptyInputError{raw: raw, item: true}
+		}
+
+		items[i] = item
+	}
+
+	return items, nil
+}
+
+// SplitMapItems splits raw string tokens into trimmed KEY=VALUE items using
+// sep. An empty token or an empty item fails.
+func SplitMapItems(raws []string, sep string) ([]string, error) {
 	var items []string
 
 	for _, raw := range raws {
-		for _, item := range splitMultiValue(raw, sep) {
-			item = strings.TrimSpace(item)
-			if item != "" {
-				items = append(items, item)
-			}
+		split, err := SplitItems(raw, sep, true)
+		if err != nil {
+			return nil, err
 		}
+
+		items = append(items, split...)
 	}
 
-	return items
+	return items, nil
+}
+
+// EmptyKeyError reports item, a KEY=VALUE pair, as having an empty key.
+func EmptyKeyError(item string) error {
+	return &mapPairError{item: item, kind: mapPairErrorEmptyKey}
 }
 
 // MapEntries converts a slice of raw string tokens into an ordered slice of
 // MapEntry pairs, preserving input token sequence.
 func MapEntries(raws []string, sep string) ([]MapEntry, error) {
-	items := SplitMapItems(raws, sep)
+	items, err := SplitMapItems(raws, sep)
+	if err != nil {
+		return nil, err
+	}
+
 	entries := make([]MapEntry, 0, len(items))
 
 	for _, item := range items {
@@ -412,6 +453,21 @@ func (e *numError) overflow() IntegerOverflow {
 	low, high := integerLimits(e.targetType.Kind(), bits)
 
 	return IntegerOverflow{Raw: e.raw, Decimal: decimalOf(e.raw, e.targetType), Low: low, High: high}
+}
+
+// emptyInputError is an empty whole value, or with item an empty item
+// produced by a separator in raw.
+type emptyInputError struct {
+	raw  string
+	item bool
+}
+
+func (e *emptyInputError) Error() string {
+	if e.item {
+		return fmt.Sprintf("empty item in %q", e.raw)
+	}
+
+	return "empty value"
 }
 
 // mapPairErrorKind identifies the KEY=VALUE syntax failure mode.
@@ -691,14 +747,6 @@ func convertValue(value any, targetType reflect.Type) any {
 	}
 
 	return reflect.ValueOf(value).Convert(targetType).Interface()
-}
-
-func splitMultiValue(raw, sep string) []string {
-	if !sepDisabled(sep) && strings.Contains(raw, sep) {
-		return strings.Split(raw, sep)
-	}
-
-	return []string{raw}
 }
 
 // sepDisabled reports whether sep disables multi-value splitting.

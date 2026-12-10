@@ -715,13 +715,10 @@ func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source Valu
 	return c.claim(owner, values, source)
 }
 
-// claimArg claims stdin for a positional argument's values from source.
+// claimArg claims stdin for a positional argument's values from source. A
+// slice argument's values are its items, already split.
 func (c *stdinClaim) claimArg(arg *spec.Arg, values []string, source ValueSource) error {
 	owner := stdinOwner{name: valueSubject(nil, arg), targetType: arg.TargetType, tags: arg.FieldTags}
-
-	if arg.TargetType != nil && arg.TargetType.Kind() == reflect.Slice && spec.IsCollection(arg.TargetType) {
-		values = coerce.SliceItems(values, arg.Sep, arg.TargetType.Elem())
-	}
 
 	return c.claim(owner, values, source)
 }
@@ -922,23 +919,17 @@ func (fold stringMapFold) values(rawValues []string, origin valueOrigin, recorde
 	}
 
 	result.hasValues = true
-	if len(entries) > 0 {
-		result.highestTier = origin.source
-		result.highestName = origin.name
-	}
+	result.highestTier = origin.source
+	result.highestName = origin.name
 
 	return nil
 }
 
-// config folds the config tier's pre-merged map entries: nested-map entries
-// bind directly without the separator round trip, malformed flat tokens
-// surface the same coercion error attribution, and every key records the
-// config tier as its provenance with the contributing file as its origin.
+// config folds the config tier's pre-merged map entries, which the config
+// validator has already checked. They bind directly without the separator round
+// trip, and every key records the config tier as its provenance with the
+// contributing file as its origin.
 func (fold stringMapFold) config(entries map[string]configdata.Value, configKey string) error {
-	if bad, hasBad := entries[""]; hasBad {
-		return fold.values([]string{bad.Raw}, configValueOrigin(configKey, bad), bad)
-	}
-
 	for key, entry := range entries {
 		fold.merged[key] = entry.Raw
 		fold.provenance.record(key, SourceConfig, entry.Provenance())
@@ -984,16 +975,10 @@ func (fold stringMapFold) envEntries(tier mapTierInput) {
 	result.highestOrigins = nil
 }
 
-// finish publishes the completed fold into result: when no tier contributed a
-// pair, last (the last tier that held a value) becomes the highest tier, and a
-// non-native map target type converts from the internal string map.
-func (fold stringMapFold) finish(last valueOrigin) {
+// finish publishes the completed fold into result: a non-native map target
+// type converts from the internal string map.
+func (fold stringMapFold) finish() {
 	result := fold.result
-
-	if result.highestTier == SourceNone {
-		result.highestTier = last.source
-		result.highestName = last.name
-	}
 
 	var finalMerged any = fold.merged
 	if targetType := fold.binding.flagSpec.TargetType; targetType != reflect.TypeFor[map[string]string]() {
@@ -1055,10 +1040,8 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 		fold.recordKey(key, origin.source, recorded)
 	}
 
-	if len(entries) > 0 {
-		result.highestTier = origin.source
-		result.highestName = origin.name
-	}
+	result.highestTier = origin.source
+	result.highestName = origin.name
 
 	return nil
 }
@@ -1067,10 +1050,6 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 // deterministic error reporting; each entry decodes and merges with its
 // originating file recorded.
 func (fold typedMapFold) config(entries map[string]configdata.Value, configKey string) error {
-	if bad, hasBad := entries[""]; hasBad {
-		return fold.values([]string{bad.Raw}, configValueOrigin(configKey, bad), bad)
-	}
-
 	result := fold.result
 	flagSpec := fold.binding.flagSpec
 	decoder := fold.binding.mapEntryDecoder()
@@ -1538,29 +1517,24 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 	decodeContext.Tags = arg.FieldTags
 
 	if len(remaining) == 0 {
-		if arg.Default != "" {
-			if err := resolver.stdin.claimArg(arg, []string{arg.Default}, SourceDefault); err != nil {
-				return err
-			}
-		}
-
 		return resolver.emptySlice(arg, decodeContext)
 	}
 
-	if err := resolver.stdin.claimArg(arg, remaining, SourceCLI); err != nil {
-		return err
-	}
-
-	typedSlice, err := coerce.SliceWith(remaining, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
+	items, err := coerce.SliceItems(remaining, arg.Sep, arg.TargetType.Elem())
 	if err != nil {
 		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
 	}
 
-	elemType := arg.TargetType.Elem()
-	spellings := enumSpellings(arg.IntegerEnum, remaining, arg.Sep, elemType)
-	constraints := argConstraints(arg, spellings)
+	if err := resolver.stdin.claimArg(arg, items, SourceCLI); err != nil {
+		return err
+	}
 
-	if err := resolver.check(arg, SourceCLI).slice(constraints, typedSlice); err != nil {
+	typedSlice, err := coerce.SliceElements(items, arg.TargetType, resolver.parsers, decodeContext)
+	if err != nil {
+		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
+	}
+
+	if err := resolver.check(arg, SourceCLI).slice(argConstraints(arg, integerEnumItems(arg, items)), typedSlice); err != nil {
 		return err
 	}
 
@@ -1573,22 +1547,29 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 // if it has one (resolve has already reported a required one without a
 // default). decodeContext is used as given.
 func (resolver argResolver) emptySlice(arg *spec.Arg, decodeContext coerce.DecodeContext) error {
-	if arg.Default != "" {
-		typedSlice, err := coerce.SliceWith([]string{arg.Default}, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
-		if err != nil {
-			return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
-		}
-
-		elemType := arg.TargetType.Elem()
-		spellings := enumSpellings(arg.IntegerEnum, []string{arg.Default}, arg.Sep, elemType)
-		constraints := argConstraints(arg, spellings)
-
-		if err := resolver.check(arg, SourceDefault).slice(constraints, typedSlice); err != nil {
-			return err
-		}
-
-		argStateOf(arg.Handle).setValue(typedSlice, SourceDefault, arg.Default)
+	if arg.Default == "" {
+		return nil
 	}
+
+	items, err := coerce.SliceItems([]string{arg.Default}, arg.Sep, arg.TargetType.Elem())
+	if err != nil {
+		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
+	}
+
+	if err := resolver.stdin.claimArg(arg, items, SourceDefault); err != nil {
+		return err
+	}
+
+	typedSlice, err := coerce.SliceElements(items, arg.TargetType, resolver.parsers, decodeContext)
+	if err != nil {
+		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
+	}
+
+	if err := resolver.check(arg, SourceDefault).slice(argConstraints(arg, integerEnumItems(arg, items)), typedSlice); err != nil {
+		return err
+	}
+
+	argStateOf(arg.Handle).setValue(typedSlice, SourceDefault, arg.Default)
 
 	return nil
 }
@@ -2372,6 +2353,10 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return applyCounterCoercion(flagSpec, input, check)
 	}
 
+	if flagSpec.IsConfigFile {
+		return applyConfigFileCoercion(binding, input, check)
+	}
+
 	// A scalar flag whose type reads its input while parsing cannot be
 	// last-wins: coercing every occurrence would read every file (or stdin)
 	// and discard all but one.
@@ -2379,29 +2364,15 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return newRepeatedFlagError(binding.cmdChain, flagSpec.Name)
 	}
 
-	items := input.values
-
-	if flagSpec.IsSlice && !input.separate {
-		items = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
+	if flagSpec.IsSlice {
+		return applySliceCoercion(binding, input, check)
 	}
 
-	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
+	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source); err != nil {
 		return err
 	}
 
 	decodeContext := state.decodeContext(flagSpec.FieldTags)
-
-	if flagSpec.IsSlice {
-		typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
-		if err != nil {
-			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
-		}
-
-		state.recordEnumSpellings(flagSpec, items)
-		flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
-
-		return nil
-	}
 
 	// A repeated scalar flag is last-wins, but every occurrence is coerced in
 	// order, so an invalid earlier value (a typo) is reported instead of
@@ -2422,6 +2393,61 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	}
 
 	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
+
+	return nil
+}
+
+// applySliceCoercion splits a slice flag's raw values into items unless they
+// arrive already separate, claims stdin for them, coerces each element, and
+// records the typed slice on the flag container.
+func applySliceCoercion(binding flagBinding, input flagInput, check valueCheck) error {
+	flagSpec, state, origin := binding.flagSpec, binding.state, input.origin
+
+	items := input.values
+
+	if !input.separate {
+		var err error
+
+		items, err = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
+		if err != nil {
+			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+		}
+	}
+
+	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
+		return err
+	}
+
+	decodeContext := state.decodeContext(flagSpec.FieldTags)
+
+	typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
+	if err != nil {
+		return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+	}
+
+	state.recordEnumSpellings(flagSpec, items)
+	flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
+
+	return nil
+}
+
+// applyConfigFileCoercion binds a ConfigFile from the tier's values through the
+// same split as flagConfigTargets, so each path is bound trimmed.
+func applyConfigFileCoercion(binding flagBinding, input flagInput, check valueCheck) error {
+	flagSpec, origin := binding.flagSpec, input.origin
+
+	targets, err := configFileTargets(flagSpec, input.values)
+	if err != nil {
+		return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+	}
+
+	if flagSpec.IsSlice {
+		flagStateOf(flagSpec.Handle).setValue(targets, origin.source, input.detail)
+
+		return nil
+	}
+
+	flagStateOf(flagSpec.Handle).setValue(targets[0], origin.source, input.detail)
 
 	return nil
 }
@@ -3325,15 +3351,14 @@ func checkValueRange(value any, rangeSpec *spec.Range) (string, bool) {
 	}
 }
 
-// enumSpellings splits raw slice tokens into the element items the slice
-// coercion reads, for an integer enum's error messages; nil when integerEnum
-// is empty.
-func enumSpellings(integerEnum []string, raws []string, sep string, elemType reflect.Type) []string {
-	if len(integerEnum) == 0 {
+// integerEnumItems returns items when the argument has an integer enum, whose
+// error messages quote the spellings, and nil otherwise.
+func integerEnumItems(arg *spec.Arg, items []string) []string {
+	if len(arg.IntegerEnum) == 0 {
 		return nil
 	}
 
-	return coerce.SliceItems(raws, sep, elemType)
+	return items
 }
 
 // integerDecimal renders an integer value in base 10.
@@ -3753,8 +3778,7 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 		result:     result,
 	}
 
-	last, err := foldTiers(tiers, fold.tier)
-	if err != nil {
+	if err := foldTiers(tiers, fold.tier); err != nil {
 		return err
 	}
 
@@ -3762,7 +3786,7 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 		return nil
 	}
 
-	fold.finish(last)
+	fold.finish()
 
 	if result.highestTier == SourceConfig {
 		result.highestOrigins = orderedConfigOrigins(state, configEntries)
@@ -3772,24 +3796,19 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 	return nil
 }
 
-// foldTiers folds every tier that holds a value, in order, and returns the
-// origin of the last one.
-func foldTiers(tiers []mapTierInput, fold func(mapTierInput) error) (valueOrigin, error) {
-	var last valueOrigin
-
+// foldTiers folds every tier that holds a value, in order.
+func foldTiers(tiers []mapTierInput, fold func(mapTierInput) error) error {
 	for _, tier := range tiers {
 		if !tier.has {
 			continue
 		}
 
-		last = valueOrigin{source: tier.source, name: tier.name}
-
 		if err := fold(tier); err != nil {
-			return last, err
+			return err
 		}
 	}
 
-	return last, nil
+	return nil
 }
 
 // attachDotenvOrigins records the run's dotenv origins on each environment
@@ -3896,18 +3915,12 @@ func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries
 		result:     result,
 	}
 
-	last, err := foldTiers(tiers, fold.tier)
-	if err != nil {
+	if err := foldTiers(tiers, fold.tier); err != nil {
 		return err
 	}
 
 	if !result.hasValues {
 		return nil
-	}
-
-	if result.highestTier == SourceNone {
-		result.highestTier = last.source
-		result.highestName = last.name
 	}
 
 	if result.highestTier == SourceConfig {

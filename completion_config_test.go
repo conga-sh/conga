@@ -121,3 +121,71 @@ func TestCompletion_ShellDetectionUnified(t *testing.T) {
 	assert.True(t, len(result.Items) > 0)
 	assert.NotEqual(t, exportFormatted, formatted, "CONGA_SHELL=fish must select fish framing, not the export fallback")
 }
+
+type completionLabelsCLI struct {
+	noopRunner
+
+	Labels conga.OptionalFlag[map[string]string]
+	Port   conga.OptionalFlag[int]
+}
+
+func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
+	t.Parallel()
+
+	t.Run("feature gates with a trailing comma on the word being completed", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).Name("task").EnableCompletion().EnableFeatures()
+
+		result, _ := app.CompleteForShell("bash", []string{"--feature-gates", "gentle-force=true,"})
+		values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
+
+		assert.True(t, slices.Contains(values, "gentle-force=true,packages="))
+	})
+
+	t.Run("an empty feature gates value still offers the gates", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).Name("task").EnableCompletion().EnableFeatures()
+
+		result, _ := app.CompleteForShell("bash", []string{"--feature-gates=", ""})
+
+		assert.True(t, len(result.Items) > 0)
+	})
+
+	t.Run("a finished gates word ending in a comma falls back to the default gates", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).Name("task").EnableCompletion().EnableFeatures()
+
+		_, enabled := app.CompleteForShell("bash", []string{"--feature-gates", "packages=true", ""})
+		_, malformed := app.CompleteForShell("bash", []string{"--feature-gates", "packages=true,", ""})
+
+		assert.Contains(t, enabled, "package")
+		assert.NotContains(t, malformed, "package")
+	})
+
+	t.Run("a config map string with an empty item completes silently", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "app.toml")
+		assert.NoError(t, os.WriteFile(path, []byte("labels = \"a=1,\"\n"), 0o600))
+
+		app := conga.New[completionLabelsCLI]().
+			EnableCompletion().
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigExplicit(path))
+
+		result, formatted := app.CompleteForShell("bash", []string{"--"})
+
+		assert.True(t, len(result.Items) > 0)
+		assert.Contains(t, formatted, "--labels")
+		assert.Contains(t, formatted, "--port")
+	})
+}

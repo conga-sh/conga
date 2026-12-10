@@ -96,7 +96,7 @@ Config conga.OptionalFlag[string] `env:"CLUSTER_CONFIG" help:"Cluster config nam
       --config=STRING      Cluster config name [env: CLUSTER_CONFIG]
 ```
 
-The `ConfigFile` field decides which variable names the config file: the one in its `env` tag, `SERVER_CONFIG` without one, or none with `env:"-"`. A program without a `ConfigFile` field reads `SERVER_CONFIG` as a config file path only when it registers a config decoder. With neither, a `Config` flag reads `SERVER_CONFIG` like any other flag's variable.
+The `ConfigFile` field decides which variable names the config file: the one in its `env` tag, `SERVER_CONFIG` without one, or none with `env:"-"`. A blank `SERVER_CONFIG` fails with `empty value`, and a multi-value `ConfigFile` also fails on an empty item (`a.toml,` gives `empty item in "a.toml,"`), with `from: environment variable SERVER_CONFIG`. A program without a `ConfigFile` field reads `SERVER_CONFIG` as a config file path only when it registers a config decoder, and a blank value then fails with `empty value for environment variable SERVER_CONFIG`. With neither, a `Config` flag reads `SERVER_CONFIG` like any other flag's variable.
 
 ## Give a subcommand its own prefix
 

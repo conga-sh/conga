@@ -1,6 +1,7 @@
 package configengine
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -55,33 +56,6 @@ func TestIsConfigCandidate(t *testing.T) {
 	})
 }
 
-func TestSplitList(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name      string
-		value     string
-		separator string
-		want      []string
-	}{
-		{name: "default comma separator", value: "a.json,b.json", separator: "", want: []string{"a.json", "b.json"}},
-		{name: "custom separator", value: "a.json;b.json", separator: ";", want: []string{"a.json", "b.json"}},
-		{name: "whitespace trimmed and empties dropped", value: " a.json , ,b.json ", separator: ",", want: []string{"a.json", "b.json"}},
-		{name: "none disables splitting", value: "  a.json,b.json  ", separator: "none", want: []string{"a.json,b.json"}},
-		{name: "off disables splitting", value: "a.json", separator: "off", want: []string{"a.json"}},
-		{name: "dash disables splitting", value: "a.json", separator: "-", want: []string{"a.json"}},
-		{name: "blank value yields nil", value: "   ", separator: ",", want: nil},
-	}
-
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, testCase.want, SplitList(testCase.value, testCase.separator))
-		})
-	}
-}
-
 func TestEnvCandidates_SingleValueKeepsSeparator(t *testing.T) {
 	t.Setenv("CANDIDATE_SINGLE_CONFIG", "/tmp/x/a,b.json")
 
@@ -95,7 +69,7 @@ func TestEnvCandidates_SingleValueKeepsSeparator(t *testing.T) {
 func TestEnvCandidates_MultiValueSplitsOnSeparator(t *testing.T) {
 	t.Setenv("CANDIDATE_MULTI_CONFIG", "/tmp/x/a.json, /tmp/x/b.json")
 
-	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, EnvVars: []string{"CANDIDATE_MULTI_CONFIG"}}}
+	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"CANDIDATE_MULTI_CONFIG"}}}
 
 	candidates := EnvCandidates("CANDIDATE_MULTI_", cmd, true)
 
@@ -148,7 +122,7 @@ func TestSkippedTargets_MultiValueEnvSkippedPerPath(t *testing.T) {
 	t.Setenv("SKIPPED_MULTI_CONFIG", "/work/a.json,/work/b.json")
 
 	resolver := Resolver{EnvPrefix: "SKIPPED_MULTI_"}
-	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, EnvVars: []string{"SKIPPED_MULTI_CONFIG"}}}
+	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"SKIPPED_MULTI_CONFIG"}}}
 
 	skipped := resolver.SkippedTargets([]string{"/work/ci.json"}, cmd)
 
@@ -203,4 +177,92 @@ func TestEnvKeys(t *testing.T) {
 			assert.Equal(t, testCase.want, keys)
 		})
 	}
+}
+
+func TestEnvTargets(t *testing.T) {
+	multi := func(name string) *spec.Command {
+		return &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{name}}}
+	}
+	single := func(name string) *spec.Command {
+		return &spec.Command{ConfigFileFlag: &spec.Flag{EnvVars: []string{name}}}
+	}
+
+	testCases := []struct {
+		name        string
+		cmd         *spec.Command
+		prefix      string
+		value       string
+		want        []string
+		wantKey     string
+		wantMessage string
+	}{
+		{name: "multi trailing comma", cmd: multi("P_CONFIG"), value: "a,", wantKey: "P_CONFIG", wantMessage: `empty item in "a,"`},
+		{name: "multi lone comma", cmd: multi("P_CONFIG"), value: ",", wantKey: "P_CONFIG", wantMessage: `empty item in ","`},
+		{name: "multi blank", cmd: multi("P_CONFIG"), value: " ", wantKey: "P_CONFIG", wantMessage: "empty value"},
+		{name: "multi splits and trims", cmd: multi("P_CONFIG"), value: "a.json, b.json", want: []string{"a.json", "b.json"}, wantKey: "P_CONFIG"},
+		{name: "single blank", cmd: single("P_CONFIG"), value: " ", wantKey: "P_CONFIG", wantMessage: "empty value"},
+		{name: "single reads comma as one path", cmd: single("P_CONFIG"), value: "a,", want: []string{"a,"}, wantKey: "P_CONFIG"},
+		{name: "single trims", cmd: single("P_CONFIG"), value: " a.json", want: []string{"a.json"}, wantKey: "P_CONFIG"},
+		{name: "no config-file field blank", cmd: &spec.Command{}, prefix: "P_", value: " ", wantKey: "P_CONFIG", wantMessage: "empty value"},
+		{name: "empty variable is skipped", cmd: multi("P_CONFIG"), value: ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv("P_CONFIG", testCase.value)
+
+			targets, envKey, err := EnvTargets(testCase.prefix, testCase.cmd, true)
+
+			assert.Equal(t, testCase.want, targets)
+			assert.Equal(t, testCase.wantKey, envKey)
+
+			if testCase.wantMessage == "" {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			assert.EqualError(t, err, testCase.wantMessage)
+
+			var configErr *configError
+
+			assert.False(t, errors.As(err, &configErr))
+
+			resolverTargets, resolverKey, resolverErr := Resolver{EnvPrefix: testCase.prefix}.EnvTargets(testCase.cmd)
+			if testCase.cmd.ConfigFileFlag != nil {
+				assert.Equal(t, targets, resolverTargets)
+				assert.Equal(t, envKey, resolverKey)
+				assert.EqualError(t, resolverErr, testCase.wantMessage)
+			}
+		})
+	}
+}
+
+func TestResolverResolve_EnvTargetsErrorIsRaw(t *testing.T) {
+	t.Setenv("RAW_CONFIG", "a.json,")
+
+	resolver := Resolver{EnvPrefix: "RAW_", Registry: NewRegistry()}
+	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"RAW_CONFIG"}}}
+
+	_, _, _, err := resolver.Resolve(nil, cmd) //nolint:dogsled // only the raw error is asserted
+
+	assert.EqualError(t, err, `empty item in "a.json,"`)
+
+	var configErr *configError
+
+	assert.False(t, errors.As(err, &configErr))
+
+	assert.Equal(t, []string(nil), EnvCandidates("RAW_", cmd, true))
+	assert.Equal(t, []string(nil), resolver.SkippedTargets(nil, cmd))
+}
+
+func TestSkippedTargets_MalformedEnvIsNotListedWhenFlagOverrides(t *testing.T) {
+	t.Setenv("SKIPMAL_CONFIG", "a.json,")
+
+	resolver := Resolver{EnvPrefix: "SKIPMAL_", Settings: spec.ConfigSettings{}}
+	cmd := &spec.Command{ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"SKIPMAL_CONFIG"}}}
+
+	skipped := resolver.SkippedTargets([]string{"/work/ci.json"}, cmd)
+
+	assert.Equal(t, []string(nil), skipped)
 }

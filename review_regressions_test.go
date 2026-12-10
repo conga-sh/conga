@@ -142,13 +142,13 @@ func TestRegression_ConfigFileEmptyValueErrors(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Equal(t, "path cannot be empty for flag --config-file", err.Error())
+	assert.Equal(t, "empty value for flag --config-file", err.Error())
 }
 
 // TestRegression_ConfigFileMultiBlankEntryErrors pins the multi-arity variant:
 // supplying the flag with only a blank value names no path and is rejected as
 // well, so it cannot fall through to the environment variable or the search
-// tier. (Blank slots inside a sep-joined list remain tolerated list syntax.)
+// tier. (An empty item inside a sep-joined list fails as well, as `empty item`.)
 func TestRegression_ConfigFileMultiBlankEntryErrors(t *testing.T) {
 	t.Parallel()
 
@@ -159,7 +159,7 @@ func TestRegression_ConfigFileMultiBlankEntryErrors(t *testing.T) {
 
 	assert.Error(t, err)
 	assertUsageError(t, err)
-	assert.Equal(t, "path cannot be empty for flag --config-file", err.Error())
+	assert.Equal(t, "empty value for flag --config-file", err.Error())
 }
 
 type TypedMapsCLI struct {

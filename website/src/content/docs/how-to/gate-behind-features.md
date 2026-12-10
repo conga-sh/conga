@@ -216,6 +216,7 @@ Gated members and feature names are checked against every source. Each source re
 | Sets a gated flag in a file whose feature `--feature-gates` or the environment turned off | — | — | Ignored, the run continues |
 | Names an unknown feature (`htt3=true`) | Usage error, exit 2, with a `hint:` line | Error, exit 1, with a `hint:` line (list variable only) | Error, exit 1, with a `hint:` line |
 | Gives a bad value (`http3=maybe`) | Usage error, exit 2 | Error, exit 1, with a `from:` line naming the variable | Error, exit 1, with a `from:` line naming the config key and file |
+| Gives an empty value (`--feature-gates=`) or an empty item (`http3=true,`) | Usage error, exit 2, `empty value` or `empty item in "http3=true,"` | Error, exit 1, `empty value` or `empty item` (an empty variable is unset) | Error, exit 1, `empty value` or `empty item` |
 
 When a gated flag has its own variable, such as `API_QUIC` from `EnvPrefix("API")`, the environment skips it while the flag is inactive, so leftover variables from a parent shell or CI runner leave unrelated runs alone. Feature variables, whether the `API_FEATURES` list or per-feature variables such as `API_FEATURE_METRICS`, exist only to set features, so the program always validates them. They come from the environment, so their failures exit 1 without a usage block.
 
