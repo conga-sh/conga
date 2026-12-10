@@ -1176,6 +1176,7 @@ type appConfig[T any] struct {
 // only through the factory installed by installConfigEngine.
 type configView interface {
 	Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, ValueSource, error)
+	EnvTargets(cmd *spec.Command) ([]string, string, error)
 	CandidatePaths(flagPaths []string, cmd *spec.Command) []string
 	SkippedTargets(flagTargets []string, cmd *spec.Command) []string
 	EffectiveSearchPaths() []string
@@ -1203,16 +1204,20 @@ func (view emptyConfigView) Resolve(flagTargets []string, cmd *spec.Command) ([]
 		return nil, nil, SourceNone, newDecoderRequiredError(subject)
 	}
 
-	for _, envKey := range configengine.EnvKeys(view.envPrefix, cmd, false) {
-		if envValue := os.Getenv(envKey); envValue != "" {
-			envOrigin := valueOrigin{source: SourceEnv, name: envKey}
-			target := envOrigin.describe()
+	targets, envKey, err := view.EnvTargets(cmd)
+	if err != nil {
+		return nil, nil, SourceNone, err
+	}
 
-			return nil, nil, SourceNone, newDecoderRequiredError(target)
-		}
+	if len(targets) > 0 {
+		return nil, nil, SourceNone, newDecoderRequiredError(valueOrigin{source: SourceEnv, name: envKey}.describe())
 	}
 
 	return nil, nil, SourceNone, nil
+}
+
+func (view emptyConfigView) EnvTargets(cmd *spec.Command) ([]string, string, error) {
+	return configengine.EnvTargets(view.envPrefix, cmd, false)
 }
 
 func (view emptyConfigView) CandidatePaths(flagPaths []string, cmd *spec.Command) []string {
@@ -2366,6 +2371,12 @@ func (a *App[T]) resolveConfigFiles(invocation parsedInvocation) (configFiles, e
 	files.candidates = view.CandidatePaths(flagTargets, cmd)
 	files.skipped = view.SkippedTargets(flagTargets, cmd)
 
+	if len(flagTargets) == 0 {
+		if _, envKey, err := view.EnvTargets(cmd); err != nil {
+			return files, a.envTargetsError(cmd, envKey, err)
+		}
+	}
+
 	paths, values, source, err := view.Resolve(flagTargets, cmd)
 	files.paths, files.source = paths, source
 
@@ -2374,6 +2385,25 @@ func (a *App[T]) resolveConfigFiles(invocation parsedInvocation) (configFiles, e
 	}
 
 	return files, err
+}
+
+// envTargetsError reports err, the failure to split the configuration
+// environment variable envKey into paths. With a config-file flag it is a
+// conversion failure of that flag; without one it names the variable. A
+// variable loaded from a .env file names the file.
+func (a *App[T]) envTargetsError(cmd *spec.Command, envKey string, err error) error {
+	dotenvFile := a.dotenvOrigins[envKey]
+
+	if cmd.ConfigFileFlag != nil {
+		return &conversionError{flag: cmd.ConfigFileFlag, origin: envValueOrigin(envKey, dotenvFile), cause: err}
+	}
+
+	failure := &inputError{msg: err.Error() + " for environment variable " + envKey, cause: err}
+	if dotenvFile != "" {
+		failure.origins = []string{fmt.Sprintf(".env file %q", dotenvFile)}
+	}
+
+	return failure
 }
 
 // installCompletionHooks binds the completion hook fields and help renderers
@@ -2620,9 +2650,7 @@ func engineConfigResolver(name string, envPrefix string, registry *configengine.
 // flagConfigTargets extracts the CLI-supplied configuration file paths for the
 // root config-file flag: the split values of a multi-valued flag, or the last
 // value of a single-valued one. Supplying the flag without naming a path (an
-// empty or blank value) is rejected instead of silently
-// falling through to the environment variable or the search tier, which would
-// load a different configuration than the one the user named.
+// empty or blank value, or an empty item) is rejected with a conversion error.
 func flagConfigTargets(cmd *spec.Command, flagValues map[*spec.Flag][]string) ([]string, error) {
 	if cmd == nil || cmd.ConfigFileFlag == nil {
 		return nil, nil
@@ -2633,35 +2661,35 @@ func flagConfigTargets(cmd *spec.Command, flagValues map[*spec.Flag][]string) ([
 		return nil, nil
 	}
 
-	var targets []string
-
-	if cmd.ConfigFileFlag.IsSlice {
-		targets = extractMultiFlagValues(values, cmd.ConfigFileFlag.Sep)
-	} else {
-		targets = []string{values[len(values)-1]}
-	}
-
-	for _, target := range targets {
-		if strings.TrimSpace(target) == "" {
-			return nil, errEmptyConfigTarget(cmd)
-		}
-	}
-
-	if len(targets) == 0 {
-		return nil, errEmptyConfigTarget(cmd)
+	targets, err := configFileTargets(cmd.ConfigFileFlag, values)
+	if err != nil {
+		return nil, &conversionError{flag: cmd.ConfigFileFlag, value: strings.Join(values, ","), origin: fromCommandLine, cause: err}
 	}
 
 	return targets, nil
 }
 
-// errEmptyConfigTarget reports a config-file flag that was supplied without
-// naming a path.
-func errEmptyConfigTarget(cmd *spec.Command) error {
-	return &inputError{
-		flag:   cmd.ConfigFileFlag,
-		origin: fromCommandLine,
-		msg:    "path cannot be empty",
+// configFileTargets splits a config-file flag's values into trimmed paths. A
+// multi-value flag splits each value by its separator, and a single-value flag
+// takes its last value as one path. An empty or blank value, or an empty item,
+// fails.
+func configFileTargets(flagSpec *spec.Flag, values []string) ([]string, error) {
+	if !flagSpec.IsSlice {
+		return coerce.SplitItems(values[len(values)-1], "none", true)
 	}
+
+	var targets []string
+
+	for _, value := range values {
+		items, err := coerce.SplitItems(value, flagSpec.Sep, true)
+		if err != nil {
+			return nil, err
+		}
+
+		targets = append(targets, items...)
+	}
+
+	return targets, nil
 }
 
 // rootConfigSettings returns the app-level configuration settings carried by
@@ -2693,16 +2721,6 @@ func resolveCompLineEnv() ([]string, bool) {
 	}
 
 	return nil, false
-}
-
-func extractMultiFlagValues(values []string, sep string) []string {
-	paths := make([]string, 0, len(values))
-
-	for _, value := range values {
-		paths = append(paths, configengine.SplitList(value, sep)...)
-	}
-
-	return paths
 }
 
 func getAppName() string {

@@ -1237,6 +1237,47 @@ func TestEnvPrefix_FlagDerivation(t *testing.T) {
 	assert.True(t, secretFlag.EnvExcluded)
 }
 
+func TestConfigFile_EnvExcluded(t *testing.T) {
+	t.Parallel()
+
+	type SingleCLI struct {
+		Config mockConfigFile `env:"-"`
+	}
+
+	type MultiCLI struct {
+		Config mockMultiConfigFile `env:"-" multi:"true"`
+	}
+
+	type DefaultCLI struct {
+		Config mockConfigFile
+	}
+
+	var single SingleCLI
+
+	singleCmd, err := buildSchema(&single, "app", spec.Options{EnvPrefix: "APP"})
+
+	assert.NoError(t, err)
+	assert.True(t, singleCmd.ConfigFileFlag.EnvExcluded)
+	assert.Zero(t, singleCmd.ConfigFileFlag.EnvVars)
+
+	var multi MultiCLI
+
+	multiCmd, err := buildSchema(&multi, "app", spec.Options{EnvPrefix: "APP"})
+
+	assert.NoError(t, err)
+	assert.True(t, multiCmd.ConfigFileFlag.IsSlice)
+	assert.True(t, multiCmd.ConfigFileFlag.EnvExcluded)
+	assert.Zero(t, multiCmd.ConfigFileFlag.EnvVars)
+
+	var derived DefaultCLI
+
+	derivedCmd, err := buildSchema(&derived, "app", spec.Options{EnvPrefix: "APP"})
+
+	assert.NoError(t, err)
+	assert.False(t, derivedCmd.ConfigFileFlag.EnvExcluded)
+	assert.Equal(t, []string{"APP_CONFIG"}, derivedCmd.ConfigFileFlag.EnvVars)
+}
+
 func TestSubcommand_MetadataWhitespaceTrimmed(t *testing.T) {
 	t.Parallel()
 

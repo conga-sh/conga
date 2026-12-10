@@ -143,7 +143,7 @@ TOML rejects every integer outside the `int64` range, and HCL rejects a number t
 
 ## Lists and maps
 
-A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`). An empty list (`tags: []`) is a value: it replaces the lists from lower config files and the flag's default. A `null` or a nested list as an item is an error.
+A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`), so `tags: "a,"` fails `empty item in "a,"` like `--tags=a,`, while `tags: ""` stays skipped. An empty list (`tags: []`) is a value that replaces the lists from lower config files and the flag's default. A `null` or a nested list as an item is an error.
 
 A list or a map for a single-valued flag fails (exit 1), and so does a map for a slice flag, a list for a feature, and a list or a single value for a subcommand section:
 
@@ -152,7 +152,14 @@ flag --name takes one string, but got a list
   from: config key "name" in config file "shop.yaml", line 3, column 7
 ```
 
-A map flag takes a map of entries, or a list of `KEY=VALUE` strings. An entry whose value is a list or a map fails.
+A map flag takes a map of entries, a list of `KEY=VALUE` strings, or one string split on the flag's `sep`. An entry whose value is a list or a map fails. A string that is empty (`labels: ""`) or has an empty item (`labels: "a=1,"`), and a list item that is empty (`labels: ["a=1", ""]`), fail when the file loads. The `from:` line ends with the line and column of the string, of the list item, or of the key for an empty key in a nested map:
+
+```text no-copy
+empty item in "a=1," for flag --labels
+  from: config key "labels" in config file "shop.yaml", line 3, column 9
+```
+
+A list item binds as written, so `tags: ["a", ""]` binds the empty item.
 
 ## Top-level values and empty files
 

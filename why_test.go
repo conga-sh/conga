@@ -58,6 +58,54 @@ func TestBuiltinHoist_VersionWithEnvSourcedMissingConfigPath(t *testing.T) {
 	assert.Contains(t, buffer.String(), "cloudctl has version 1.2.3")
 }
 
+func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
+	requests := []struct {
+		flag string
+		want string
+	}{
+		{flag: "--help", want: "Usage:\n  cloudctl"},
+		{flag: "--version", want: "cloudctl has version 1.2.3"},
+	}
+
+	for _, envValue := range []string{" ", "a,"} {
+		for _, request := range requests {
+			t.Run(fmt.Sprintf("single %q %s", envValue, request.flag), func(t *testing.T) {
+				t.Setenv("CONGA_TEST_HOIST_CONFIG", envValue)
+
+				var buffer bytes.Buffer
+
+				err := conga.New[hoistConfigCLI]().
+					Name("cloudctl").
+					EnvPrefix("CONGA_TEST_HOIST_").
+					Version("1.2.3").
+					Stdout(&buffer).
+					Args([]string{request.flag}).
+					Run()
+
+				assert.NoError(t, err)
+				assert.Contains(t, buffer.String(), request.want)
+			})
+
+			t.Run(fmt.Sprintf("multi %q %s", envValue, request.flag), func(t *testing.T) {
+				t.Setenv("CONGA_TEST_HOIST_CONFIG", envValue)
+
+				var buffer bytes.Buffer
+
+				err := conga.New[hoistMultiConfigCLI]().
+					Name("cloudctl").
+					EnvPrefix("CONGA_TEST_HOIST_").
+					Version("1.2.3").
+					Stdout(&buffer).
+					Args([]string{request.flag}).
+					Run()
+
+				assert.NoError(t, err)
+				assert.Contains(t, buffer.String(), request.want)
+			})
+		}
+	}
+}
+
 func TestBuiltinHoist_ExplicitMissingConfigPathWithHelp(t *testing.T) {
 	t.Parallel()
 
@@ -1856,6 +1904,10 @@ func TestWhy_ProbedFiles_ExplicitPathOmitted(t *testing.T) {
 
 type hoistConfigCLI struct {
 	Config conga.ConfigFile
+}
+
+type hoistMultiConfigCLI struct {
+	Config conga.ConfigFile `multi:"true"`
 }
 
 type hoistSub struct{}

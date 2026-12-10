@@ -638,54 +638,48 @@ func TestBinder_MapFlagMergesTiers(t *testing.T) {
 		assert.False(t, cli.Tags.IsSet())
 	})
 
-	t.Run("empty CLI flag input does not claim source tier over config keys", func(t *testing.T) {
+	t.Run("empty CLI flag input fails even when config supplies keys", func(t *testing.T) {
 		t.Parallel()
 
 		configPath := writeConfigFile(t, `{"tags": {"a": "config"}}`)
 
-		cli := new(CLI)
-		app := conga.New(cli).
+		app := conga.New[CLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{"--tags", ""})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{"a": "config"}, cli.Tags.Get())
-		assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assertUsageError(t, err)
 	})
 
-	t.Run("empty CLI flag input sets empty map with CLI source when no tier contributes", func(t *testing.T) {
+	t.Run("empty CLI flag input fails when no tier contributes", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(CLI)
-		app := conga.New(cli).
+		app := conga.New[CLI]().
 			Args([]string{"--tags", ""})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{}, cli.Tags.Get())
-		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assertUsageError(t, err)
 	})
 
-	t.Run("all present tiers empty falls back to last present tier", func(t *testing.T) {
+	t.Run("a config map string of only separators fails at load", func(t *testing.T) {
 		t.Parallel()
 
 		configPath := writeConfigFile(t, `{"tags": ","}`)
 
-		cli := new(CLI)
-		app := conga.New(cli).
+		app := conga.New[CLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{"--tags", ""})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{}, cli.Tags.Get())
-		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
+		assert.EqualError(t, err, `empty item in "," for flag --tags`)
+		assert.Equal(t, []string{`config key "tags" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
 }
 

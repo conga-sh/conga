@@ -15,6 +15,7 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
@@ -67,6 +68,7 @@ func runShape(t *testing.T, name, content string, args ...string) (*valueShapeCL
 		RegisterDecoder(".json", json.Decode).
 		RegisterDecoder(".yaml", yaml.Decode).
 		RegisterDecoder(".hcl", hcl.Decode).
+		RegisterDecoder(".toml", toml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Args(args).
 		Run()
@@ -755,4 +757,306 @@ func TestConfigValueShapes_StdinTwiceInListFails(t *testing.T) {
 
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--inputs uses "-" twice`, errlines.Note(err))
+}
+
+// mapStringFixtures spells one map-flag value in every decoder's syntax:
+// {"labels": V} (value at column 12), labels: V (column 9), labels = V in HCL
+// (column 10) and TOML (no position).
+func mapStringFixtures(quoted string) []struct{ file, content, position string } {
+	return []struct{ file, content, position string }{
+		{"shop.json", `{"labels": ` + quoted + `}`, ", line 1, column 12"},
+		{"shop.yaml", "labels: " + quoted + "\n", ", line 1, column 9"},
+		{"shop.hcl", "labels = " + quoted + "\n", ", line 1, column 10"},
+		{"shop.toml", "labels = " + quoted + "\n", ""},
+	}
+}
+
+func TestConfigMapString_Errors(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		quoted  string
+		message string
+	}{
+		{"empty string", `""`, "empty value for flag --labels"},
+		{"blank string", `"  "`, "empty value for flag --labels"},
+		{"trailing separator", `"a=1,"`, `empty item in "a=1," for flag --labels`},
+		{"middle separator", `"a=1,,b=2"`, `empty item in "a=1,,b=2" for flag --labels`},
+		{"token without equals sign", `"x"`, `invalid key-value pair "x" for flag --labels`},
+		{"token without key", `"=x"`, `empty key in key-value pair "=x" for flag --labels`},
+	}
+
+	for _, testCase := range testCases {
+		for _, fixture := range mapStringFixtures(testCase.quoted) {
+			t.Run(testCase.name+" "+fixture.file, func(t *testing.T) {
+				t.Parallel()
+
+				_, cfgPath, err := runShape(t, fixture.file, fixture.content, "status")
+
+				assertNotUsageError(t, err)
+				assert.Equal(t, testCase.message, err.Error())
+				assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, fixture.position)}, errlines.Origins(err))
+			})
+		}
+	}
+
+	t.Run("token without equals sign keeps its note", func(t *testing.T) {
+		t.Parallel()
+
+		_, _, err := runShape(t, "shop.json", `{"labels": "x"}`, "status")
+
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+	})
+}
+
+func TestConfigMapString_ListItems(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+		message string
+		column  string
+	}{
+		{"json empty item", "shop.json", `{"labels": ["a=1", ""]}`, "flag --labels item 2 is empty", ", line 1, column 20"},
+		{"yaml empty item", "shop.yaml", `labels: ["a=1", ""]`, "flag --labels item 2 is empty", ", line 1, column 17"},
+		{"hcl empty item", "shop.hcl", `labels = ["a=1", ""]`, "flag --labels item 2 is empty", ", line 1, column 18"},
+		{"toml empty item", "shop.toml", `labels = ["a=1", ""]`, "flag --labels item 2 is empty", ""},
+		{"json blank item", "shop.json", `{"labels": ["a=1", "  "]}`, "flag --labels item 2 is empty", ", line 1, column 20"},
+		{"json bad item", "shop.json", `{"labels": ["a=1", "x"]}`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 20"},
+		{"yaml bad item", "shop.yaml", `labels: ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 17"},
+		{"hcl bad item", "shop.hcl", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 18"},
+		{"toml bad item", "shop.toml", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ""},
+		{"json item is not re-split", "shop.json", `{"labels": ["a=1,,b=2"]}`, "", ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli, cfgPath, err := runShape(t, testCase.file, testCase.content, "status")
+
+			if testCase.message == "" {
+				assert.NoError(t, err)
+				assert.Equal(t, map[string]string{"a": "1,,b=2"}, cli.Labels.Get())
+
+				return
+			}
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, testCase.column)}, errlines.Origins(err))
+		})
+	}
+}
+
+func TestConfigMapString_NestedKeys(t *testing.T) {
+	t.Parallel()
+
+	_, cfgPath, err := runShape(t, "shop.json", "{\n  \"labels\": {\n    \"\": \"x\"\n  }\n}\n", "status")
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `empty key in key-value pair "=x" for flag --labels`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 3, column 5`, cfgPath)}, errlines.Origins(err))
+
+	_, cfgPath, err = runShape(t, "shop.json", `{"labels": {"   ": "x"}}`, "status")
+
+	assert.Equal(t, `empty key in key-value pair "=x" for flag --labels`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
+
+	_, cfgPath, err = runShape(t, "shop.json", `{"limits": {"   ": "1"}}`, "status")
+
+	assert.Equal(t, `empty key in key-value pair "=1" for flag --limits`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
+}
+
+func TestConfigMapString_Null(t *testing.T) {
+	t.Parallel()
+
+	// 5.14.2.3 (S4, H2) makes a null fail "empty value for flag --labels".
+	for file, content := range map[string]string{"shop.json": `{"labels": null}`, "shop.yaml": "labels:\n"} {
+		cli, _, err := runShape(t, file, content, "status")
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Labels.IsSet())
+	}
+}
+
+func TestConfigMapString_CascadeReportsTheBadFile(t *testing.T) {
+	t.Parallel()
+
+	good := writeConfigFixture(t, "good.json", []byte(`{"labels": "a=1"}`))
+	bad := writeConfigFixture(t, "bad.json", []byte(`{"labels": "b=2,"}`))
+
+	err := conga.New[cascadeShapeCLI]().
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(good, bad), conga.ConfigCascading()).
+		Args(nil).
+		Run()
+
+	assert.Equal(t, `empty item in "b=2," for flag --labels`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 12`, bad)}, errlines.Origins(err))
+}
+
+type cascadeShapeCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile `multi:"true"`
+	Labels     conga.OptionalFlag[map[string]string]
+}
+
+type mapSepCLI struct {
+	noopRunner
+
+	Dash  conga.OptionalFlag[map[string]string] `sep:"-"`
+	None  conga.OptionalFlag[map[string]string] `sep:"none"`
+	Semi  conga.OptionalFlag[map[string]string] `sep:";"`
+	Blank conga.OptionalFlag[map[string]string] `sep:""`
+}
+
+func TestConfigMapString_Sep(t *testing.T) {
+	t.Parallel()
+
+	path := writeConfigFixture(t, "shop.json", []byte(`{
+		"dash": "a=my-value",
+		"none": "k=nonesuch",
+		"semi": "a=1;b=2",
+		"blank": "a=1,b=2"
+	}`))
+	cli := new(mapSepCLI)
+	err := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(path)).
+		Args(nil).
+		Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "my-value"}, cli.Dash.Get())
+	assert.Equal(t, map[string]string{"k": "nonesuch"}, cli.None.Get())
+	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Semi.Get())
+	assert.Equal(t, map[string]string{"a": "1,b=2"}, cli.Blank.Get())
+}
+
+type mapOrderCLI struct {
+	noopRunner
+
+	Limits conga.OptionalFlag[map[string]int]
+	Labels conga.OptionalFlag[map[string]string]
+}
+
+func TestConfigMapString_DeclarationOrder(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		file    string
+		content string
+		message string
+		key     string
+		origin  string
+	}{
+		{"shop.json", `{"limits": "", "labels": "a=1,"}`, "empty value for flag --limits", "limits", ", line 1, column 12"},
+		{"shop.yaml", "limits: \"\"\nlabels: \"a=1,\"\n", "empty value for flag --limits", "limits", ", line 1, column 9"},
+		{"shop.hcl", "limits = \"\"\nlabels = \"a=1,\"\n", "empty value for flag --limits", "limits", ", line 1, column 10"},
+		// TOML keeps sorted order, so labels is validated first, and records no position.
+		{"shop.toml", "limits = \"\"\nlabels = \"a=1,\"\n", `empty item in "a=1," for flag --labels`, "labels", ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.file, func(t *testing.T) {
+			t.Parallel()
+
+			path := writeConfigFixture(t, testCase.file, []byte(testCase.content))
+			err := conga.New[mapOrderCLI]().
+				Name("shop").
+				RegisterDecoder(".json", json.Decode).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				ConfigOptions(conga.ConfigExplicit(path)).
+				Args(nil).
+				Run()
+
+			assertCollectionExit1(t, err, testCase.message, fmt.Sprintf("config key %q in config file %q", testCase.key, path)+testCase.origin)
+		})
+	}
+
+	nestedRows := []struct {
+		file    string
+		content string
+		origin  string
+	}{
+		{"shop.json", "{\"labels\": {\n \" \": \"1\",\n \"\": \"2\"}}", "line 2, column 2"},
+		{"shop.yaml", "labels:\n  \" \": \"1\"\n  \"\": \"2\"\n", "line 2, column 3"},
+		{"shop.hcl", "labels = {\n  \" \" = \"1\"\n  \"\" = \"2\"\n}\n", "line 2, column 3"},
+	}
+
+	for _, row := range nestedRows {
+		t.Run("nested map reports the first written bad key "+row.file, func(t *testing.T) {
+			t.Parallel()
+
+			_, cfgPath, err := runShape(t, row.file, row.content, "status")
+
+			assertCollectionExit1(t, err, `empty key in key-value pair "=1" for flag --labels`, fmt.Sprintf(`config key "labels" in config file %q, `, cfgPath)+row.origin)
+		})
+	}
+}
+
+type mapSubcommandCLI struct {
+	noopRunner
+
+	Deploy conga.Command[mapDeployCmd]
+	Status conga.Command[valueShapeStatusCmd]
+}
+
+type mapDeployCmd struct {
+	Labels conga.OptionalFlag[map[string]string] `name:"dlabels"`
+}
+
+func (*mapDeployCmd) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func TestConfigMapString_InactiveSubcommandSectionFailsAtLoad(t *testing.T) {
+	t.Parallel()
+
+	path := writeConfigFixture(t, "shop.json", []byte(`{"deploy": {"dlabels": "x"}}`))
+
+	for _, args := range [][]string{{"status"}, {"deploy"}} {
+		err := conga.New[mapSubcommandCLI]().
+			Name("shop").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args(args).
+			Run()
+
+		assert.EqualError(t, err, `invalid key-value pair "x" for flag --dlabels`)
+	}
+}
+
+func TestConfigMapString_DocumentEntries(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		build   func(document *conga.ConfigDocument)
+		message string
+	}{
+		{"string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "x") }, `invalid key-value pair "x" for flag --headers`},
+		{"list item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", "x"}) }, `invalid key-value pair "x" for flag --headers`},
+		{"section", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `empty key in key-value pair "=x" for flag --headers`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := &documentMapCLI{doc: documentWith(testCase.build)}
+			err := bootstrapApp(cli).Args(nil).Run()
+
+			assert.EqualError(t, err, testCase.message)
+			assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
+		})
+	}
 }

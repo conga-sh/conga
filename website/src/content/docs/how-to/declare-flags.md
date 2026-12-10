@@ -278,7 +278,7 @@ retry on: [502 503 504]
 headers: ["Accept: text/html, application/json" "X-Trace: 1"]
 ```
 
-CONGA converts each value to the slice's element type, so `--retry-on 50x` fails with `invalid integer value "50x" for flag --retry-on`, exit 2.
+CONGA converts each value to the slice's element type, so `--retry-on 50x` fails with `invalid integer value "50x" for flag --retry-on`, exit 2. An empty value or an empty item fails before conversion: `--retry-on=` gives `empty value for flag --retry-on` and `--retry-on 500,` gives `empty item in "500," for flag --retry-on`, exit 2. A string slice fails the same way, so `--tags=a,` is an error.
 
 A list from the command line replaces a list from the environment or a config file. Here the builder also calls `EnvPrefix("FETCH")`:
 
@@ -357,6 +357,7 @@ Map values decode like single flag values, so a `map[string]int` or a `map[strin
 | The user gives a value starting with `-` after a space (`-o -x`) | Run | `flag -o STRING requires a value`, with `note: "-x" starts with "-", so it was parsed as a flag` and `hint: write --output=-x to pass it as a value` lines, then usage, exit 2 |
 | An environment variable gives a counter a negative or signed value | Run | `invalid unsigned integer value "-1" for flag --verbose`, with a `from: environment variable FETCH_VERBOSE` line, exit 1 |
 | An environment variable gives a counter a count beyond an `int` | Run | `value 99999999999999999999 is out of range [0..9223372036854775807] for flag --verbose`, with a `from: environment variable FETCH_VERBOSE` line, exit 1 |
+| The user gives an empty value or an empty item for a list or map flag (`--retry-on=`, `--retry-on 500,`, `--form name=ada,`) | Run | `empty value for flag --retry-on` or `empty item in "500," for flag --retry-on`, exit 2 |
 | The user gives a map entry without `=` | Run | `invalid key-value pair "name" for flag --form`, with a `note: expected KEY=VALUE` line, exit 2 |
 | A map flag's value type has no parser | Startup | `struct Fetch field Form: unsupported map value type net.IPNet`, with a `hint: register a parser with app.RegisterType` line, exit 1 |
 | Two flags share a short name or alias | Startup | `struct Fetch field Timeout: duplicate short flag -o`, with a `note: already declared by field Output` line, exit 1 |

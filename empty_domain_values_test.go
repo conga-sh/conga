@@ -317,14 +317,17 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 	t.Run("CLI slice element empty", func(t *testing.T) {
 		t.Parallel()
 
-		for _, arg := range []string{"--ports=80,,81", "--ports="} {
+		for arg, message := range map[string]string{
+			"--ports=80,,81": `empty item in "80,,81" for flag --ports`,
+			"--ports=":       "empty value for flag --ports",
+		} {
 			app := conga.New[sliceMapCLI]().Args([]string{arg})
 
 			result := runClassification(t, app)
 
 			assertUsageError(t, result.err)
 			assert.Equal(t, 2, result.exitCode)
-			assert.Equal(t, `invalid port "" for flag --ports`, result.err.Error())
+			assert.Equal(t, message, result.err.Error())
 		}
 	})
 
@@ -441,7 +444,7 @@ func TestEmptyDomainEnvironment(t *testing.T) {
 
 		assertNotUsageError(t, result.err)
 		assert.Equal(t, 1, result.exitCode)
-		assert.Equal(t, `invalid port "" for flag --ports`, result.err.Error())
+		assert.Equal(t, `empty item in "80," for flag --ports`, result.err.Error())
 	})
 
 	t.Run("empty env is unset for covered types", func(t *testing.T) {

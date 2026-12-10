@@ -31,9 +31,11 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `range` | ✅ | ✅ | – | Numeric or duration bounds (see [Bounds syntax](#bounds-syntax)). |
 | `safe` | ✅ | ✅ | ✅ | Controls value display in `--why` provenance (`true` or `false`). Boolean and counter flags default to `true`; other flags default to `false`. Values from `default` are always shown (see [the `--why` report](/reference/builtins/#the---why-report)). |
 | `section` | ✅ | ✅ | ✅ | Help-screen section title. Flags sharing a section render under their own titled section. |
-| `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). Disabling separators with `none`, `off`, or `-` disables multi-value splitting; `sep:"none"` preserves string elements verbatim, including whitespace. A config list binds each item as written, with no `sep` split and no trim. A config string is split on `sep` like a command-line value. |
+| `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). `none`, `off`, `-` and `""` disable multi-value splitting and keep string elements verbatim, including whitespace. An empty value (`--tags=`) and an empty item produced by the separator (`--tags=a,`, `--tags=a,,b`) fail with `empty value` and `empty item`, for slices of every element type and for map flags. A whitespace separator also rejects doubled and trailing separators, so with `sep:" "`, `--space="a  b"` and `--space="a b "` fail `empty item`. |
 | `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`). |
 | `xor` | ✅ | – | ✅ | Mutually exclusive group name: at most one member may be supplied. Optional flags only. Help names the other members that aren't deprecated (`[xor: --zstd]`). |
+
+A config list binds each item as written, with no `sep` split and no trim, so `tags: ["a", ""]` keeps the empty item. A config string is split on `sep` and trimmed like a command-line value, so `tags: "a,"` and `tags: " "` fail. An empty string (`tags: ""`) is skipped for a slice flag and fails `empty value` for a map flag (`labels: ""`).
 
 The `default` tag is rejected on `Counter` flags, `RequiredFlag`s, and `oneof` members. `xor` and `oneof` tags are also rejected on `RequiredFlag`s. Counters count command-line occurrences starting at 0 and take no value there, so `--verbose=2` is a usage error (exit 2). Seed a base level with an `env` or config-file binding, which must hold an unsigned integer (`-1` or `+2` fails with exit 1), or use `OptionalFlag[int]` for a numeric default. A required flag must receive a value from the CLI, environment, or configuration. A `default` on a `oneof` member is rejected because it sets the flag's value and marks it as set in `--why` without satisfying the `Changed()`-based exactly-one group.
 
@@ -43,7 +45,7 @@ Group membership follows `Changed()`, so `--flag=false` and `--no-flag` both cou
 
 Plain struct fields and exported non-container fields are ignored by schema building. CONGA tags on such fields are rejected at schema build instead of being silently dropped. `app.AllowTags(...)` accepts the listed keys, and tag syntax is validated on every field. Unexported embedded behavior mixins remain supported.
 
-A map flag merges key by key across sources. A config value written as a nested map binds per key without `sep` splitting, so a `labels` section containing `hosts: a,b` keeps `a,b` as one value, while the string value `labels: hosts=a,b` is split on `sep`.
+A map flag merges key by key across sources. A config value written as a nested map binds per key without `sep` splitting, so a `labels` section containing `hosts: a,b` keeps `a,b` as one value, while the string value `labels: hosts=a,b` is split on `sep` (`none`, `off`, `-` and `""` stop the split). An empty string, an empty item (`labels: "a=1,"`) and a token without a key or without `=` fail when the config file loads, naming the key and, for JSON, YAML and HCL files, the line and column. A list item that is empty fails as `flag --labels item 2 is empty`, and an empty or whitespace-only key in a nested map fails as `empty key`. On the command line, `--labels =1` fails `empty key in key-value pair "=1" for flag --labels`.
 
 The `enum` tag validates against the field's coerced value. When a type's `UnmarshalText` normalizes input (such as `get` to `GET`), validation compares against that normalized form, so declared enum values must match the normalized output. On an integer field, the values follow the [integer syntax](#integer-syntax) and compare as numbers.
 
@@ -77,7 +79,7 @@ Positional arguments bind to command-line input. They belong to leaf commands. A
 | `name` | ✅ | ✅ | Argument placeholder in usage syntax (default: `<kebab-field-name>`). |
 | `predictor` | ✅ | ✅ | Completion predictor identifier (see [Predictors](#predictors)). |
 | `range` | ✅ | ✅ | Numeric or duration bounds. |
-| `sep` | ✅ (slices) | ✅ (slices) | Slice separator (default `","`). Disabling separators with `none`, `off`, or `-` disables multi-value splitting; `sep:"none"` preserves string elements verbatim, including whitespace. |
+| `sep` | ✅ (slices) | ✅ (slices) | Slice separator (default `","`). `none`, `off`, `-` and `""` disable multi-value splitting and keep string elements verbatim, including whitespace. An empty argument and an empty item produced by the separator fail with `empty value` and `empty item`, as for flags.A whitespace separator also rejects doubled and trailing separators, as for flags. |
 
 ## Bootstrap fields
 
@@ -259,7 +261,7 @@ The design rationale is in [About subcommands and hierarchy](/explanation/subcom
 | `name` | Flag name (default: `--config-file`). |
 | `placeholder` | Value placeholder in help (default: `PATH`). |
 | `section` | Help-screen section title. Flags sharing a section render under their own titled section. |
-| `sep` | Multi-value flags only: value separator for repeated flags and environment variables (default `","`). |
+| `sep` | Multi-value flags only: value separator for repeated flags and environment variables (default `","`). `sep:""` and `none`, `off`, `-` disable splitting. An empty or blank flag value and a blank environment variable fail `empty value` (an empty environment variable is unset), and an empty item (`a,`) fails `empty item`. Each path is trimmed. |
 | `short` | Single-rune short flag. |
 
 The `default` tag is rejected on `ConfigFile` flags. Declare default search paths using [`conga.ConfigPaths(...)` or `conga.ConfigExplicit(...)`](/explanation/config-cascade/).
@@ -303,7 +305,7 @@ Declare the container once, on the root command struct, and call `app.EnableFeat
 | `env` | Comma-separated environment variable names carrying the same `name=value` pairs. This is the combined-map variable shape, and it cannot be combined with `envprefix` or with `env` tags on feature fields. |
 | `envprefix` | Per-feature env prefix: each feature field binds `<PREFIX>_<UPPER_SNAKE(feature name)>` unless the field overrides it with its own `env` tag. This is the per-feature variable shape, and it cannot be combined with `env`. |
 | `config` | Config section name holding the `name=value` pairs. |
-| `sep` | Pair separator inside one map value (default `","`). |
+| `sep` | Pair separator inside one map value (default `","`). An empty value (`--feature-gates=`) and an empty pair (`http3=true,`) fail with `empty value` and `empty item`. A pair without a key (`--feature-gates =true`) fails `empty key in key-value pair "=true" for flag --feature-gates`. |
 | `help` | Help text for the synthesized flag. Defaults to `Enable or disable features (name=value)`; the root help screen's [Features section](/how-to/gate-behind-features/#declare-the-features) lists every feature, and `{{enum}}` (declared feature names) and `{{env}}` (the container's combined-map environment variable names) can be inlined, suppressing the matching bracket hint. `{{env}}` requires an `env` tag: a container whose only environment variables come from `envprefix` or field `env` tags rejects it at schema build. Other help variables are rejected. |
 | `enumhint` | Set to `-` to suppress the synthesized flag's `[enum: ...]` help hint. Redundant — and rejected — when the `help` tag already references `{{enum}}`. |
 

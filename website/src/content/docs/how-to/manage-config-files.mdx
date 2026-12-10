@@ -192,6 +192,8 @@ $ APP_CONFIG=nope.yaml cascading-searchpaths
 cascading-searchpaths: error: cannot read config file "nope.yaml": stat nope.yaml: no such file or directory
 ```
 
+An empty or blank path fails, from the flag and from the variable: `--config-file=` and a blank `APP_CONFIG=" "` both give `empty value for flag --config-file`. A list with an empty item fails too (`-c a.yaml,` gives `empty item in "a.yaml," for flag --config-file`). Each path is trimmed, so `APP_CONFIG=" a.yaml"` reads `a.yaml`.
+
 An `env` tag on the `ConfigFile` field names the variable instead of `APP_CONFIG`, and `env:"-"` gives the flag no variable:
 
 ```go title="main.go"

@@ -1,13 +1,13 @@
 package configengine
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/filex"
@@ -80,7 +80,9 @@ func (r Resolver) CandidatePaths(flagPaths []string, cmd *spec.Command) []string
 // are not named targets and are never reported. Returns nil when no named
 // source lost.
 func (r Resolver) SkippedTargets(flagTargets []string, cmd *spec.Command) []string {
-	named := [][]string{flagTargets, envConfigTargets(r.EnvPrefix, cmd, r.decoderRegistered())}
+	envTargets, _, _ := r.EnvTargets(cmd) //nolint:errcheck // a malformed variable is reported by Resolve
+
+	named := [][]string{flagTargets, envTargets}
 	if r.Settings.Explicit != "" {
 		named = append(named, []string{r.Settings.Explicit})
 	}
@@ -109,13 +111,20 @@ func (r Resolver) SkippedTargets(flagTargets []string, cmd *spec.Command) []stri
 // existing file wins, or — in cascading mode — every existing file is
 // collected in precedence order (lowest to highest) for merging. Returns the
 // loaded paths, the validated configuration data, and the value source; an
-// empty file set yields a source of SourceNone.
+// empty file set yields a source of SourceNone. With no flag targets, the
+// error [EnvTargets] returns for a malformed environment variable is returned
+// as is.
 func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, container.Source, error) {
+	envTargets, _, err := r.EnvTargets(cmd)
+	if len(flagTargets) == 0 && err != nil {
+		return nil, nil, container.SourceNone, err
+	}
+
 	extensions := r.Registry.Extensions()
 
 	files, source, err := findConfigFiles(configTargets{
 		flag:      flagTargets,
-		env:       envConfigTargets(r.EnvPrefix, cmd, r.decoderRegistered()),
+		env:       envTargets,
 		explicit:  r.Settings.Explicit,
 		tier:      r.EffectiveSearchPaths(),
 		appName:   r.AppName,
@@ -198,24 +207,10 @@ func (r Resolver) ConfigExamples(candidates []string, tiers []string, extensions
 	return slicex.Unique(probes)
 }
 
-// SplitList splits a configuration list value (an environment variable
-// payload or a multi-value flag entry) by the configured separator,
-// defaulting to a comma. The "none", "off", and "-" separators disable
-// splitting and yield the whitespace-trimmed value as a single item; blank
-// values and empty split items are dropped.
-func SplitList(value string, separator string) []string {
-	effectiveSeparator := cmp.Or(separator, ",")
-
-	if effectiveSeparator == "none" || effectiveSeparator == "off" || effectiveSeparator == "-" {
-		trimmed := strings.TrimSpace(value)
-		if trimmed != "" {
-			return []string{trimmed}
-		}
-
-		return nil
-	}
-
-	return slicex.SplitAndTrim(value, effectiveSeparator)
+// EnvTargets returns the environment targets for the resolver's prefix and
+// decoder state, as the free function EnvTargets does.
+func (r Resolver) EnvTargets(cmd *spec.Command) ([]string, string, error) {
+	return EnvTargets(r.EnvPrefix, cmd, r.decoderRegistered())
 }
 
 // EnvKeys returns the environment variables that can carry configuration file
@@ -230,12 +225,43 @@ func EnvKeys(envPrefix string, cmd *spec.Command, decoderRegistered bool) []stri
 // first set configuration environment variable, split by the same rule
 // resolution applies, or nil when none is set.
 func EnvCandidates(envPrefix string, cmd *spec.Command, decoderRegistered bool) []string {
-	targets := envConfigTargets(envPrefix, cmd, decoderRegistered)
+	targets, _, _ := EnvTargets(envPrefix, cmd, decoderRegistered) //nolint:errcheck // a malformed variable is reported by Resolve
 	if len(targets) == 0 {
 		return nil
 	}
 
 	return slicex.Map(targets, pathx.Expand)
+}
+
+// EnvTargets reads the first set configuration environment variable into
+// named targets and returns them with the variable's name. A single-value
+// config-file flag, or no config-file flag, treats the variable as one trimmed
+// path. A multi-value flag splits it by the configured separator. The error is
+// the raw coerce.SplitItems failure (an empty or blank value, or an empty
+// item), returned with the variable's name and no targets. It returns nil
+// targets and no error when no environment variable is set.
+func EnvTargets(envPrefix string, cmd *spec.Command, decoderRegistered bool) ([]string, string, error) {
+	separator := "none"
+
+	if cmd != nil && cmd.ConfigFileFlag != nil && cmd.ConfigFileFlag.IsSlice {
+		separator = cmd.ConfigFileFlag.Sep
+	}
+
+	for _, envKey := range EnvKeys(envPrefix, cmd, decoderRegistered) {
+		value := os.Getenv(envKey)
+		if value == "" {
+			continue
+		}
+
+		targets, err := coerce.SplitItems(value, separator, true)
+		if err != nil {
+			return nil, envKey, err
+		}
+
+		return targets, envKey, nil
+	}
+
+	return nil, "", nil
 }
 
 // configTargets carries every configuration file source findConfigFiles
@@ -383,37 +409,6 @@ func resolveNamedConfigFiles(targets []string, source container.Source) ([]strin
 	}
 
 	return resolved, source, nil
-}
-
-// envConfigTargets reads the first set configuration environment variable
-// into named targets. A single-value config-file flag treats the variable as
-// one literal path; a multi-value flag splits it by the configured separator.
-// It returns nil when no environment variable is set.
-func envConfigTargets(envPrefix string, cmd *spec.Command, decoderRegistered bool) []string {
-	var (
-		separator string
-		split     bool
-	)
-
-	if cmd != nil && cmd.ConfigFileFlag != nil {
-		separator = cmd.ConfigFileFlag.Sep
-		split = cmd.ConfigFileFlag.IsSlice
-	}
-
-	for _, envKey := range EnvKeys(envPrefix, cmd, decoderRegistered) {
-		value := os.Getenv(envKey)
-		if value == "" {
-			continue
-		}
-
-		if !split {
-			return []string{value}
-		}
-
-		return SplitList(value, separator)
-	}
-
-	return nil
 }
 
 // resolveExplicitConfigFile expands and verifies a single explicit config file

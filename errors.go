@@ -528,7 +528,11 @@ func (e *conversionError) Error() string {
 		message = fmt.Sprintf("invalid %s value %q", e.typeNoun(), display)
 	}
 
-	return message + " for " + valueSubject(e.flag, e.arg)
+	if subject := valueSubject(e.flag, e.arg); subject != "" {
+		message += " for " + subject
+	}
+
+	return message
 }
 
 // Origins returns where the value came from, or nil for a command-line value.
@@ -553,12 +557,13 @@ func (e *conversionError) typeNoun() string {
 // inputError reports input CONGA rejected: a converted value that broke a
 // constraint (enum, len, range, items), a SelfValidator failure, conflicting
 // values (flag groups, stdin read twice), a feature failure, a counter count,
-// an empty config path, a config entry for a gated flag, or an error built
-// with [Session.Error]. When CONGA rejects a command-line value it reaches the
-// caller as a [UsageError] (see commandLineError), and [Session.Error] wraps
-// it in a [UsageError] for command-line inputs or [ErrorBuilder.Usage](true).
-// From anywhere else it is returned as is, and [App.Exit] exits 1 without a
-// usage block.
+// a config entry for a gated flag, a blank configuration environment variable
+// when no config-file field names it, or an error built with [Session.Error].
+// When CONGA rejects a command-line value it reaches the caller as a
+// [UsageError] (see commandLineError), and [Session.Error] wraps it in a
+// [UsageError] for command-line inputs or [ErrorBuilder.Usage](true). From
+// anywhere else it is returned as is, and [App.Exit] exits 1 without a usage
+// block.
 type inputError struct {
 	flag    *spec.Flag  // the flag the value was for, or nil
 	arg     *spec.Arg   // the positional argument the value was for, or nil
@@ -879,9 +884,11 @@ func usageErrorf(cmdChain []*spec.Command, format string, args ...any) *UsageErr
 }
 
 // valueSubject names what a value was for: "flag --port", "argument N", or ""
-// when it was for neither.
+// when it was for neither or for a flag with no command-line spelling (NoCLI).
 func valueSubject(flag *spec.Flag, arg *spec.Arg) string {
 	switch {
+	case flag != nil && flag.NoCLI:
+		return ""
 	case flag != nil:
 		return "flag --" + flag.Name
 	case arg != nil:

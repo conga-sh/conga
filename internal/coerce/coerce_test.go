@@ -552,7 +552,7 @@ func TestCoerceSlice(t *testing.T) {
 	t.Run("comma separated ints", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{"10,20,30"}, reflect.TypeFor[[]int](), ",", nil, coerce.DecodeContext{})
+		value, err := sliceWith([]string{"10,20,30"}, reflect.TypeFor[[]int](), ",", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
@@ -564,7 +564,7 @@ func TestCoerceSlice(t *testing.T) {
 	t.Run("multiple string items", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{"apple", "banana", "cherry"}, reflect.TypeFor[[]string](), ",", nil, coerce.DecodeContext{})
+		value, err := sliceWith([]string{"apple", "banana", "cherry"}, reflect.TypeFor[[]string](), ",", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
@@ -576,7 +576,7 @@ func TestCoerceSlice(t *testing.T) {
 	t.Run("sep none preserves commas", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{
+		value, err := sliceWith([]string{
 			"Accept: text/html,application/xhtml+xml",
 			"Authorization: Bearer token123",
 		}, reflect.TypeFor[[]string](), "none", nil, coerce.DecodeContext{})
@@ -594,7 +594,7 @@ func TestCoerceSlice(t *testing.T) {
 	t.Run("sep none preserves string whitespace", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{"MSG=  hello  "}, reflect.TypeFor[[]string](), "none", nil, coerce.DecodeContext{})
+		value, err := sliceWith([]string{"MSG=  hello  "}, reflect.TypeFor[[]string](), "none", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
@@ -606,7 +606,7 @@ func TestCoerceSlice(t *testing.T) {
 	t.Run("sep none still trims non-string elements", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{" 1 "}, reflect.TypeFor[[]int](), "none", nil, coerce.DecodeContext{})
+		value, err := sliceWith([]string{" 1 "}, reflect.TypeFor[[]int](), "none", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
@@ -615,16 +615,16 @@ func TestCoerceSlice(t *testing.T) {
 		assert.Equal(t, []int{1}, typed)
 	})
 
-	t.Run("empty sep keeps trimming string whitespace", func(t *testing.T) {
+	t.Run("empty sep keeps string whitespace", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{"  hello  "}, reflect.TypeFor[[]string](), "", nil, coerce.DecodeContext{})
+		value, err := sliceWith([]string{"  hello  "}, reflect.TypeFor[[]string](), "", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
 		typed, ok := value.([]string)
 		assert.True(t, ok)
-		assert.Equal(t, []string{"hello"}, typed)
+		assert.Equal(t, []string{"  hello  "}, typed)
 	})
 }
 
@@ -692,7 +692,7 @@ func TestCoerceMap(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, map[string]string{"a": "1", "b": "2"}, resMap)
 
-		resSlice, err := coerce.SliceWith([]string{"x;y;z"}, reflect.TypeFor[[]string](), ";", nil, coerce.DecodeContext{})
+		resSlice, err := sliceWith([]string{"x;y;z"}, reflect.TypeFor[[]string](), ";", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
@@ -906,7 +906,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		t.Parallel()
 
 		rawSlice := []string{"id-1", "id-2, id-3"}
-		value, err := coerce.SliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
+		value, err := sliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
 		assert.NoError(t, err)
 
 		slice, ok := value.([]testCustomID)
@@ -921,7 +921,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		t.Parallel()
 
 		rawSlice := []string{"id-1", "bad-element"}
-		_, err := coerce.SliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
+		_, err := sliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
 		assert.Error(t, err)
 	})
 
@@ -1074,7 +1074,7 @@ func TestCoerceContextAwareTextUnmarshaler(t *testing.T) {
 	t.Run("slice elements receive the field tags via the decode context", func(t *testing.T) {
 		t.Parallel()
 
-		value, err := coerce.SliceWith([]string{"a,b"}, reflect.TypeFor[[]testTaggedValue](), ",", nil, coerce.DecodeContext{Tags: spec.FieldTags{"upper": "true"}})
+		value, err := sliceWith([]string{"a,b"}, reflect.TypeFor[[]testTaggedValue](), ",", nil, coerce.DecodeContext{Tags: spec.FieldTags{"upper": "true"}})
 
 		assert.NoError(t, err)
 
@@ -1160,4 +1160,154 @@ func TestSliceElements(t *testing.T) {
 
 		assert.Error(t, err)
 	})
+}
+
+func TestSplitItems(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		raw     string
+		sep     string
+		trim    bool
+		want    []string
+		wantErr string
+	}{
+		{name: "two items", raw: "a,b", sep: ",", trim: true, want: []string{"a", "b"}},
+		{name: "items are trimmed", raw: " a , b ", sep: ",", trim: true, want: []string{"a", "b"}},
+		{name: "items kept as written without trim", raw: " a , b ", sep: ",", trim: false, want: []string{" a ", " b "}},
+		{name: "custom separator", raw: "a;b", sep: ";", trim: true, want: []string{"a", "b"}},
+		{name: "no separator in value", raw: "a", sep: ",", trim: true, want: []string{"a"}},
+		{name: "trailing separator", raw: "a,", sep: ",", trim: true, wantErr: `empty item in "a,"`},
+		{name: "leading separator", raw: ",a", sep: ",", trim: true, wantErr: `empty item in ",a"`},
+		{name: "middle separators", raw: "a,,b", sep: ",", trim: true, wantErr: `empty item in "a,,b"`},
+		{name: "separator only", raw: ",", sep: ",", trim: true, wantErr: `empty item in ","`},
+		{name: "blank middle item", raw: "a, ,b", sep: ",", trim: true, wantErr: `empty item in "a, ,b"`},
+		{name: "blank item kept without trim", raw: "a, ,b", sep: ",", trim: false, want: []string{"a", " ", "b"}},
+		{name: "empty value", raw: "", sep: ",", trim: true, wantErr: "empty value"},
+		{name: "blank value", raw: " ", sep: ",", trim: true, wantErr: "empty value"},
+		{name: "blank value kept without trim", raw: " ", sep: "none", trim: false, want: []string{" "}},
+		{name: "empty value without trim", raw: "", sep: "none", trim: false, wantErr: "empty value"},
+		{name: "none keeps separators and trims", raw: " a , b ", sep: "none", trim: true, want: []string{"a , b"}},
+		{name: "off disables splitting", raw: "a,b", sep: "off", trim: true, want: []string{"a,b"}},
+		{name: "dash disables splitting", raw: "a,b", sep: "-", trim: true, want: []string{"a,b"}},
+		{name: "empty separator disables splitting", raw: "a,b", sep: "", trim: true, want: []string{"a,b"}},
+		{name: "whitespace separator leaves a trailing empty item", raw: "a b ", sep: " ", trim: true, wantErr: `empty item in "a b "`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			items, err := coerce.SplitItems(testCase.raw, testCase.sep, testCase.trim)
+
+			if testCase.wantErr != "" {
+				assert.EqualError(t, err, testCase.wantErr)
+				assert.Equal(t, []string(nil), items)
+
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, items)
+		})
+	}
+}
+
+func TestSliceItems_Empty(t *testing.T) {
+	t.Parallel()
+
+	stringType := reflect.TypeFor[string]()
+	intType := reflect.TypeFor[int]()
+
+	testCases := []struct {
+		name     string
+		raws     []string
+		sep      string
+		elemType reflect.Type
+		want     []string
+		wantErr  string
+	}{
+		{name: "empty token", raws: []string{""}, sep: ",", elemType: stringType, wantErr: "empty value"},
+		{name: "empty later token", raws: []string{"a", ""}, sep: ",", elemType: stringType, wantErr: "empty value"},
+		{name: "trailing separator", raws: []string{"a,"}, sep: ",", elemType: stringType, wantErr: `empty item in "a,"`},
+		{name: "typed empty item", raws: []string{"80,,81"}, sep: ",", elemType: intType, wantErr: `empty item in "80,,81"`},
+		{name: "typed empty token", raws: []string{""}, sep: ",", elemType: intType, wantErr: "empty value"},
+		{name: "empty sep keeps string whitespace", raws: []string{" a "}, sep: "", elemType: stringType, want: []string{" a "}},
+		{name: "empty sep keeps a blank string", raws: []string{" "}, sep: "", elemType: stringType, want: []string{" "}},
+		{name: "empty sep rejects an empty string", raws: []string{""}, sep: "", elemType: stringType, wantErr: "empty value"},
+		{name: "none keeps a blank string", raws: []string{" "}, sep: "none", elemType: stringType, want: []string{" "}},
+		{name: "none rejects a blank int", raws: []string{" "}, sep: "none", elemType: intType, wantErr: "empty value"},
+		{name: "tokens are split and joined in order", raws: []string{"a,b", "c"}, sep: ",", elemType: stringType, want: []string{"a", "b", "c"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			items, err := coerce.SliceItems(testCase.raws, testCase.sep, testCase.elemType)
+
+			if testCase.wantErr != "" {
+				assert.EqualError(t, err, testCase.wantErr)
+
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, items)
+		})
+	}
+}
+
+func TestSplitMapItems_Empty(t *testing.T) {
+	t.Parallel()
+
+	items, err := coerce.SplitMapItems([]string{"a=1, b=2"}, ",")
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"a=1", "b=2"}, items)
+
+	_, err = coerce.SplitMapItems([]string{"a=1,"}, ",")
+	assert.EqualError(t, err, `empty item in "a=1,"`)
+
+	_, err = coerce.SplitMapItems([]string{"a=1,,b=2"}, ",")
+	assert.EqualError(t, err, `empty item in "a=1,,b=2"`)
+
+	_, err = coerce.SplitMapItems([]string{""}, ",")
+	assert.EqualError(t, err, "empty value")
+
+	_, err = coerce.SplitMapItems([]string{"a=1", " "}, ",")
+	assert.EqualError(t, err, "empty value")
+
+	_, err = coerce.MapEntries([]string{"a=1,"}, ",")
+	assert.EqualError(t, err, `empty item in "a=1,"`)
+
+	_, err = coerce.Map([]string{""}, ",")
+	assert.EqualError(t, err, "empty value")
+}
+
+func TestEmptyKeyError(t *testing.T) {
+	t.Parallel()
+
+	assert.EqualError(t, coerce.EmptyKeyError("=x"), `empty key in key-value pair "=x"`)
+}
+
+func TestSliceElements_KeepsEmptyItem(t *testing.T) {
+	t.Parallel()
+
+	value, err := coerce.SliceElements([]string{"a", ""}, reflect.TypeFor[[]string](), nil, coerce.DecodeContext{})
+
+	items, ok := value.([]string)
+
+	assert.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, []string{"a", ""}, items)
+}
+
+func sliceWith(raws []string, sliceType reflect.Type, sep string, reg coerce.Registry, decodeContext coerce.DecodeContext) (any, error) {
+	items, err := coerce.SliceItems(raws, sep, sliceType.Elem())
+	if err != nil {
+		return nil, err
+	}
+
+	return coerce.SliceElements(items, sliceType, reg, decodeContext)
 }

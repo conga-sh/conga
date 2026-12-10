@@ -1,6 +1,7 @@
 package configengine
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -154,7 +155,7 @@ func TestValidateCommandConfig_FlatStringFormStoresEntries(t *testing.T) {
 
 	cmd := &spec.Command{
 		Name:  "app",
-		Flags: []*spec.Flag{{Name: "tags", IsMap: true}},
+		Flags: []*spec.Flag{{Name: "tags", IsMap: true, Sep: ","}},
 	}
 
 	dest := configdata.New()
@@ -1313,4 +1314,172 @@ func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
 			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
+}
+
+func TestStoreMapEntries(t *testing.T) {
+	t.Parallel()
+
+	mapCmd := func() (*spec.Command, *spec.Flag) {
+		flag := &spec.Flag{Name: "labels", IsMap: true, Sep: ","}
+
+		return &spec.Command{Name: "app", Flags: []*spec.Flag{flag}}, flag
+	}
+
+	testCases := []struct {
+		name    string
+		build   func(object *decoder.Object)
+		want    map[string]string
+		message string
+		origin  string
+		note    string
+	}{
+		{
+			name:  "separated string",
+			build: func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1, b=2") },
+			want:  map[string]string{"a": "1", "b": "2"},
+		},
+		{
+			name:    "empty string at the value",
+			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("") },
+			message: "empty value for flag --labels",
+			origin:  `config key "labels" in config file "app.conf", line 2, column 9`,
+		},
+		{
+			name:    "trailing item at the value",
+			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1,") },
+			message: `empty item in "a=1," for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 2, column 9`,
+		},
+		{
+			name:    "value without a position falls back to the key",
+			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").String("x") },
+			message: `invalid key-value pair "x" for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 2, column 1`,
+			note:    "expected KEY=VALUE",
+		},
+		{
+			name: "list item is one pair",
+			build: func(object *decoder.Object) {
+				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1,,x").At(at(1, 10)))
+			},
+			// An item is one pair, never re-split: "a=1,,x" is key a, value "1,,x".
+			want: map[string]string{"a": "1,,x"},
+		},
+		{
+			name: "empty list item at the item",
+			build: func(object *decoder.Object) {
+				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("").At(at(1, 17)))
+			},
+			message: "flag --labels item 2 is empty",
+			origin:  `config key "labels" in config file "app.conf", line 1, column 17`,
+		},
+		{
+			name: "bad list item at the item",
+			build: func(object *decoder.Object) {
+				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("x").At(at(1, 17)))
+			},
+			message: `invalid key-value pair "x" for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 1, column 17`,
+			note:    "expected KEY=VALUE",
+		},
+		{
+			name: "nested map",
+			build: func(object *decoder.Object) {
+				nested := object.At(at(1, 1)).Section("labels")
+				nested.At(at(2, 3)).Set("a").At(at(2, 8)).String("1")
+			},
+			want: map[string]string{"a": "1"},
+		},
+		{
+			name: "nested empty key at the key",
+			build: func(object *decoder.Object) {
+				nested := object.At(at(1, 1)).Section("labels")
+				nested.At(at(3, 5)).Set("").At(at(3, 9)).String("x")
+			},
+			message: `empty key in key-value pair "=x" for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
+		},
+		{
+			name: "nested blank key at the key",
+			build: func(object *decoder.Object) {
+				nested := object.At(at(1, 1)).Section("labels")
+				nested.At(at(3, 5)).Set("   ").At(at(3, 12)).String("x")
+			},
+			message: `empty key in key-value pair "=x" for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
+		},
+		{
+			name: "nested map reports the first written bad key",
+			build: func(object *decoder.Object) {
+				nested := object.At(at(1, 1)).Section("labels")
+				nested.At(at(2, 3)).Set(" ").String("1")
+				nested.At(at(3, 3)).Set("").String("2")
+			},
+			message: `empty key in key-value pair "=1" for flag --labels`,
+			origin:  `config key "labels" in config file "app.conf", line 2, column 3`,
+		},
+		{
+			name:  "null is skipped",
+			build: func(object *decoder.Object) { object.At(at(1, 1)).Set("labels").Null() },
+			want:  nil,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cmd, _ := mapCmd()
+			document := decoder.NewObject()
+			testCase.build(document)
+
+			dest := configdata.New()
+			err := validateCommandConfig(document, cmd, dest, "app.conf")
+
+			if testCase.message == "" {
+				assert.NoError(t, err)
+
+				entries := dest.Map("labels")
+
+				got := make(map[string]string, len(entries))
+				for key, entry := range entries {
+					got[key] = entry.Raw
+				}
+
+				assert.Equal(t, len(testCase.want), len(got))
+
+				for key, value := range testCase.want {
+					assert.Equal(t, value, got[key])
+				}
+
+				_, hasEmptyKey := entries[""]
+				assert.False(t, hasEmptyKey)
+
+				return
+			}
+
+			assert.EqualError(t, err, testCase.message)
+			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+
+			var configErr *configError
+
+			assert.True(t, errors.As(err, &configErr))
+		})
+	}
+}
+
+func TestStoreMapEntries_FeaturesSubject(t *testing.T) {
+	t.Parallel()
+
+	flag := &spec.Flag{Name: "feature-gates", ConfigKey: "features", IsMap: true, Sep: ","}
+	cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{flag}, FeatureFlag: flag}
+
+	document := decoder.NewObject()
+	document.At(at(1, 1)).Set("features").At(at(1, 11)).String("http3=true,")
+
+	err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+	assert.EqualError(t, err, `empty item in "http3=true," for section "features"`)
+	assert.Equal(t, []string{`config key "features" in config file "app.conf", line 1, column 11`}, errlines.Origins(err))
 }
