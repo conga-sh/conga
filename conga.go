@@ -89,27 +89,12 @@ type UsageOnErrorMode int
 //
 // See https://docs.conga.sh/explanation/lifecycle/.
 type App[T any] struct {
-	appConfig[T]
+	appCore
 
 	// rootTarget is the command struct instance the schema binds to: the
 	// instance supplied through New, or the engine-allocated instance created
 	// on the first schema build.
 	rootTarget *T
-
-	rootCommand *spec.Command
-
-	// executed guards the single-execution contract: Run/RunContext may only
-	// execute once per App.
-	executed bool
-
-	// initialized records that applyDefaults has installed the engine defaults
-	// on the App. It makes initialization idempotent across New and the
-	// execution entry points, so a zero-value App behaves like New[T]().
-	initialized bool
-
-	// caughtSignal records the first signal caught by [App.Run]'s own handler,
-	// or 0 when no signal fired (including all [App.RunContext] runs).
-	caughtSignal atomic.Int64
 }
 
 // New returns an [App] builder for the root command struct T.
@@ -139,6 +124,7 @@ func New[T any](root ...*T) *App[T] {
 		}
 
 		app.rootTarget = root[0]
+		app.rootInstance = root[0]
 	}
 
 	return app
@@ -261,11 +247,7 @@ func (a *App[T]) Version(version string) *App[T] {
 //
 // See https://docs.conga.sh/how-to/bind-environment-variables/.
 func (a *App[T]) EnvPrefix(prefix string) *App[T] {
-	if prefix != "" && !strings.HasSuffix(prefix, "_") {
-		prefix += "_"
-	}
-
-	a.envPrefix = prefix
+	a.setEnvPrefix(prefix)
 
 	return a
 }
@@ -308,9 +290,7 @@ func (a *App[T]) Dotenv(paths ...string) *App[T] {
 //
 // See https://docs.conga.sh/how-to/manage-config-files/.
 func (a *App[T]) ConfigOptions(options ...ConfigOption) *App[T] {
-	a.configOptions = append(a.configOptions, options...)
-	a.configSettings = foldConfigOptions(a.configOptions)
-	a.installConfigEngine()
+	a.setConfigOptions(options...)
 
 	return a
 }
@@ -333,8 +313,7 @@ func (a *App[T]) ConfigOptions(options ...ConfigOption) *App[T] {
 //
 // See https://docs.conga.sh/reference/decoders/.
 func (a *App[T]) RegisterDecoder(extension string, decoder ConfigDecoder) *App[T] {
-	a.installConfigEngine()
-	a.configRegistry.Register(extension, decoder)
+	a.registerDecoder(extension, decoder)
 
 	return a
 }
@@ -378,21 +357,7 @@ func (a *App[T]) AllowTags(tags ...string) *App[T] {
 //
 // See https://docs.conga.sh/how-to/compute-completion-candidates/.
 func (a *App[T]) Predictor(name string, predictor predict.Predictor) *App[T] {
-	a.applyDefaults()
-
-	if name == "" {
-		panic("conga: predictor name cannot be empty")
-	}
-
-	if spec.IsReservedPredictorName(name) {
-		panic(fmt.Sprintf("conga: cannot register predictor %q: reserved built-in predictor name", name))
-	}
-
-	if _, exists := a.predictors[name]; exists {
-		panic(fmt.Sprintf("conga: predictor %q is already registered", name))
-	}
-
-	a.predictors[name] = predictor
+	a.registerPredictor(name, predictor)
 
 	return a
 }
@@ -408,17 +373,7 @@ func (a *App[T]) Predictor(name string, predictor predict.Predictor) *App[T] {
 //
 // See https://docs.conga.sh/how-to/enable-shell-completion/.
 func (a *App[T]) EnableCompletion(opts ...CompletionOption) *App[T] {
-	var settings completionSettings
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt.applyCompletion(&settings)
-		}
-	}
-
-	a.completionSettings = settings
-	a.completionShells = completion.SupportedShells()
-	a.installCompletionHooks()
+	a.enableCompletion(opts...)
 
 	return a
 }
@@ -503,15 +458,7 @@ func (a *App[T]) EnableFeatures() *App[T] {
 //
 // See https://docs.conga.sh/how-to/inspect-value-provenance/.
 func (a *App[T]) EnableWhy(opts ...WhyOption) *App[T] {
-	var settings whySettings
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt.applyWhy(&settings)
-		}
-	}
-
-	a.installWhyRenderer(settings)
+	a.enableWhy(opts...)
 
 	return a
 }
@@ -568,23 +515,11 @@ func (a *App[T]) RegisterType[U any](parser TypeParser[U], opts ...RegistrationO
 	}
 
 	targetType := reflect.TypeFor[U]()
-	rejectCollectionRegistration(targetType)
-
 	wrapped := func(raw string) (any, error) {
 		return parser(raw)
 	}
 
-	reg := typeRegistration{
-		parser: wrapped,
-	}
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&reg)
-		}
-	}
-
-	a.registerType(targetType, reg)
+	a.registerTypeWithOptions(targetType, wrapped, opts)
 
 	return a
 }
@@ -652,48 +587,9 @@ func (a *App[T]) RegisterType[U any](parser TypeParser[U], opts ...RegistrationO
 //   - If ctx is nil.
 //   - If the App has already been executed: an App instance runs exactly once.
 func (a *App[T]) RunContext(ctx context.Context) error {
-	a.applyDefaults()
+	a.ensureRoot()
 
-	a.initDefaults()
-
-	// Pin the wrap width so every screen this run renders shares it.
-	a.helpOptions = a.resolvedHelpOptions()
-
-	if a.handleCompletionInvocation != nil && a.isCompletionInvocation() {
-		return a.handleCompletionInvocation(a)
-	}
-
-	if a.executed {
-		panic("conga: App already executed")
-	}
-
-	a.executed = true
-
-	if ctx == nil {
-		panic("conga: nil Context")
-	}
-
-	// 1. Load Dotenv if enabled
-	if a.dotenvLoader != nil {
-		if err := a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...); err != nil {
-			return err
-		}
-	}
-
-	session, handled, err := a.prepare(ctx)
-	if err != nil {
-		return err
-	}
-
-	if handled {
-		return nil
-	}
-
-	for _, notice := range a.deprecationNotices {
-		fmt.Fprintln(session.Stderr(), notice)
-	}
-
-	return executeLifecycle(ctx, session)
+	return a.runContext(ctx)
 }
 
 // Run executes the application, passing a default context to the command's
@@ -725,10 +621,9 @@ func (a *App[T]) RunContext(ctx context.Context) error {
 //
 // See https://docs.conga.sh/explanation/lifecycle/.
 func (a *App[T]) Run() error {
-	ctx, stop := a.notifySignals()
-	defer stop()
+	a.ensureRoot()
 
-	return a.RunContext(ctx)
+	return a.run()
 }
 
 // Args overrides the command-line argument slice parsed by the application.
@@ -908,36 +803,7 @@ func (a *App[T]) ExitFunc(exitHandler func(code int)) *App[T] {
 //
 // See https://docs.conga.sh/explanation/error-reporting/.
 func (a *App[T]) Exit(err error) {
-	a.applyDefaults()
-
-	code := a.ExitCode(err)
-
-	if err == nil {
-		a.exit(code)
-
-		return
-	}
-
-	if completionErr, ok := errors.AsType[*completionError](err); ok {
-		fmt.Fprintln(a.stderr, completionErr)
-		a.exit(code)
-
-		return
-	}
-
-	coder, _ := errors.AsType[ExitCoder](err)
-	sig := int(a.caughtSignal.Load())
-	text := writeErrorMembers(a.stderr, a.name, exitMembers(err, sig, coder))
-
-	if block := a.UsageBlock(err); block != "" {
-		if text != "" {
-			fmt.Fprintln(a.stderr)
-		}
-
-		fmt.Fprintln(a.stderr, block)
-	}
-
-	a.exit(code)
+	a.exitWith(err)
 }
 
 // ExitCode returns the exit status [App.Exit] uses for err, by the rules
@@ -949,24 +815,7 @@ func (a *App[T]) Exit(err error) {
 //		os.Exit(app.ExitCode(err))
 //	}
 func (a *App[T]) ExitCode(err error) int {
-	if err == nil {
-		return 0
-	}
-
-	if completionErr, ok := errors.AsType[*completionError](err); ok {
-		return completionErr.ExitCode()
-	}
-
-	coder, hasCoder := errors.AsType[ExitCoder](err)
-	if sig := int(a.caughtSignal.Load()); sig != 0 && !isAuthorExitCoder(coder) {
-		return 128 + sig
-	}
-
-	if !hasCoder {
-		return 1
-	}
-
-	return exitCodeOf(coder)
+	return a.exitCodeOf(err)
 }
 
 // UsageBlock returns the text [App.Exit] prints after err's lines, or "" when it
@@ -1001,29 +850,7 @@ func (a *App[T]) ExitCode(err error) int {
 // UsageBlock reads the App's settings at call time and leaves the App
 // unchanged.
 func (a *App[T]) UsageBlock(err error) string {
-	if err == nil {
-		return ""
-	}
-
-	if _, ok := errors.AsType[*completionError](err); ok {
-		return ""
-	}
-
-	if a.caughtSignal.Load() != 0 {
-		return ""
-	}
-
-	coder, ok := errors.AsType[ExitCoder](err)
-	if !ok {
-		return ""
-	}
-
-	usage, ok := coder.(*UsageError)
-	if !ok || usage.shape == usageShapeLineOnly || len(usage.cmdChain) == 0 {
-		return ""
-	}
-
-	return a.usageBlockText(usage, a.resolvedHelpOptions())
+	return a.usageBlockOf(err)
 }
 
 // RegistrationOption configures a custom type registration on [App.RegisterType].
@@ -1100,10 +927,9 @@ type configFiles struct {
 	skipped    []string
 }
 
-// appConfig holds every configuration field for an App. It is the single source
-// of truth for configuration state: New populates it with defaults and the
-// builder methods mutate it.
-type appConfig[T any] struct {
+// appCore holds every non-generic configuration and execution field for an
+// App, isolating engine code from per-type generic instantiation.
+type appCore struct {
 	name               string
 	description        string
 	examples           string
@@ -1155,19 +981,1493 @@ type appConfig[T any] struct {
 	// completion is disabled.
 	featurePredictor func(name string, values map[string][]string, descriptions map[string]string) *spec.PredictorSpec
 	// The following feature hooks are method expressions: they receive the
-	// executing App as their first argument. Nil means the subsystem is
+	// executing appCore as their first argument. Nil means the subsystem is
 	// disabled and unreferenced, so its packages drop at link time.
 	whyHooks                   *whyHooks
-	defaultPredictors          func(app *App[T])
-	mountCompletion            func(app *App[T], cmd *spec.Command)
-	handleCompletionInvocation func(app *App[T]) error
-	completionHelp             func(app *App[T], cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error)
-	renderCompletionScript     func(app *App[T], cmdChain []*spec.Command, shell string) (bool, error)
-	featurePreparer            func(app *App[T], ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
-	dropGatedSuggestion        func(app *App[T], err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error
+	defaultPredictors          func(app *appCore)
+	mountCompletion            func(app *appCore, cmd *spec.Command)
+	handleCompletionInvocation func(app *appCore) error
+	completionHelp             func(app *appCore, cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error)
+	renderCompletionScript     func(app *appCore, cmdChain []*spec.Command, shell string) (bool, error)
+	featurePreparer            func(app *appCore, ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
+	dropGatedSuggestion        func(app *appCore, err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error
 	processFeatures            func(builder any, structField reflect.StructField, fieldHandle any, classification container.Classification) error
 	validateFeatures           func(root *spec.Command) error
 	parseFeatureTag            func(feature string, required bool) (string, error)
+	rootInstance               any
+	rootCommand                *spec.Command
+	executed                   bool
+	initialized                bool
+	caughtSignal               atomic.Int64
+}
+
+func (a *appCore) setEnvPrefix(prefix string) {
+	if prefix != "" && !strings.HasSuffix(prefix, "_") {
+		prefix += "_"
+	}
+
+	a.envPrefix = prefix
+}
+
+func (a *appCore) setConfigOptions(options ...ConfigOption) {
+	a.configOptions = append(a.configOptions, options...)
+	a.configSettings = foldConfigOptions(a.configOptions)
+	a.installConfigEngine()
+}
+
+func (a *appCore) registerDecoder(extension string, decoder ConfigDecoder) {
+	a.installConfigEngine()
+	a.configRegistry.Register(extension, decoder)
+}
+
+func (a *appCore) registerPredictor(name string, predictor predict.Predictor) {
+	a.applyDefaults()
+
+	if name == "" {
+		panic("conga: predictor name cannot be empty")
+	}
+
+	if spec.IsReservedPredictorName(name) {
+		panic(fmt.Sprintf("conga: cannot register predictor %q: reserved built-in predictor name", name))
+	}
+
+	if _, exists := a.predictors[name]; exists {
+		panic(fmt.Sprintf("conga: predictor %q is already registered", name))
+	}
+
+	a.predictors[name] = predictor
+}
+
+func (a *appCore) enableCompletion(opts ...CompletionOption) {
+	var settings completionSettings
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyCompletion(&settings)
+		}
+	}
+
+	a.completionSettings = settings
+	a.completionShells = completion.SupportedShells()
+	a.installCompletionHooks()
+}
+
+func (a *appCore) enableWhy(opts ...WhyOption) {
+	var settings whySettings
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyWhy(&settings)
+		}
+	}
+
+	a.installWhyRenderer(settings)
+}
+
+func (a *appCore) registerTypeWithOptions(targetType reflect.Type, parser coerce.TypeParser[any], opts []RegistrationOption) {
+	rejectCollectionRegistration(targetType)
+
+	reg := typeRegistration{
+		parser: parser,
+	}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&reg)
+		}
+	}
+
+	a.registerType(targetType, reg)
+}
+
+func (a *appCore) runContext(ctx context.Context) error {
+	a.applyDefaults()
+
+	a.initDefaults()
+
+	// Pin the wrap width so every screen this run renders shares it.
+	a.helpOptions = a.resolvedHelpOptions()
+
+	if a.handleCompletionInvocation != nil && a.isCompletionInvocation() {
+		return a.handleCompletionInvocation(a)
+	}
+
+	if a.executed {
+		panic("conga: App already executed")
+	}
+
+	a.executed = true
+
+	if ctx == nil {
+		panic("conga: nil Context")
+	}
+
+	// 1. Load Dotenv if enabled
+	if a.dotenvLoader != nil {
+		if err := a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...); err != nil {
+			return err
+		}
+	}
+
+	session, handled, err := a.prepare(ctx)
+	if err != nil {
+		return err
+	}
+
+	if handled {
+		return nil
+	}
+
+	for _, notice := range a.deprecationNotices {
+		fmt.Fprintln(session.Stderr(), notice)
+	}
+
+	return executeLifecycle(ctx, session)
+}
+
+func (a *appCore) run() error {
+	ctx, stop := a.notifySignals()
+	defer stop()
+
+	return a.runContext(ctx)
+}
+
+func (a *appCore) exitWith(err error) {
+	a.applyDefaults()
+
+	code := a.exitCodeOf(err)
+
+	if err == nil {
+		a.exit(code)
+
+		return
+	}
+
+	if completionErr, ok := errors.AsType[*completionError](err); ok {
+		fmt.Fprintln(a.stderr, completionErr)
+		a.exit(code)
+
+		return
+	}
+
+	coder, _ := errors.AsType[ExitCoder](err)
+	sig := int(a.caughtSignal.Load())
+	text := writeErrorMembers(a.stderr, a.name, exitMembers(err, sig, coder))
+
+	if block := a.usageBlockOf(err); block != "" {
+		if text != "" {
+			fmt.Fprintln(a.stderr)
+		}
+
+		fmt.Fprintln(a.stderr, block)
+	}
+
+	a.exit(code)
+}
+
+func (a *appCore) exitCodeOf(err error) int {
+	if err == nil {
+		return 0
+	}
+
+	if completionErr, ok := errors.AsType[*completionError](err); ok {
+		return completionErr.ExitCode()
+	}
+
+	coder, hasCoder := errors.AsType[ExitCoder](err)
+	if sig := int(a.caughtSignal.Load()); sig != 0 && !isAuthorExitCoder(coder) {
+		return 128 + sig
+	}
+
+	if !hasCoder {
+		return 1
+	}
+
+	return exitCodeOf(coder)
+}
+
+func (a *appCore) usageBlockOf(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	if _, ok := errors.AsType[*completionError](err); ok {
+		return ""
+	}
+
+	if a.caughtSignal.Load() != 0 {
+		return ""
+	}
+
+	coder, ok := errors.AsType[ExitCoder](err)
+	if !ok {
+		return ""
+	}
+
+	usage, ok := coder.(*UsageError)
+	if !ok || usage.shape == usageShapeLineOnly || len(usage.cmdChain) == 0 {
+		return ""
+	}
+
+	return a.usageBlockText(usage, a.resolvedHelpOptions())
+}
+
+// dotenvOriginMap returns the App's shared dotenv origins map, allocating it on
+// first use.
+func (a *appCore) dotenvOriginMap() map[string]string {
+	if a.dotenvOrigins == nil {
+		a.dotenvOrigins = make(map[string]string)
+	}
+
+	return a.dotenvOrigins
+}
+
+// installConfigEngine lazily creates the decoder registry and installs the
+// resolution engine factory. It is called exclusively from the config builder
+// methods, so minimal applications never reference the engine package.
+func (a *appCore) installConfigEngine() {
+	if a.configRegistry == nil {
+		a.configRegistry = configengine.NewRegistry()
+	}
+
+	if a.configEngine == nil {
+		a.configEngine = engineConfigResolver
+	}
+}
+
+// configurationView returns the installed engine view, or the zero view when
+// the application is not config-capable.
+func (a *appCore) configurationView(cmd *spec.Command) configView {
+	if a.configEngine == nil {
+		return emptyConfigView{envPrefix: a.envPrefix}
+	}
+
+	return a.configEngine(a.name, a.envPrefix, a.configRegistry, cmd)
+}
+
+func (a *appCore) completeForShell(targetShell string, args []string) (predict.Result, string) {
+	return a.completeForShellWithEnv(targetShell, args, nil)
+}
+
+func (a *appCore) completeForShellWithEnv(targetShell string, args []string, lookup completion.EnvLookup) (predict.Result, string) {
+	a.initDefaults()
+
+	// Completion shares the normal run's environment view: .env files load
+	// before resolution so env-sourced values — including feature gates — are
+	// visible to candidate generation. Failures are tolerated: completion is
+	// an observation, and the real run surfaces the error through the regular
+	// pipeline (matching the tolerated bootstrap failures below).
+	if a.dotenvLoader != nil {
+		//nolint:errcheck // completion tolerates dotenv failures like bootstrap failures
+		_ = a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...)
+	}
+
+	cmd, err := a.buildSpec()
+	if err != nil {
+		return predict.None().Invoke(predict.Context{}), ""
+	}
+
+	targetShell = cond.SetOrDefaultFunc(targetShell, detectShell)
+
+	completionSession := completion.NewSessionWithEnv(targetShell, lookup, cmd.CompletionEnvPrefix)
+
+	patchedArgs, err := completionSession.Patch(args)
+	if errors.Is(err, sentinel.ErrRedirectTarget) {
+		// A redirect target ("cloudctl deploy > <cursor>") completes
+		// filenames in the shell. Falling back to the raw arguments would
+		// leak subcommand candidates, so short-circuit with the zero-candidate
+		// framing, which the bash driver renders as the default directive
+		// (docs/completion-wire-protocol.md §8). Other patch errors keep the
+		// pass-through behavior below.
+		invoked := predict.None().Invoke(predict.Context{})
+
+		return invoked, completionSession.Format("", invoked)
+	}
+
+	normArgs := cond.If(err == nil && len(patchedArgs) > 0, patchedArgs, args)
+	if len(normArgs) == 0 {
+		normArgs = []string{""}
+	}
+
+	analysis := spec.AnalyzeCompletion(cmd, normArgs)
+	leaf := cmd
+
+	if len(analysis.CommandChain) > 0 {
+		leaf = analysis.CommandChain[len(analysis.CommandChain)-1]
+	}
+
+	invocation := parsedInvocation{
+		root:       cmd,
+		leaf:       leaf,
+		cmdChain:   analysis.CommandChain,
+		flagValues: analysis.FlagValues,
+		posTokens:  analysis.PositionalArgs,
+		dashTokens: analysis.DashArgs,
+		rawTokens:  analysis.RawArgs,
+	}
+
+	var configData *configdata.Data
+
+	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
+	// every Bootstrapper, then restore container snapshots before candidate
+	// generation. Errors are tolerated because the real run surfaces them.
+	bootstrapResult := a.runBootstrap(context.Background(), configRequest{
+		invocation:        invocation,
+		envLookup:         lookup,
+		tolerateBootstrap: true,
+	})
+	if bootstrapResult.restore != nil {
+		bootstrapResult.restore()
+	}
+
+	if bootstrapResult.configSet {
+		configData = a.loadConfigDataForCompletion(invocation)
+		if configData == nil {
+			configData = configdata.New()
+		}
+
+		if bootstrapResult.err != nil {
+			configData = nil
+		} else if _, err := overlayBootstrapDocument(bootstrapResult, cmd, configData); err != nil {
+			configData = nil
+		}
+	}
+
+	if a.featurePreparer != nil {
+		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
+			if !bootstrapResult.configSet {
+				configData = a.loadConfigDataForCompletion(invocation)
+			}
+
+			featureBinding.pruneForCompletion(cmd, analysis.FlagValues, &bindingState{
+				EnvPrefix:             a.envPrefix,
+				ConfigData:            configData,
+				TypeParsers:           a.collectTypeParsers(),
+				EnvLookup:             lookup,
+				TolerateFeatureErrors: true,
+			})
+		}
+	}
+
+	opts := spec.CompleteOptions{
+		RegisteredPredictors: a.predictors,
+		EnvLookup:            lookup,
+	}
+
+	invoked := spec.Complete(cmd, normArgs, opts)
+	toComplete := normArgs[len(normArgs)-1]
+
+	formatted := completionSession.Format(toComplete, invoked)
+
+	return invoked, formatted
+}
+
+func (a *appCore) completeCompLineForShell(targetShell string, compLine string, compPoint int) (predict.Result, string) {
+	words := lex.WordsUpTo(compLine, compPoint)
+	if len(words) > 0 {
+		words = words[1:]
+	}
+
+	lookup := func(key string) (string, bool) {
+		switch key {
+		case wire.EnvCompLine:
+			return compLine, true
+		case wire.EnvCompPoint:
+			return strconv.Itoa(compPoint), true
+		default:
+			return os.LookupEnv(key)
+		}
+	}
+
+	return a.completeForShellWithEnv(targetShell, words, lookup)
+}
+
+// loadConfigDataForCompletion resolves the file-based configuration tier for
+// feature pruning when no bootstrap document is supplied.
+func (a *appCore) loadConfigDataForCompletion(invocation parsedInvocation) *configdata.Data {
+	if a.configEngine == nil {
+		return nil
+	}
+
+	flagTargets, err := flagConfigTargets(invocation.root, invocation.flagValues)
+	if err != nil {
+		return nil
+	}
+
+	_, values, _, err := a.configurationView(invocation.root).Resolve(flagTargets, invocation.root)
+	if err != nil {
+		return nil
+	}
+
+	return values
+}
+
+// applyDefaults installs the engine defaults a fresh App starts from: the
+// standard process streams, the process exit function, and the internal
+// registries. It is idempotent; New calls it eagerly and the execution entry
+// points call it again, so a zero-value App behaves like New[T]().
+func (a *appCore) applyDefaults() {
+	if a.initialized {
+		return
+	}
+
+	a.initialized = true
+
+	if a.stdout == nil {
+		a.stdout = os.Stdout
+	}
+
+	if a.stderr == nil {
+		a.stderr = os.Stderr
+	}
+
+	if a.stdin == nil {
+		a.stdin = os.Stdin
+	}
+
+	if a.exitFunc == nil {
+		a.exitFunc = os.Exit
+	}
+
+	if a.predictors == nil {
+		a.predictors = make(map[string]predict.Predictor)
+	}
+
+	if a.configData == nil {
+		a.configData = configdata.New()
+	}
+
+	if a.typeRegistry == nil {
+		a.typeRegistry = make(map[reflect.Type]typeRegistration)
+	}
+}
+
+func (a *appCore) initDefaults() {
+	a.name = cond.SetOrDefaultFunc(a.name, getAppName)
+
+	if !a.argsExplicitlySet {
+		if len(os.Args) > 1 {
+			a.args = os.Args[1:]
+		} else {
+			a.args = []string{}
+		}
+	}
+}
+
+// resolvedHelpOptions returns a copy of the help options with the wrap width
+// resolved, leaving the App unchanged. A COLUMNS override wins. Otherwise the
+// configured stdout ([os.Stdout] when none is set yet) is probed when it is a
+// terminal, and otherwise the engine default width applies.
+func (a *appCore) resolvedHelpOptions() help.Options {
+	var stdoutFile *os.File
+	if file, ok := cmp.Or[io.Writer](a.stdout, os.Stdout).(*os.File); ok {
+		stdoutFile = file
+	}
+
+	options := a.helpOptions
+	options.Width = termwidth.Resolve(stdoutFile)
+
+	return options
+}
+
+func (a *appCore) initDefaultPredictors() {
+	if _, ok := a.predictors["shell"]; !ok {
+		items := slicex.Map(completion.ShellDescriptions(), func(info completion.ShellInfo) predict.Item {
+			return predict.NewItem(info.Name, info.Description)
+		})
+
+		a.predictors["shell"] = predict.Items(items...)
+	}
+}
+
+func (a *appCore) registerType(targetType reflect.Type, reg typeRegistration) {
+	if a.typeRegistry == nil {
+		a.typeRegistry = make(map[reflect.Type]typeRegistration)
+	}
+
+	a.typeRegistry[targetType] = reg
+}
+
+func (a *appCore) collectTypeParsers() coerce.Registry {
+	if len(a.typeRegistry) == 0 {
+		return nil
+	}
+
+	parsers := make(coerce.Registry, len(a.typeRegistry))
+	for registeredType, registration := range a.typeRegistry {
+		parsers[registeredType] = registration.parser
+	}
+
+	return parsers
+}
+
+func (a *appCore) collectTypePredictors() map[reflect.Type]predict.Predictor {
+	if len(a.typeRegistry) == 0 {
+		return nil
+	}
+
+	predictors := make(map[reflect.Type]predict.Predictor)
+
+	for registeredType, registration := range a.typeRegistry {
+		if registration.hasPredictor {
+			predictors[registeredType] = registration.predictor
+		}
+	}
+
+	if len(predictors) == 0 {
+		return nil
+	}
+
+	return predictors
+}
+
+func (a *appCore) buildSpec() (*spec.Command, error) {
+	if a.defaultPredictors != nil {
+		a.defaultPredictors(a)
+	}
+
+	decoderExtensions := a.configRegistry.Extensions()
+
+	typeParsers := a.collectTypeParsers()
+
+	opts := spec.Options{
+		AllowedTags:          a.allowedTags,
+		RegisteredPredictors: a.predictors,
+		TypePredictors:       a.collectTypePredictors(),
+		ClassifyContainer:    classifyContainer,
+		IsBootstrapper:       isBootstrapper,
+		ReadsWhileParsing:    readsWhileParsing,
+		IsPathType:           isPathType,
+		IsRunner:             isRunner,
+		ValidateCommandHooks: validateCommandHooks,
+		ConfigDecoders:       decoderExtensions,
+		ConfigFilePatterns: slicex.Map(decoderExtensions, func(extension string) string {
+			return "*" + extension
+		}),
+		ConfigSettings:            a.configSettings,
+		ConfigCapable:             a.configEngine != nil,
+		DisableHelp:               a.helpDisabled,
+		DisableVersion:            a.versionDisabled,
+		HelpShort:                 a.helpShort,
+		VersionShort:              a.versionShort,
+		DisableWhy:                a.whyHooks == nil,
+		WhyJSONEnabled:            a.whyHooks != nil && a.whyHooks.jsonFormatter != nil,
+		DisableCompletion:         a.mountCompletion == nil,
+		CompletionShells:          a.completionShells,
+		InferPredictor:            a.inferPredictor,
+		FeaturePredictor:          a.featurePredictor,
+		ValidateTextRangeBound:    validateTextRangeBound,
+		ValidateValueType:         valueTypeValidator(typeParsers),
+		HasTypeParser:             typeParserLookup(typeParsers),
+		EnvPrefix:                 a.envPrefix,
+		ProcessFeatures:           a.processFeatures,
+		ValidateFeatureReferences: a.validateFeatures,
+		ParseFeatureTag:           a.parseFeatureTag,
+	}
+
+	cmd, err := spec.Build(a.rootInstance, a.name, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	if a.mountCompletion != nil {
+		envPrefix, err := a.resolvedCompletionEnvPrefix()
+		if err != nil {
+			return nil, err
+		}
+
+		cmd.CompletionEnvPrefix = envPrefix
+		a.mountCompletion(a, cmd)
+	}
+
+	if a.description != "" {
+		cmd.Description = strings.TrimSpace(a.description)
+	}
+
+	if a.examples != "" {
+		cmd.Examples = strings.TrimSpace(a.examples)
+	}
+
+	if a.helpFooter != "" {
+		cmd.HelpFooter = a.helpFooter
+	}
+
+	if a.deprecated != "" {
+		cmd.Deprecated = a.deprecated
+	}
+
+	if a.version != "" {
+		cmd.Version = a.version
+	}
+
+	a.rootCommand = cmd
+
+	return cmd, nil
+}
+
+// resolvedCompletionEnvPrefix returns the normalized environment-variable
+// prefix naming the completion sideband toggles: the explicit
+// [CompletionEnvPrefix] option when set, otherwise the application name
+// (which always resolves to the invoked binary name or "app"). The prefix
+// carries a trailing underscore so callers concatenate the variable suffix
+// directly. POSIX shells cannot assign a variable name that begins with a
+// digit: a derived prefix in that shape gains a leading underscore (an
+// application named 7z reads _7Z_COMPLETION_DESCRIPTIONS), while an explicit
+// [CompletionEnvPrefix] value in that shape is rejected as an author mistake.
+func (a *appCore) resolvedCompletionEnvPrefix() (string, error) {
+	prefix := a.completionSettings.envPrefix
+	explicit := prefix != ""
+
+	if !explicit {
+		prefix = cond.SetOrDefaultFunc(a.name, getAppName)
+	}
+
+	normalized := casing.UpperSnake(prefix)
+	normalized = strings.Map(func(r rune) rune {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			return r
+		}
+
+		return -1
+	}, normalized)
+
+	normalized = strings.Trim(normalized, "_")
+	if normalized == "" {
+		normalized = "APP"
+	} else if normalized[0] >= '0' && normalized[0] <= '9' {
+		if explicit {
+			return "", spec.CompletionEnvPrefixError(normalized + "_")
+		}
+
+		normalized = "_" + normalized
+	}
+
+	return normalized + "_", nil
+}
+
+func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
+	if cmd.HasCompletionCommand() {
+		return
+	}
+
+	if cmd.HasUserSubcommands() {
+		compCmd := spec.NewCompletionCommand("completion", spec.DefaultCompletionCommandHelp, &CompletionCommand{}, nil, false, a.completionShells)
+		compCmd.InheritBuiltinVisibilityFrom(cmd)
+		cmd.Subcommands = append(cmd.Subcommands, compCmd)
+	}
+}
+
+// prepareFeatures resolves feature gating before builtin rendering: it resolves
+// configuration (unless the request is a lone --version), binds and materializes
+// the feature map, prunes inactive flags and subcommands, and rejects a gated
+// flag supplied on the command line (a usage error even under --help, symmetric
+// with a gated subcommand). It returns the pruned flags.
+func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
+	var configOrigins []string
+
+	if !request.versionOnly() {
+		resolution := a.resolveConfig(ctx, configRequest{
+			invocation:        invocation,
+			tolerateBootstrap: request.toleratesFeatureErrors(),
+		})
+		configOrigins = resolution.loadedPaths
+
+		if !request.toleratesFeatureErrors() {
+			if err := resolution.err; err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	featureBindingState := &bindingState{
+		EnvPrefix:             a.envPrefix,
+		ConfigData:            a.configData,
+		ConfigOrigins:         configOrigins,
+		DotenvOrigins:         a.dotenvOrigins,
+		TypeParsers:           a.collectTypeParsers(),
+		TolerateFeatureErrors: request.toleratesFeatureErrors(),
+		WantMapProvenance:     true,
+	}
+
+	return featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)
+}
+
+// clearGatedSuggestion clears the "did you mean" hint of an unknown-flag or
+// unknown-command error when the suggested flag or subcommand is gated off, so
+// the hint never points at a member the run would reject (#161). The parser
+// and router suggest before features resolve, so the gates are resolved here
+// leniently, as completion does: defaults, environment, configuration, and the
+// command-line flags. A parse error passes the flags parsed before it; a
+// routing error, which fails before flags are parsed, passes its tokens, and
+// their flags are parsed here for the routed chain. Bootstrap does not run on
+// this path. When configuration fails to resolve, the original error and its
+// hint are kept.
+func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error {
+	unknown, ok := errors.AsType[*UsageError](err)
+	if !ok || unknown.suggestion == "" || len(unknown.cmdChain) == 0 {
+		return err
+	}
+
+	root := unknown.cmdChain[0]
+	if featureStateOfCommand(root) == nil {
+		return err
+	}
+
+	if unknown.suggestionFeature == "" {
+		return err
+	}
+
+	if tokens != nil {
+		// The partial flag values are wanted even when a later token fails to
+		// parse, so the parse error itself is irrelevant here.
+		parsed, _, _, _, _ := parseTokens(unknown.cmdChain, tokens, newParseFlagIndex(unknown.cmdChain)) //nolint:errcheck // only the flags parsed before a failure are wanted; the routing error is what gets reported
+		flagValues = parsed.values
+	}
+
+	var configData *configdata.Data
+
+	if a.configEngine != nil {
+		flagTargets, targetErr := flagConfigTargets(root, flagValues)
+		if targetErr != nil {
+			return err
+		}
+
+		_, values, _, resolveErr := a.configurationView(root).Resolve(flagTargets, root)
+		if resolveErr != nil {
+			return err
+		}
+
+		configData = values
+	}
+
+	binding := &bindingState{
+		EnvPrefix:             a.envPrefix,
+		ConfigData:            configData,
+		TypeParsers:           a.collectTypeParsers(),
+		TolerateFeatureErrors: true,
+	}
+
+	gates := completionFeatureGates(root, flagValues, binding)
+	if spec.MatchFeature(unknown.suggestionFeature, gates) {
+		return err
+	}
+
+	cleared := *unknown
+	cleared.suggestion = ""
+	cleared.suggestionFeature = ""
+
+	return &cleared
+}
+
+func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error {
+	resolution := a.resolveConfig(ctx, configRequest{invocation: invocation})
+	if session != nil {
+		session.candidateFiles = resolution.candidates
+		session.skippedFiles = resolution.skipped
+		session.loadedFiles = resolution.loadedPaths
+		session.envPrefix = a.envPrefix
+	}
+
+	if err := resolution.err; err != nil {
+		return err
+	}
+
+	if a.featurePreparer != nil && featureBinding != nil {
+		if err := featureBinding.rejectPrunedConfig(prunedFlags, a.configData); err != nil {
+			return err
+		}
+	}
+
+	var recordMapProvenance func(session *Session, flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value)
+	if a.whyHooks != nil {
+		recordMapProvenance = a.whyHooks.recordMapProvenance
+	}
+
+	state := &bindingState{
+		Session:             session,
+		RecordMapProvenance: recordMapProvenance,
+		WantMapProvenance:   a.whyHooks != nil,
+		EnvPrefix:           a.envPrefix,
+		ConfigData:          a.configData,
+		ConfigOrigins:       resolution.loadedPaths,
+		DotenvOrigins:       a.dotenvOrigins,
+		TypeParsers:         a.collectTypeParsers(),
+		Stdin:               session.stdin,
+		Stdout:              session.stdout,
+		StdinClaim:          &session.stdinClaim,
+	}
+
+	err := resolveFlags(invocation.cmdChain, invocation.flagValues, state)
+	session.flagOrigins = state.Origins
+
+	if err != nil {
+		return err
+	}
+
+	if cmd := invocation.root; cmd.ConfigFileFlag != nil && len(resolution.loadedPaths) > 0 && !flagStateOf(cmd.ConfigFileFlag.Handle).IsSet() {
+		flagStateOf(cmd.ConfigFileFlag.Handle).setValue(resolution.loadedPaths, resolution.loadedSource, strings.Join(resolution.loadedPaths, ", "))
+	}
+
+	a.collectDeprecationNotices(invocation.cmdChain)
+
+	if err := validateFlagValueConstraints(invocation.cmdChain, state.Origins, state.EnumSpellings); err != nil {
+		return err
+	}
+
+	// A group conflict does not stop --why: the report shows each member's
+	// value and source, which is what the user needs to resolve it.
+	if whyReport {
+		return nil
+	}
+
+	err = validateFlagGroupConstraints(invocation.cmdChain, flagGroupNaming{
+		spellings: invocation.flagSpellings,
+		origins:   state.Origins,
+	})
+	if err != nil {
+		return err
+	}
+
+	// Missing inputs come last, so an invalid or conflicting flag value
+	// fails before a missing input.
+	return missingInputsError(invocation.cmdChain, invocation.posTokens)
+}
+
+func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
+	cmd, err := a.buildSpec()
+	if err != nil {
+		return nil, false, err
+	}
+
+	tokens := tokenizer.Tokenize(a.args)
+
+	cmdChain, remainingTokens, err := routeSubcommands(cmd, tokens)
+	if err != nil {
+		if a.dropGatedSuggestion != nil {
+			err = a.dropGatedSuggestion(a, err, nil, tokens)
+		}
+
+		return nil, false, err
+	}
+
+	leaf := cmdChain[len(cmdChain)-1]
+	index := newParseFlagIndex(cmdChain)
+
+	parsedFlags, posTokens, dashArgs, rawTokens, err := parseTokens(cmdChain, remainingTokens, index)
+	if err != nil {
+		err = commandLineError(cmdChain, err)
+
+		if a.dropGatedSuggestion != nil {
+			err = a.dropGatedSuggestion(a, err, parsedFlags.values, nil)
+		}
+
+		return nil, false, err
+	}
+
+	// The session is born before value binding so the whole decode pipeline
+	// (config resolution, flag and argument coercion) reads engine state
+	// (the standard streams) from one consistent run context.
+	session := &Session{
+		root:        getCmdTarget(cmdChain[0]),
+		stdout:      a.stdout,
+		stderr:      a.stderr,
+		stdin:       a.stdin,
+		cmdChain:    cmdChain,
+		appName:     a.name,
+		appVersion:  a.version,
+		helpOptions: a.helpOptions,
+	}
+
+	if a.whyHooks != nil {
+		a.whyHooks.bindSession(session)
+	}
+
+	invocation := parsedInvocation{
+		root:          cmd,
+		leaf:          leaf,
+		cmdChain:      cmdChain,
+		flagValues:    parsedFlags.values,
+		flagSpellings: parsedFlags.spellings,
+		posTokens:     posTokens,
+		dashTokens:    dashArgs,
+		rawTokens:     rawTokens,
+	}
+
+	handled, err := a.bindInvocation(ctx, session, invocation)
+	if err != nil {
+		return nil, false, commandLineError(cmdChain, err)
+	}
+
+	if handled {
+		return nil, true, nil
+	}
+
+	return session, false, nil
+}
+
+// bindInvocation binds every value the invocation uses, from the command line,
+// the environment, configuration files, and defaults, handles a built-in
+// request, and runs the validators. It reports whether a built-in request
+// handled the run. Failures come back as the binder reported them. prepare
+// reports those from the command line as a [UsageError].
+func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocation parsedInvocation) (bool, error) {
+	request := scanBuiltinRequest(invocation.flagValues)
+
+	featureBinding, prunedFlags, err := a.resolveFeatureState(ctx, invocation, request)
+	if err != nil {
+		return false, err
+	}
+
+	// Featureless applications defer configuration resolution below builtin
+	// detection, so help and version never pay configuration I/O or fail on
+	// resolution errors (e.g. a missing env-sourced config path). --why is not
+	// exempt: it runs the regular binding pipeline, so it resolves
+	// configuration and surfaces resolution, coercion, and feature errors.
+	if handled, err := a.handleBuiltinRequest(session, request, invocation.flagValues); handled || err != nil {
+		return handled, err
+	}
+
+	if a.shouldPrepareNonBuiltinExecution(invocation.leaf, request) {
+		if err := a.prepareNonBuiltinExecution(ctx, session, invocation, featureBinding, prunedFlags, request.hasWhy); err != nil {
+			return false, err
+		}
+	}
+
+	if request.hasWhy && a.whyHooks != nil {
+		a.whyHooks.render(session, request.whyValue)
+
+		return true, nil
+	}
+
+	resolver := argResolver{
+		cmdChain:      invocation.cmdChain,
+		parsers:       a.collectTypeParsers(),
+		decodeContext: coerce.DecodeContext{Stdin: session.stdin, Stdout: session.stdout},
+		stdin:         &session.stdinClaim,
+	}
+
+	if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
+		return false, err
+	}
+
+	bindSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens)
+
+	return false, a.validateExecution(ctx, session, invocation.leaf, invocation.cmdChain)
+}
+
+// shouldPrepareNonBuiltinExecution reports whether the regular binding
+// pipeline runs for this invocation. Built-in commands skip it, except when
+// --why needs the bound containers to render a complete provenance report.
+func (a *appCore) shouldPrepareNonBuiltinExecution(leaf *spec.Command, request builtinRequest) bool {
+	return !leaf.IsBuiltin() || (request.hasWhy && a.whyHooks != nil)
+}
+
+func (a *appCore) validateExecution(ctx context.Context, session *Session, leaf *spec.Command, cmdChain []*spec.Command) error {
+	if err := validateRunnableContract(leaf, cmdChain); err != nil {
+		return err
+	}
+
+	if !leaf.IsBuiltin() {
+		if err := validateCustomValues(ctx, cmdChain, session.flagOrigins); err != nil {
+			return err
+		}
+	}
+
+	return runValidators(ctx, session, cmdChain)
+}
+
+func (a *appCore) resolveFeatureState(ctx context.Context, invocation parsedInvocation, request builtinRequest) (featureState, []prunedFlag, error) {
+	if a.featurePreparer == nil {
+		return nil, nil, nil
+	}
+
+	featureBinding := featureStateOfCommand(invocation.root)
+	if featureBinding == nil {
+		return nil, nil, nil
+	}
+
+	pruned, err := a.featurePreparer(a, ctx, featureBinding, invocation, request)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return featureBinding, pruned, nil
+}
+
+// handleBuiltinRequest renders a built-in flag request, and otherwise binds
+// the version command's --json value when the routed leaf is the version
+// command. The value is coerced only after the built-in flags render, so
+// --help wins over a bad --json value as everywhere else.
+func (a *appCore) handleBuiltinRequest(session *Session, request builtinRequest, flagValues map[*spec.Flag][]string) (bool, error) {
+	if handled, err := a.handleBuiltinFlags(session, request); handled || err != nil {
+		return handled, err
+	}
+
+	leaf := session.cmdChain[len(session.cmdChain)-1]
+	if !leaf.IsVersionCmd {
+		return false, nil
+	}
+
+	return false, bindVersionCommandJSON(leaf, flagValues)
+}
+
+func (a *appCore) handleBuiltinFlags(session *Session, request builtinRequest) (bool, error) {
+	cmdChain := session.cmdChain
+
+	if handled, err := a.handleCompletionBuiltin(session, request); handled || err != nil {
+		return handled, err
+	}
+
+	// 3. Standard --help
+	if request.hasHelp {
+		fmt.Fprintln(a.stdout, session.Help())
+
+		return true, nil
+	}
+
+	// 4. Standard --version
+	if request.hasVersion {
+		a.renderVersionBuiltin()
+
+		return true, nil
+	}
+
+	// 5. Completion script generation (e.g. app --completion zsh)
+	if !request.hasWhy && request.hasCompletion && request.completionValue != "" && a.renderCompletionScript != nil {
+		return a.renderCompletionScript(a, cmdChain, request.completionValue)
+	}
+
+	return false, nil
+}
+
+func (a *appCore) handleCompletionBuiltin(session *Session, request builtinRequest) (bool, error) {
+	cmdChain := session.cmdChain
+
+	// 1. Completion flag + --help (e.g. app --completion zsh --help or app --completion --help)
+	if request.hasCompletion && request.hasHelp && a.completionHelp != nil {
+		return a.completionHelp(a, cmdChain, request.completionValue, true)
+	}
+
+	// 2. Bare completion flag (e.g. app --completion)
+	if request.hasCompletion && request.completionValue == "" && a.completionHelp != nil {
+		return a.completionHelp(a, cmdChain, "", false)
+	}
+
+	return false, nil
+}
+
+// renderVersionBuiltin prints the version summary to stdout under the
+// configured application name, falling back to the invoked binary name when no
+// name was configured.
+func (a *appCore) renderVersionBuiltin() {
+	appName := cond.SetOrDefaultFunc(a.name, getAppName)
+
+	fmt.Fprintln(a.stdout, help.VersionSummary(appName, a.version))
+}
+
+// renderCompletionHelp renders the completion help screen: the per-shell
+// screen for --completion <shell> --help, or the generic screen for a bare
+// --completion.
+func (a *appCore) renderCompletionHelp(cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error) {
+	var compCmd *spec.Command
+
+	if withHelp {
+		builtCmd, err := buildCompletionHelpCommand(cmdChain, completionValue, a.completionShells)
+		if err != nil {
+			return false, err
+		}
+
+		compCmd = builtCmd
+	} else {
+		compCmd = buildBareCompletionHelpCommand(cmdChain, a.completionShells)
+	}
+
+	fmt.Fprintln(a.stdout, help.FormatWith(append(slices.Clone(cmdChain), compCmd), a.helpOptions))
+
+	return true, nil
+}
+
+// renderCompletionScriptBuiltin generates the shell completion script for the
+// requested shell, mapping unknown shell names to a usage error.
+func (a *appCore) renderCompletionScriptBuiltin(cmdChain []*spec.Command, shell string) (bool, error) {
+	parsedShell, err := completion.ParseShell(shell)
+	if err != nil {
+		return false, usageErrorFrom(cmdChain, err)
+	}
+
+	if err := generateCompletionScript(parsedShell, cmdChain[0], a.stdout); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// collectDeprecationNotices gathers provenance-aware deprecation warnings for
+// the resolved command chain. Application and subcommand notices are emitted
+// unconditionally; flag notices only when the flag was explicitly provided via
+// CLI, environment, or configuration (defaults are never warned about).
+func (a *appCore) collectDeprecationNotices(cmdChain []*spec.Command) {
+	a.deprecationNotices = nil
+
+	if len(cmdChain) == 0 {
+		return
+	}
+
+	a.collectAppDeprecationNotice(cmdChain)
+	a.collectSubcommandDeprecationNotices(cmdChain)
+	a.collectFlagDeprecationNotices(cmdChain)
+}
+
+func (a *appCore) collectAppDeprecationNotice(cmdChain []*spec.Command) {
+	root := cmdChain[0]
+	if root.Deprecated == "" {
+		return
+	}
+
+	a.deprecationNotices = append(a.deprecationNotices,
+		fmt.Sprintf("WARNING: %s is deprecated: %s", root.Name, root.Deprecated))
+}
+
+func (a *appCore) collectSubcommandDeprecationNotices(cmdChain []*spec.Command) {
+	for _, cmd := range cmdChain[1:] {
+		if cmd.Deprecated == "" {
+			continue
+		}
+
+		a.deprecationNotices = append(a.deprecationNotices,
+			fmt.Sprintf("WARNING: command '%s' is deprecated: %s", commandPath(cmdChain, cmd), cmd.Deprecated))
+	}
+}
+
+func (a *appCore) collectFlagDeprecationNotices(cmdChain []*spec.Command) {
+	seen := make(map[*spec.Flag]bool)
+
+	for index, cmd := range cmdChain {
+		for _, flagSpec := range cmd.Flags {
+			if flagSpec.Deprecated == "" || seen[flagSpec] || flagSpec.Handle == nil {
+				continue
+			}
+
+			if !flagStateOf(flagSpec.Handle).Changed() {
+				continue
+			}
+
+			a.appendFlagDeprecationNotice(flagSpec, cmdChain[:index+1])
+			seen[flagSpec] = true
+		}
+	}
+}
+
+// appendFlagDeprecationNotice records the warning for a deprecated flag the
+// run set; ownerChain runs from the root to the command declaring it.
+func (a *appCore) appendFlagDeprecationNotice(flagSpec *spec.Flag, ownerChain []*spec.Command) {
+	detail := flagSpec.Name
+	if state := flagStateOf(flagSpec.Handle); state != nil {
+		if d := state.SourceDetail(); d != "" {
+			detail = d
+		}
+	}
+
+	switch flagStateOf(flagSpec.Handle).Source() {
+	case SourceCLI:
+		a.deprecationNotices = append(a.deprecationNotices,
+			fmt.Sprintf("WARNING: flag '%s' is deprecated: %s", detail, flagSpec.Deprecated))
+	case SourceEnv:
+		a.deprecationNotices = append(a.deprecationNotices,
+			fmt.Sprintf("WARNING: environment variable '%s' is deprecated: %s", detail, flagSpec.Deprecated))
+	case SourceConfig:
+		// The container detail names the origin file (or bootstrap document
+		// origin label), so the warning derives the key from the declaration:
+		// the key path a config file writes for the flag.
+		configKey := spec.ConfigKeyPath(flagSpec, ownerChain)
+		a.deprecationNotices = append(a.deprecationNotices,
+			fmt.Sprintf("WARNING: config key '%s' is deprecated: %s", configKey, flagSpec.Deprecated))
+	case SourceDefault, SourceNone:
+		// Defaulted or unset values are never warned about.
+	}
+}
+
+func (a *appCore) isCompletionInvocation() bool {
+	return len(a.args) > 0 && a.args[0] == "__complete"
+}
+
+func (a *appCore) handleComplete() (err error) {
+	defer func() {
+		// A panic mid-completion previously tore through the caller and
+		// corrupted the user's terminal line; recover into the documented
+		// internal-error contract (docs/completion-wire-protocol.md):
+		// diagnostic on stderr, exit 2, no stdout payload.
+		if recovered := recover(); recovered != nil {
+			err = &completionError{cause: fmt.Sprintf("%v", recovered)}
+		}
+	}()
+
+	stdout := a.stdout
+
+	var targetShell string
+
+	wordsToComplete := []string{""}
+
+	if len(a.args) > 1 {
+		targetShell = a.args[1]
+	}
+
+	if len(a.args) > 2 {
+		wordsToComplete = a.args[2:]
+	}
+
+	// The bash-native COMP_LINE environment is intentionally left intact
+	// here: completeForShell's Patch pass re-lexes it, and only that pass
+	// sees the redirect-target sentinel this dispatch must honor.
+	if targetShell == "bash" {
+		if envWords, ok := resolveCompLineEnv(); ok && len(wordsToComplete) <= 1 {
+			wordsToComplete = envWords
+		}
+	}
+
+	_, formatted := a.completeForShell(targetShell, wordsToComplete)
+
+	if _, err := fmt.Fprint(stdout, formatted); err != nil {
+		return &completionError{cause: err.Error()}
+	}
+
+	return nil
+}
+
+// usageBlockText renders the usage block for usage under the configured
+// [UsageOnErrorMode], without surrounding blank lines.
+func (a *appCore) usageBlockText(usage *UsageError, options help.Options) string {
+	cmdChain := usage.cmdChain
+
+	switch a.usageMode {
+	case UsageSummary:
+		if usage.shape == usageShapeFullHelp {
+			return help.FormatWith(cmdChain, options)
+		}
+
+		synopsis := help.Synopsis(cmdChain)
+		if hint := help.Hint(cmdChain); hint != "" {
+			return synopsis + "\n\n" + hint
+		}
+
+		return synopsis
+	case UsageFull:
+		return help.FormatWith(cmdChain, options)
+	case UsageHint:
+		return help.Hint(cmdChain)
+	default:
+		return ""
+	}
+}
+
+// resolveConfig resolves the run's configuration exactly once, memoizing the
+// outcome on the App. It runs the bootstrap phase, resolves and loads
+// configuration files for config-capable applications, then overlays any
+// programmatic document supplied by [Bootstrap.SetConfig] key by key so the
+// document wins the keys it names while file keys it does not name survive.
+// Feature-capable applications resolve configuration before builtin rendering
+// (gating needs the config tier) and the --why report reuses the memo, so
+// configuration files are probed, decoded, and validated a single time per run.
+func (a *appCore) resolveConfig(ctx context.Context, request configRequest) *configResolution {
+	if a.configResolution != nil {
+		return a.configResolution
+	}
+
+	bootstrap := a.runBootstrap(ctx, request)
+	files, filesErr := a.resolveConfigFiles(request.invocation)
+
+	var overlayErr error
+
+	if bootstrap.configSet && bootstrap.err == nil {
+		var origins []string
+
+		origins, overlayErr = overlayBootstrapDocument(bootstrap, request.invocation.root, files.data)
+		files.paths = slices.Concat(origins, files.paths)
+		files.candidates = slices.Concat(origins, files.candidates)
+
+		if files.source == SourceNone {
+			files.source = SourceConfig
+		}
+	}
+
+	a.configData = files.data
+
+	a.configResolution = &configResolution{
+		loadedPaths:  files.paths,
+		loadedSource: files.source,
+		candidates:   files.candidates,
+		skipped:      files.skipped,
+		// A bootstrap failure outranks a file failure, which outranks an overlay failure.
+		err: cmp.Or(bootstrap.err, filesErr, overlayErr),
+	}
+
+	return a.configResolution
+}
+
+// resolveConfigFiles resolves and loads the configuration files for an
+// invocation. The returned files are valid alongside a non-nil error: they
+// carry the candidates and any values loaded before the failure, for --why.
+func (a *appCore) resolveConfigFiles(invocation parsedInvocation) (configFiles, error) {
+	cmd := invocation.root
+	view := a.configurationView(cmd)
+	files := configFiles{data: configdata.New()}
+
+	flagTargets, err := flagConfigTargets(cmd, invocation.flagValues)
+	if err != nil {
+		files.candidates = view.CandidatePaths(nil, cmd)
+
+		return files, err
+	}
+
+	files.candidates = view.CandidatePaths(flagTargets, cmd)
+	files.skipped = view.SkippedTargets(flagTargets, cmd)
+
+	if len(flagTargets) == 0 {
+		if _, envKey, err := view.EnvTargets(cmd); err != nil {
+			return files, a.envTargetsError(cmd, envKey, err)
+		}
+	}
+
+	paths, values, source, err := view.Resolve(flagTargets, cmd)
+	files.paths, files.source = paths, source
+
+	if values != nil {
+		files.data = values
+	}
+
+	return files, err
+}
+
+// envTargetsError reports err, the failure to split the configuration
+// environment variable envKey into paths. With a config-file flag it is a
+// conversion failure of that flag; without one it names the variable. A
+// variable loaded from a .env file names the file.
+func (a *appCore) envTargetsError(cmd *spec.Command, envKey string, err error) error {
+	dotenvFile := a.dotenvOrigins[envKey]
+
+	if cmd.ConfigFileFlag != nil {
+		return &conversionError{flag: cmd.ConfigFileFlag, origin: envValueOrigin(envKey, dotenvFile), cause: err}
+	}
+
+	failure := &inputError{msg: err.Error() + " for environment variable " + envKey, cause: err}
+	if dotenvFile != "" {
+		failure.origins = []string{fmt.Sprintf(".env file %q", dotenvFile)}
+	}
+
+	return failure
+}
+
+// installCompletionHooks binds the completion hook fields and help renderers
+// to a. It is reached exclusively through Completion, so applications that
+// never enable completion keep the subsystem unreferenced.
+func (a *appCore) installCompletionHooks() {
+	a.inferPredictor = spec.InferPredictorFromType
+	a.featurePredictor = func(name string, values map[string][]string, descriptions map[string]string) *spec.PredictorSpec {
+		return &spec.PredictorSpec{Kind: spec.PredictorKindPredictable, Name: name, Build: func() predict.Predictor {
+			return predict.KeyValueDescribed(values, descriptions)
+		}}
+	}
+	a.defaultPredictors = (*appCore).initDefaultPredictors
+	a.mountCompletion = (*appCore).mountCompletionSubcommand
+	a.handleCompletionInvocation = (*appCore).handleComplete
+	a.completionHelp = (*appCore).renderCompletionHelp
+	a.renderCompletionScript = (*appCore).renderCompletionScriptBuiltin
+	a.helpOptions.CompletionInstructions = help.RenderCompletionInstructions
+	a.helpOptions.CompletionFooter = func(cmdChain []*spec.Command, useFlag bool, width int) string {
+		return help.RenderCompletionFooter(cmdChain, useFlag, completion.DetectCurrentShell, width)
+	}
+}
+
+// installFeatureHooks binds feature reflection and resolution to a. It is reached
+// exclusively through EnableFeatures, so applications that never enable features
+// keep the feature machinery unreferenced.
+func (a *appCore) installFeatureHooks() {
+	a.featurePreparer = (*appCore).prepareFeatures
+	a.dropGatedSuggestion = (*appCore).clearGatedSuggestion
+	a.processFeatures = spec.ProcessFeaturesField
+	a.validateFeatures = spec.ValidateFeatureReferences
+	a.parseFeatureTag = spec.ParseFeatureTag
+	a.helpOptions.FeaturesSection = help.RenderFeatures
+}
+
+func (a *appCore) exit(code int) {
+	if a.exitFunc != nil {
+		a.exitFunc(code)
+	}
+}
+
+// notifySignals installs [App.Run]'s signal handler for non-ignored SIGINT,
+// SIGTERM, and SIGHUP signals. The first signal stops the SIGINT/SIGTERM
+// channel before cancelling the context while leaving SIGHUP caught so repeat
+// hangups do not interrupt cleanup. The returned stop function tears down both
+// channels, waits for the handler goroutine to exit, and cancels the returned
+// context.
+func (a *appCore) notifySignals() (context.Context, func()) {
+	termChannel := notifyActiveSignals(syscall.SIGINT, syscall.SIGTERM)
+	hupChannel := notifyActiveSignals(syscall.SIGHUP)
+
+	if termChannel == nil && hupChannel == nil {
+		return context.WithCancel(context.Background())
+	}
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	done := make(chan struct{})
+	finished := make(chan struct{})
+
+	go func() {
+		defer close(finished)
+
+		a.handleSignals(termChannel, hupChannel, done, cancel)
+	}()
+
+	stop := func() {
+		stopSignalChannel(termChannel)
+		stopSignalChannel(hupChannel)
+		close(done)
+		<-finished
+		cancel(nil)
+	}
+
+	return ctx, stop
+}
+
+func (a *appCore) handleSignals(
+	termChannel chan os.Signal,
+	hupChannel <-chan os.Signal,
+	done <-chan struct{},
+	cancel context.CancelCauseFunc,
+) {
+	var sig os.Signal
+
+	select {
+	case sig = <-termChannel:
+	case sig = <-hupChannel:
+	case <-done:
+		return
+	}
+
+	a.recordCaughtSignal(sig)
+	stopSignalChannel(termChannel)
+	cancel(signalCancelError{sig: sig})
+
+	if hupChannel == nil {
+		return
+	}
+
+	for {
+		select {
+		case <-hupChannel:
+		case <-done:
+			return
+		}
+	}
+}
+
+func (a *appCore) recordCaughtSignal(sig os.Signal) {
+	syscallSig, ok := sig.(syscall.Signal)
+	if ok && syscallSig > 0 {
+		a.caughtSignal.Store(int64(syscallSig))
+	}
 }
 
 // configView is the root package's view over the configuration resolution
@@ -1257,1266 +2557,18 @@ func (e signalCancelError) Unwrap() error {
 	return context.Canceled
 }
 
-// dotenvOriginMap returns the App's shared dotenv origins map, allocating it on
-// first use.
-func (a *App[T]) dotenvOriginMap() map[string]string {
-	if a.dotenvOrigins == nil {
-		a.dotenvOrigins = make(map[string]string)
-	}
-
-	return a.dotenvOrigins
-}
-
-// installConfigEngine lazily creates the decoder registry and installs the
-// resolution engine factory. It is called exclusively from the config builder
-// methods, so minimal applications never reference the engine package.
-func (a *App[T]) installConfigEngine() {
-	if a.configRegistry == nil {
-		a.configRegistry = configengine.NewRegistry()
-	}
-
-	if a.configEngine == nil {
-		a.configEngine = engineConfigResolver
-	}
-}
-
-// configurationView returns the installed engine view, or the zero view when
-// the application is not config-capable.
-func (a *App[T]) configurationView(cmd *spec.Command) configView {
-	if a.configEngine == nil {
-		return emptyConfigView{envPrefix: a.envPrefix}
-	}
-
-	return a.configEngine(a.name, a.envPrefix, a.configRegistry, cmd)
-}
-
-func (a *App[T]) completeForShell(targetShell string, args []string) (predict.Result, string) {
-	return a.completeForShellWithEnv(targetShell, args, nil)
-}
-
-func (a *App[T]) completeForShellWithEnv(targetShell string, args []string, lookup completion.EnvLookup) (predict.Result, string) {
-	a.initDefaults()
-
-	// Completion shares the normal run's environment view: .env files load
-	// before resolution so env-sourced values — including feature gates — are
-	// visible to candidate generation. Failures are tolerated: completion is
-	// an observation, and the real run surfaces the error through the regular
-	// pipeline (matching the tolerated bootstrap failures below).
-	if a.dotenvLoader != nil {
-		//nolint:errcheck // completion tolerates dotenv failures like bootstrap failures
-		_ = a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...)
-	}
-
-	cmd, err := a.buildSpec()
-	if err != nil {
-		return predict.None().Invoke(predict.Context{}), ""
-	}
-
-	targetShell = cond.SetOrDefaultFunc(targetShell, detectShell)
-
-	completionSession := completion.NewSessionWithEnv(targetShell, lookup, cmd.CompletionEnvPrefix)
-
-	patchedArgs, err := completionSession.Patch(args)
-	if errors.Is(err, sentinel.ErrRedirectTarget) {
-		// A redirect target ("cloudctl deploy > <cursor>") completes
-		// filenames in the shell. Falling back to the raw arguments would
-		// leak subcommand candidates, so short-circuit with the zero-candidate
-		// framing, which the bash driver renders as the default directive
-		// (docs/completion-wire-protocol.md §8). Other patch errors keep the
-		// pass-through behavior below.
-		invoked := predict.None().Invoke(predict.Context{})
-
-		return invoked, completionSession.Format("", invoked)
-	}
-
-	normArgs := cond.If(err == nil && len(patchedArgs) > 0, patchedArgs, args)
-	if len(normArgs) == 0 {
-		normArgs = []string{""}
-	}
-
-	analysis := spec.AnalyzeCompletion(cmd, normArgs)
-	leaf := cmd
-
-	if len(analysis.CommandChain) > 0 {
-		leaf = analysis.CommandChain[len(analysis.CommandChain)-1]
-	}
-
-	invocation := parsedInvocation{
-		root:       cmd,
-		leaf:       leaf,
-		cmdChain:   analysis.CommandChain,
-		flagValues: analysis.FlagValues,
-		posTokens:  analysis.PositionalArgs,
-		dashTokens: analysis.DashArgs,
-		rawTokens:  analysis.RawArgs,
-	}
-
-	var configData *configdata.Data
-
-	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
-	// every Bootstrapper, then restore container snapshots before candidate
-	// generation. Errors are tolerated because the real run surfaces them.
-	bootstrapResult, _ := a.runBootstrap(context.Background(), configRequest{
-		invocation:        invocation,
-		envLookup:         lookup,
-		tolerateBootstrap: true,
-	})
-	if bootstrapResult.restore != nil {
-		bootstrapResult.restore()
-	}
-
-	if bootstrapResult.configSet {
-		configData = a.loadConfigDataForCompletion(invocation)
-		if configData == nil {
-			configData = configdata.New()
-		}
-
-		if bootstrapResult.err != nil {
-			configData = nil
-		} else if _, err := overlayBootstrapDocument(bootstrapResult, cmd, configData); err != nil {
-			configData = nil
-		}
-	}
-
-	if a.featurePreparer != nil {
-		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
-			if !bootstrapResult.configSet {
-				configData = a.loadConfigDataForCompletion(invocation)
-			}
-
-			featureBinding.pruneForCompletion(cmd, analysis.FlagValues, &bindingState{
-				EnvPrefix:             a.envPrefix,
-				ConfigData:            configData,
-				TypeParsers:           a.collectTypeParsers(),
-				EnvLookup:             lookup,
-				TolerateFeatureErrors: true,
-			})
-		}
-	}
-
-	opts := spec.CompleteOptions{
-		RegisteredPredictors: a.predictors,
-		EnvLookup:            lookup,
-	}
-
-	invoked := spec.Complete(cmd, normArgs, opts)
-	toComplete := normArgs[len(normArgs)-1]
-
-	formatted := completionSession.Format(toComplete, invoked)
-
-	return invoked, formatted
-}
-
-func (a *App[T]) completeCompLineForShell(targetShell string, compLine string, compPoint int) (predict.Result, string) {
-	words := lex.WordsUpTo(compLine, compPoint)
-	if len(words) > 0 {
-		words = words[1:]
-	}
-
-	lookup := func(key string) (string, bool) {
-		switch key {
-		case wire.EnvCompLine:
-			return compLine, true
-		case wire.EnvCompPoint:
-			return strconv.Itoa(compPoint), true
-		default:
-			return os.LookupEnv(key)
-		}
-	}
-
-	return a.completeForShellWithEnv(targetShell, words, lookup)
-}
-
-// loadConfigDataForCompletion resolves the file-based configuration tier for
-// feature pruning when no bootstrap document is supplied.
-func (a *App[T]) loadConfigDataForCompletion(invocation parsedInvocation) *configdata.Data {
-	if a.configEngine == nil {
-		return nil
-	}
-
-	flagTargets, err := flagConfigTargets(invocation.root, invocation.flagValues)
-	if err != nil {
-		return nil
-	}
-
-	_, values, _, err := a.configurationView(invocation.root).Resolve(flagTargets, invocation.root)
-	if err != nil {
-		return nil
-	}
-
-	return values
-}
-
-// applyDefaults installs the engine defaults a fresh App starts from: the
-// standard process streams, the process exit function, and the internal
-// registries. It is idempotent; New calls it eagerly and the execution entry
-// points call it again, so a zero-value App behaves like New[T]().
-func (a *App[T]) applyDefaults() {
-	if a.initialized {
-		return
-	}
-
-	a.initialized = true
-
-	if a.stdout == nil {
-		a.stdout = os.Stdout
-	}
-
-	if a.stderr == nil {
-		a.stderr = os.Stderr
-	}
-
-	if a.stdin == nil {
-		a.stdin = os.Stdin
-	}
-
-	if a.exitFunc == nil {
-		a.exitFunc = os.Exit
-	}
-
-	if a.predictors == nil {
-		a.predictors = make(map[string]predict.Predictor)
-	}
-
-	if a.configData == nil {
-		a.configData = configdata.New()
-	}
-
-	if a.typeRegistry == nil {
-		a.typeRegistry = make(map[reflect.Type]typeRegistration)
-	}
-}
-
-func (a *App[T]) initDefaults() {
-	a.name = cond.SetOrDefaultFunc(a.name, getAppName)
-
-	if !a.argsExplicitlySet {
-		if len(os.Args) > 1 {
-			a.args = os.Args[1:]
-		} else {
-			a.args = []string{}
-		}
-	}
-}
-
-// resolvedHelpOptions returns a copy of the help options with the wrap width
-// resolved, leaving the App unchanged. A COLUMNS override wins. Otherwise the
-// configured stdout ([os.Stdout] when none is set yet) is probed when it is a
-// terminal, and otherwise the engine default width applies.
-func (a *App[T]) resolvedHelpOptions() help.Options {
-	var stdoutFile *os.File
-	if file, ok := cmp.Or[io.Writer](a.stdout, os.Stdout).(*os.File); ok {
-		stdoutFile = file
-	}
-
-	options := a.helpOptions
-	options.Width = termwidth.Resolve(stdoutFile)
-
-	return options
-}
-
-func (a *App[T]) initDefaultPredictors() {
-	if _, ok := a.predictors["shell"]; !ok {
-		items := slicex.Map(completion.ShellDescriptions(), func(info completion.ShellInfo) predict.Item {
-			return predict.NewItem(info.Name, info.Description)
-		})
-
-		a.predictors["shell"] = predict.Items(items...)
-	}
-}
-
-func (a *App[T]) registerType(targetType reflect.Type, reg typeRegistration) {
-	if a.typeRegistry == nil {
-		a.typeRegistry = make(map[reflect.Type]typeRegistration)
-	}
-
-	a.typeRegistry[targetType] = reg
-}
-
-func (a *App[T]) collectTypeParsers() coerce.Registry {
-	if len(a.typeRegistry) == 0 {
-		return nil
-	}
-
-	parsers := make(coerce.Registry, len(a.typeRegistry))
-	for registeredType, registration := range a.typeRegistry {
-		parsers[registeredType] = registration.parser
-	}
-
-	return parsers
-}
-
-func (a *App[T]) collectTypePredictors() map[reflect.Type]predict.Predictor {
-	if len(a.typeRegistry) == 0 {
-		return nil
-	}
-
-	predictors := make(map[reflect.Type]predict.Predictor)
-
-	for registeredType, registration := range a.typeRegistry {
-		if registration.hasPredictor {
-			predictors[registeredType] = registration.predictor
-		}
-	}
-
-	if len(predictors) == 0 {
-		return nil
-	}
-
-	return predictors
-}
-
-func (a *App[T]) buildSpec() (*spec.Command, error) {
-	if a.defaultPredictors != nil {
-		a.defaultPredictors(a)
-	}
-
-	decoderExtensions := a.configRegistry.Extensions()
-
-	typeParsers := a.collectTypeParsers()
-
-	opts := spec.Options{
-		AllowedTags:          a.allowedTags,
-		RegisteredPredictors: a.predictors,
-		TypePredictors:       a.collectTypePredictors(),
-		ClassifyContainer:    classifyContainer,
-		IsBootstrapper:       isBootstrapper,
-		ReadsWhileParsing:    readsWhileParsing,
-		IsPathType:           isPathType,
-		IsRunner:             isRunner,
-		ValidateCommandHooks: validateCommandHooks,
-		ConfigDecoders:       decoderExtensions,
-		ConfigFilePatterns: slicex.Map(decoderExtensions, func(extension string) string {
-			return "*" + extension
-		}),
-		ConfigSettings:            a.configSettings,
-		ConfigCapable:             a.configEngine != nil,
-		DisableHelp:               a.helpDisabled,
-		DisableVersion:            a.versionDisabled,
-		HelpShort:                 a.helpShort,
-		VersionShort:              a.versionShort,
-		DisableWhy:                a.whyHooks == nil,
-		WhyJSONEnabled:            a.whyHooks != nil && a.whyHooks.jsonFormatter != nil,
-		DisableCompletion:         a.mountCompletion == nil,
-		CompletionShells:          a.completionShells,
-		InferPredictor:            a.inferPredictor,
-		FeaturePredictor:          a.featurePredictor,
-		ValidateTextRangeBound:    validateTextRangeBound,
-		ValidateValueType:         valueTypeValidator(typeParsers),
-		HasTypeParser:             typeParserLookup(typeParsers),
-		EnvPrefix:                 a.envPrefix,
-		ProcessFeatures:           a.processFeatures,
-		ValidateFeatureReferences: a.validateFeatures,
-		ParseFeatureTag:           a.parseFeatureTag,
-	}
-
+func (a *App[T]) ensureRoot() {
 	if a.rootTarget == nil {
 		a.rootTarget = new(T)
 	}
 
-	cmd, err := spec.Build(a.rootTarget, a.name, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	if a.mountCompletion != nil {
-		envPrefix, err := a.resolvedCompletionEnvPrefix()
-		if err != nil {
-			return nil, err
-		}
-
-		cmd.CompletionEnvPrefix = envPrefix
-		a.mountCompletion(a, cmd)
-	}
-
-	if a.description != "" {
-		cmd.Description = strings.TrimSpace(a.description)
-	}
-
-	if a.examples != "" {
-		cmd.Examples = strings.TrimSpace(a.examples)
-	}
-
-	if a.helpFooter != "" {
-		cmd.HelpFooter = a.helpFooter
-	}
-
-	if a.deprecated != "" {
-		cmd.Deprecated = a.deprecated
-	}
-
-	if a.version != "" {
-		cmd.Version = a.version
-	}
-
-	a.rootCommand = cmd
-
-	return cmd, nil
+	a.rootInstance = a.rootTarget
 }
 
-// resolvedCompletionEnvPrefix returns the normalized environment-variable
-// prefix naming the completion sideband toggles: the explicit
-// [CompletionEnvPrefix] option when set, otherwise the application name
-// (which always resolves to the invoked binary name or "app"). The prefix
-// carries a trailing underscore so callers concatenate the variable suffix
-// directly. POSIX shells cannot assign a variable name that begins with a
-// digit: a derived prefix in that shape gains a leading underscore (an
-// application named 7z reads _7Z_COMPLETION_DESCRIPTIONS), while an explicit
-// [CompletionEnvPrefix] value in that shape is rejected as an author mistake.
-func (a *App[T]) resolvedCompletionEnvPrefix() (string, error) {
-	prefix := a.completionSettings.envPrefix
-	explicit := prefix != ""
+func (a *App[T]) buildSpec() (*spec.Command, error) {
+	a.ensureRoot()
 
-	if !explicit {
-		prefix = cond.SetOrDefaultFunc(a.name, getAppName)
-	}
-
-	normalized := casing.UpperSnake(prefix)
-	normalized = strings.Map(func(r rune) rune {
-		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
-			return r
-		}
-
-		return -1
-	}, normalized)
-
-	normalized = strings.Trim(normalized, "_")
-	if normalized == "" {
-		normalized = "APP"
-	} else if normalized[0] >= '0' && normalized[0] <= '9' {
-		if explicit {
-			return "", spec.CompletionEnvPrefixError(normalized + "_")
-		}
-
-		normalized = "_" + normalized
-	}
-
-	return normalized + "_", nil
-}
-
-func (a *App[T]) mountCompletionSubcommand(cmd *spec.Command) {
-	if cmd.HasCompletionCommand() {
-		return
-	}
-
-	if cmd.HasUserSubcommands() {
-		compCmd := spec.NewCompletionCommand("completion", spec.DefaultCompletionCommandHelp, &CompletionCommand{}, nil, false, a.completionShells)
-		compCmd.InheritBuiltinVisibilityFrom(cmd)
-		cmd.Subcommands = append(cmd.Subcommands, compCmd)
-	}
-}
-
-// prepareFeatures resolves feature gating before builtin rendering: it resolves
-// configuration (unless the request is a lone --version), binds and materializes
-// the feature map, prunes inactive flags and subcommands, and rejects a gated
-// flag supplied on the command line (a usage error even under --help, symmetric
-// with a gated subcommand). It returns the pruned flags.
-func (a *App[T]) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
-	var configOrigins []string
-
-	if !request.versionOnly() {
-		resolution := a.resolveConfig(ctx, configRequest{
-			invocation:        invocation,
-			tolerateBootstrap: request.toleratesFeatureErrors(),
-		})
-		configOrigins = resolution.loadedPaths
-
-		if !request.toleratesFeatureErrors() {
-			if err := resolution.err; err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	featureBindingState := &bindingState{
-		EnvPrefix:             a.envPrefix,
-		ConfigData:            a.configData,
-		ConfigOrigins:         configOrigins,
-		DotenvOrigins:         a.dotenvOrigins,
-		TypeParsers:           a.collectTypeParsers(),
-		TolerateFeatureErrors: request.toleratesFeatureErrors(),
-		WantMapProvenance:     true,
-	}
-
-	return featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)
-}
-
-// clearGatedSuggestion clears the "did you mean" hint of an unknown-flag or
-// unknown-command error when the suggested flag or subcommand is gated off, so
-// the hint never points at a member the run would reject (#161). The parser
-// and router suggest before features resolve, so the gates are resolved here
-// leniently, as completion does: defaults, environment, configuration, and the
-// command-line flags. A parse error passes the flags parsed before it; a
-// routing error, which fails before flags are parsed, passes its tokens, and
-// their flags are parsed here for the routed chain. Bootstrap does not run on
-// this path. When configuration fails to resolve, the original error and its
-// hint are kept.
-func (a *App[T]) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error {
-	unknown, ok := errors.AsType[*UsageError](err)
-	if !ok || unknown.suggestion == "" || len(unknown.cmdChain) == 0 {
-		return err
-	}
-
-	root := unknown.cmdChain[0]
-	if featureStateOfCommand(root) == nil {
-		return err
-	}
-
-	if unknown.suggestionFeature == "" {
-		return err
-	}
-
-	if tokens != nil {
-		// The partial flag values are wanted even when a later token fails to
-		// parse, so the parse error itself is irrelevant here.
-		parsed, _, _, _, _ := parseTokens(unknown.cmdChain, tokens, newParseFlagIndex(unknown.cmdChain)) //nolint:errcheck // only the flags parsed before a failure are wanted; the routing error is what gets reported
-		flagValues = parsed.values
-	}
-
-	var configData *configdata.Data
-
-	if a.configEngine != nil {
-		flagTargets, targetErr := flagConfigTargets(root, flagValues)
-		if targetErr != nil {
-			return err
-		}
-
-		_, values, _, resolveErr := a.configurationView(root).Resolve(flagTargets, root)
-		if resolveErr != nil {
-			return err
-		}
-
-		configData = values
-	}
-
-	binding := &bindingState{
-		EnvPrefix:             a.envPrefix,
-		ConfigData:            configData,
-		TypeParsers:           a.collectTypeParsers(),
-		TolerateFeatureErrors: true,
-	}
-
-	gates := completionFeatureGates(root, flagValues, binding)
-	if spec.MatchFeature(unknown.suggestionFeature, gates) {
-		return err
-	}
-
-	cleared := *unknown
-	cleared.suggestion = ""
-	cleared.suggestionFeature = ""
-
-	return &cleared
-}
-
-func (a *App[T]) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error {
-	resolution := a.resolveConfig(ctx, configRequest{invocation: invocation})
-	if session != nil {
-		session.candidateFiles = resolution.candidates
-		session.skippedFiles = resolution.skipped
-		session.loadedFiles = resolution.loadedPaths
-		session.envPrefix = a.envPrefix
-	}
-
-	if err := resolution.err; err != nil {
-		return err
-	}
-
-	if a.featurePreparer != nil && featureBinding != nil {
-		if err := featureBinding.rejectPrunedConfig(prunedFlags, a.configData); err != nil {
-			return err
-		}
-	}
-
-	var recordMapProvenance func(session *Session, flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value)
-	if a.whyHooks != nil {
-		recordMapProvenance = a.whyHooks.recordMapProvenance
-	}
-
-	state := &bindingState{
-		Session:             session,
-		RecordMapProvenance: recordMapProvenance,
-		WantMapProvenance:   a.whyHooks != nil,
-		EnvPrefix:           a.envPrefix,
-		ConfigData:          a.configData,
-		ConfigOrigins:       resolution.loadedPaths,
-		DotenvOrigins:       a.dotenvOrigins,
-		TypeParsers:         a.collectTypeParsers(),
-		Stdin:               session.stdin,
-		Stdout:              session.stdout,
-		StdinClaim:          &session.stdinClaim,
-	}
-
-	err := resolveFlags(invocation.cmdChain, invocation.flagValues, state)
-	session.flagOrigins = state.Origins
-
-	if err != nil {
-		return err
-	}
-
-	if cmd := invocation.root; cmd.ConfigFileFlag != nil && len(resolution.loadedPaths) > 0 && !flagStateOf(cmd.ConfigFileFlag.Handle).IsSet() {
-		flagStateOf(cmd.ConfigFileFlag.Handle).setValue(resolution.loadedPaths, resolution.loadedSource, strings.Join(resolution.loadedPaths, ", "))
-	}
-
-	a.collectDeprecationNotices(invocation.cmdChain)
-
-	if err := validateFlagValueConstraints(invocation.cmdChain, state.Origins, state.EnumSpellings); err != nil {
-		return err
-	}
-
-	// A group conflict does not stop --why: the report shows each member's
-	// value and source, which is what the user needs to resolve it.
-	if whyReport {
-		return nil
-	}
-
-	err = validateFlagGroupConstraints(invocation.cmdChain, flagGroupNaming{
-		spellings: invocation.flagSpellings,
-		origins:   state.Origins,
-	})
-	if err != nil {
-		return err
-	}
-
-	// Missing inputs come last, so an invalid or conflicting flag value
-	// fails before a missing input.
-	return missingInputsError(invocation.cmdChain, invocation.posTokens)
-}
-
-func (a *App[T]) prepare(ctx context.Context) (*Session, bool, error) {
-	cmd, err := a.buildSpec()
-	if err != nil {
-		return nil, false, err
-	}
-
-	tokens := tokenizer.Tokenize(a.args)
-
-	cmdChain, remainingTokens, err := routeSubcommands(cmd, tokens)
-	if err != nil {
-		if a.dropGatedSuggestion != nil {
-			err = a.dropGatedSuggestion(a, err, nil, tokens)
-		}
-
-		return nil, false, err
-	}
-
-	leaf := cmdChain[len(cmdChain)-1]
-	index := newParseFlagIndex(cmdChain)
-
-	parsedFlags, posTokens, dashArgs, rawTokens, err := parseTokens(cmdChain, remainingTokens, index)
-	if err != nil {
-		err = commandLineError(cmdChain, err)
-
-		if a.dropGatedSuggestion != nil {
-			err = a.dropGatedSuggestion(a, err, parsedFlags.values, nil)
-		}
-
-		return nil, false, err
-	}
-
-	// The session is born before value binding so the whole decode pipeline
-	// (config resolution, flag and argument coercion) reads engine state
-	// (the standard streams) from one consistent run context.
-	session := &Session{
-		root:        getCmdTarget(cmdChain[0]),
-		stdout:      a.stdout,
-		stderr:      a.stderr,
-		stdin:       a.stdin,
-		cmdChain:    cmdChain,
-		appName:     a.name,
-		appVersion:  a.version,
-		helpOptions: a.helpOptions,
-	}
-
-	if a.whyHooks != nil {
-		a.whyHooks.bindSession(session)
-	}
-
-	invocation := parsedInvocation{
-		root:          cmd,
-		leaf:          leaf,
-		cmdChain:      cmdChain,
-		flagValues:    parsedFlags.values,
-		flagSpellings: parsedFlags.spellings,
-		posTokens:     posTokens,
-		dashTokens:    dashArgs,
-		rawTokens:     rawTokens,
-	}
-
-	handled, err := a.bindInvocation(ctx, session, invocation)
-	if err != nil {
-		return nil, false, commandLineError(cmdChain, err)
-	}
-
-	if handled {
-		return nil, true, nil
-	}
-
-	return session, false, nil
-}
-
-// bindInvocation binds every value the invocation uses, from the command line,
-// the environment, configuration files, and defaults, handles a built-in
-// request, and runs the validators. It reports whether a built-in request
-// handled the run. Failures come back as the binder reported them. prepare
-// reports those from the command line as a [UsageError].
-func (a *App[T]) bindInvocation(ctx context.Context, session *Session, invocation parsedInvocation) (bool, error) {
-	request := scanBuiltinRequest(invocation.flagValues)
-
-	featureBinding, prunedFlags, err := a.resolveFeatureState(ctx, invocation, request)
-	if err != nil {
-		return false, err
-	}
-
-	// Featureless applications defer configuration resolution below builtin
-	// detection, so help and version never pay configuration I/O or fail on
-	// resolution errors (e.g. a missing env-sourced config path). --why is not
-	// exempt: it runs the regular binding pipeline, so it resolves
-	// configuration and surfaces resolution, coercion, and feature errors.
-	if handled, err := a.handleBuiltinRequest(session, request, invocation.flagValues); handled || err != nil {
-		return handled, err
-	}
-
-	if a.shouldPrepareNonBuiltinExecution(invocation.leaf, request) {
-		if err := a.prepareNonBuiltinExecution(ctx, session, invocation, featureBinding, prunedFlags, request.hasWhy); err != nil {
-			return false, err
-		}
-	}
-
-	if request.hasWhy && a.whyHooks != nil {
-		a.whyHooks.render(session, request.whyValue)
-
-		return true, nil
-	}
-
-	resolver := argResolver{
-		cmdChain:      invocation.cmdChain,
-		parsers:       a.collectTypeParsers(),
-		decodeContext: coerce.DecodeContext{Stdin: session.stdin, Stdout: session.stdout},
-		stdin:         &session.stdinClaim,
-	}
-
-	if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
-		return false, err
-	}
-
-	bindSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens)
-
-	return false, a.validateExecution(ctx, session, invocation.leaf, invocation.cmdChain)
-}
-
-// shouldPrepareNonBuiltinExecution reports whether the regular binding
-// pipeline runs for this invocation. Built-in commands skip it, except when
-// --why needs the bound containers to render a complete provenance report.
-func (a *App[T]) shouldPrepareNonBuiltinExecution(leaf *spec.Command, request builtinRequest) bool {
-	return !leaf.IsBuiltin() || (request.hasWhy && a.whyHooks != nil)
-}
-
-func (a *App[T]) validateExecution(ctx context.Context, session *Session, leaf *spec.Command, cmdChain []*spec.Command) error {
-	if err := validateRunnableContract(leaf, cmdChain); err != nil {
-		return err
-	}
-
-	if !leaf.IsBuiltin() {
-		if err := validateCustomValues(ctx, cmdChain, session.flagOrigins); err != nil {
-			return err
-		}
-	}
-
-	return runValidators(ctx, session, cmdChain)
-}
-
-func (a *App[T]) resolveFeatureState(ctx context.Context, invocation parsedInvocation, request builtinRequest) (featureState, []prunedFlag, error) {
-	if a.featurePreparer == nil {
-		return nil, nil, nil
-	}
-
-	featureBinding := featureStateOfCommand(invocation.root)
-	if featureBinding == nil {
-		return nil, nil, nil
-	}
-
-	pruned, err := a.featurePreparer(a, ctx, featureBinding, invocation, request)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return featureBinding, pruned, nil
-}
-
-// handleBuiltinRequest renders a built-in flag request, and otherwise binds
-// the version command's --json value when the routed leaf is the version
-// command. The value is coerced only after the built-in flags render, so
-// --help wins over a bad --json value as everywhere else.
-func (a *App[T]) handleBuiltinRequest(session *Session, request builtinRequest, flagValues map[*spec.Flag][]string) (bool, error) {
-	if handled, err := a.handleBuiltinFlags(session, request); handled || err != nil {
-		return handled, err
-	}
-
-	leaf := session.cmdChain[len(session.cmdChain)-1]
-	if !leaf.IsVersionCmd {
-		return false, nil
-	}
-
-	return false, bindVersionCommandJSON(leaf, flagValues)
-}
-
-func (a *App[T]) handleBuiltinFlags(session *Session, request builtinRequest) (bool, error) {
-	cmdChain := session.cmdChain
-
-	if handled, err := a.handleCompletionBuiltin(session, request); handled || err != nil {
-		return handled, err
-	}
-
-	// 3. Standard --help
-	if request.hasHelp {
-		fmt.Fprintln(a.stdout, session.Help())
-
-		return true, nil
-	}
-
-	// 4. Standard --version
-	if request.hasVersion {
-		a.renderVersionBuiltin()
-
-		return true, nil
-	}
-
-	// 5. Completion script generation (e.g. app --completion zsh)
-	if !request.hasWhy && request.hasCompletion && request.completionValue != "" && a.renderCompletionScript != nil {
-		return a.renderCompletionScript(a, cmdChain, request.completionValue)
-	}
-
-	return false, nil
-}
-
-func (a *App[T]) handleCompletionBuiltin(session *Session, request builtinRequest) (bool, error) {
-	cmdChain := session.cmdChain
-
-	// 1. Completion flag + --help (e.g. app --completion zsh --help or app --completion --help)
-	if request.hasCompletion && request.hasHelp && a.completionHelp != nil {
-		return a.completionHelp(a, cmdChain, request.completionValue, true)
-	}
-
-	// 2. Bare completion flag (e.g. app --completion)
-	if request.hasCompletion && request.completionValue == "" && a.completionHelp != nil {
-		return a.completionHelp(a, cmdChain, "", false)
-	}
-
-	return false, nil
-}
-
-// renderVersionBuiltin prints the version summary to stdout under the
-// configured application name, falling back to the invoked binary name when no
-// name was configured.
-func (a *App[T]) renderVersionBuiltin() {
-	appName := cond.SetOrDefaultFunc(a.name, getAppName)
-
-	fmt.Fprintln(a.stdout, help.VersionSummary(appName, a.version))
-}
-
-// renderCompletionHelp renders the completion help screen: the per-shell
-// screen for --completion <shell> --help, or the generic screen for a bare
-// --completion.
-func (a *App[T]) renderCompletionHelp(cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error) {
-	var compCmd *spec.Command
-
-	if withHelp {
-		builtCmd, err := buildCompletionHelpCommand(cmdChain, completionValue, a.completionShells)
-		if err != nil {
-			return false, err
-		}
-
-		compCmd = builtCmd
-	} else {
-		compCmd = buildBareCompletionHelpCommand(cmdChain, a.completionShells)
-	}
-
-	fmt.Fprintln(a.stdout, help.FormatWith(append(slices.Clone(cmdChain), compCmd), a.helpOptions))
-
-	return true, nil
-}
-
-// renderCompletionScriptBuiltin generates the shell completion script for the
-// requested shell, mapping unknown shell names to a usage error.
-func (a *App[T]) renderCompletionScriptBuiltin(cmdChain []*spec.Command, shell string) (bool, error) {
-	parsedShell, err := completion.ParseShell(shell)
-	if err != nil {
-		return false, usageErrorFrom(cmdChain, err)
-	}
-
-	if err := generateCompletionScript(parsedShell, cmdChain[0], a.stdout); err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
-// collectDeprecationNotices gathers provenance-aware deprecation warnings for
-// the resolved command chain. Application and subcommand notices are emitted
-// unconditionally; flag notices only when the flag was explicitly provided via
-// CLI, environment, or configuration (defaults are never warned about).
-func (a *App[T]) collectDeprecationNotices(cmdChain []*spec.Command) {
-	a.deprecationNotices = nil
-
-	if len(cmdChain) == 0 {
-		return
-	}
-
-	a.collectAppDeprecationNotice(cmdChain)
-	a.collectSubcommandDeprecationNotices(cmdChain)
-	a.collectFlagDeprecationNotices(cmdChain)
-}
-
-func (a *App[T]) collectAppDeprecationNotice(cmdChain []*spec.Command) {
-	root := cmdChain[0]
-	if root.Deprecated == "" {
-		return
-	}
-
-	a.deprecationNotices = append(a.deprecationNotices,
-		fmt.Sprintf("WARNING: %s is deprecated: %s", root.Name, root.Deprecated))
-}
-
-func (a *App[T]) collectSubcommandDeprecationNotices(cmdChain []*spec.Command) {
-	for _, cmd := range cmdChain[1:] {
-		if cmd.Deprecated == "" {
-			continue
-		}
-
-		a.deprecationNotices = append(a.deprecationNotices,
-			fmt.Sprintf("WARNING: command '%s' is deprecated: %s", commandPath(cmdChain, cmd), cmd.Deprecated))
-	}
-}
-
-func (a *App[T]) collectFlagDeprecationNotices(cmdChain []*spec.Command) {
-	seen := make(map[*spec.Flag]bool)
-
-	for index, cmd := range cmdChain {
-		for _, flagSpec := range cmd.Flags {
-			if flagSpec.Deprecated == "" || seen[flagSpec] || flagSpec.Handle == nil {
-				continue
-			}
-
-			if !flagStateOf(flagSpec.Handle).Changed() {
-				continue
-			}
-
-			a.appendFlagDeprecationNotice(flagSpec, cmdChain[:index+1])
-			seen[flagSpec] = true
-		}
-	}
-}
-
-// appendFlagDeprecationNotice records the warning for a deprecated flag the
-// run set; ownerChain runs from the root to the command declaring it.
-func (a *App[T]) appendFlagDeprecationNotice(flagSpec *spec.Flag, ownerChain []*spec.Command) {
-	detail := flagSpec.Name
-	if state := flagStateOf(flagSpec.Handle); state != nil {
-		if d := state.SourceDetail(); d != "" {
-			detail = d
-		}
-	}
-
-	switch flagStateOf(flagSpec.Handle).Source() {
-	case SourceCLI:
-		a.deprecationNotices = append(a.deprecationNotices,
-			fmt.Sprintf("WARNING: flag '%s' is deprecated: %s", detail, flagSpec.Deprecated))
-	case SourceEnv:
-		a.deprecationNotices = append(a.deprecationNotices,
-			fmt.Sprintf("WARNING: environment variable '%s' is deprecated: %s", detail, flagSpec.Deprecated))
-	case SourceConfig:
-		// The container detail names the origin file (or bootstrap document
-		// origin label), so the warning derives the key from the declaration:
-		// the key path a config file writes for the flag.
-		configKey := spec.ConfigKeyPath(flagSpec, ownerChain)
-		a.deprecationNotices = append(a.deprecationNotices,
-			fmt.Sprintf("WARNING: config key '%s' is deprecated: %s", configKey, flagSpec.Deprecated))
-	case SourceDefault, SourceNone:
-		// Defaulted or unset values are never warned about.
-	}
-}
-
-func (a *App[T]) isCompletionInvocation() bool {
-	return len(a.args) > 0 && a.args[0] == "__complete"
-}
-
-func (a *App[T]) handleComplete() (err error) {
-	defer func() {
-		// A panic mid-completion previously tore through the caller and
-		// corrupted the user's terminal line; recover into the documented
-		// internal-error contract (docs/completion-wire-protocol.md):
-		// diagnostic on stderr, exit 2, no stdout payload.
-		if recovered := recover(); recovered != nil {
-			err = &completionError{cause: fmt.Sprintf("%v", recovered)}
-		}
-	}()
-
-	stdout := a.stdout
-
-	var targetShell string
-
-	wordsToComplete := []string{""}
-
-	if len(a.args) > 1 {
-		targetShell = a.args[1]
-	}
-
-	if len(a.args) > 2 {
-		wordsToComplete = a.args[2:]
-	}
-
-	// The bash-native COMP_LINE environment is intentionally left intact
-	// here: completeForShell's Patch pass re-lexes it, and only that pass
-	// sees the redirect-target sentinel this dispatch must honor.
-	if targetShell == "bash" {
-		if envWords, ok := resolveCompLineEnv(); ok && len(wordsToComplete) <= 1 {
-			wordsToComplete = envWords
-		}
-	}
-
-	_, formatted := a.completeForShell(targetShell, wordsToComplete)
-
-	if _, err := fmt.Fprint(stdout, formatted); err != nil {
-		return &completionError{cause: err.Error()}
-	}
-
-	return nil
-}
-
-// usageBlockText renders the usage block for usage under the configured
-// [UsageOnErrorMode], without surrounding blank lines.
-func (a *App[T]) usageBlockText(usage *UsageError, options help.Options) string {
-	cmdChain := usage.cmdChain
-
-	switch a.usageMode {
-	case UsageSummary:
-		if usage.shape == usageShapeFullHelp {
-			return help.FormatWith(cmdChain, options)
-		}
-
-		synopsis := help.Synopsis(cmdChain)
-		if hint := help.Hint(cmdChain); hint != "" {
-			return synopsis + "\n\n" + hint
-		}
-
-		return synopsis
-	case UsageFull:
-		return help.FormatWith(cmdChain, options)
-	case UsageHint:
-		return help.Hint(cmdChain)
-	default:
-		return ""
-	}
-}
-
-// resolveConfig resolves the run's configuration exactly once, memoizing the
-// outcome on the App. It runs the bootstrap phase, resolves and loads
-// configuration files for config-capable applications, then overlays any
-// programmatic document supplied by [Bootstrap.SetConfig] key by key so the
-// document wins the keys it names while file keys it does not name survive.
-// Feature-capable applications resolve configuration before builtin rendering
-// (gating needs the config tier) and the --why report reuses the memo, so
-// configuration files are probed, decoded, and validated a single time per run.
-func (a *App[T]) resolveConfig(ctx context.Context, request configRequest) *configResolution {
-	if a.configResolution != nil {
-		return a.configResolution
-	}
-
-	bootstrap, _ := a.runBootstrap(ctx, request)
-	files, filesErr := a.resolveConfigFiles(request.invocation)
-
-	var overlayErr error
-
-	if bootstrap.configSet && bootstrap.err == nil {
-		var origins []string
-
-		origins, overlayErr = overlayBootstrapDocument(bootstrap, request.invocation.root, files.data)
-		files.paths = slices.Concat(origins, files.paths)
-		files.candidates = slices.Concat(origins, files.candidates)
-
-		if files.source == SourceNone {
-			files.source = SourceConfig
-		}
-	}
-
-	a.configData = files.data
-
-	a.configResolution = &configResolution{
-		loadedPaths:  files.paths,
-		loadedSource: files.source,
-		candidates:   files.candidates,
-		skipped:      files.skipped,
-		// A bootstrap failure outranks a file failure, which outranks an overlay failure.
-		err: cmp.Or(bootstrap.err, filesErr, overlayErr),
-	}
-
-	return a.configResolution
-}
-
-// resolveConfigFiles resolves and loads the configuration files for an
-// invocation. The returned files are valid alongside a non-nil error: they
-// carry the candidates and any values loaded before the failure, for --why.
-func (a *App[T]) resolveConfigFiles(invocation parsedInvocation) (configFiles, error) {
-	cmd := invocation.root
-	view := a.configurationView(cmd)
-	files := configFiles{data: configdata.New()}
-
-	flagTargets, err := flagConfigTargets(cmd, invocation.flagValues)
-	if err != nil {
-		files.candidates = view.CandidatePaths(nil, cmd)
-
-		return files, err
-	}
-
-	files.candidates = view.CandidatePaths(flagTargets, cmd)
-	files.skipped = view.SkippedTargets(flagTargets, cmd)
-
-	if len(flagTargets) == 0 {
-		if _, envKey, err := view.EnvTargets(cmd); err != nil {
-			return files, a.envTargetsError(cmd, envKey, err)
-		}
-	}
-
-	paths, values, source, err := view.Resolve(flagTargets, cmd)
-	files.paths, files.source = paths, source
-
-	if values != nil {
-		files.data = values
-	}
-
-	return files, err
-}
-
-// envTargetsError reports err, the failure to split the configuration
-// environment variable envKey into paths. With a config-file flag it is a
-// conversion failure of that flag; without one it names the variable. A
-// variable loaded from a .env file names the file.
-func (a *App[T]) envTargetsError(cmd *spec.Command, envKey string, err error) error {
-	dotenvFile := a.dotenvOrigins[envKey]
-
-	if cmd.ConfigFileFlag != nil {
-		return &conversionError{flag: cmd.ConfigFileFlag, origin: envValueOrigin(envKey, dotenvFile), cause: err}
-	}
-
-	failure := &inputError{msg: err.Error() + " for environment variable " + envKey, cause: err}
-	if dotenvFile != "" {
-		failure.origins = []string{fmt.Sprintf(".env file %q", dotenvFile)}
-	}
-
-	return failure
-}
-
-// installCompletionHooks binds the completion hook fields and help renderers
-// to a. It is reached exclusively through Completion, so applications that
-// never enable completion keep the subsystem unreferenced.
-func (a *App[T]) installCompletionHooks() {
-	a.inferPredictor = spec.InferPredictorFromType
-	a.featurePredictor = func(name string, values map[string][]string, descriptions map[string]string) *spec.PredictorSpec {
-		return &spec.PredictorSpec{Kind: spec.PredictorKindPredictable, Name: name, Build: func() predict.Predictor {
-			return predict.KeyValueDescribed(values, descriptions)
-		}}
-	}
-	a.defaultPredictors = (*App[T]).initDefaultPredictors
-	a.mountCompletion = (*App[T]).mountCompletionSubcommand
-	a.handleCompletionInvocation = (*App[T]).handleComplete
-	a.completionHelp = (*App[T]).renderCompletionHelp
-	a.renderCompletionScript = (*App[T]).renderCompletionScriptBuiltin
-	a.helpOptions.CompletionInstructions = help.RenderCompletionInstructions
-	a.helpOptions.CompletionFooter = func(cmdChain []*spec.Command, useFlag bool, width int) string {
-		return help.RenderCompletionFooter(cmdChain, useFlag, completion.DetectCurrentShell, width)
-	}
-}
-
-// installFeatureHooks binds feature reflection and resolution to a. It is reached
-// exclusively through EnableFeatures, so applications that never enable features
-// keep the feature machinery unreferenced.
-func (a *App[T]) installFeatureHooks() {
-	a.featurePreparer = (*App[T]).prepareFeatures
-	a.dropGatedSuggestion = (*App[T]).clearGatedSuggestion
-	a.processFeatures = spec.ProcessFeaturesField
-	a.validateFeatures = spec.ValidateFeatureReferences
-	a.parseFeatureTag = spec.ParseFeatureTag
-	a.helpOptions.FeaturesSection = help.RenderFeatures
-}
-
-func (a *App[T]) exit(code int) {
-	if a.exitFunc != nil {
-		a.exitFunc(code)
-	}
-}
-
-// notifySignals installs [App.Run]'s signal handler for non-ignored SIGINT,
-// SIGTERM, and SIGHUP signals. The first signal stops the SIGINT/SIGTERM
-// channel before cancelling the context while leaving SIGHUP caught so repeat
-// hangups do not interrupt cleanup. The returned stop function tears down both
-// channels, waits for the handler goroutine to exit, and cancels the returned
-// context.
-func (a *App[T]) notifySignals() (context.Context, func()) {
-	termChannel := notifyActiveSignals(syscall.SIGINT, syscall.SIGTERM)
-	hupChannel := notifyActiveSignals(syscall.SIGHUP)
-
-	if termChannel == nil && hupChannel == nil {
-		return context.WithCancel(context.Background())
-	}
-
-	ctx, cancel := context.WithCancelCause(context.Background())
-	done := make(chan struct{})
-	finished := make(chan struct{})
-
-	go func() {
-		defer close(finished)
-
-		a.handleSignals(termChannel, hupChannel, done, cancel)
-	}()
-
-	stop := func() {
-		stopSignalChannel(termChannel)
-		stopSignalChannel(hupChannel)
-		close(done)
-		<-finished
-		cancel(nil)
-	}
-
-	return ctx, stop
-}
-
-func (a *App[T]) handleSignals(
-	termChannel chan os.Signal,
-	hupChannel <-chan os.Signal,
-	done <-chan struct{},
-	cancel context.CancelCauseFunc,
-) {
-	var sig os.Signal
-
-	select {
-	case sig = <-termChannel:
-	case sig = <-hupChannel:
-	case <-done:
-		return
-	}
-
-	a.recordCaughtSignal(sig)
-	stopSignalChannel(termChannel)
-	cancel(signalCancelError{sig: sig})
-
-	if hupChannel == nil {
-		return
-	}
-
-	for {
-		select {
-		case <-hupChannel:
-		case <-done:
-			return
-		}
-	}
-}
-
-func (a *App[T]) recordCaughtSignal(sig os.Signal) {
-	syscallSig, ok := sig.(syscall.Signal)
-	if ok && syscallSig > 0 {
-		a.caughtSignal.Store(int64(syscallSig))
-	}
+	return a.appCore.buildSpec()
 }
 
 // newDecoderRequiredError is the config-incapable rejection of the named

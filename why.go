@@ -40,7 +40,29 @@ type mapFlagProvenance struct {
 	origins map[string]configdata.Value
 }
 
-func (a *App[T]) installWhyRenderer(settings whySettings) {
+func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value) {
+	if s == nil {
+		return
+	}
+
+	if s.mapProvenance == nil {
+		s.mapProvenance = make(map[*spec.Flag]mapFlagProvenance)
+	}
+
+	s.mapProvenance[flag] = mapFlagProvenance{sources: sources, origins: origins}
+}
+
+func (s *Session) lookupMapProvenance(flag *spec.Flag) (map[string]ValueSource, map[string]configdata.Value) {
+	if s == nil {
+		return nil, nil
+	}
+
+	provenance := s.mapProvenance[flag]
+
+	return provenance.sources, provenance.origins
+}
+
+func (a *appCore) installWhyRenderer(settings whySettings) {
 	a.whyHooks = &whyHooks{
 		render:              a.renderWhy,
 		bindSession:         a.bindWhySession,
@@ -50,11 +72,11 @@ func (a *App[T]) installWhyRenderer(settings whySettings) {
 	}
 }
 
-func (a *App[T]) renderWhy(session *Session, format string) {
+func (a *appCore) renderWhy(session *Session, format string) {
 	fmt.Fprintln(session.Stdout(), a.renderWhyString(session, format))
 }
 
-func (a *App[T]) renderWhyString(session *Session, format string) string {
+func (a *appCore) renderWhyString(session *Session, format string) string {
 	report := a.buildWhyReport(session)
 	report.Color = envx.ColorEnabled(session.Stdout())
 
@@ -69,7 +91,7 @@ func (a *App[T]) renderWhyString(session *Session, format string) string {
 	return report.Format()
 }
 
-func (a *App[T]) buildWhyReport(session *Session) why.Report {
+func (a *appCore) buildWhyReport(session *Session) why.Report {
 	cmdChain := session.cmdChain
 	root := cmdChain[0]
 	leaf := cmdChain[len(cmdChain)-1]
@@ -152,7 +174,7 @@ func (a *App[T]) buildWhyReport(session *Session) why.Report {
 	}
 }
 
-func (a *App[T]) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*spec.Command, cmdIndex int, flagSpec *spec.Flag, rowType whyRowTypeFunc) why.FlagInput {
+func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*spec.Command, cmdIndex int, flagSpec *spec.Flag, rowType whyRowTypeFunc) why.FlagInput {
 	target := flagStateOf(flagSpec.Handle)
 	source := target.Source()
 
@@ -191,30 +213,8 @@ func (a *App[T]) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*s
 	return input
 }
 
-func (a *App[T]) bindWhySession(session *Session) {
+func (a *appCore) bindWhySession(session *Session) {
 	session.whyRenderer = a.renderWhyString
-}
-
-func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value) {
-	if s == nil {
-		return
-	}
-
-	if s.mapProvenance == nil {
-		s.mapProvenance = make(map[*spec.Flag]mapFlagProvenance)
-	}
-
-	s.mapProvenance[flag] = mapFlagProvenance{sources: sources, origins: origins}
-}
-
-func (s *Session) lookupMapProvenance(flag *spec.Flag) (map[string]ValueSource, map[string]configdata.Value) {
-	if s == nil {
-		return nil, nil
-	}
-
-	provenance := s.mapProvenance[flag]
-
-	return provenance.sources, provenance.origins
 }
 
 // whyConfigOrigin recovers the pure origin and optional scope recorded for a

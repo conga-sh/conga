@@ -205,10 +205,14 @@ func TruncateForDisplay(s string) string {
 
 // CompleteForShell exposes unexported completeForShell for black-box unit tests in package conga_test.
 func (a *App[T]) CompleteForShell(targetShell string, args []string) (predict.Result, string) {
+	a.ensureRoot()
+
 	return a.completeForShell(targetShell, args)
 }
 
 // CompleteCompLineForShell exposes unexported completeCompLineForShell for black-box unit tests in package conga_test.
 func (a *App[T]) CompleteCompLineForShell(targetShell string, compLine string, compPoint int) (predict.Result, string) {
+	a.ensureRoot()
+
 	return a.completeCompLineForShell(targetShell, compLine, compPoint)
 }

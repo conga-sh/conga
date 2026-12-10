@@ -15,7 +15,7 @@ tasks:
   test:
     desc: Run unit tests (supports custom flags or packages via --, e.g. task test -- -v ./internal/...)
     cmds:
-      - go test -race -trimpath -ldflags="-s -w" {{.CLI_ARGS | default "./..."}}
+      - go test -race -trimpath {{.CLI_ARGS | default "./..."}}
 
   test:shell:
     desc: Run shell completion integration tests (requires installed shells)
@@ -36,13 +36,13 @@ tasks:
   test:examples:
     desc: Run tests for the example programs (supports custom flags via --)
     cmds:
-      - go test -trimpath -ldflags="-s -w" {{.CLI_ARGS | default "./_examples/[0-9]*"}}
-      - go test -trimpath -ldflags="-s -w" {{.CLI_ARGS | default "./_examples/internal/..."}}
+      - go test -trimpath {{.CLI_ARGS | default "./_examples/[0-9]*"}}
+      - go test -trimpath {{.CLI_ARGS | default "./_examples/internal/..."}}
 
   test:all:
     desc: Run all tests including shell completion and binary size integration tests
     cmds:
-      - go test -tags shelltest,sizetest -trimpath -ldflags="-s -w" {{.CLI_ARGS | default "./..."}}
+      - go test -tags shelltest,sizetest -trimpath {{.CLI_ARGS | default "./..."}}
 
   fuzz:
     desc: Run fuzz targets briefly (supports custom flags via --, e.g. task fuzz -- -fuzz=FuzzTokenizer -fuzztime=2m)
