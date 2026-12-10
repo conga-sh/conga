@@ -3,6 +3,8 @@ package config_test
 import (
 	"bytes"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,14 +21,12 @@ import (
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/network"
 )
 
 var (
 	// Offset, local, date, and time values in TOML and YAML, bound to
 	// time.Time and string flags.
-	//go:embed testdata/fixtures/decoded_datetimes.toml
-	fixtureDecodedDatetimesTOML []byte
-
 	//go:embed testdata/fixtures/decoded_datetimes.yaml
 	fixtureDecodedDatetimesYAML []byte
 
@@ -90,21 +90,40 @@ func TestConfigValues_JSONIntegersBindExactly(t *testing.T) {
 	assert.Equal(t, uint64(18446744073709551615), cli.MaxUint64.Get())
 }
 
-func TestConfigValues_JSONIntegerBeyond64BitsBindsAsText(t *testing.T) {
+func TestConfigValues_JSONNumberForTextFails(t *testing.T) {
 	t.Parallel()
 
-	cfgPath := writeConfigFixture(t, "config.json", []byte(`{"count": 18446744073709551616}`))
-	cli := new(decodedCountCLI)
-	app := conga.New(cli).
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{})
+	// 5.39 D15 made JSON numbers typed (KindNumber), so 5.14.2.3 (S19) rejects
+	// them on a text field, exact literals included.
+	testCases := []struct {
+		name    string
+		content string
+	}{
+		{"beyond uint64", `{"count": 18446744073709551616}`},
+		{"beyond float64", `{"count": 1e500}`},
+		{"trailing zero", `{"count": 1.10}`},
+	}
 
-	err := app.Run()
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.NoError(t, err)
-	assert.Equal(t, conga.SourceConfig, cli.Count.Source())
-	assert.Equal(t, "18446744073709551616", cli.Count.Get())
+			cfgPath := writeConfigFixture(t, "config.json", []byte(testCase.content))
+			app := conga.New[decodedCountCLI]().
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `invalid string value for flag --count`, err.Error())
+			assert.Equal(t, "got a number", errlines.Note(err))
+			assert.Equal(t, "quote the value", errlines.Hint(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key "count" in config file %q, line 1, column 11`, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
 }
 
 func TestConfigValues_YAMLIntegerBeyond64BitsBindsAsText(t *testing.T) {
@@ -124,36 +143,23 @@ func TestConfigValues_YAMLIntegerBeyond64BitsBindsAsText(t *testing.T) {
 	assert.Equal(t, "999999999999999999999999999999", cli.Count.Get())
 }
 
-func TestConfigValues_JSONNumberBeyondFloat64BindsAsText(t *testing.T) {
+func TestConfigValues_JSONBoolForTextFails(t *testing.T) {
 	t.Parallel()
 
-	cfgPath := writeConfigFixture(t, "config.json", []byte(`{"count": 1e500}`))
-	cli := new(decodedCountCLI)
-	app := conga.New(cli).
+	cfgPath := writeConfigFixture(t, "config.json", []byte(`{"count": true}`))
+	app := conga.New[decodedCountCLI]().
 		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Args([]string{})
 
 	err := app.Run()
 
-	assert.NoError(t, err)
-	assert.Equal(t, "1e500", cli.Count.Get())
-}
-
-func TestConfigValues_JSONTrailingZeroNumberKeepsItsSpelling(t *testing.T) {
-	t.Parallel()
-
-	cfgPath := writeConfigFixture(t, "config.json", []byte(`{"count": 1.10}`))
-	cli := new(decodedCountCLI)
-	app := conga.New(cli).
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "1.10", cli.Count.Get())
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid string value for flag --count`, err.Error())
+	assert.Equal(t, "got a boolean", errlines.Note(err))
+	assert.Equal(t, "quote the value", errlines.Hint(err))
+	assert.Equal(t, []string{fmt.Sprintf(`config key "count" in config file %q, line 1, column 11`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 type decodedNumericCLI struct {
@@ -273,32 +279,49 @@ func TestConfigValues_HCLNumberObjectKeyRejected(t *testing.T) {
 	assert.Equal(t, 1, app.ExitCode(err))
 }
 
-func TestConfigValues_TOMLDatetimesBind(t *testing.T) {
+func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 	t.Parallel()
 
-	cfgPath := writeConfigFixture(t, "config.toml", fixtureDecodedDatetimesTOML)
-	cli := new(decodedDatetimesCLI)
-	app := conga.New(cli).
-		RegisterDecoder(".toml", toml.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{})
+	// 5.14.2.3 (S19, S21, C1) rejects every TOML datetime for a time.Time
+	// field: line 1 already names time, so the note is dropped, and the hint
+	// tells the RFC 3339 quoting that fixes it (P3, R3).
+	testCases := []struct {
+		name    string
+		content string
+	}{
+		{"offset datetime", "when = 1979-05-27T07:32:00Z\n"},
+		{"local datetime", "when = 1979-05-27T07:32:00\n"},
+		{"local date", "when = 1979-05-27\n"},
+		{"local time", "when = 07:32:00\n"},
+	}
 
-	err := app.Run()
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.NoError(t, err)
-	assert.Equal(t, time.Date(1979, 5, 27, 7, 32, 0, 0, time.UTC), cli.When.Get().UTC())
-	assert.Equal(t, "1979-05-27T07:32:00-07:00", cli.WhenText.Get())
-	assert.Equal(t, "1979-05-27T07:32:00", cli.LocalText.Get())
-	assert.Equal(t, "1979-05-27", cli.DateText.Get())
-	assert.Equal(t, "07:32:00", cli.TimeText.Get())
+			cfgPath := writeConfigFixture(t, "config.toml", []byte(testCase.content))
+			app := conga.New[decodedWhenCLI]().
+				RegisterDecoder(".toml", toml.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `invalid time value for flag --when`, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
+			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "when" in config file`)
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
 }
 
-func TestConfigValues_TOMLLocalDatetimeRejectedForTime(t *testing.T) {
+func TestConfigValues_TOMLNumberRejectedForTime(t *testing.T) {
 	t.Parallel()
 
-	cfgPath := writeConfigFixture(t, "config.toml", []byte("when = 1979-05-27T07:32:00\n"))
-	cli := new(decodedWhenCLI)
-	app := conga.New(cli).
+	cfgPath := writeConfigFixture(t, "config.toml", []byte("when = 5\n"))
+	app := conga.New[decodedWhenCLI]().
 		RegisterDecoder(".toml", toml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Args([]string{})
@@ -306,31 +329,10 @@ func TestConfigValues_TOMLLocalDatetimeRejectedForTime(t *testing.T) {
 	err := app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `invalid time "1979-05-27T07:32:00" for flag --when`, err.Error())
-	assert.Equal(t, `expected RFC 3339, e.g. 2006-01-02T15:04:05Z`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "when"`)
-	assert.Equal(t, conga.SourceNone, cli.When.Source())
-	assert.True(t, cli.When.Get().IsZero())
-}
-
-func TestConfigValues_TOMLLocalDateRejectedForTime(t *testing.T) {
-	t.Parallel()
-
-	cfgPath := writeConfigFixture(t, "config.toml", []byte("when = 1979-05-27\n"))
-	cli := new(decodedWhenCLI)
-	app := conga.New(cli).
-		RegisterDecoder(".toml", toml.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{})
-
-	err := app.Run()
-
-	assertNotUsageError(t, err)
-	assert.Equal(t, `invalid time "1979-05-27" for flag --when`, err.Error())
-	assert.Equal(t, `expected RFC 3339, e.g. 2006-01-02T15:04:05Z`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "when"`)
-	assert.Equal(t, conga.SourceNone, cli.When.Source())
-	assert.True(t, cli.When.Get().IsZero())
+	assert.Equal(t, `invalid time value for flag --when`, err.Error())
+	assert.Equal(t, "got an integer", errlines.Note(err))
+	assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfigValues_YAMLTimestampsBind(t *testing.T) {
@@ -435,7 +437,8 @@ func TestConfigPositions_ValueErrorNamesTheValueInEveryFormat(t *testing.T) {
 			cfgPath, app, err := runPositionApp(t, testCase.name, testCase.content)
 
 			assertNotUsageError(t, err)
-			assert.Equal(t, `flag --port takes one integer, but got a list`, err.Error())
+			assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+			assert.Equal(t, "got a list", errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, "", app.UsageBlock(err))
@@ -495,7 +498,7 @@ func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `flag --replicas takes one integer, but got a list`, err.Error())
+		assert.Equal(t, `invalid integer value for flag --replicas`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 2, column 20`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -774,7 +777,8 @@ func TestConfigPositions_CustomDecoderWithoutPositionsNamesTheFile(t *testing.T)
 	err := app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --port takes one integer, but got a list`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q`, cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, "", app.UsageBlock(err))
@@ -797,6 +801,8 @@ func TestConfigPositions_CustomDecoderNilObjectIsEmpty(t *testing.T) {
 func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 	t.Parallel()
 
+	// A number kind for a numeric field keeps binding as its text (S19 covers
+	// text fields only); a number kind for a text field fails.
 	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
 	cli := new(positionCLI)
 	err := conga.New(cli).
@@ -804,7 +810,6 @@ func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 		RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 			object := decoder.NewObject()
 			object.Set("port").Uint(uint16(8080))
-			object.Set("name").Float(float32(0.1))
 
 			return object
 		})).
@@ -814,7 +819,31 @@ func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, 8080, cli.Port.Get())
-	assert.Equal(t, "0.1", cli.Name.Get())
+}
+
+func TestConfigPositions_CustomDecoderNumberForTextFieldFails(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+	app := conga.New[positionCLI]().
+		Name("shop").
+		RegisterDecoder(".conf", customDecode(func() *decoder.Object {
+			object := decoder.NewObject()
+			object.Set("name").Float(float32(0.1))
+
+			return object
+		})).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid string value for flag --name`, err.Error())
+	assert.Equal(t, "got a float", errlines.Note(err))
+	assert.Equal(t, "quote the value", errlines.Hint(err))
+	assert.Equal(t, []string{fmt.Sprintf(`config key "name" in config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
@@ -857,4 +886,249 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// typedEmptyCLI holds one OptionalFlag per typed field an empty config string
+// reaches (S3).
+type typedEmptyCLI struct {
+	noopRunner
+
+	Number    conga.OptionalFlag[int]            `name:"number"`
+	Unsigned  conga.OptionalFlag[uint]           `name:"unsigned"`
+	Ratio     conga.OptionalFlag[float64]        `name:"ratio"`
+	Enabled   conga.OptionalFlag[bool]           `name:"enabled"`
+	Timeout   conga.OptionalFlag[time.Duration]  `name:"timeout"`
+	Size      conga.OptionalFlag[conga.ByteSize] `name:"size"`
+	Port      conga.OptionalFlag[network.Port]   `name:"port"`
+	Path      conga.OptionalFlag[conga.File]     `name:"path"`
+	Directory conga.OptionalFlag[conga.Dir]      `name:"directory"`
+	When      conga.OptionalFlag[time.Time]      `name:"when"`
+	Plain     conga.OptionalFlag[string]         `name:"plain"`
+}
+
+func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
+	t.Parallel()
+
+	// 5.14.2.3 (S3): a config "" on a typed field goes to the field's parser,
+	// which fails with its own message and the config key on the from: line.
+	testCases := []struct {
+		name    string
+		key     string
+		message string
+	}{
+		{"integer", "number", `invalid integer value "" for flag --number`},
+		{"unsigned", "unsigned", `invalid unsigned integer value "" for flag --unsigned`},
+		{"float", "ratio", `invalid float value "" for flag --ratio`},
+		{"boolean", "enabled", `invalid boolean value "" for flag --enabled`},
+		{"duration", "timeout", `invalid duration "" for flag --timeout`},
+		{"byte size", "size", `empty byte size for flag --size`},
+		{"port", "port", `invalid port "" for flag --port`},
+		{"file", "path", `empty path for flag --path`},
+		{"dir", "directory", `empty path for flag --directory`},
+		{"time", "when", `invalid time "" for flag --when`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"`+testCase.key+`": ""}`))
+			app := conga.New[typedEmptyCLI]().
+				Name("shop").
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{})
+
+			err := app.Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.key, cfgPath, len(testCase.key)+6)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
+
+	t.Run("plain string keeps the empty value", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"plain": ""}`))
+		cli := new(typedEmptyCLI)
+		err := conga.New(cli).
+			Name("shop").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{}).
+			Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Plain.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Plain.Source())
+	})
+}
+
+// addrEmptyCLI holds the types whose parsers accept the empty string.
+type addrEmptyCLI struct {
+	noopRunner
+
+	Address conga.OptionalFlag[netip.Addr] `name:"addr"`
+	IP      conga.OptionalFlag[net.IP]     `name:"ip"`
+}
+
+func TestConfigValues_EmptyStringBindsZeroValueWhenTheParserAcceptsIt(t *testing.T) {
+	t.Parallel()
+
+	// 5.14.2.3 (S3, P1): netip.Addr and net.IP bind their zero value for "".
+	cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"addr": "", "ip": ""}`))
+	cli := new(addrEmptyCLI)
+	err := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{}).
+		Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, netip.Addr{}, cli.Address.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Address.Source())
+	assert.True(t, cli.IP.Get().IsUnspecified() || len(cli.IP.Get()) == 0)
+	assert.Equal(t, conga.SourceConfig, cli.IP.Source())
+}
+
+// cascadeEmptyCLI holds cascading config files and typed and collection flags.
+type cascadeEmptyCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile `multi:"true"`
+
+	Port   conga.OptionalFlag[int]               `name:"port"`
+	Tags   conga.OptionalFlag[[]string]          `name:"tags"`
+	Labels conga.OptionalFlag[map[string]string] `name:"labels"`
+	Name   conga.OptionalFlag[string]            `name:"name"`
+}
+
+func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
+	t.Parallel()
+
+	t.Run("lower port under higher empty string fails", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": 1}`))
+		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": ""}`))
+		err := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil).
+			Run()
+
+		// 5.14.2.3 (S3): the higher "" no longer hides the lower value
+		// silently; the empty string binds and fails in the parser.
+		assertNotUsageError(t, err)
+		assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
+	})
+
+	t.Run("lower list under higher empty string fails", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.json", []byte(`{"tags": ["a"]}`))
+		higher := writeConfigFixture(t, "higher.json", []byte(`{"tags": ""}`))
+		err := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil).
+			Run()
+
+		// 5.14.2.3 (S3, S11): the empty string reaches the collection check.
+		assertNotUsageError(t, err)
+		assert.Equal(t, `empty value for flag --tags`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
+	})
+
+	t.Run("lower null and empty map fail at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": null, "labels": {}}`))
+		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": 8080, "labels": {"a": "1"}}`))
+		err := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil).
+			Run()
+
+		// 5.14.2.3 (S4, S7, E1): structure fails when the file loads, for every
+		// file, even when a higher file overrides the key.
+		assertNotUsageError(t, err)
+		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, lower)}, errlines.Origins(err))
+	})
+
+	t.Run("lower typed empty string under higher port binds the higher value", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": ""}`))
+		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": 8080}`))
+		cli := new(cascadeEmptyCLI)
+		err := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil).
+			Run()
+
+		// 5.14.2.3 (E1): a typed "" fails only when it is the value that binds.
+		assert.NoError(t, err)
+		assert.Equal(t, 8080, cli.Port.Get())
+	})
+
+	t.Run("config empty string under --port binds the command line", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"port": ""}`))
+		cli := new(cascadeEmptyCLI)
+		err := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"--port", "1"}).
+			Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 1, cli.Port.Get())
+	})
+
+	t.Run("lower null port fails at load even under a command line", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "lower.yaml", []byte("port: null\n"))
+		err := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"--port", "1"}).
+			Run()
+
+		// 5.14.2.3 (S4, E1): the command line cannot rescue a load-time failure.
+		assertNotUsageError(t, err)
+		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 7`, cfgPath)}, errlines.Origins(err))
+	})
+
+	t.Run("lower empty map labels fail at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.yaml", []byte("labels: {}\n"))
+		higher := writeConfigFixture(t, "higher.json", []byte(`{"labels": {"a": "1"}}`))
+		err := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".yaml", yaml.Decode).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args([]string{"--labels", "b=2"}).
+			Run()
+
+		// 5.14.2.3 (S7, E1): an empty map fails when the file loads, even with
+		// a higher file and the command line to override it.
+		assertNotUsageError(t, err)
+		assert.Equal(t, `empty value for flag --labels`, err.Error())
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 9`, lower)}, errlines.Origins(err))
+	})
 }

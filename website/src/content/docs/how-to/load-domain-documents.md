@@ -197,6 +197,10 @@ bootstrapper: error: open pipeline.yaml: no such file or directory
 | `Section(name)` | A builder whose writes land inside a subcommand, a namespace, or a map flag. For a tag such as `config:"meta.labels"`, write `Section("meta").Map("labels", labels)`. |
 | `Scope(scope)` | A builder whose writes carry a scope, shown as `pipeline.yaml › pipeline deploy`. |
 
+Add `Labels conga.OptionalFlag[map[string]string]` to the example's struct to reproduce the `--labels` rows below, and `Addr conga.OptionalFlag[netip.Addr]` for the `netip.Addr` example.
+
+A document writes text only, so it never carries a null, a number, a boolean or a date. A write of `""` for a typed flag goes to the field's parser as a config file's `""` does, so `String("parallelism", "")` fails `invalid integer value "" for flag --parallelism`, and `Text` of a zero value writes its own text, which a parser that accepts `""` binds (`netip.Addr{}` writes `""` and binds the zero address). `Map` with nil or an empty map writes nothing, and a run accepts it. `List` with nil items on a map flag is an empty `[]` and fails `empty value for flag --labels`, because a map merges key by key and `[]` changes nothing. A `Section` write with an empty key fails `invalid string key for flag --labels` with `note: key is empty`.
+
 ```sh
 $ bootstrapper --pipeline deploy --why
 Value provenance for "bootstrapper":
@@ -246,14 +250,23 @@ Any error that `Bootstrap` returns comes back as is ([Errors and exit codes](/re
 | The file is not valid YAML | The error `Bootstrap` returned, exit 1 |
 | A write names a key that matches no flag, or a `config:"-"` field | Error, exit 1, with a `hint:` line for typos |
 | A value outside `enum` or `range` (`log_level: loud`) | Error, exit 1, naming the key |
+| A write gives a typed flag `""` (`String("parallelism", "")`) | Error, exit 1, the parser's message (`invalid integer value "" for flag --parallelism`) |
+| `List("labels", nil)` on a map flag | Error, exit 1, `empty value for flag --labels` |
+| A `Section` write with an empty key | Error, exit 1, `invalid string key for flag --labels` with `note: key is empty` |
+| `Map("labels", nil)` or an empty map, or a bare `Section("labels")` | Writes nothing; accepted |
 
-```text no-copy error={1,2,3,4} wrap
+```text no-copy error={1,2,3,4,7,9} wrap
 bootstrapper: error: open nope.yaml: no such file or directory
 bootstrapper: error: pipeline.yaml has no pipeline "release"
 bootstrapper: error: parse broken.yaml: yaml: line 1: did not find expected ',' or ']'
 bootstrapper: error: invalid value "loud" for flag --log-level
   from: config key "log-level" set by pipeline.yaml
   note: accepted values: debug, info, warn, error
+bootstrapper: error: invalid integer value "" for flag --parallelism
+  from: config key "parallelism" set by pipeline.yaml
+bootstrapper: error: invalid string key for flag --labels
+  from: config key "labels" set by pipeline.yaml
+  note: key is empty
 ```
 
 ## Where to go next

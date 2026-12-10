@@ -252,11 +252,6 @@ func SplitMapItems(raws []string, sep string) ([]string, error) {
 	return items, nil
 }
 
-// EmptyKeyError reports item, a KEY=VALUE pair, as having an empty key.
-func EmptyKeyError(item string) error {
-	return &mapPairError{item: item, kind: mapPairErrorEmptyKey}
-}
-
 // MapEntries converts a slice of raw string tokens into an ordered slice of
 // MapEntry pairs, preserving input token sequence.
 func MapEntries(raws []string, sep string) ([]MapEntry, error) {

@@ -878,7 +878,8 @@ func TestConfig_NamespacedFlagAliasRejected(t *testing.T) {
 }
 
 // A section written for a scalar flag inside a namespace is reported the same
-// way as one at the command level: the flag takes one value, not a map.
+// way as one at the command level: the flag takes one value, and the map is
+// on the note.
 func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 	t.Parallel()
 
@@ -895,7 +896,8 @@ func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 	err = app.Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config key %q in config file %q", "network.port", cfgPath))
 	assert.False(t, cli.Port.IsSet())
 }

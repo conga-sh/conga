@@ -47,6 +47,11 @@
 // 1e3 as it rejects --port 8080.0. A number outside every Go numeric range decodes without
 // error, and a numeric flag rejects it when it coerces the text. A boolean is a
 // bool value.
+//
+// For a text field (a string or a type that binds one text value) CONGA
+// rejects a number or a boolean instead of using its text: quote the value,
+// {"name": "1.10"}, so it keeps the spelling it was written with. CONGA rejects
+// a null wherever a value is expected, instead of binding an empty value.
 package json
 
 import (

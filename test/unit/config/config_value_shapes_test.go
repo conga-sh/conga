@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os/user"
 	"strings"
@@ -83,34 +84,35 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 		name    string
 		content string
 		message string
+		note    string
 		key     string
 		line    string
 	}{
-		{"list for string", "name: [alice, bob]\n", `flag --name takes one string, but got a list`, "name", ", line 1, column 7"},
-		{"map for string", "name: {first: alice}\n", `flag --name takes one string, but got a map`, "name", ", line 1, column 7"},
-		{"list for subcommand integer", "deploy: {replicas: [1, 2]}\n", `flag --replicas takes one integer, but got a list`, "deploy.replicas", ", line 1, column 20"},
-		{"nested list in string slice", "tags: [[a], b]\n", `flag --tags takes one string per item, but item 1 is a list`, "tags", ", line 1, column 8"},
-		{"nested list in port slice", "ports: [80, [443, 8443]]\n", `flag --ports takes one port per item, but item 2 is a list`, "ports", ", line 1, column 13"},
-		{"map item in integer slice", "counts: [1, {a: 2}]\n", `flag --counts takes one integer per item, but item 2 is a map`, "counts", ", line 1, column 13"},
-		{"list as map flag entry", "limits: {api: [10, 20]}\n", `flag --limits takes one integer per entry, but entry "api" is a list`, "limits", ", line 1, column 15"},
-		{"map as map flag entry", "limits: {api: {a: 1}}\n", `flag --limits takes one integer per entry, but entry "api" is a map`, "limits", ", line 1, column 15"},
-		{"map for slice", "tags: {a: 1}\n", `flag --tags takes a list, but got a map`, "tags", ", line 1, column 7"},
-		{"list for subcommand", "deploy: [eu, us]\n", `subcommand "deploy" takes a section, but got a list`, "deploy", ", line 1, column 9"},
-		{"scalar for subcommand", "deploy: fast\n", `subcommand "deploy" takes a section, but got a single value`, "deploy", ", line 1, column 9"},
-		{"scalar for namespace", "db: localhost\n", `namespace "db" takes a section, but got a single value`, "db", ", line 1, column 5"},
-		{"list for namespace", "db: [a, b]\n", `namespace "db" takes a section, but got a list`, "db", ", line 1, column 5"},
-		{"list for nested namespace", "db: {pool: [a, b]}\n", `namespace "db.pool" takes a section, but got a list`, "db.pool", ", line 1, column 12"},
-		{"scalar for nested namespace", "db: {pool: x}\n", `namespace "db.pool" takes a section, but got a single value`, "db.pool", ", line 1, column 12"},
-		{"map for namespaced flag", "db: {host: {a: b}}\n", `flag --host takes one string, but got a map`, "db.host", ", line 1, column 12"},
-		{"map item for map flag", "limits: [{api: 10}]\n", `flag --limits takes KEY=VALUE items, but item 1 is a map`, "limits", ", line 1, column 10"},
-		{"list item for map flag", "limits: [[\"a=1\"]]\n", `flag --limits takes KEY=VALUE items, but item 1 is a list`, "limits", ", line 1, column 10"},
-		{"null item for map flag", "limits: [\"a=1\", null]\n", `flag --limits item 2 is null`, "limits", ", line 1, column 17"},
-		{"null item for slice", "tags: [a, null]\n", `flag --tags item 2 is null`, "tags", ", line 1, column 11"},
-		{"list for counter", "verbose: [1]\n", `flag --verbose takes one unsigned integer, but got a list`, "verbose", ", line 1, column 10"},
-		{"list for duration", "timeout: [1s]\n", `flag --timeout takes one duration, but got a list`, "timeout", ", line 1, column 10"},
-		{"list for byte size", "size: [1kb]\n", `flag --size takes one byte size, but got a list`, "size", ", line 1, column 7"},
-		{"map for time", "when: {a: b}\n", `flag --when takes one time, but got a map`, "when", ", line 1, column 7"},
-		{"list for excluded flag", "secret: [a]\n", `key "secret" is excluded from config files in command "shop"`, "", ", line 1, column 1"},
+		{"list for string", "name: [alice, bob]\n", `invalid string value for flag --name`, "got a list", "name", ", line 1, column 7"},
+		{"map for string", "name: {first: alice}\n", `invalid string value for flag --name`, "got a map", "name", ", line 1, column 7"},
+		{"list for subcommand integer", "deploy: {replicas: [1, 2]}\n", `invalid integer value for flag --replicas`, "got a list", "deploy.replicas", ", line 1, column 20"},
+		{"nested list in string slice", "tags: [[a], b]\n", `invalid string value for flag --tags`, "item 1 is a list", "tags", ", line 1, column 8"},
+		{"nested list in port slice", "ports: [80, [443, 8443]]\n", `invalid port value for flag --ports`, "item 2 is a list", "ports", ", line 1, column 13"},
+		{"map item in integer slice", "counts: [1, {a: 2}]\n", `invalid integer value for flag --counts`, "item 2 is a map", "counts", ", line 1, column 13"},
+		{"list as map flag entry", "limits: {api: [10, 20]}\n", `invalid integer value for flag --limits`, `entry "api" is a list`, "limits", ", line 1, column 15"},
+		{"map as map flag entry", "limits: {api: {a: 1}}\n", `invalid integer value for flag --limits`, `entry "api" is a map`, "limits", ", line 1, column 15"},
+		{"map for slice", "tags: {a: 1}\n", `invalid string value for flag --tags`, "got a map", "tags", ", line 1, column 7"},
+		{"list for subcommand", "deploy: [eu, us]\n", `subcommand "deploy" takes a section, but got a list`, "", "deploy", ", line 1, column 9"},
+		{"scalar for subcommand", "deploy: fast\n", `subcommand "deploy" takes a section, but got a single value`, "", "deploy", ", line 1, column 9"},
+		{"scalar for namespace", "db: localhost\n", `namespace "db" takes a section, but got a single value`, "", "db", ", line 1, column 5"},
+		{"list for namespace", "db: [a, b]\n", `namespace "db" takes a section, but got a list`, "", "db", ", line 1, column 5"},
+		{"list for nested namespace", "db: {pool: [a, b]}\n", `namespace "db.pool" takes a section, but got a list`, "", "db.pool", ", line 1, column 12"},
+		{"scalar for nested namespace", "db: {pool: x}\n", `namespace "db.pool" takes a section, but got a single value`, "", "db.pool", ", line 1, column 12"},
+		{"map for namespaced flag", "db: {host: {a: b}}\n", `invalid string value for flag --host`, "got a map", "db.host", ", line 1, column 12"},
+		{"map item for map flag", "limits: [{api: 10}]\n", `invalid key-value pair for flag --limits`, "item 1 is a map", "limits", ", line 1, column 10"},
+		{"list item for map flag", "limits: [[\"a=1\"]]\n", `invalid key-value pair for flag --limits`, "item 1 is a list", "limits", ", line 1, column 10"},
+		{"null item for map flag", "limits: [\"a=1\", null]\n", `invalid key-value pair for flag --limits`, "item 2 is null", "limits", ", line 1, column 17"},
+		{"null item for slice", "tags: [a, null]\n", `invalid string value for flag --tags`, "item 2 is null", "tags", ", line 1, column 11"},
+		{"list for counter", "verbose: [1]\n", `invalid unsigned integer value for flag --verbose`, "got a list", "verbose", ", line 1, column 10"},
+		{"list for duration", "timeout: [1s]\n", `invalid duration value for flag --timeout`, "got a list", "timeout", ", line 1, column 10"},
+		{"list for byte size", "size: [1kb]\n", `invalid byte size value for flag --size`, "got a list", "size", ", line 1, column 7"},
+		{"map for time", "when: {a: b}\n", `invalid time value for flag --when`, "got a map", "when", ", line 1, column 7"},
+		{"list for excluded flag", "secret: [a]\n", `key "secret" is excluded from config files in command "shop"`, "", "", ", line 1, column 1"},
 	}
 
 	for _, testCase := range testCases {
@@ -121,6 +123,7 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 
 			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
 			if testCase.key == "" {
@@ -133,19 +136,15 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 	}
 }
 
-func TestConfigValueShapes_NullSectionStaysUnknownKeyWithoutSelfSuggestion(t *testing.T) {
+func TestConfigValueShapes_NullSectionBindsNothing(t *testing.T) {
 	t.Parallel()
 
-	for key, message := range map[string]string{
-		"deploy": `unknown key "deploy" in command "shop"`,
-		"db":     `unknown key "db" in command "shop"`,
-	} {
-		_, cfgPath, err := runShape(t, "shop.yaml", key+": null\n", "status")
+	// 5.14.2.3 (S4, S7) accepts an empty or null subcommand or namespace
+	// section: it binds nothing instead of reporting an unknown key.
+	for _, key := range []string{"deploy", "db"} {
+		_, _, err := runShape(t, "shop.yaml", key+": null\n", "status")
 
-		assertNotUsageError(t, err)
-		assert.Equal(t, message, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config file %q, line 1, column 1`, cfgPath)}, errlines.Origins(err))
-		assert.Equal(t, "", errlines.Hint(err))
+		assert.NoError(t, err, key)
 	}
 }
 
@@ -157,7 +156,8 @@ func TestConfigValueShapes_ShapeErrorFailsEveryRunButHelp(t *testing.T) {
 	_, cfgPath, err := runShape(t, "shop.yaml", content, "status")
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --replicas takes one integer, but got a list`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --replicas`, err.Error())
+	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 1, column 20`, cfgPath)}, errlines.Origins(err))
 
 	for _, args := range [][]string{{"--help"}, {"status", "--help"}} {
@@ -257,7 +257,8 @@ func TestConfigValueShapes_NullItemFailsInEveryFormat(t *testing.T) {
 		_, cfgPath, err := runShape(t, name, testCase.content, "status")
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, `flag --tags item 2 is null`, err.Error(), name)
+		assert.Equal(t, `invalid string value for flag --tags`, err.Error(), name)
+		assert.Equal(t, "item 2 is null", errlines.Note(err), name)
 		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err), name)
 	}
 }
@@ -291,10 +292,10 @@ func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 	t.Parallel()
 
 	for key, testCase := range map[string]struct{ content, message, from, line string }{
-		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `flag --max-retries takes one integer, but got a list`, `dry_run.max_retries`, ", line 1, column 24"},
+		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `invalid integer value for flag --max-retries`, `dry_run.max_retries`, ", line 1, column 24"},
 		"subcommand":      {"dry_run: [a]\n", `subcommand "dry-run" takes a section, but got a list`, `dry_run`, ", line 1, column 10"},
 		"namespace":       {"dry_run: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dry_run.db.pool`, ", line 1, column 22"},
-		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `flag --host takes one string, but got a list`, `dry_run.db.host`, ", line 1, column 22"},
+		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `invalid string value for flag --host`, `dry_run.db.host`, ", line 1, column 22"},
 	} {
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
 		err := conga.New[snakeValueShapeCLI]().
@@ -343,15 +344,17 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 		name    string
 		content string
 		message string
+		note    string
 		key     string
 		line    string
 	}{
-		{"list for boolean", "features: {tracing: [true, false]}\n", `feature "tracing" takes one boolean, but got a list`, "features.tracing", ", line 1, column 21"},
-		{"list for signed", "features: {rollout: [1, 2]}\n", `feature "rollout" takes one integer, but got a list`, "features.rollout", ", line 1, column 21"},
-		{"map for unsigned", "features: {quota: {a: 1}}\n", `feature "quota" takes one unsigned integer, but got a map`, "features.quota", ", line 1, column 19"},
-		{"map token", "features: [{tracing: true}]\n", `section "features" takes KEY=VALUE items, but item 1 is a map`, "features", ", line 1, column 12"},
-		{"list token", "features: [[\"tracing=true\"]]\n", `section "features" takes KEY=VALUE items, but item 1 is a list`, "features", ", line 1, column 12"},
-		{"null token", "features: [null]\n", `section "features" item 1 is null`, "features", ", line 1, column 12"},
+		{"list for boolean", "features: {tracing: [true, false]}\n", `invalid boolean value for feature "tracing"`, "got a list", "features.tracing", ", line 1, column 21"},
+		{"null for boolean", "features: {tracing: null}\n", `invalid boolean value for feature "tracing"`, "got null", "features.tracing", ", line 1, column 21"},
+		{"list for signed", "features: {rollout: [1, 2]}\n", `invalid integer value for feature "rollout"`, "got a list", "features.rollout", ", line 1, column 21"},
+		{"map for unsigned", "features: {quota: {a: 1}}\n", `invalid unsigned integer value for feature "quota"`, "got a map", "features.quota", ", line 1, column 19"},
+		{"map token", "features: [{tracing: true}]\n", `invalid key-value pair for section "features"`, "item 1 is a map", "features", ", line 1, column 12"},
+		{"list token", "features: [[\"tracing=true\"]]\n", `invalid key-value pair for section "features"`, "item 1 is a list", "features", ", line 1, column 12"},
+		{"null token", "features: [null]\n", `invalid key-value pair for section "features"`, "item 1 is null", "features", ", line 1, column 12"},
 	}
 
 	for _, testCase := range testCases {
@@ -369,6 +372,7 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 		})
 	}
@@ -553,7 +557,7 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 		Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --level takes one level, but got a list`, err.Error())
+	assert.Equal(t, `invalid level value for flag --level`, err.Error())
 
 	err = conga.New[shapeLevelCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
@@ -562,7 +566,7 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 		Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --level takes one integer, but got a list`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --level`, err.Error())
 }
 
 func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.T) {
@@ -577,7 +581,7 @@ func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.
 		Run()
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `flag --count takes one integer, but got a list`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --count`, err.Error())
 }
 
 type shapeStdinCLI struct {
@@ -644,7 +648,7 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 		key     string
 		line    string
 	}{
-		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `flag --max-retries takes one integer, but got a list`, `dryRun.maxRetries`, ", line 1, column 22"},
+		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `invalid integer value for flag --max-retries`, `dryRun.maxRetries`, ", line 1, column 22"},
 		{"namespace", "dryRun: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dryRun.db.pool`, ", line 1, column 21"},
 		{"subcommand", "dryRun: [1]\n", `subcommand "dry-run" takes a section, but got a list`, `dryRun`, ", line 1, column 9"},
 	}
@@ -689,18 +693,19 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 		name    string
 		content string
 		message string
+		note    string
 		key     string
 		line    string
 	}{
-		{"unsigned", "unsigned: [1]\n", `flag --unsigned takes one unsigned integer, but got a list`, "unsigned", ", line 1, column 11"},
-		{"float", "ratio: [1.5]\n", `flag --ratio takes one float, but got a list`, "ratio", ", line 1, column 8"},
-		{"boolean", "enabled: [true]\n", `flag --enabled takes one boolean, but got a list`, "enabled", ", line 1, column 10"},
-		{"location", "zone: [UTC]\n", `flag --zone takes one location, but got a list`, "zone", ", line 1, column 7"},
-		{"time pointer map", "moment: {a: b}\n", `flag --moment takes one time, but got a map`, "moment", ", line 1, column 9"},
-		{"url", "link: [\"http://a\"]\n", `flag --link takes one URL, but got a list`, "link", ", line 1, column 7"},
-		{"named int without parser", "month: [1]\n", `flag --month takes one integer, but got a list`, "month", ", line 1, column 8"},
-		{"net interface", "card: [eth0]\n", `flag --card takes one interface, but got a list`, "card", ", line 1, column 7"},
-		{"user", "account: [root]\n", `flag --account takes one user, but got a list`, "account", ", line 1, column 10"},
+		{"unsigned", "unsigned: [1]\n", `invalid unsigned integer value for flag --unsigned`, "got a list", "unsigned", ", line 1, column 11"},
+		{"float", "ratio: [1.5]\n", `invalid float value for flag --ratio`, "got a list", "ratio", ", line 1, column 8"},
+		{"boolean", "enabled: [true]\n", `invalid boolean value for flag --enabled`, "got a list", "enabled", ", line 1, column 10"},
+		{"location", "zone: [UTC]\n", `invalid location value for flag --zone`, "got a list", "zone", ", line 1, column 7"},
+		{"time pointer map", "moment: {a: b}\n", `invalid time value for flag --moment`, "got a map", "moment", ", line 1, column 9"},
+		{"url", "link: [\"http://a\"]\n", `invalid URL value for flag --link`, "got a list", "link", ", line 1, column 7"},
+		{"named int without parser", "month: [1]\n", `invalid integer value for flag --month`, "got a list", "month", ", line 1, column 8"},
+		{"net interface", "card: [eth0]\n", `invalid interface value for flag --card`, "got a list", "card", ", line 1, column 7"},
+		{"user", "account: [root]\n", `invalid user value for flag --account`, "got a list", "account", ", line 1, column 10"},
 	}
 
 	for _, testCase := range testCases {
@@ -720,6 +725,7 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 		})
 	}
@@ -818,18 +824,19 @@ func TestConfigMapString_ListItems(t *testing.T) {
 		file    string
 		content string
 		message string
+		note    string
 		column  string
 	}{
-		{"json empty item", "shop.json", `{"labels": ["a=1", ""]}`, "flag --labels item 2 is empty", ", line 1, column 20"},
-		{"yaml empty item", "shop.yaml", `labels: ["a=1", ""]`, "flag --labels item 2 is empty", ", line 1, column 17"},
-		{"hcl empty item", "shop.hcl", `labels = ["a=1", ""]`, "flag --labels item 2 is empty", ", line 1, column 18"},
-		{"toml empty item", "shop.toml", `labels = ["a=1", ""]`, "flag --labels item 2 is empty", ""},
-		{"json blank item", "shop.json", `{"labels": ["a=1", "  "]}`, "flag --labels item 2 is empty", ", line 1, column 20"},
-		{"json bad item", "shop.json", `{"labels": ["a=1", "x"]}`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 20"},
-		{"yaml bad item", "shop.yaml", `labels: ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 17"},
-		{"hcl bad item", "shop.hcl", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ", line 1, column 18"},
-		{"toml bad item", "shop.toml", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, ""},
-		{"json item is not re-split", "shop.json", `{"labels": ["a=1,,b=2"]}`, "", ""},
+		{"json empty item", "shop.json", `{"labels": ["a=1", ""]}`, "invalid key-value pair for flag --labels", "item 2 is empty", ", line 1, column 20"},
+		{"yaml empty item", "shop.yaml", `labels: ["a=1", ""]`, "invalid key-value pair for flag --labels", "item 2 is empty", ", line 1, column 17"},
+		{"hcl empty item", "shop.hcl", `labels = ["a=1", ""]`, "invalid key-value pair for flag --labels", "item 2 is empty", ", line 1, column 18"},
+		{"toml empty item", "shop.toml", `labels = ["a=1", ""]`, "invalid key-value pair for flag --labels", "item 2 is empty", ""},
+		{"json blank item", "shop.json", `{"labels": ["a=1", "  "]}`, "invalid key-value pair for flag --labels", "item 2 is empty", ", line 1, column 20"},
+		{"json bad item", "shop.json", `{"labels": ["a=1", "x"]}`, `invalid key-value pair "x" for flag --labels`, "expected KEY=VALUE", ", line 1, column 20"},
+		{"yaml bad item", "shop.yaml", `labels: ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, "expected KEY=VALUE", ", line 1, column 17"},
+		{"hcl bad item", "shop.hcl", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, "expected KEY=VALUE", ", line 1, column 18"},
+		{"toml bad item", "shop.toml", `labels = ["a=1", "x"]`, `invalid key-value pair "x" for flag --labels`, "expected KEY=VALUE", ""},
+		{"json item is not re-split", "shop.json", `{"labels": ["a=1,,b=2"]}`, "", "", ""},
 	}
 
 	for _, testCase := range testCases {
@@ -847,6 +854,7 @@ func TestConfigMapString_ListItems(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, testCase.column)}, errlines.Origins(err))
 		})
 	}
@@ -855,20 +863,24 @@ func TestConfigMapString_ListItems(t *testing.T) {
 func TestConfigMapString_NestedKeys(t *testing.T) {
 	t.Parallel()
 
+	// 5.14.2.3 (P5) names the empty key in the key frame with its own note.
 	_, cfgPath, err := runShape(t, "shop.json", "{\n  \"labels\": {\n    \"\": \"x\"\n  }\n}\n", "status")
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, `empty key in key-value pair "=x" for flag --labels`, err.Error())
+	assert.Equal(t, `invalid string key for flag --labels`, err.Error())
+	assert.Equal(t, "key is empty", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 3, column 5`, cfgPath)}, errlines.Origins(err))
 
 	_, cfgPath, err = runShape(t, "shop.json", `{"labels": {"   ": "x"}}`, "status")
 
-	assert.Equal(t, `empty key in key-value pair "=x" for flag --labels`, err.Error())
+	assert.Equal(t, `invalid string key for flag --labels`, err.Error())
+	assert.Equal(t, "key is empty", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
 
 	_, cfgPath, err = runShape(t, "shop.json", `{"limits": {"   ": "1"}}`, "status")
 
-	assert.Equal(t, `empty key in key-value pair "=1" for flag --limits`, err.Error())
+	assert.Equal(t, `invalid string key for flag --limits`, err.Error())
+	assert.Equal(t, "key is empty", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
 }
 
@@ -877,10 +889,15 @@ func TestConfigMapString_Null(t *testing.T) {
 
 	// 5.14.2.3 (S4, H2) makes a null fail "empty value for flag --labels".
 	for file, content := range map[string]string{"shop.json": `{"labels": null}`, "shop.yaml": "labels:\n"} {
-		cli, _, err := runShape(t, file, content, "status")
+		_, cfgPath, err := runShape(t, file, content, "status")
 
-		assert.NoError(t, err)
-		assert.False(t, cli.Labels.IsSet())
+		assertNotUsageError(t, err)
+		assert.Equal(t, "empty value for flag --labels", err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+
+		if file == "shop.json" {
+			assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 12`, cfgPath)}, errlines.Origins(err))
+		}
 	}
 }
 
@@ -1000,7 +1017,10 @@ func TestConfigMapString_DeclarationOrder(t *testing.T) {
 
 			_, cfgPath, err := runShape(t, row.file, row.content, "status")
 
-			assertCollectionExit1(t, err, `empty key in key-value pair "=1" for flag --labels`, fmt.Sprintf(`config key "labels" in config file %q, `, cfgPath)+row.origin)
+			// 5.14.2.3 (P5) rewords the empty structured key.
+			assert.Equal(t, `invalid string key for flag --labels`, err.Error())
+			assert.Equal(t, "key is empty", errlines.Note(err))
+			assert.Equal(t, fmt.Sprintf(`config key "labels" in config file %q, `, cfgPath)+row.origin, errlines.Origins(err)[0])
 		})
 	}
 }
@@ -1042,10 +1062,11 @@ func TestConfigMapString_DocumentEntries(t *testing.T) {
 		name    string
 		build   func(document *conga.ConfigDocument)
 		message string
+		note    string
 	}{
-		{"string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "x") }, `invalid key-value pair "x" for flag --headers`},
-		{"list item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", "x"}) }, `invalid key-value pair "x" for flag --headers`},
-		{"section", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `empty key in key-value pair "=x" for flag --headers`},
+		{"string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "x") }, `invalid key-value pair "x" for flag --headers`, "expected KEY=VALUE"},
+		{"list item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", "x"}) }, `invalid key-value pair "x" for flag --headers`, "expected KEY=VALUE"},
+		{"section", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `invalid string key for flag --headers`, "key is empty"},
 	}
 
 	for _, testCase := range testCases {
@@ -1056,7 +1077,536 @@ func TestConfigMapString_DocumentEntries(t *testing.T) {
 			err := bootstrapApp(cli).Args(nil).Run()
 
 			assert.EqualError(t, err, testCase.message)
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
 		})
 	}
+}
+
+// parsingArray is a self-parsing array type: a [16]byte with UnmarshalText, as
+// uuid.UUID is.
+type parsingArray [16]byte
+
+func (a *parsingArray) UnmarshalText(text []byte) error {
+	for i := range a {
+		a[i] = 0
+	}
+
+	if len(text) == 0 {
+		return nil
+	}
+
+	a[0] = text[0]
+
+	return nil
+}
+
+// textKindCLI holds one flag per value type the S19 kind check judges: string
+// kind (plain, named, and readers), struct kind (path and time types,
+// pointers), a self-parsing array, and the slice, pointer and map shapes of
+// the readers.
+type textKindCLI struct {
+	noopRunner
+
+	Name       conga.OptionalFlag[string]
+	HostName   conga.OptionalFlag[network.Host]
+	Signal     conga.OptionalFlag[system.Signal]
+	File       conga.OptionalFlag[conga.File]
+	Dir        conga.OptionalFlag[conga.Dir]
+	Content    conga.OptionalFlag[conga.FileContent]
+	PtrContent conga.OptionalFlag[*conga.FileContent]
+	SliceFiles conga.OptionalFlag[[]conga.FileContent]
+	PtrFiles   conga.OptionalFlag[[]*conga.FileContent]
+	MapFiles   conga.OptionalFlag[map[string]conga.FileContent]
+	When       conga.OptionalFlag[time.Time]
+	Moment     conga.OptionalFlag[*time.Time]
+	Whens      conga.OptionalFlag[[]time.Time]
+	WhenM      conga.OptionalFlag[map[string]time.Time] `name:"whenm"`
+	Link       conga.OptionalFlag[*url.URL]
+	Address    conga.OptionalFlag[netip.Addr]
+	IP         conga.OptionalFlag[net.IP]
+	Array      conga.OptionalFlag[parsingArray]
+	Tags       conga.OptionalFlag[[]string]
+	Hosts      conga.OptionalFlag[[]network.Host]
+	Labels     conga.OptionalFlag[map[string]string]
+	Limits     conga.OptionalFlag[map[string]int]
+}
+
+// runTextKind writes content as a config file named name and runs the app. It
+// registers every decoder, like runShape, without command-line arguments. It
+// returns the app and the bound CLI so tests can assert the exit code and the
+// bound values, not only the error.
+func runTextKind(t *testing.T, name, content string) (*conga.App[textKindCLI], *textKindCLI, string, error) {
+	t.Helper()
+
+	cfgPath := writeConfigFixture(t, name, []byte(content))
+	cli := new(textKindCLI)
+	app := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".yaml", yaml.Decode).
+		RegisterDecoder(".hcl", hcl.Decode).
+		RegisterDecoder(".toml", toml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	return app, cli, cfgPath, err
+}
+
+// TestConfigValueShapes_NumberForTextFieldFails covers the S19 messages table:
+// a number, boolean or date from JSON, TOML or HCL for a text field, a text
+// list item or a text map value fails with the CLI's frame, the kind on the
+// note, and the hint only where quoting fixes the value.
+func TestConfigValueShapes_NumberForTextFieldFails(t *testing.T) {
+	t.Parallel()
+
+	quoteValue := "quote the value"
+	quoteTime := `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`
+
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+		message string
+		note    string
+		hint    string
+		key     string
+		line    string
+	}{
+		{"toml float for string", "shop.toml", "name = 1.10\n", `invalid string value for flag --name`, "got a float", quoteValue, "name", ""},
+		{"hcl float for string", "shop.hcl", "name = 1.10\n", `invalid string value for flag --name`, "got a float", quoteValue, "name", ", line 1, column 8"},
+		{"hcl computed integer for string", "shop.hcl", "name = 1 + 1\n", `invalid string value for flag --name`, "got an integer", quoteValue, "name", ", line 1, column 8"},
+		{"hcl integer for string", "shop.hcl", "name = 5\n", `invalid string value for flag --name`, "got an integer", quoteValue, "name", ", line 1, column 8"},
+		{"hcl uint64 above int64 for string", "shop.hcl", "name = 9223372036854775808\n", `invalid string value for flag --name`, "got an integer", quoteValue, "name", ", line 1, column 8"},
+		{"hcl boolean for string", "shop.hcl", "name = true\n", `invalid string value for flag --name`, "got a boolean", quoteValue, "name", ", line 1, column 8"},
+		{"json number for string", "shop.json", `{"name": 1.10}`, `invalid string value for flag --name`, "got a number", quoteValue, "name", ", line 1, column 10"},
+		{"json boolean for string", "shop.json", `{"name": true}`, `invalid string value for flag --name`, "got a boolean", quoteValue, "name", ", line 1, column 10"},
+		{"json number for map entry", "shop.json", `{"labels": {"a": 1}}`, `invalid string value for flag --labels`, `entry "a" is a number`, quoteValue, "labels", ", line 1, column 18"},
+		{"toml float for slice scalar", "shop.toml", "tags = 1.10\n", `invalid string value for flag --tags`, "got a float", quoteValue, "tags", ""},
+		{"toml integer for slice item", "shop.toml", "tags = [\"a\", 5]\n", `invalid string value for flag --tags`, "item 2 is an integer", quoteValue, "tags", ""},
+		{"toml integer for host slice item", "shop.toml", "hosts = [\"a\", 5]\n", `invalid host value for flag --hosts`, "item 2 is an integer", quoteValue, "hosts", ""},
+		{"toml float for map scalar", "shop.toml", "labels = 1.10\n", `invalid key-value pair for flag --labels`, "got a float", "", "labels", ""},
+		{"toml float for map list item", "shop.toml", "labels = [1.10]\n", `invalid key-value pair for flag --labels`, "item 1 is a float", "", "labels", ""},
+		{"toml boolean for map entry", "shop.toml", "labels = {a = true}\n", `invalid string value for flag --labels`, `entry "a" is a boolean`, quoteValue, "labels", ""},
+		{"toml integer for named string", "shop.toml", "host-name = 5\n", `invalid host value for flag --host-name`, "got an integer", quoteValue, "host-name", ""},
+		{"toml integer for signal", "shop.toml", "signal = 15\n", `invalid signal value for flag --signal`, "got an integer", quoteValue, "signal", ""},
+		{"toml date for string", "shop.toml", "name = 2026-01-02\n", `invalid string value for flag --name`, "got a date or time", quoteValue, "name", ""},
+		{"toml integer for net IP", "shop.toml", "ip = 5\n", `invalid IP value for flag --ip`, "got an integer", "", "ip", ""},
+		{"toml integer for netip addr", "shop.toml", "address = 5\n", `invalid addr value for flag --address`, "got an integer", "", "address", ""},
+		{"toml integer for url pointer", "shop.toml", "link = 5\n", `invalid URL value for flag --link`, "got an integer", "", "link", ""},
+		{"toml integer for file", "shop.toml", "file = 5\n", `invalid file value for flag --file`, "got an integer", "", "file", ""},
+		{"toml integer for dir", "shop.toml", "dir = 5\n", `invalid dir value for flag --dir`, "got an integer", "", "dir", ""},
+		{"toml integer for file content", "shop.toml", "content = 5\n", `invalid file content value for flag --content`, "got an integer", "", "content", ""},
+		{"toml integer for file content pointer", "shop.toml", "ptr-content = 5\n", `invalid file content value for flag --ptr-content`, "got an integer", "", "ptr-content", ""},
+		{"toml integer for file content slice", "shop.toml", "slice-files = 5\n", `invalid file content value for flag --slice-files`, "got an integer", "", "slice-files", ""},
+		{"toml integer for file content pointers", "shop.toml", "ptr-files = 5\n", `invalid file content value for flag --ptr-files`, "got an integer", "", "ptr-files", ""},
+		{"toml integer for file content map entry", "shop.toml", "map-files = {a = 5}\n", `invalid file content value for flag --map-files`, `entry "a" is an integer`, "", "map-files", ""},
+		{"toml integer for self-parsing array", "shop.toml", "array = 5\n", `invalid parsing array value for flag --array`, "got an integer", "", "array", ""},
+		{"toml offset datetime for time", "shop.toml", "when = 2026-01-02T03:04:05Z\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
+		{"toml space datetime for time pointer", "shop.toml", "moment = 2026-01-02 03:04:05z\n", `invalid time value for flag --moment`, "", quoteTime, "moment", ""},
+		{"toml local date for time", "shop.toml", "when = 2026-01-02\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
+		{"toml local datetime for time", "shop.toml", "when = 2026-01-02T03:04:05\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
+		{"toml local time for time", "shop.toml", "when = 03:04:05\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
+		{"toml integer for time", "shop.toml", "when = 5\n", `invalid time value for flag --when`, "got an integer", quoteTime, "when", ""},
+		{"toml datetime for time slice item", "shop.toml", "whens = [2026-01-02T03:04:05Z]\n", `invalid time value for flag --whens`, "item 1 is a date or time", quoteTime, "whens", ""},
+		{"toml datetime for time map entry", "shop.toml", "whenm = {a = 2026-01-02T03:04:05Z}\n", `invalid time value for flag --whenm`, `entry "a" is a date or time`, quoteTime, "whenm", ""},
+		{"json number for time pointer", "shop.json", `{"moment": 5}`, `invalid time value for flag --moment`, "got a number", quoteTime, "moment", ", line 1, column 12"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _, cfgPath, err := runTextKind(t, testCase.file, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, testCase.hint, errlines.Hint(err))
+
+			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			assert.Equal(t, []string{want}, errlines.Origins(err))
+		})
+	}
+}
+
+func TestConfigValueShapes_YAMLNumbersBindAsText(t *testing.T) {
+	t.Parallel()
+
+	// S19 does not cover YAML: every scalar arrives as text as written, so
+	// the number keeps its spelling and the date reaches the time parser.
+	_, cli, _, err := runTextKind(t, "shop.yaml", "name: 1.10\nsignal: 15\nwhen: 2026-01-02T03:04:05Z\n")
+
+	assert.NoError(t, err)
+	assert.Equal(t, "1.10", cli.Name.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Name.Source())
+	assert.Equal(t, system.Signal("15"), cli.Signal.Get())
+	assert.Equal(t, time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC), cli.When.Get())
+}
+
+// registeredText is a registered non-numeric type: struct kind, so an
+// unquoted number for it fails S19 without a hint (P3).
+type registeredText struct {
+	value string
+}
+
+func parseRegisteredText(text string) (registeredText, error) {
+	return registeredText{value: text}, nil
+}
+
+func TestConfigValueShapes_NumberForRegisteredStructTypeFails(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := writeConfigFixture(t, "shop.toml", []byte("custom = 5\n"))
+	err := conga.New[registeredTextCLI]().
+		Name("shop").
+		RegisterType(parseRegisteredText).
+		RegisterDecoder(".toml", toml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{}).
+		Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid registered text value for flag --custom`, err.Error())
+	assert.Equal(t, "got an integer", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+type registeredTextCLI struct {
+	noopRunner
+
+	Custom conga.OptionalFlag[registeredText] `name:"custom"`
+}
+
+// numericKindCLI holds one flag per numeric value type that keeps taking a
+// number from every format (S20, R1, S26).
+type numericKindCLI struct {
+	noopRunner
+
+	Ports   conga.OptionalFlag[[]int]            `name:"ports"`
+	On      conga.OptionalFlag[bool]             `name:"on"`
+	Port    conga.OptionalFlag[network.Port]     `name:"port"`
+	PtrPort conga.OptionalFlag[*network.Port]    `name:"ptr-port"`
+	Size    conga.OptionalFlag[conga.ByteSize]   `name:"size"`
+	Sizes   conga.OptionalFlag[[]conga.ByteSize] `name:"sizes"`
+	Ratio   conga.OptionalFlag[float64]          `name:"ratio"`
+}
+
+func runNumericKind(t *testing.T, name, content string) (*numericKindCLI, error) {
+	t.Helper()
+
+	cfgPath := writeConfigFixture(t, name, []byte(content))
+	cli := new(numericKindCLI)
+	err := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".yaml", yaml.Decode).
+		RegisterDecoder(".hcl", hcl.Decode).
+		RegisterDecoder(".toml", toml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{}).
+		Run()
+
+	return cli, err
+}
+
+func TestConfigValueShapes_NumbersStillBindOnNumericFields(t *testing.T) {
+	t.Parallel()
+
+	t.Run("toml numbers and booleans bind", func(t *testing.T) {
+		t.Parallel()
+
+		cli, err := runNumericKind(t, "shop.toml", "ports = 80\non = 1\nport = 8080\nptr-port = 8080\nsize = 1024\nsizes = [1024]\nratio = 1.5\n")
+
+		assert.NoError(t, err)
+		assert.Equal(t, []int{80}, cli.Ports.Get())
+		assert.True(t, cli.On.Get())
+		assert.Equal(t, network.Port(8080), cli.Port.Get())
+		assert.Equal(t, network.Port(8080), *cli.PtrPort.Get())
+		assert.Equal(t, "1024B", cli.Size.Get().String())
+		assert.Equal(t, "1024B", cli.Sizes.Get()[0].String())
+		assert.Equal(t, 1.5, cli.Ratio.Get())
+	})
+
+	t.Run("json numbers bind on numeric fields", func(t *testing.T) {
+		t.Parallel()
+
+		cli, err := runNumericKind(t, "shop.json", `{"ports": [80], "port": 8080, "size": 1024}`)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []int{80}, cli.Ports.Get())
+		assert.Equal(t, network.Port(8080), cli.Port.Get())
+		assert.Equal(t, "1024B", cli.Size.Get().String())
+	})
+
+	t.Run("hcl numbers bind on numeric fields", func(t *testing.T) {
+		t.Parallel()
+
+		cli, err := runNumericKind(t, "shop.hcl", "ports = [80]\nport = 8080\nsize = 1024\n")
+
+		assert.NoError(t, err)
+		assert.Equal(t, []int{80}, cli.Ports.Get())
+		assert.Equal(t, network.Port(8080), cli.Port.Get())
+		assert.Equal(t, "1024B", cli.Size.Get().String())
+	})
+}
+
+// nullPortCLI holds one typed flag for the null spellings.
+type nullPortCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int] `name:"port"`
+}
+
+func TestConfigValueShapes_NullSpellingsFailPerDecoder(t *testing.T) {
+	t.Parallel()
+
+	// 5.14.2.3 (S4): every spelling of null reaches the engine as KindNull and
+	// fails, at the position the decoder recorded.
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+		line    string
+	}{
+		{"json null", "shop.json", `{"port": null}`, ", line 1, column 10"},
+		{"yaml null", "shop.yaml", "port: null\n", ", line 1, column 7"},
+		{"yaml Null", "shop.yaml", "port: Null\n", ", line 1, column 7"},
+		{"yaml tilde", "shop.yaml", "port: ~\n", ", line 1, column 7"},
+		{"yaml bare key", "shop.yaml", "port:\n", ", line 1, column 6"},
+		{"hcl null", "shop.hcl", "port = null\n", ", line 1, column 8"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, testCase.file, []byte(testCase.content))
+			err := conga.New[nullPortCLI]().
+				Name("shop").
+				RegisterDecoder(".json", json.Decode).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{}).
+				Run()
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+			assert.Equal(t, "got null", errlines.Note(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
+		})
+	}
+}
+
+func TestConfigValueShapes_EmptySectionsBindNothingInEveryFormat(t *testing.T) {
+	t.Parallel()
+
+	// 5.14.2.3 (S4, S7 amendment): an empty or null subcommand or namespace
+	// section contributes nothing and is accepted, including a section whose
+	// last key is commented out.
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+	}{
+		{"toml empty table", "shop.toml", "[deploy]\n"},
+		{"toml commented-out key", "shop.toml", "[deploy]\n# replicas = 1\n"},
+		{"hcl empty block", "shop.hcl", "deploy {}\n"},
+		{"hcl commented-out key", "shop.hcl", "deploy {\n  // replicas = 1\n}\n"},
+		{"yaml empty map", "shop.yaml", "deploy: {}\n"},
+		{"yaml bare key", "shop.yaml", "deploy:\n"},
+		{"yaml commented-out key", "shop.yaml", "deploy:\n  # replicas: 1\n"},
+		{"yaml empty namespace", "shop.yaml", "db: {}\n"},
+		{"yaml null namespace", "shop.yaml", "db:\n"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := runShape(t, testCase.file, testCase.content, "status")
+
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestConfigValueShapes_MisspeltEmptySectionStaysUnknown(t *testing.T) {
+	t.Parallel()
+
+	_, cfgPath, err := runShape(t, "shop.toml", "[deplyo]\n", "status")
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown section "deplyo" in command "shop"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, `did you mean "deploy"?`, errlines.Hint(err))
+}
+
+func TestConfigValueShapes_NullNamespaceKeyKeepsSiblingKeysValidated(t *testing.T) {
+	t.Parallel()
+
+	_, cfgPath, err := runShape(t, "shop.yaml", "db: {pool: null, bogus: 1}\n", "status")
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown key "bogus" in namespace "db"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config file %q, line 1, column 18`, cfgPath)}, errlines.Origins(err))
+}
+
+func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
+	t.Parallel()
+
+	runFeatures := func(name, content string) (*conga.App[shapeFeaturesCLI], *shapeFeaturesCLI, error) {
+		t.Helper()
+
+		cfgPath := writeConfigFixture(t, name, []byte(content))
+		cli := new(shapeFeaturesCLI)
+		app := conga.New(cli).
+			Name("shop").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			RegisterDecoder(".yaml", yaml.Decode).
+			RegisterDecoder(".toml", toml.Decode).
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		return app, cli, err
+	}
+
+	t.Run("yaml null section", func(t *testing.T) {
+		t.Parallel()
+
+		// 5.14.2.3 (S4, H2): a features section whose lines are all commented
+		// out is a null and fails at the null's position.
+		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features:\n  # tracing: true\n"))
+		err := conga.New[shapeFeaturesCLI]().
+			Name("shop").
+			EnableFeatures().
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{}).
+			Run()
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, `empty value for section "features"`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q, line 1, column 10`, cfgPath)}, errlines.Origins(err))
+	})
+
+	t.Run("empty and null forms fail", func(t *testing.T) {
+		t.Parallel()
+
+		testCases := []struct {
+			name    string
+			file    string
+			content string
+			note    string
+		}{
+			{"json null", "shop.json", `{"features": null}`, "got null"},
+			{"json empty map", "shop.json", `{"features": {}}`, "a map merges with lower sources, so an empty map changes nothing"},
+			{"json empty list", "shop.json", `{"features": []}`, "a map merges with lower sources, so [] changes nothing"},
+			{"yaml null", "shop.yaml", "features: null\n", "got null"},
+			{"yaml empty map", "shop.yaml", "features: {}\n", "a map merges with lower sources, so an empty map changes nothing"},
+			{"yaml empty list", "shop.yaml", "features: []\n", "a map merges with lower sources, so [] changes nothing"},
+			{"toml empty table", "shop.toml", "[features]\n", "a map merges with lower sources, so an empty map changes nothing"},
+			{"hcl empty block", "shop.hcl", "features {}\n", "a map merges with lower sources, so an empty map changes nothing"},
+		}
+
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				app, _, err := runFeatures(testCase.file, testCase.content)
+
+				assertNotUsageError(t, err)
+				assert.Equal(t, 1, app.ExitCode(err))
+				assert.Equal(t, `empty value for section "features"`, err.Error())
+				assert.Equal(t, testCase.note, errlines.Note(err))
+			})
+		}
+	})
+
+	t.Run("unknown feature names stay unknown", func(t *testing.T) {
+		t.Parallel()
+
+		testCases := []struct {
+			name    string
+			file    string
+			content string
+		}{
+			{"yaml null value", "shop.yaml", "features: {typo: null}\n"},
+			{"toml number value", "shop.toml", "features = {typo = 5}\n"},
+		}
+
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				app, _, err := runFeatures(testCase.file, testCase.content)
+
+				assertNotUsageError(t, err)
+				assert.Equal(t, 1, app.ExitCode(err))
+				assert.Equal(t, `unknown feature "typo" in section "features"`, err.Error())
+			})
+		}
+	})
+
+	t.Run("feature values still bind from typed formats", func(t *testing.T) {
+		t.Parallel()
+
+		testCases := []struct {
+			name    string
+			file    string
+			content string
+			rollout int
+		}{
+			{"toml map", "shop.toml", "features = {tracing = true, rollout = 2}\n", 2},
+			{"hcl map", "shop.hcl", "features = {tracing = true}\n", 0},
+		}
+
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				_, cli, err := runFeatures(testCase.file, testCase.content)
+
+				assert.NoError(t, err)
+				assert.True(t, cli.Features.Get().Tracing)
+				assert.Equal(t, testCase.rollout, cli.Features.Get().Rollout)
+			})
+		}
+	})
+
+	t.Run("typed scalars and list items fail on map-form features", func(t *testing.T) {
+		t.Parallel()
+
+		testCases := []struct {
+			name    string
+			content string
+			note    string
+		}{
+			{"toml scalar float", "features = 1.10\n", "got a float"},
+			{"toml list float item", "features = [1.10]\n", "item 1 is a float"},
+		}
+
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				app, _, err := runFeatures("shop.toml", testCase.content)
+
+				assertNotUsageError(t, err)
+				assert.Equal(t, 1, app.ExitCode(err))
+				assert.Equal(t, `invalid key-value pair for section "features"`, err.Error())
+				assert.Equal(t, testCase.note, errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+			})
+		}
+	})
 }

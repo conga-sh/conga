@@ -640,7 +640,7 @@ func extractFlagKindInfo(structField reflect.StructField, classification contain
 	}
 }
 
-func parseFlagSpec(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Flag, error) {
+func parseFlagSpec(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Flag, error) { //nolint:funlen // flag spec assembly reads top to bottom
 	kindInfo := extractFlagKindInfo(structField, classification)
 
 	if kindInfo.isCounter {
@@ -741,6 +741,14 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		Handle:         flagHandle,
 
 		RegisteredParser: hasRegisteredParser(kindInfo, opts),
+
+		// The hook dereferences, so the answer covers a pointer to the reader
+		// type at every level the walk visits (value, slice element, map key,
+		// and map element); the binder's own check compares the pointer type
+		// and would miss one without it.
+		ReadsWhileParsing: opts.ReadsWhileParsing != nil && bootstrapReadsWhileParsing(kindInfo.targetType, func(targetType reflect.Type) bool {
+			return opts.ReadsWhileParsing(DerefType(targetType))
+		}),
 	}, nil
 }
 

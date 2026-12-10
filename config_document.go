@@ -195,7 +195,8 @@ func (b ConfigBuilder) Text(key string, value encoding.TextMarshaler) ConfigBuil
 }
 
 // List records items under key as a list, each item kept as written. A nil or
-// empty slice is an empty list. The items are copied.
+// empty slice is an empty list; a slice flag takes it, and a map flag rejects
+// it when the document is validated. The items are copied.
 //
 // Panics:
 //   - If the builder is the zero value.

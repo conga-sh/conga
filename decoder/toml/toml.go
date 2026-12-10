@@ -26,9 +26,13 @@
 //
 // # Typed values
 //
-// TOML values keep their types, so a number such as name = 1.10 reaches a
-// string flag as "1.1", and a date-time is written back as RFC 3339 text.
-// Quote a value that must keep its spelling.
+// TOML values keep their types. A number, a boolean or a date-time for a
+// field that takes one text value (a string, or a type that binds one text
+// value) is an error: TOML hands CONGA the value's type and not its spelling,
+// so name = 1.10 and name = 1.1 both arrive as the float 1.1. Quote such
+// values, name = "1.10". A time.Time field rejects a date-time the same way
+// and takes a quoted RFC 3339 time. A number or boolean field keeps taking a
+// typed value (port = 8080).
 //
 // # Positions
 //
