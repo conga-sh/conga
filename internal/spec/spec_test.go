@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -3030,4 +3031,61 @@ func TestFeatures_DisabledWithoutEnableFeatures(t *testing.T) {
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Contains(t, err.Error(), "feature struct tag requires app.EnableFeatures()")
 	})
+}
+
+type readsWhileParsingReader struct{}
+
+type readsWhileParsingPlain struct{}
+
+type readsWhileParsingCLI struct {
+	Reader        mockFlag[readsWhileParsingReader]
+	ReaderPointer mockFlag[*readsWhileParsingReader]
+	ReaderSlice   mockFlag[[]readsWhileParsingReader]
+	ReaderPtrs    mockFlag[[]*readsWhileParsingReader]
+	ReaderMap     mockFlag[map[string]readsWhileParsingReader]
+	ReaderMapPtrs mockFlag[map[string]*readsWhileParsingReader]
+	PlainString   mockFlag[string]
+	PlainStruct   mockFlag[readsWhileParsingPlain]
+}
+
+func TestFlag_ReadsWhileParsingDereferencesAtEveryLevel(t *testing.T) {
+	t.Parallel()
+
+	var cli readsWhileParsingCLI
+
+	cmdSpec, err := spec.Build(&cli, "app", spec.Options{
+		ClassifyContainer: classifyTestContainer,
+		ReadsWhileParsing: func(targetType reflect.Type) bool {
+			return targetType == reflect.TypeFor[readsWhileParsingReader]()
+		},
+	})
+
+	assert.NoError(t, err)
+
+	flags := make(map[string]*spec.Flag, len(cmdSpec.Flags))
+	for _, flagSpec := range cmdSpec.Flags {
+		flags[flagSpec.Name] = flagSpec
+	}
+
+	for _, name := range []string{"reader", "reader-pointer", "reader-slice", "reader-ptrs", "reader-map", "reader-map-ptrs"} {
+		flagSpec, ok := flags[name]
+		assert.True(t, ok, name)
+		assert.True(t, flagSpec.ReadsWhileParsing, name)
+	}
+
+	for _, name := range []string{"plain-string", "plain-struct"} {
+		flagSpec, ok := flags[name]
+		assert.True(t, ok, name)
+		assert.False(t, flagSpec.ReadsWhileParsing, name)
+	}
+
+	var bare readsWhileParsingCLI
+
+	bareSpec, err := spec.Build(&bare, "app", spec.Options{ClassifyContainer: classifyTestContainer})
+
+	assert.NoError(t, err)
+
+	for _, flagSpec := range bareSpec.Flags {
+		assert.False(t, flagSpec.ReadsWhileParsing, flagSpec.Name)
+	}
 }

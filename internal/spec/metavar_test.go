@@ -76,3 +76,39 @@ func TestFlagTypeNoun(t *testing.T) {
 		})
 	}
 }
+
+func TestFlagValueType(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		flagSpec *spec.Flag
+		expected reflect.Type
+	}{
+		{name: "scalar", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[string]()}, expected: reflect.TypeFor[string]()},
+		{name: "slice element", flagSpec: &spec.Flag{IsSlice: true, TargetType: reflect.TypeFor[[]string]()}, expected: reflect.TypeFor[string]()},
+		{name: "map value", flagSpec: &spec.Flag{IsMap: true, TargetType: reflect.TypeFor[map[string]int]()}, expected: reflect.TypeFor[int]()},
+		{name: "counter", flagSpec: &spec.Flag{IsCounter: true, TargetType: reflect.TypeFor[int]()}, expected: reflect.TypeFor[int]()},
+		{name: "no type", flagSpec: &spec.Flag{}},
+		{name: "no type on a slice", flagSpec: &spec.Flag{IsSlice: true}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.expected, spec.FlagValueType(testCase.flagSpec))
+		})
+	}
+}
+
+func TestDerefType(t *testing.T) {
+	t.Parallel()
+
+	type target struct{}
+
+	assert.Equal(t, reflect.Type(nil), spec.DerefType(nil))
+	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[target]()))
+	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[*target]()))
+	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[**target]()))
+}

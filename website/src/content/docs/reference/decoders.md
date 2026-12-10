@@ -50,7 +50,7 @@ A YAML value that comes from an alias, and a key that comes from a merge (`<<`),
 | `Pos` | A line and a column, both from 1. The zero `Pos` means unknown |
 | `Entry`, `DuplicateKey` | One key with its value and positions, and the first key an `Object` saw twice |
 
-A nested `Object` is a section, which names a subcommand, a namespace such as `db`, or a map flag. `Object.Section(name)` returns the section under `name`, creating it on first use. A scalar becomes the text CONGA parses with the flag's type. A `KindNumber` keeps the literal text it was given, `Int`, `Uint` and `Float` format their argument, a `KindBool` is `true` or `false`, and `KindNull` is the empty text.
+A nested `Object` is a section, which names a subcommand, a namespace such as `db`, or a map flag. `Object.Section(name)` returns the section under `name`, creating it on first use. A scalar becomes the text CONGA parses with the flag's type. A `KindNumber` keeps the literal text it was given, `Int`, `Uint` and `Float` format their argument, and a `KindBool` is `true` or `false`. CONGA rejects a `KindNull` wherever it expects a value, and for a field that takes one text value (a string, or a type that binds one text value) it rejects a `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat` and `KindTime`. JSON keeps a number's literal text but hands it over typed (`KindNumber` and `KindBool` since 5.39), so the same check applies. TOML and HCL lose the spelling, because they hand CONGA the value's type and not its text.
 
 ### Write a decoder
 
@@ -111,7 +111,7 @@ app.RegisterDecoder("yaml", yaml.Decode)
 
 ## Value types
 
-JSON passes each number as the literal text written in the file (`KindNumber`) and each `true` or `false` as a `KindBool`. YAML passes every scalar as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value. A value therefore binds to a flag when the same text would bind on the command line.
+JSON passes each number as the literal text written in the file (`KindNumber`) and each `true` or `false` as a `KindBool`. YAML passes every scalar as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value, so a value binds to a flag when the same text would bind on the command line. The exception is a typed value for a text field, which fails (below).
 
 | Value in the file | JSON | YAML | TOML | HCL |
 |---|---|---|---|---|
@@ -120,9 +120,9 @@ JSON passes each number as the literal text written in the file (`KindNumber`) a
 | Local datetime, local date, local time | `KindString` | the plain scalar's text | `KindTime`, with a `T` separator for a local datetime | `KindString` |
 | `null` | `KindNull` | `KindNull` (`~`, `null`, a bare key) | – | `KindNull` |
 
-A number for a string flag binds as written in JSON and YAML, so `name: 1.10` and `{"name": 1.10}` give `1.10`. TOML and HCL turn `name = 1.10` into the float `1.1`, so quote a value there that must keep its spelling.
+YAML passes every scalar as text, so a number for a string flag binds as written: `name: 1.10` gives `1.10`. In JSON, TOML and HCL, a number, boolean or date for a text field (a string flag included) fails. JSON `{"name": 1.10}` reports `invalid string value for flag --name` with `note: got a number` and `hint: quote the value`, even though its literal text survives, and TOML and HCL `name = 1.10` fail the same way with `note: got a float`, because they hand CONGA the value's type and not its spelling (`name = 1.10` and `name = 1.1` both arrive as the float `1.1`). Quote such values in every typed format. A type whose kind is a struct, such as `*big.Int`, takes quoted text too, so an unquoted number for it fails. A `KindNull` for a subcommand or namespace key is the empty section, which CONGA accepts and binds nothing.
 
-Because the text is parsed as a command-line value, a literal the command line rejects fails here too. JSON `8080.0` and `1e3`, YAML `0755`, `02`, and `1_000` for an integer flag fail with `invalid integer value "8080.0" for flag --port` and a `from:` line naming the config key. YAML `.inf` fails for a float flag, and an unquoted YAML date such as `2024-01-02` fails for a `time.Time` flag, as it does in TOML. JSON `1e500`, a literal outside every Go numeric range, decodes without error. A string flag binds `1e500`, and a numeric flag rejects it with the command line's message (`invalid integer value "1e500" for flag --port`, `value "1e500" is out of range for float64 for flag --ratio`).
+Because the text is parsed as a command-line value, a literal the command line rejects fails here too. JSON `8080.0` and `1e3`, YAML `0755`, `02`, and `1_000` for an integer flag fail with `invalid integer value "8080.0" for flag --port` and a `from:` line naming the config key. YAML `.inf` fails for a float flag, and an unquoted YAML date such as `2024-01-02` fails for a `time.Time` flag. In TOML a date for a `time.Time` field fails before it reaches that parser, as a text-field value: `invalid time value for flag --when` with the hint below. JSON `1e500`, a literal outside every Go numeric range, decodes without error. A numeric flag rejects it with the command line's message (`invalid integer value "1e500" for flag --port`, `value "1e500" is out of range for float64 for flag --ratio`), and a string flag rejects it as a text-field value (`invalid string value for flag --count`, `note: got a number`, `hint: quote the value`).
 
 A quoted scalar keeps its YAML type. Every explicit YAML tag fails to load the file with a decoder error (exit 1). This covers core tags such as `!!int 07` and local tags such as `!secret`:
 
@@ -131,32 +131,34 @@ tool: error: cannot parse config file "tool.yaml": line 1, column 11: YAML tag "
   note: values are read as written, without resolving tags
 ```
 
-A TOML local datetime or local date carries no offset. A string flag receives it in RFC 3339 form, and a `time.Time` flag rejects it, as it rejects `--when 1979-05-27T07:32:00` on the command line:
+Every TOML datetime is a `KindTime`, and CONGA rejects it for every field that takes one text value, a string flag included, as well as for a `time.Time` field. Write the value as a quoted RFC 3339 time:
 
 ```text no-copy
-invalid time "1979-05-27T07:32:00" for flag --when
+invalid time value for flag --when
   from: config key "when" in config file "settings.toml"
-  note: expected RFC 3339, e.g. 2006-01-02T15:04:05Z
+  hint: quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"
 ```
 
 TOML rejects every integer outside the `int64` range, and HCL rejects a number that overflows `float64` or a whole number outside both 64-bit integer ranges (it stores a number's value without its spelling, so `1e30` is rejected like a 30-digit integer). These fail to load the file with a decoder error (exit 1).
 
 ## Lists and maps
 
-A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`), so `tags: "a,"` fails `empty item in "a,"` like `--tags=a,`, while `tags: ""` stays skipped. An empty list (`tags: []`) is a value that replaces the lists from lower config files and the flag's default. A `null` or a nested list as an item is an error.
+A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`), so `tags: "a,"` fails `empty item in "a,"` like `--tags=a,`, and `tags: ""` fails `empty value for flag --tags`. An empty list (`tags: []`) is a value that replaces the lists from lower config files and the flag's default. A `null` or a nested list as an item is an error.
 
 A list or a map for a single-valued flag fails (exit 1), and so does a map for a slice flag, a list for a feature, and a list or a single value for a subcommand section:
 
 ```text no-copy
-flag --name takes one string, but got a list
+invalid string value for flag --name
   from: config key "name" in config file "shop.yaml", line 3, column 7
+  note: got a list
 ```
 
-A map flag takes a map of entries, a list of `KEY=VALUE` strings, or one string split on the flag's `sep`. An entry whose value is a list or a map fails. A string that is empty (`labels: ""`) or has an empty item (`labels: "a=1,"`), and a list item that is empty (`labels: ["a=1", ""]`), fail when the file loads. The `from:` line ends with the line and column of the string, of the list item, or of the key for an empty key in a nested map:
+A map flag takes a map of entries, a list of `KEY=VALUE` strings, or one string split on the flag's `sep`. An entry whose value is a list or a map fails. An empty map or an empty list for a map flag (`labels: {}`, `labels: []`) fails `empty value for flag --labels`, because a map merges with lower sources and an empty map changes nothing. A string that is empty (`labels: ""`) fails `empty value for flag --labels`, and a string with an empty item (`labels: "a=1,"`) fails `empty item in "a=1," for flag --labels`. A list item that is empty (`labels: ["a=1", ""]`) fails `invalid key-value pair for flag --labels` with `note: item 2 is empty`, and an empty or whitespace-only key in a nested map fails `invalid string key for flag --labels` with `note: key is empty`. The `from:` line ends with the line and column of the string, of the list item, or of the key:
 
 ```text no-copy
-empty item in "a=1," for flag --labels
-  from: config key "labels" in config file "shop.yaml", line 3, column 9
+invalid string key for flag --labels
+  from: config key "labels" in config file "shop.yaml", line 3, column 3
+  note: key is empty
 ```
 
 A list item binds as written, so `tags: ["a", ""]` binds the empty item.

@@ -1285,12 +1285,6 @@ func TestSplitMapItems_Empty(t *testing.T) {
 	assert.EqualError(t, err, "empty value")
 }
 
-func TestEmptyKeyError(t *testing.T) {
-	t.Parallel()
-
-	assert.EqualError(t, coerce.EmptyKeyError("=x"), `empty key in key-value pair "=x"`)
-}
-
 func TestSliceElements_KeepsEmptyItem(t *testing.T) {
 	t.Parallel()
 

@@ -2,8 +2,10 @@ package configengine
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/casing"
@@ -92,10 +94,24 @@ func (v *documentValidator) sectionShapeError(keyPath, kind, name string, entry 
 	return v.shapeErrorf(keyPath, valuePos(entry), "%s %q takes a section, but got %s", kind, name, shape)
 }
 
-// nullItemError rejects a null item. subject names the flag or section,
-// position is the item's 1-based position, and pos is where the item starts.
-func (v *documentValidator) nullItemError(keyPath, subject string, position int, pos decoder.Pos) *configError {
-	return v.shapeErrorf(keyPath, pos, "%s item %d is null", subject, position)
+// invalidValueError rejects one value of a flag or feature: the command line's
+// "invalid <noun> value" frame, with the shape or kind found in the file on
+// the note. subject names the flag ("flag --port") or the feature
+// ("feature \"tracing\"").
+func (v *documentValidator) invalidValueError(keyPath string, pos decoder.Pos, noun, subject string) *configError {
+	return v.shapeErrorf(keyPath, pos, "invalid %s value for %s", noun, subject)
+}
+
+// keyValuePairError rejects a value that cannot be a KEY=VALUE pair for a map
+// flag or the features section.
+func (v *documentValidator) keyValuePairError(keyPath string, pos decoder.Pos, subject string) *configError {
+	return v.shapeErrorf(keyPath, pos, "invalid key-value pair for %s", subject)
+}
+
+// emptyValueError rejects a null, an empty map or an empty list where a value
+// or a map of entries is expected.
+func (v *documentValidator) emptyValueError(keyPath string, pos decoder.Pos, subject string) *configError {
+	return v.shapeErrorf(keyPath, pos, "empty value for %s", subject)
 }
 
 // shapeErrorf builds a strict-validation error about the value at keyPath,
@@ -204,7 +220,13 @@ func (v *documentValidator) commandEntry(prefix string, entry decoder.Entry, cmd
 		return v.store(prefix, cmd, flag, entry)
 	}
 
-	if entry.Value.Kind() != decoder.KindNull {
+	// An empty or null subcommand or namespace section binds nothing and is
+	// accepted; any other null falls through to the unknown key below.
+	if entry.Value.Kind() == decoder.KindNull {
+		if findSubcommand(cmd, key, v.keyCase) != nil || hasFlagUnder(cmd, prefix, []string{key}) {
+			return nil
+		}
+	} else {
 		if subcommand := findSubcommand(cmd, key, v.keyCase); subcommand != nil {
 			return v.sectionShapeError(v.sectionKeyPath(key), "subcommand", subcommand.Name, entry)
 		}
@@ -291,7 +313,13 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, object
 			continue
 		}
 
-		if entry.Value.Kind() != decoder.KindNull && hasFlagUnder(cmd, cmdPrefix, path) {
+		if hasFlagUnder(cmd, cmdPrefix, path) {
+			// A null namespace key binds nothing; continue so the sibling keys
+			// of the namespace are still validated.
+			if entry.Value.Kind() == decoder.KindNull {
+				continue
+			}
+
 			return v.namespaceShapeError(cmdPrefix, path, entry)
 		}
 
@@ -315,8 +343,9 @@ func (v *documentValidator) namespaceShapeError(cmdPrefix string, path []string,
 // A scalar is stored as its text. A list is stored as its items, each as
 // written. Both replace whatever an earlier file stored. Map flags contribute
 // structured per-key entries so cascading files merge key by key at load time.
-// A list or object for a single value, an object for a list, and a list or
-// null item fail. cmd is the command declaring flag.
+// A null, an empty map or list for a map flag, a list or object for a single
+// value, an object for a list, a null item, and a number, boolean or date for
+// a text field fail. cmd is the command declaring flag.
 func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.Flag, entry decoder.Entry) error {
 	storageKeys := flagConfigKeys(prefix, flag)
 
@@ -339,16 +368,25 @@ func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.F
 }
 
 // flagValue builds the stored value of a scalar, slice or counter flag from
-// the document's entry, checking its shape against the flag.
+// the document's entry, checking its shape, kind and value type against the
+// flag. A null fails (an empty value for a slice, an invalid value for any
+// other flag); a list or object where one value is expected fails; a number,
+// boolean or date for a text field fails.
 func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (configdata.Value, error) {
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
 	value := entry.Value
 	pos := valuePos(entry)
 	kind := value.Kind()
+	subject := "flag --" + flag.Name
+	noun := spec.FlagTypeNoun(flag)
 
 	switch {
-	case flag.IsSlice && kind == decoder.KindObject:
-		return configdata.Value{}, v.shapeErrorf(keyPath, pos, "flag --%s takes a list, but got a map", flag.Name)
+	case kind == decoder.KindNull:
+		if flag.IsSlice {
+			return configdata.Value{}, v.emptyValueError(keyPath, pos, subject).withNote("got null")
+		}
+
+		return configdata.Value{}, v.invalidValueError(keyPath, pos, noun, subject).withNote("got null")
 	case flag.IsSlice && kind == decoder.KindList:
 		items := value.Items()
 		stored := make([]string, len(items))
@@ -356,12 +394,8 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 		for i, item := range items {
 			itemPos := effectivePos(item.Pos(), pos)
 
-			if item.Kind() == decoder.KindNull {
-				return configdata.Value{}, v.nullItemError(keyPath, "flag --"+flag.Name, i+1, itemPos)
-			}
-
-			if shape := shapeOf(item); shape != "" {
-				return configdata.Value{}, v.shapeErrorf(keyPath, itemPos, "flag --%s takes one %s per item, but item %d is a %s", flag.Name, spec.FlagTypeNoun(flag), i+1, shape)
+			if failure := v.listItemError(flag, keyPath, subject, noun, i+1, item, itemPos); failure != nil {
+				return configdata.Value{}, failure
 			}
 
 			stored[i] = item.Text()
@@ -369,26 +403,64 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 
 		return v.listValue(stored, entry), nil
 	case kind == decoder.KindList || kind == decoder.KindObject:
-		return configdata.Value{}, v.shapeErrorf(keyPath, pos, "flag --%s takes one %s, but got a %s", flag.Name, spec.FlagTypeNoun(flag), shapeOf(value))
+		return configdata.Value{}, v.invalidValueError(keyPath, pos, noun, subject).withNote("got a " + shapeOf(value))
 	default:
+		if kindNoun := textValueNoun(flag, value); kindNoun != "" {
+			failure := v.invalidValueError(keyPath, pos, noun, subject)
+
+			// Line 1 already names time, so the note would restate it.
+			if kind != decoder.KindTime || spec.DerefType(spec.FlagValueType(flag)) != reflect.TypeFor[time.Time]() {
+				failure = failure.withNote("got " + kindNoun)
+			}
+
+			return configdata.Value{}, failure.withHint(textValueHint(flag))
+		}
+
 		return v.entryValue(value.Text(), entry), nil
 	}
 }
 
+// listItemError rejects one item of a slice flag's list: a null, a list or
+// object, or a number, boolean or date for a text item type. nil means the
+// item is acceptable.
+func (v *documentValidator) listItemError(flag *spec.Flag, keyPath, subject, noun string, position int, item decoder.Value, itemPos decoder.Pos) *configError {
+	switch {
+	case item.Kind() == decoder.KindNull:
+		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(fmt.Sprintf("item %d is null", position))
+	case shapeOf(item) != "":
+		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(fmt.Sprintf("item %d is a %s", position, shapeOf(item)))
+	}
+
+	if kindNoun := textValueNoun(flag, item); kindNoun != "" {
+		return v.invalidValueError(keyPath, itemPos, noun, subject).
+			withNote(fmt.Sprintf("item %d is %s", position, kindNoun)).
+			withHint(textValueHint(flag))
+	}
+
+	return nil
+}
+
 // storeMapEntries records a map flag's entries from a nested object, a list of
-// key=value tokens, or one separated string. A null is skipped.
+// key=value tokens, or one separated string. A null, an empty map or an empty
+// list contributes nothing, so it fails.
 func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, entries map[string]configdata.Value) error {
 	value := entry.Value
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
+	subject := mapSubject(cmd, flag)
 
 	switch value.Kind() {
 	case decoder.KindNull:
-		return nil
+		return v.emptyValueError(keyPath, valuePos(entry), subject).withNote("got null")
 	case decoder.KindObject:
 		nested := value.Object()
 
 		if err := v.duplicateError(keyPath, nested); err != nil {
 			return err
+		}
+
+		if nested.Len() == 0 {
+			return v.emptyValueError(keyPath, valuePos(entry), subject).
+				withNote("a map merges with lower sources, so an empty map changes nothing")
 		}
 
 		for _, nestedEntry := range nested.Entries() {
@@ -399,15 +471,22 @@ func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, 
 
 		return nil
 	case decoder.KindList:
-		for i, item := range value.Items() {
-			if err := v.checkMapToken(cmd, flag, i+1, item, valuePos(entry)); err != nil {
+		items := value.Items()
+
+		if len(items) == 0 {
+			return v.emptyValueError(keyPath, valuePos(entry), subject).
+				withNote("a map merges with lower sources, so [] changes nothing")
+		}
+
+		for i, item := range items {
+			itemPos := effectivePos(item.Pos(), valuePos(entry))
+
+			if err := v.checkMapToken(cmd, flag, i+1, item, itemPos); err != nil {
 				return err
 			}
 
-			itemPos := effectivePos(item.Pos(), valuePos(entry))
-
 			if strings.TrimSpace(item.Text()) == "" {
-				return v.shapeErrorf(keyPath, itemPos, "%s item %d is empty", mapSubject(cmd, flag), i+1)
+				return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is empty", i+1))
 			}
 
 			if err := v.storeMapTokens(cmd, flag, item.Text(), "none", entry, itemPos, entries); err != nil {
@@ -417,6 +496,10 @@ func (v *documentValidator) storeMapEntries(cmd *spec.Command, flag *spec.Flag, 
 
 		return nil
 	default:
+		if value.Kind() != decoder.KindString {
+			return v.keyValuePairError(keyPath, valuePos(entry), subject).withNote("got " + scalarKindNoun(value))
+		}
+
 		return v.storeMapTokens(cmd, flag, value.Text(), flag.Sep, entry, valuePos(entry), entries)
 	}
 }
@@ -441,24 +524,25 @@ func (v *documentValidator) storeMapTokens(cmd *spec.Command, flag *spec.Flag, t
 	return nil
 }
 
-// checkMapToken rejects a null, list or object item in a map flag's list of
-// KEY=VALUE tokens. position is the item's 1-based position and listPos is
-// where the list starts.
-func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, position int, item decoder.Value, listPos decoder.Pos) error {
-	shape := shapeOf(item)
-	if item.Kind() != decoder.KindNull && shape == "" {
-		return nil
-	}
-
+// checkMapToken rejects a null, list or object item, and a number, boolean or
+// date item, in a map flag's list of KEY=VALUE tokens. position is the item's
+// 1-based position and itemPos is its effective position.
+func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, position int, item decoder.Value, itemPos decoder.Pos) error {
 	subject := mapSubject(cmd, flag)
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
-	itemPos := effectivePos(item.Pos(), listPos)
 
-	if item.Kind() == decoder.KindNull {
-		return v.nullItemError(keyPath, subject, position, itemPos)
+	switch {
+	case item.Kind() == decoder.KindNull:
+		return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is null", position))
+	case shapeOf(item) != "":
+		return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is a %s", position, shapeOf(item)))
 	}
 
-	return v.shapeErrorf(keyPath, itemPos, "%s takes KEY=VALUE items, but item %d is a %s", subject, position, shape)
+	if kindNoun := scalarKindNoun(item); kindNoun != "" {
+		return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is %s", position, kindNoun))
+	}
+
+	return nil
 }
 
 // flagValueError reports err, a failure to split or parse a map flag's value,
@@ -475,17 +559,25 @@ func (v *documentValidator) flagValueError(keyPath string, cmd *spec.Command, fl
 // a declared feature name spelled in the app's key case; another spelling of
 // a declared feature is an unknown key naming the expected one, and the
 // entry is stored under the canonical feature name the binder reads. Names
-// that match no feature pass through for the binder to reject. A list or
-// object value fails, for a feature and for any other map flag.
+// that match no feature pass through for the binder to reject. A null, list
+// or object value fails, and so does a number, boolean or date for a text
+// entry type, for a feature and for any other map flag. An empty or blank
+// key fails as an invalid key for the flag, with the note that the key is
+// empty.
 func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, entries map[string]configdata.Value) error {
-	if strings.TrimSpace(entry.Key) == "" {
-		err := coerce.EmptyKeyError("=" + entry.Value.Text())
+	keyPath := spec.ConfigKeyPath(flag, v.chain)
 
-		return v.flagValueError(spec.ConfigKeyPath(flag, v.chain), cmd, flag, entry.KeyPos, err)
+	if strings.TrimSpace(entry.Key) == "" {
+		keyNoun := spec.FriendlyTypeName(flag.TargetType.Key(), false)
+
+		// The origin names the config key and points at the key itself, as on
+		// main; there is no separate helper for this one call site.
+		return v.shapeErrorf(keyPath, entry.KeyPos, "invalid %s key for %s", keyNoun, mapSubject(cmd, flag)).
+			withNote("key is empty")
 	}
 
-	shape := shapeOf(entry.Value)
 	key := entry.Key
+	shape := shapeOf(entry.Value)
 
 	if flag == cmd.FeatureFlag {
 		canonical, err := v.featureEntryKey(cmd, flag, entry, shape)
@@ -494,8 +586,22 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, en
 		}
 
 		key = canonical
-	} else if shape != "" {
-		return v.shapeErrorf(spec.ConfigKeyPath(flag, v.chain), valuePos(entry), "flag --%s takes one %s per entry, but entry %q is a %s", flag.Name, spec.FlagTypeNoun(flag), key, shape)
+	} else {
+		subject := "flag --" + flag.Name
+		noun := spec.FlagTypeNoun(flag)
+
+		switch {
+		case entry.Value.Kind() == decoder.KindNull:
+			return v.invalidValueError(keyPath, valuePos(entry), noun, subject).withNote(fmt.Sprintf("entry %q is null", key))
+		case shape != "":
+			return v.invalidValueError(keyPath, valuePos(entry), noun, subject).withNote(fmt.Sprintf("entry %q is a %s", key, shape))
+		}
+
+		if kindNoun := textValueNoun(flag, entry.Value); kindNoun != "" {
+			return v.invalidValueError(keyPath, valuePos(entry), noun, subject).
+				withNote(fmt.Sprintf("entry %q is %s", key, kindNoun)).
+				withHint(textValueHint(flag))
+		}
 	}
 
 	entries[key] = v.entryValue(entry.Value.Text(), entry)
@@ -503,9 +609,10 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, en
 	return nil
 }
 
-// featureEntryKey validates one features-section entry key and shape and
+// featureEntryKey validates one features-section entry key and value and
 // returns the key to store: the declared feature's canonical name, or the key
-// as written when it matches no feature.
+// as written when it matches no feature. A key that matches no feature skips
+// every value check, so the binder reports the unknown feature.
 func (v *documentValidator) featureEntryKey(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, shape string) (string, error) {
 	key := entry.Key
 
@@ -515,14 +622,18 @@ func (v *documentValidator) featureEntryKey(cmd *spec.Command, flag *spec.Flag, 
 	}
 
 	section := featuresSection(cmd, flag)
+	subject := fmt.Sprintf("feature %q", feature.Name)
 
 	if expected := v.keyCase.Apply(feature.Name); key != expected {
 		return "", v.keyErrorf(entry.KeyPos, "unknown key %q in section %q", key, section).
 			withHint(levenshtein.QuotedHint(expected))
 	}
 
-	if shape != "" {
-		return "", v.shapeErrorf(section+"."+key, valuePos(entry), "feature %q takes one %s, but got a %s", feature.Name, featureNoun(feature), shape)
+	switch {
+	case shape != "":
+		return "", v.invalidValueError(section+"."+key, valuePos(entry), featureNoun(feature), subject).withNote("got a " + shape)
+	case entry.Value.Kind() == decoder.KindNull:
+		return "", v.invalidValueError(section+"."+key, valuePos(entry), featureNoun(feature), subject).withNote("got null")
 	}
 
 	return feature.Name, nil
@@ -588,6 +699,86 @@ func featureNoun(feature *spec.FeatureField) string {
 		return "integer"
 	default:
 		return "boolean"
+	}
+}
+
+// textValueHint names the action that fixes a number, boolean or date written
+// for a text field: quoting any text binds on a string field, and a time.Time
+// field needs RFC 3339 text. A field whose value reads its input while
+// parsing (conga.FileContent), and every other type, gets none, because
+// quoting the value does not fix it.
+func textValueHint(flag *spec.Flag) string {
+	valueType := spec.DerefType(spec.FlagValueType(flag))
+
+	switch {
+	case valueType == nil:
+		return ""
+	case valueType == reflect.TypeFor[time.Time]():
+		return `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`
+	case valueType.Kind() == reflect.String && !flag.ReadsWhileParsing:
+		return "quote the value"
+	default:
+		return ""
+	}
+}
+
+// textValueNoun names the kind of a value a text field rejects, or "" when the
+// value is acceptable: a number, boolean or date reaches a field whose value
+// type is text (string or struct kind, a self-parsing slice type, or a pointer
+// to either), while numeric and boolean fields take any kind's text.
+func textValueNoun(flag *spec.Flag, value decoder.Value) string {
+	if !isTextType(spec.FlagValueType(flag)) {
+		return ""
+	}
+
+	return scalarKindNoun(value)
+}
+
+// scalarKindNoun names the kind a typed format gave a scalar value: "a
+// boolean", "a number", "an integer", "a float" or "a date or time", or ""
+// for a string, a null or anything else.
+func scalarKindNoun(value decoder.Value) string {
+	switch value.Kind() {
+	case decoder.KindBool:
+		return "a boolean"
+	case decoder.KindNumber:
+		return "a number"
+	case decoder.KindInt, decoder.KindUint:
+		return "an integer"
+	case decoder.KindFloat:
+		return "a float"
+	case decoder.KindTime:
+		return "a date or time"
+	default:
+		return ""
+	}
+}
+
+// isTextType reports whether a value of targetType is text: its kind, after
+// unwrapping pointers, is string or struct, or it is a type that binds one
+// value whatever its kind (a self-parsing slice or array). A type with an
+// ordered numeric projection through its own range grammar (conga.ByteSize,
+// numeric kinds) takes a number, and boolean, integer and float kinds do too,
+// whether or not they parse themselves.
+func isTextType(targetType reflect.Type) bool {
+	if targetType == nil {
+		return false
+	}
+
+	targetType = spec.DerefType(targetType)
+
+	if _, _, ordered := spec.TextRangeDomain(targetType); ordered {
+		return false
+	}
+
+	switch targetType.Kind() {
+	case reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return false
+	default:
+		return true
 	}
 }
 
@@ -737,10 +928,6 @@ func findClosestSuggestion(cmd *spec.Command, cmdPrefix string, section []string
 			candidates = append(candidates, keyCase.Apply(subcommand.Name))
 		}
 	}
-
-	// A key that is itself valid (a null for a section) is never its own
-	// suggestion.
-	candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == key })
 
 	return levenshtein.SuggestFor(key, candidates)
 }

@@ -214,24 +214,33 @@ func TestEmptyPathConfig(t *testing.T) {
 	}
 }
 
-func TestEmptyPathConfigEmptyStringIsAbsent(t *testing.T) {
+func TestEmptyPathConfigEmptyStringReachesTheParser(t *testing.T) {
 	t.Parallel()
 
+	// 5.14.2.3 (S3) reverses the config tier's "an empty string is absent"
+	// rule: "" reaches the File and Dir parsers and fails with their empty
+	// path error.
 	keys := []string{"file", "dir"}
 
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 
+			configPath := writeConfigFile(t, `{"`+key+`": ""}`)
+			origin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, key, configPath, len(key)+6)
+
 			cli := new(emptyPathCLI)
 			app := conga.New(cli).
 				RegisterDecoder(".json", json.Decode).
-				ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"`+key+`": ""}`))).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
 				Args([]string{})
 
 			err := app.RunContext(t.Context())
 
-			assert.NoError(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, `empty path for flag --`+key, err.Error())
+			assert.Equal(t, []string{origin}, errlines.Origins(err))
 			assert.Equal(t, make([]conga.ValueSource, 10), emptyPathSources(cli))
 		})
 	}

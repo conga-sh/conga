@@ -810,57 +810,57 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 		assert.Equal(t, map[string]string{"note": "a,b,c"}, cli.Tags.Get())
 	})
 
-	t.Run("pairless map section yields to a later file's pairs", func(t *testing.T) {
+	t.Run("pairless map section fails even when a later file has pairs", func(t *testing.T) {
 		t.Parallel()
 
 		lowPath := writeConfigFile(t, `{"tags": {"a": "low"}}`)
 		highPath := writeConfigFile(t, `{"tags": {}}`)
 
-		cli := new(CascadeMapCLI)
-		app := conga.New(cli).
+		app := conga.New[CascadeMapCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
 			Args([]string{})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{"a": "low"}, cli.Tags.Get())
+		// 5.14.2.3 (S7): the empty map contributes nothing, so it fails at load
+		// even though the lower file has pairs.
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})
 
-	t.Run("empty map section alone leaves map unset", func(t *testing.T) {
+	t.Run("empty map section alone fails", func(t *testing.T) {
 		t.Parallel()
 
 		configPath := writeConfigFile(t, `{"tags": {}}`)
 
-		cli := new(CascadeMapCLI)
-		app := conga.New(cli).
+		app := conga.New[CascadeMapCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.False(t, cli.Tags.IsSet())
+		// 5.14.2.3 (S7): an empty map contributes nothing, so it fails.
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})
 
-	t.Run("empty typed map section alone leaves map unset", func(t *testing.T) {
+	t.Run("empty typed map section alone fails", func(t *testing.T) {
 		t.Parallel()
 
 		configPath := writeConfigFile(t, `{"sizes": {}}`)
 
-		cli := new(CascadeMapCLI)
-		app := conga.New(cli).
+		app := conga.New[CascadeMapCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).
 			Args([]string{})
 
 		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.False(t, cli.Sizes.IsSet())
-		assert.Equal(t, conga.SourceNone, cli.Sizes.Source())
+		// 5.14.2.3 (S7): an empty map contributes nothing, so it fails.
+		assert.EqualError(t, err, "empty value for flag --sizes")
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})
 
 	t.Run("malformed flat string errors with config attribution", func(t *testing.T) {

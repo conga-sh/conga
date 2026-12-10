@@ -397,6 +397,8 @@ Config paths:
 
 [About subcommands and hierarchy](/explanation/subcommands/#config-sections-follow-the-command-tree) describes how deeper hierarchies map.
 
+A section you leave empty or `null` (`server:` with its keys commented out, `server: {}`, an empty `[server]` table in TOML) is accepted and binds nothing, since it is a leftover from commenting out its keys.
+
 ## Add a format of your own
 
 A decoder is a `decoder.Func`. It turns the file's bytes into an `Object` of keys and values, with a nested `Object` for each subcommand section. `Object.At(pos)` records where a key sits, so errors about it name the line and column. This one reads `key = value` lines:
@@ -475,12 +477,18 @@ A problem with the file itself, or with a value it supplies, exits 1. That inclu
 | An unknown key (`them: dark`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key in another spelling (`api_endpoint:` for `--api-endpoint`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key for a `config:"-"` field | Error, exit 1 |
-| A list or a map for a single value (`theme: [dark, light]`), or a map for a list | Error, exit 1, with a `from:` line naming the key and the file, even when the key belongs to a subcommand that is not run (`--help` still works) |
+| A list or a map for a single value (`theme: [dark, light]`), or a map for a list | Error, exit 1, `invalid string value for flag --theme` with `note: got a list` or `note: got a map`, and a `from:` line naming the key and the file, even for a subcommand that is not run (`--help` still works) |
 | A list or a single value for a subcommand section (`deploy: fast`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value of the wrong type (`timeout: soon`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value outside `enum` or `range` (`theme: pink`) | Error, exit 1, with a `from:` line naming the key and the file |
+| `null` for a flag (`telemetry: null`, a bare `telemetry:`) | Error, exit 1, `invalid boolean value for flag --telemetry` with `note: got null` |
+| `null` for a whole map flag | Error, exit 1, `empty value for flag --headers` with `note: got null` |
+| An empty map or list for a map flag (`server: {headers: {}}`, `server: {headers: []}`) | Error, exit 1, `empty value for flag --headers`, with a note that the empty map or list changes nothing |
+| An empty key in a map section (`server: {headers: {"": x}}`) | Error, exit 1, `invalid string key for flag --headers` with `note: key is empty` |
+| A number, boolean or date written for a text field in JSON, TOML or HCL (`{"name": 1.10}`, `name = true`) | Error, exit 1, `invalid string value for flag --name` with a `note:` naming the kind (`got a number`, `got a boolean`, and so on) and `hint: quote the value` on a string flag |
+| `""` on a typed flag (`port: ""`) | Error, exit 1, the field's parser message (`invalid integer value "" for flag --port`), when the empty value is the one that binds |
 
-```text no-copy error={1,4,7,8,11} wrap
+```text no-copy error={1,4,7,8,11,14,17} wrap
 cascading-searchpaths: error: unknown key "them" in command "cascading-searchpaths"
   from: config file "typo.yaml", line 1, column 1
   hint: did you mean "theme"?
@@ -494,7 +502,17 @@ cascading-searchpaths: error: invalid duration "soon" for flag --timeout
 cascading-searchpaths: error: invalid value "pink" for flag --theme
   from: config key "theme" in config file "pink.yaml", line 1, column 8
   note: accepted values: dark, light, solarized, system
+cascading-searchpaths: error: invalid boolean value for flag --telemetry
+  from: config key "telemetry" in config file "null.yaml", line 1, column 12
+  note: got null
+cascading-searchpaths: error: invalid string value for flag --theme
+  from: config key "theme" in config file "theme.yaml", line 1, column 8
+  note: got a list
 ```
+
+The typed-value row assumes the TOML, JSON or HCL decoder from [Register the formats you accept](#register-the-formats-you-accept) is registered.
+
+These failures check the file at two times. A value that has text to parse (`timeout: soon`, `theme: pink`) and a typed `""` (`port: ""`) fail when CONGA binds them, so a lower file's bad value under a higher file's good one, or a value the command line overrides, never shows. The shape errors (`null`, an empty map or list, an empty key, and a number, boolean or date for a text field) fail when CONGA loads the file, for every file, even when a higher file, an environment variable, or the command line overrides the key.
 
 ## Where to go next
 

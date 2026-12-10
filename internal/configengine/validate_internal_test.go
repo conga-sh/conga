@@ -201,9 +201,11 @@ func TestValidateCommandConfig_EmptyMapSectionStoresEmptyMap(t *testing.T) {
 	dest := configdata.New()
 
 	err := validateMap(map[string]any{"tags": map[string]any{}}, cmd, dest, "app.toml")
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(dest.Map("tags")))
-	assert.True(t, dest.HasKey("tags"))
+
+	// 5.14.2.3 (S7) makes an empty map fail: it contributes nothing.
+	assert.EqualError(t, err, "empty value for flag --tags")
+	assert.Equal(t, []string{`config key "tags" in config file "app.toml"`}, errlines.Origins(err))
+	assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 }
 
 func TestValidateNamespaceConfig_MapFlagAtDottedConfigKey(t *testing.T) {
@@ -255,7 +257,8 @@ func TestValidateNamespaceConfig_NonMapFlagWithNestedValueStillErrors(t *testing
 		},
 	}, cmd, dest, "remote.yaml")
 
-	assert.Equal(t, `flag --tags takes a list, but got a map`, err.Error())
+	assert.Equal(t, `invalid string value for flag --tags`, err.Error())
+	assert.Equal(t, "got a map", errlines.Note(err))
 
 	assert.Equal(t, []string{`config key "remote.tags" in config file "remote.yaml"`}, errlines.Origins(err))
 
@@ -308,7 +311,8 @@ func TestValidateNamespaceConfig_SubcommandScalarFlagReportsGotAMap(t *testing.T
 		},
 	}, root, dest, "app.toml")
 
-	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+	assert.Equal(t, "got a map", errlines.Note(err))
 
 	assert.Equal(t, []string{`config key "deploy.cache.port" in config file "app.toml"`}, errlines.Origins(err))
 
@@ -516,7 +520,8 @@ func TestHandleNestedSection_ScalarFlagReportsGotAMap(t *testing.T) {
 	err := validateMap(map[string]any{"port": map[string]any{"http": 8080}}, cmd, dest, "taskrc")
 
 	assert.Error(t, err)
-	assert.Equal(t, `flag --port takes one integer, but got a map`, err.Error())
+	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Equal(t, []string{`config key "port" in config file "taskrc"`}, errlines.Origins(err))
 	assert.Equal(t, ``, errlines.Hint(err))
 	assert.NotContains(t, err.Error(), "did you mean")
@@ -1055,6 +1060,7 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 		name    string
 		build   func() *decoder.Object
 		message string
+		note    string
 		origin  string
 	}{
 		{
@@ -1087,7 +1093,8 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 
 				return object
 			},
-			message: `flag --port takes one type, but got a list`,
+			message: `invalid type value for flag --port`,
+			note:    "got a list",
 			origin:  `config key "port" in config file "app.yaml", line 3, column 7`,
 		},
 		{
@@ -1098,7 +1105,8 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 
 				return object
 			},
-			message: `flag --port takes one type, but got a list`,
+			message: `invalid type value for flag --port`,
+			note:    "got a list",
 			origin:  `config key "port" in config file "app.yaml", line 3, column 1`,
 		},
 		{
@@ -1109,7 +1117,8 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 
 				return object
 			},
-			message: `flag --tags item 2 is null`,
+			message: `invalid type value for flag --tags`,
+			note:    "item 2 is null",
 			origin:  `config key "tags" in config file "app.yaml", line 5, column 13`,
 		},
 		{
@@ -1120,7 +1129,8 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 
 				return object
 			},
-			message: `flag --tags item 1 is null`,
+			message: `invalid type value for flag --tags`,
+			note:    "item 1 is null",
 			origin:  `config key "tags" in config file "app.yaml", line 5, column 7`,
 		},
 		{
@@ -1177,6 +1187,7 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 			err := validateCommandConfig(testCase.build(), cmd, configdata.New(), "app.yaml")
 
 			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
 		})
 	}
@@ -1316,11 +1327,42 @@ func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
 	}
 }
 
+// A hand-built spec without a target type skips the text-value check: the nil
+// guard in spec.FlagValueType returns no type, so no value fails S19 and
+// nothing panics.
+func TestValidateCommandConfig_NilTargetTypeSkipsTheTextCheck(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name:  "app",
+		Flags: []*spec.Flag{{Name: "port"}, {Name: "tags", IsSlice: true}, {Name: "labels", IsMap: true}},
+	}
+
+	document := decoder.NewObject()
+	document.At(at(1, 1)).Set("port").At(at(1, 7)).Int(8080)
+	document.At(at(2, 1)).Set("tags").At(at(2, 7)).Bool(true)
+	labels := document.At(at(3, 1)).Section("labels")
+	labels.At(at(3, 3)).Set("a").Int(1)
+
+	dest := configdata.New()
+
+	assert.NoError(t, validateCommandConfig(document, cmd, dest, "app.conf"))
+
+	port, _ := dest.ScalarValue("port")
+	assert.Equal(t, "8080", port.Raw)
+
+	tags, _ := dest.ScalarValue("tags")
+	assert.Equal(t, "true", tags.Raw)
+
+	entries := dest.Map("labels")
+	assert.Equal(t, "1", entries["a"].Raw)
+}
+
 func TestStoreMapEntries(t *testing.T) {
 	t.Parallel()
 
 	mapCmd := func() (*spec.Command, *spec.Flag) {
-		flag := &spec.Flag{Name: "labels", IsMap: true, Sep: ","}
+		flag := &spec.Flag{Name: "labels", IsMap: true, Sep: ",", TargetType: reflect.TypeFor[map[string]string]()}
 
 		return &spec.Command{Name: "app", Flags: []*spec.Flag{flag}}, flag
 	}
@@ -1370,7 +1412,8 @@ func TestStoreMapEntries(t *testing.T) {
 			build: func(object *decoder.Object) {
 				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("").At(at(1, 17)))
 			},
-			message: "flag --labels item 2 is empty",
+			message: "invalid key-value pair for flag --labels",
+			note:    "item 2 is empty",
 			origin:  `config key "labels" in config file "app.conf", line 1, column 17`,
 		},
 		{
@@ -1396,7 +1439,8 @@ func TestStoreMapEntries(t *testing.T) {
 				nested := object.At(at(1, 1)).Section("labels")
 				nested.At(at(3, 5)).Set("").At(at(3, 9)).String("x")
 			},
-			message: `empty key in key-value pair "=x" for flag --labels`,
+			message: `invalid string key for flag --labels`,
+			note:    "key is empty",
 			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
 		},
 		{
@@ -1405,7 +1449,8 @@ func TestStoreMapEntries(t *testing.T) {
 				nested := object.At(at(1, 1)).Section("labels")
 				nested.At(at(3, 5)).Set("   ").At(at(3, 12)).String("x")
 			},
-			message: `empty key in key-value pair "=x" for flag --labels`,
+			message: `invalid string key for flag --labels`,
+			note:    "key is empty",
 			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
 		},
 		{
@@ -1415,13 +1460,16 @@ func TestStoreMapEntries(t *testing.T) {
 				nested.At(at(2, 3)).Set(" ").String("1")
 				nested.At(at(3, 3)).Set("").String("2")
 			},
-			message: `empty key in key-value pair "=1" for flag --labels`,
+			message: `invalid string key for flag --labels`,
+			note:    "key is empty",
 			origin:  `config key "labels" in config file "app.conf", line 2, column 3`,
 		},
 		{
-			name:  "null is skipped",
-			build: func(object *decoder.Object) { object.At(at(1, 1)).Set("labels").Null() },
-			want:  nil,
+			name:    "null is an empty value",
+			build:   func(object *decoder.Object) { object.At(at(1, 1)).Set("labels").Null() },
+			message: "empty value for flag --labels",
+			note:    "got null",
+			origin:  `config key "labels" in config file "app.conf", line 1, column 1`,
 		},
 	}
 

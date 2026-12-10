@@ -412,7 +412,7 @@ func TestEmptyDomainConfig(t *testing.T) {
 		assert.Equal(t, "", appUser.UsageBlock(result.err))
 	})
 
-	t.Run("interim config empty string non-string skips and falls back to default", func(t *testing.T) {
+	t.Run("interim config empty string non-string reaches the parser", func(t *testing.T) {
 		t.Parallel()
 
 		cli := new(cfgCLI)
@@ -423,8 +423,12 @@ func TestEmptyDomainConfig(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.NoError(t, err)
-		assert.Equal(t, network.Port(9000), cli.Port.Get())
+		// 5.14.2.3 (S3): the empty string reaches the field's parser, which
+		// rejects it, instead of skipping silently to the default.
+		assertNotUsageError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid port "" for flag --port`, err.Error())
+		assert.Equal(t, network.Port(0), cli.Port.Get())
 	})
 }
 

@@ -2875,11 +2875,10 @@ func lookupConfigValue(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.
 		return configdata.Value{}, "", false
 	}
 
-	isString := flagSpec.TargetType != nil && flagSpec.TargetType.Kind() == reflect.String
 	ownerChain := flagOwnerChain(cmdChain, cmd)
 
 	for _, key := range candidateConfigKeys(flagSpec, cmd, cmdChain) {
-		if value, exists := data.ScalarValue(key); exists && (value.Raw != "" || value.List || isString) {
+		if value, exists := data.ScalarValue(key); exists {
 			return value, spec.ConfigKeyPath(flagSpec, ownerChain), true
 		}
 	}

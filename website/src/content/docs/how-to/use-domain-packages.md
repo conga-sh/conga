@@ -235,7 +235,7 @@ The rows below cover command-line values. A rejected value from the environment,
 | Names a time zone that doesn't exist | – | `unknown time zone "Mars/Base" for flag --zone`, exit 2 |
 | Gives a non-empty host | Accepted. `LookupIP` resolves it when called | – |
 
-The same checks apply to non-empty values (including whitespace-only ones) from an environment variable or a config file, and the error then adds a `from:` line naming the source, as in `from: environment variable RESTART_ZONE` (an empty environment variable `""` is treated as unset).
+The same checks apply to non-empty values (including whitespace-only ones) from an environment variable, and to every value from a config file: an empty string in config reaches the field's parser and fails there (for a `network.Port`, `invalid port "" for flag --port`). In both cases the error adds a `from:` line naming the source, such as `from: environment variable RESTART_ZONE` or the config key (an empty environment variable `""` is treated as unset).
 
 ## Where to go next
 

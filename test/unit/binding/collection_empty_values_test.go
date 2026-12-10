@@ -444,15 +444,15 @@ func (kind collectionKind) wantFor(input collectionInput, separator collectionSe
 	return collectionWant{message: fmt.Sprintf("empty item in %q for flag --value", input.text)}
 }
 
-// skipped reports whether the source skips the empty whole value today: a
-// config string for a list (until 5.14.2.3) and the environment variable
-// (until 5.14.2.5) for every kind. A config string for a map fails (E1).
+// skipped reports whether the source skips the empty whole value today: the
+// environment variable (until 5.14.2.5) for every kind. A config string for a
+// list reaches the collection check (5.14.2.3, S3) and fails.
 func (kind collectionKind) skipped(source collectionSource, input collectionInput) bool {
 	if input.text != "" || source.args != nil {
 		return false
 	}
 
-	return source.env || !kind.mapKind
+	return source.env
 }
 
 func TestCollectionEmptyValue_Matrix(t *testing.T) { //nolint:paralleltest // uses t.Setenv
@@ -682,15 +682,16 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 		name    string
 		build   func(document *conga.ConfigDocument)
 		message string
+		note    string
 		origin  string
 	}{
-		{"empty map string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "") }, "empty value for flag --headers", "headers"},
-		{"map string trailing", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "a=1,") }, `empty item in "a=1," for flag --headers`, "headers"},
-		{"list with empty item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", ""}) }, "flag --headers item 2 is empty", "headers"},
+		{"empty map string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "") }, "empty value for flag --headers", "", "headers"},
+		{"map string trailing", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "a=1,") }, `empty item in "a=1," for flag --headers`, "", "headers"},
+		{"list with empty item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", ""}) }, "invalid key-value pair for flag --headers", "item 2 is empty", "headers"},
 		{"map with empty key", func(document *conga.ConfigDocument) {
 			document.From("doc").Map("headers", map[string]string{"": "x"})
-		}, `empty key in key-value pair "=x" for flag --headers`, "headers"},
-		{"section with blank key", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `empty key in key-value pair "=x" for flag --headers`, "headers"},
+		}, `invalid string key for flag --headers`, "key is empty", "headers"},
+		{"section with blank key", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `invalid string key for flag --headers`, "key is empty", "headers"},
 	}
 
 	for _, testCase := range testCases {
@@ -705,7 +706,7 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 			assertNotUsageError(t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, []string{`config key "` + testCase.origin + `" set by doc`}, errlines.Origins(err))
-			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
@@ -737,18 +738,22 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 		})
 	}
 
-	// An empty string for a list is skipped until 5.14.2.3 turns it into an
-	// error, so it binds nothing and the flag stays unset.
-	t.Run("list string empty is skipped", func(t *testing.T) {
+	// An empty string for a list reaches the collection check (5.14.2.3, S3)
+	// and fails, so it binds nothing and the flag stays unset.
+	t.Run("list string empty is an error", func(t *testing.T) {
 		t.Parallel()
 
 		cli := &collectionDocumentSliceCLI{}
 		cli.doc = documentWith(func(document *conga.ConfigDocument) { document.From("doc").String("tags", "") })
-		err := bootstrapApp(cli).Args(nil).Run()
+		app := bootstrapApp(cli).Args(nil)
+		err := app.Run()
 
-		assert.NoError(t, err)
-		assert.False(t, cli.Tags.IsSet())
-		assert.Equal(t, conga.SourceNone, cli.Tags.Source())
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assertNotUsageError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, []string{`config key "tags" set by doc`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 
@@ -796,15 +801,25 @@ func TestCollectionEmptyValue_ConfigListString(t *testing.T) {
 		})
 	}
 
-	// An empty string for a list is skipped until 5.14.2.3 turns it into an
-	// error, so it binds nothing and the flag stays unset.
-	for name, content := range map[string]string{"c.json": `{"tags": ""}`, "c.yaml": "tags: \"\"\n", "c.toml": "tags = \"\"\n", "c.hcl": "tags = \"\"\n"} {
-		t.Run("empty "+name, func(t *testing.T) {
+	// An empty string for a list reaches the collection check (5.14.2.3, S3)
+	// and fails in every format.
+	emptyRows := []struct {
+		file     string
+		content  string
+		position string
+	}{
+		{"c.json", `{"tags": ""}`, ", line 1, column 10"},
+		{"c.yaml", "tags: \"\"\n", ", line 1, column 7"},
+		{"c.toml", "tags = \"\"\n", ""},
+		{"c.hcl", "tags = \"\"\n", ", line 1, column 8"},
+	}
+
+	for _, row := range emptyRows {
+		t.Run("empty "+row.file, func(t *testing.T) {
 			t.Parallel()
 
-			path := writeConfigFixture(t, name, []byte(content))
-			cli := new(collectionCLI)
-			err := conga.New(cli).
+			path := writeConfigFixture(t, row.file, []byte(row.content))
+			err := conga.New[collectionCLI]().
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".yaml", yaml.Decode).
 				RegisterDecoder(".toml", toml.Decode).
@@ -813,9 +828,7 @@ func TestCollectionEmptyValue_ConfigListString(t *testing.T) {
 				Args(nil).
 				Run()
 
-			assert.NoError(t, err)
-			assert.False(t, cli.Tags.IsSet())
-			assert.Equal(t, conga.SourceNone, cli.Tags.Source())
+			assertCollectionExit1(t, err, "empty value for flag --tags", `config key "tags" in config file "`+path+`"`+row.position)
 		})
 	}
 }
@@ -1125,7 +1138,7 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 		assert.Equal(t, map[string]string{"a": ""}, cli.Labels.Get())
 	})
 
-	t.Run("config null for a map flag binds nothing", func(t *testing.T) {
+	t.Run("config null for a map flag fails", func(t *testing.T) {
 		t.Parallel()
 
 		// 5.14.2.3 (S4, H2) makes a null fail "empty value for flag --labels".
@@ -1139,8 +1152,9 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 				Args(nil).
 				Run()
 
-			assert.NoError(t, err)
-			assert.False(t, cli.Labels.IsSet())
+			assert.EqualError(t, err, "empty value for flag --labels", name)
+			assert.Equal(t, "got null", errlines.Note(err), name)
+			assert.False(t, cli.Labels.IsSet(), name)
 		}
 	})
 }
@@ -1341,12 +1355,13 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 		file    string
 		content string
 		message string
+		note    string
 		origin  string
 	}{
-		{"string trailing", "app.yaml", "features: \"http3=true,\"\n", `empty item in "http3=true," for section "features"`, `, line 1, column 11`},
-		{"string without key", "app.yaml", "features: \"=true\"\n", `empty key in key-value pair "=true" for section "features"`, `, line 1, column 11`},
-		{"empty key", "app.json", `{"features": {"": "true"}}`, `empty key in key-value pair "=true" for section "features"`, `, line 1, column 15`},
-		{"list empty item", "app.json", `{"features": ["http3=true", ""]}`, `section "features" item 2 is empty`, `, line 1, column 29`},
+		{"string trailing", "app.yaml", "features: \"http3=true,\"\n", `empty item in "http3=true," for section "features"`, "", `, line 1, column 11`},
+		{"string without key", "app.yaml", "features: \"=true\"\n", `empty key in key-value pair "=true" for section "features"`, "", `, line 1, column 11`},
+		{"empty key", "app.json", `{"features": {"": "true"}}`, `invalid string key for section "features"`, "key is empty", `, line 1, column 15`},
+		{"list empty item", "app.json", `{"features": ["http3=true", ""]}`, `invalid key-value pair for section "features"`, "item 2 is empty", `, line 1, column 29`},
 	}
 
 	for _, row := range configRows { //nolint:paralleltest // uses t.Setenv
@@ -1377,7 +1392,11 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 
 				err := cli(path)
 
-				assertCollectionExit1(t, err, row.message, `config key "features" in config file "`+path+`"`+row.origin)
+				assert.EqualError(t, err, row.message)
+				assertNotUsageError(t, err)
+				assert.Equal(t, 1, conga.New[collectionCLI]().ExitCode(err))
+				assert.Equal(t, []string{`config key "features" in config file "` + path + `"` + row.origin}, errlines.Origins(err))
+				assert.Equal(t, row.note, errlines.Note(err))
 			})
 		}
 	}

@@ -29,16 +29,36 @@ func FlagMetavar(flagSpec *Flag) string {
 // element type's noun for a slice or map flag, "unsigned integer" for a
 // counter, and the target type's noun otherwise. See FriendlyTypeName.
 func FlagTypeNoun(flagSpec *Flag) string {
-	valueType := flagSpec.TargetType
-
-	switch {
-	case flagSpec.IsCounter:
+	if flagSpec.IsCounter {
 		return "unsigned integer"
-	case valueType != nil && (flagSpec.IsSlice || flagSpec.IsMap):
-		valueType = valueType.Elem()
 	}
 
-	return FriendlyTypeName(valueType, flagSpec.RegisteredParser)
+	return FriendlyTypeName(FlagValueType(flagSpec), flagSpec.RegisteredParser)
+}
+
+// FlagValueType returns the type of one value of flagSpec: a slice's or map's
+// element type, the target type otherwise, and nil for a flag without a
+// target type.
+func FlagValueType(flagSpec *Flag) reflect.Type {
+	if flagSpec.TargetType == nil {
+		return nil
+	}
+
+	if flagSpec.IsSlice || flagSpec.IsMap {
+		return flagSpec.TargetType.Elem()
+	}
+
+	return flagSpec.TargetType
+}
+
+// DerefType returns targetType with every pointer level removed, or nil when
+// targetType is nil.
+func DerefType(targetType reflect.Type) reflect.Type {
+	for targetType != nil && targetType.Kind() == reflect.Pointer {
+		targetType = targetType.Elem()
+	}
+
+	return targetType
 }
 
 // FriendlyTypeName returns the noun for a value of targetType in messages. A
@@ -53,9 +73,7 @@ func FriendlyTypeName(targetType reflect.Type, registered bool) string {
 		return "type"
 	}
 
-	for targetType.Kind() == reflect.Pointer {
-		targetType = targetType.Elem()
-	}
+	targetType = DerefType(targetType)
 
 	if targetType == reflect.TypeFor[time.Duration]() {
 		return "duration"
