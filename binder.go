@@ -2364,34 +2364,15 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return newRepeatedFlagError(binding.cmdChain, flagSpec.Name)
 	}
 
-	items := input.values
-
-	if flagSpec.IsSlice && !input.separate {
-		var err error
-
-		items, err = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
-		if err != nil {
-			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
-		}
+	if flagSpec.IsSlice {
+		return applySliceCoercion(binding, input, check)
 	}
 
-	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
+	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source); err != nil {
 		return err
 	}
 
 	decodeContext := state.decodeContext(flagSpec.FieldTags)
-
-	if flagSpec.IsSlice {
-		typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
-		if err != nil {
-			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
-		}
-
-		state.recordEnumSpellings(flagSpec, items)
-		flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
-
-		return nil
-	}
 
 	// A repeated scalar flag is last-wins, but every occurrence is coerced in
 	// order, so an invalid earlier value (a typo) is reported instead of
@@ -2412,6 +2393,40 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	}
 
 	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
+
+	return nil
+}
+
+// applySliceCoercion splits a slice flag's raw values into items unless they
+// arrive already separate, claims stdin for them, coerces each element, and
+// records the typed slice on the flag container.
+func applySliceCoercion(binding flagBinding, input flagInput, check valueCheck) error {
+	flagSpec, state, origin := binding.flagSpec, binding.state, input.origin
+
+	items := input.values
+
+	if !input.separate {
+		var err error
+
+		items, err = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
+		if err != nil {
+			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+		}
+	}
+
+	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
+		return err
+	}
+
+	decodeContext := state.decodeContext(flagSpec.FieldTags)
+
+	typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
+	if err != nil {
+		return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+	}
+
+	state.recordEnumSpellings(flagSpec, items)
+	flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
 
 	return nil
 }
