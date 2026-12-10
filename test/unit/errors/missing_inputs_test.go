@@ -1,0 +1,770 @@
+package errors_test
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
+)
+
+type missingEverythingCLI struct {
+	noopRunner
+
+	Host     conga.RequiredFlag[string] `name:"host"`
+	User     conga.RequiredFlag[string] `name:"user"`
+	Database conga.RequiredFlag[string] `name:"database"`
+	Verbose  conga.Counter              `name:"verbose"  oneof:"level"`
+	JSON     conga.OptionalFlag[bool]   `name:"json"     oneof:"format"`
+	YAML     conga.OptionalFlag[bool]   `name:"yaml"     oneof:"format"`
+	TOML     conga.OptionalFlag[bool]   `name:"toml"     oneof:"format"`
+	Mode     conga.OptionalFlag[string] `name:"mode"     oneof:"kind"`
+	Plain    conga.OptionalFlag[string] `name:"plain"    oneof:"kind"`
+	Source   conga.RequiredArg[string]  `name:"<source>"`
+	Target   conga.RequiredArg[string]  `name:"<target>"`
+}
+
+func TestMissingInputs_ReportsEveryCategoryInOneRun(t *testing.T) {
+	t.Parallel()
+
+	var (
+		buffer   bytes.Buffer
+		exitCode int
+	)
+
+	app := conga.New[missingEverythingCLI]().
+		Name("app").
+		Stderr(&buffer).
+		ExitFunc(func(code int) { exitCode = code }).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	usage := assertUsageError(t, err)
+	assert.Equal(t, 2, usage.ExitCode())
+	assert.Equal(t, strings.Join([]string{
+		"flags --host, --user, --database and --verbose are required",
+		"one of --json, --yaml or --toml is required",
+		"one of --mode or --plain is required",
+		"arguments <source> and <target> are required",
+	}, "\n"), err.Error())
+
+	app.Exit(err)
+
+	expectedOutput := strings.Join([]string{
+		"app: error: flags --host, --user, --database and --verbose are required",
+		"app: error: one of --json, --yaml or --toml is required",
+		"app: error: one of --mode or --plain is required",
+		"app: error: arguments <source> and <target> are required",
+		"",
+		"Usage:",
+		"  app --host=STRING --user=STRING --database=STRING --verbose (--json | --yaml | --toml) (--mode=STRING | --plain=STRING) <source> <target>",
+		"",
+		"Run 'app --help' for more information.",
+		"",
+	}, "\n")
+
+	assert.Equal(t, 2, exitCode)
+	assert.Equal(t, expectedOutput, buffer.String())
+}
+
+func TestMissingInputs_SingularAndPluralForms(t *testing.T) {
+	t.Parallel()
+
+	type oneFlagCLI struct {
+		noopRunner
+
+		Host conga.RequiredFlag[string] `name:"host"`
+	}
+
+	type twoFlagsCLI struct {
+		noopRunner
+
+		Host conga.RequiredFlag[string] `name:"host"`
+		User conga.RequiredFlag[string] `name:"user"`
+	}
+
+	type oneArgCLI struct {
+		noopRunner
+
+		Source conga.RequiredArg[string] `name:"<source>"`
+	}
+
+	type threeArgsCLI struct {
+		noopRunner
+
+		Source conga.RequiredArg[string] `name:"<source>"`
+		Middle conga.RequiredArg[string] `name:"<middle>"`
+		Target conga.RequiredArg[string] `name:"<target>"`
+	}
+
+	testCases := []struct {
+		name     string
+		run      func() error
+		expected string
+	}{
+		{name: "one flag", run: func() error { return conga.New[oneFlagCLI]().Args(nil).RunContext(t.Context()) }, expected: "flag --host is required"},
+		{name: "two flags", run: func() error { return conga.New[twoFlagsCLI]().Args(nil).RunContext(t.Context()) }, expected: "flags --host and --user are required"},
+		{name: "one argument", run: func() error { return conga.New[oneArgCLI]().Args(nil).RunContext(t.Context()) }, expected: "argument <source> is required"},
+		{name: "three arguments", run: func() error { return conga.New[threeArgsCLI]().Args(nil).RunContext(t.Context()) }, expected: "arguments <source>, <middle> and <target> are required"},
+		{name: "arguments after a given one", run: func() error { return conga.New[threeArgsCLI]().Args([]string{"a"}).RunContext(t.Context()) }, expected: "arguments <middle> and <target> are required"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := testCase.run()
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, 2, usage.ExitCode())
+			assert.Equal(t, testCase.expected, err.Error())
+		})
+	}
+}
+
+type missingDefaultedArgsCLI struct {
+	noopRunner
+
+	Name   conga.RequiredArg[string]            `default:"world"    name:"<name>"`
+	Labels conga.RequiredArg[map[string]string] `default:"env=prod" name:"<labels...>"`
+}
+
+type missingDefaultedSliceCLI struct {
+	noopRunner
+
+	Name  conga.RequiredArg[string]   `default:"world" name:"<name>"`
+	Items conga.RequiredArg[[]string] `default:"a,b"   name:"<items...>"`
+}
+
+func TestMissingInputs_DefaultedRequiredArgsAreSatisfied(t *testing.T) {
+	t.Parallel()
+
+	t.Run("scalar and map", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(missingDefaultedArgsCLI)
+
+		err := conga.New(cli).Args(nil).RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "world", cli.Name.Get())
+		assert.Equal(t, map[string]string{"env": "prod"}, cli.Labels.Get())
+	})
+
+	t.Run("scalar and slice", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(missingDefaultedSliceCLI)
+
+		err := conga.New(cli).Args(nil).RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "world", cli.Name.Get())
+		assert.Equal(t, []string{"a", "b"}, cli.Items.Get())
+	})
+}
+
+type missingPriorityCLI struct {
+	noopRunner
+
+	Host  conga.RequiredFlag[string] `name:"host"`
+	Port  conga.OptionalFlag[int]    `name:"port"  range:"1..100"`
+	Left  conga.OptionalFlag[bool]   `name:"left"  xor:"side"`
+	Right conga.OptionalFlag[bool]   `name:"right" xor:"side"`
+}
+
+func TestMissingInputs_ValueAndGroupErrorsComeFirst(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{name: "range violation", args: []string{"--port", "500"}, expected: "value 500 is out of range [1..100] for flag --port"},
+		{name: "group conflict", args: []string{"--left", "--right"}, expected: "flags --left and --right are mutually exclusive"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[missingPriorityCLI]().Args(testCase.args).RunContext(t.Context())
+
+			assertUsageError(t, err)
+			assert.Equal(t, testCase.expected, err.Error())
+		})
+	}
+}
+
+type missingStdinCLI struct {
+	noopRunner
+
+	Host  conga.RequiredFlag[string]           `name:"host"`
+	Input conga.RequiredArg[conga.FileContent] `name:"<input>"`
+}
+
+type countingReader struct {
+	reads int
+}
+
+func (r *countingReader) Read([]byte) (int, error) {
+	r.reads++
+
+	return 0, io.EOF
+}
+
+func TestMissingInputs_NoStdinIsReadWhileFlagsAreMissing(t *testing.T) {
+	t.Parallel()
+
+	reader := new(countingReader)
+
+	err := conga.New[missingStdinCLI]().
+		Stdin(reader).
+		Args([]string{"-"}).
+		RunContext(t.Context())
+
+	assertUsageError(t, err)
+	assert.Equal(t, "flag --host is required", err.Error())
+	assert.Equal(t, 0, reader.reads)
+}
+
+func TestMissingInputs_WhySkipsMissingInputs(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	err := conga.New[missingEverythingCLI]().
+		EnableWhy().
+		Stdout(&buffer).
+		Args([]string{"--why"}).
+		RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Contains(t, buffer.String(), "--host")
+}
+
+type missingValueCLI struct {
+	noopRunner
+
+	Replicas conga.OptionalFlag[int]               `name:"replicas"`
+	Count    conga.OptionalFlag[int]               `name:"count"       placeholder:"COUNT"`
+	Port     conga.RequiredFlag[int]               `name:"port"`
+	Limit    conga.OptionalFlag[int]               `default:"7"        name:"limit"`
+	Name     conga.OptionalFlag[string]            `aliases:"ns"       name:"name"         short:"n"`
+	Tags     conga.OptionalFlag[[]string]          `name:"tags"        short:"t"`
+	Labels   conga.OptionalFlag[map[string]string] `name:"labels"      short:"l"`
+	Input    conga.OptionalFlag[conga.File]        `name:"input"`
+	Config   conga.ConfigFile                      `name:"config-file"`
+}
+
+func TestMissingInputs_FlagValueNamesTheTypedFlagAndPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{name: "type metavar", args: []string{"--replicas"}, expected: "flag --replicas=INT requires a value"},
+		{name: "custom placeholder", args: []string{"--count"}, expected: "flag --count=COUNT requires a value"},
+		{name: "required flag", args: []string{"--port"}, expected: "flag --port=INT requires a value"},
+		{name: "default is not shown", args: []string{"--limit"}, expected: "flag --limit=INT requires a value"},
+		{name: "alias", args: []string{"--ns"}, expected: "flag --ns=STRING requires a value"},
+		{name: "short", args: []string{"-n"}, expected: "flag -n STRING requires a value"},
+		{name: "slice", args: []string{"--tags"}, expected: "flag --tags=STRING requires a value"},
+		{name: "short slice", args: []string{"-t"}, expected: "flag -t STRING requires a value"},
+		{name: "map", args: []string{"--labels"}, expected: "flag --labels=KEY=VALUE requires a value"},
+		{name: "short map", args: []string{"-l"}, expected: "flag -l KEY=VALUE requires a value"},
+		{name: "file", args: []string{"--input"}, expected: "flag --input=FILE requires a value"},
+		{name: "config file", args: []string{"--config-file"}, expected: "flag --config-file=PATH requires a value"},
+		{name: "before terminator", args: []string{"--replicas", "--"}, expected: "flag --replicas=INT requires a value"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[missingValueCLI]().
+				RegisterDecoder(".json", json.Decode).
+				Args(testCase.args).
+				RunContext(t.Context())
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, testCase.expected, err.Error())
+			assert.Equal(t, "", usage.Hint())
+		})
+	}
+}
+
+type typedSubjectCLI struct {
+	noopRunner
+
+	All     conga.OptionalFlag[bool] `name:"all"     short:"a"`
+	Color   conga.OptionalFlag[bool] `name:"color"   negatable:"true"`
+	Verbose conga.Counter            `aliases:"loud" name:"verbose"   short:"v"`
+}
+
+func TestMissingInputs_ValuelessFlagsNameTheTypedFlag(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{name: "counter alias", args: []string{"--loud=2"}, expected: "flag --loud does not take a value"},
+		{name: "negated flag", args: []string{"--no-color=true"}, expected: "flag --no-color does not take a value"},
+		{name: "short counter", args: []string{"-v=2"}, expected: "flag -v does not take a value"},
+		{name: "cluster ending in a counter", args: []string{"-av=2"}, expected: "flag -v does not take a value"},
+		{name: "repeated counter cluster", args: []string{"-vv=2"}, expected: "flag -v does not take a value"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[typedSubjectCLI]().Args(testCase.args).RunContext(t.Context())
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, testCase.expected, err.Error())
+			assert.Equal(t, "", usage.Hint())
+		})
+	}
+}
+
+type missingHelpCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int]      `default:"8080" name:"port"`
+	Name conga.OptionalFlag[string]   `default:"web"  name:"name"`
+	Tags conga.OptionalFlag[[]string] `name:"tags"`
+}
+
+func TestMissingInputs_HelpStillShowsFormattedDefaults(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	err := conga.New[missingHelpCLI]().
+		Stdout(&buffer).
+		Args([]string{"--help"}).
+		RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Contains(t, buffer.String(), "--port=8080")
+	assert.Contains(t, buffer.String(), `--name="web"`)
+	assert.Contains(t, buffer.String(), "--tags=STRING,...")
+}
+
+func TestMissingInputs_OperandAfterTerminatorNeverSuggestsACommand(t *testing.T) {
+	t.Parallel()
+
+	type deployCLI struct{ noopRunner }
+
+	type branchCLI struct {
+		Deploy conga.Command[deployCLI] `name:"deploy" summary:"Deploy"`
+	}
+
+	testCases := []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{name: "near miss", args: []string{"--", "deplo"}, expected: `unexpected argument "deplo"`},
+		{name: "exact name", args: []string{"--", "deploy"}, expected: `unexpected argument "deploy"`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := conga.New[branchCLI]().Args(testCase.args).RunContext(t.Context())
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, testCase.expected, err.Error())
+			assert.Equal(t, "", usage.Hint())
+		})
+	}
+}
+
+type missingEnvPriorityCLI struct {
+	noopRunner
+
+	Host conga.RequiredFlag[string] `name:"host"`
+	Port conga.OptionalFlag[int]    `env:"CONGA_TEST_MISSING_PORT" name:"port" range:"1..100"`
+}
+
+func TestMissingInputs_EnvironmentValueErrorComesBeforeMissingFlag(t *testing.T) {
+	t.Setenv("CONGA_TEST_MISSING_PORT", "500")
+
+	var (
+		buffer   bytes.Buffer
+		exitCode int
+	)
+
+	app := conga.New[missingEnvPriorityCLI]().
+		Name("app").
+		Stderr(&buffer).
+		ExitFunc(func(code int) { exitCode = code }).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, "value 500 is out of range [1..100] for flag --port", err.Error())
+
+	app.Exit(err)
+
+	assert.Equal(t, 1, exitCode)
+	assert.Equal(t, "app: error: value 500 is out of range [1..100] for flag --port\n  from: environment variable CONGA_TEST_MISSING_PORT\n", buffer.String())
+}
+
+func TestMissingInputs_SingleMissingFlagIsABareUsageError(t *testing.T) {
+	t.Parallel()
+
+	type oneFlagCLI struct {
+		noopRunner
+
+		Host conga.RequiredFlag[string] `name:"host"`
+	}
+
+	err := conga.New[oneFlagCLI]().Args(nil).RunContext(t.Context())
+
+	assert.Equal(t, "*conga.UsageError", fmt.Sprintf("%T", err))
+	assert.Equal(t, "flag --host is required", err.Error())
+}
+
+type dashLedDeployCLI struct {
+	noopRunner
+
+	DryRun conga.OptionalFlag[bool] `name:"dry-run" short:"d"`
+}
+
+type dashLedListCLI struct {
+	noopRunner
+
+	Long conga.OptionalFlag[bool] `name:"long" short:"L"`
+}
+
+type dashLedRootCLI struct {
+	noopRunner
+
+	Namespace conga.OptionalFlag[string]      `aliases:"ns"  name:"namespace" placeholder:"NAMESPACE" short:"n"`
+	All       conga.OptionalFlag[bool]        `name:"all"    short:"A"`
+	List      conga.Command[dashLedListCLI]   `name:"list"`
+	Deploy    conga.Command[dashLedDeployCLI] `name:"deploy"`
+}
+
+func TestMissingInputs_DashLedFlagValues(t *testing.T) {
+	t.Parallel()
+
+	flagForms := []struct {
+		name  string
+		typed string
+		line1 string
+	}{
+		{name: "short", typed: "-n", line1: "flag -n NAMESPACE requires a value"},
+		{name: "long", typed: "--namespace", line1: "flag --namespace=NAMESPACE requires a value"},
+	}
+
+	tokenCases := []struct {
+		name         string
+		prefixArgs   []string
+		nextArgs     []string
+		expectedNote string
+		expectedHint string
+	}{
+		{
+			name:         "unknown short",
+			nextArgs:     []string{"-x"},
+			expectedNote: `"-x" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-x to pass it as a value",
+		},
+		{
+			name:         "unknown short with equals",
+			nextArgs:     []string{"-x=1"},
+			expectedNote: `"-x=1" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-x=1 to pass it as a value",
+		},
+		{
+			name:         "dash equals without short runes",
+			nextArgs:     []string{"-=foo"},
+			expectedNote: `"-=foo" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-=foo to pass it as a value",
+		},
+		{
+			name:         "unknown cluster",
+			nextArgs:     []string{"-foo"},
+			expectedNote: `"-foo" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-foo to pass it as a value",
+		},
+		{
+			name:         "dash with spaces",
+			nextArgs:     []string{"- fix bug"},
+			expectedNote: `"- fix bug" starts with "-", so it was parsed as a flag`,
+			expectedHint: `write --namespace="- fix bug" to pass it as a value`,
+		},
+		{
+			name:         "dash with double quote",
+			nextArgs:     []string{`-a"b`},
+			expectedNote: `"-a\"b" starts with "-", so it was parsed as a flag`,
+			expectedHint: `write --namespace="-a\"b" to pass it as a value`,
+		},
+		{
+			name:         "dash with single quote",
+			nextArgs:     []string{"-a'b"},
+			expectedNote: `"-a'b" starts with "-", so it was parsed as a flag`,
+			expectedHint: `write --namespace="-a'b" to pass it as a value`,
+		},
+		{
+			name:         "dash with newline control char",
+			nextArgs:     []string{"-a\nb"},
+			expectedNote: `"-a\nb" starts with "-", so it was parsed as a flag`,
+			expectedHint: `write --namespace="-a\nb" to pass it as a value`,
+		},
+		{
+			name:         "dash with nul byte",
+			nextArgs:     []string{"-\x00"},
+			expectedNote: `"-\x00" starts with "-", so it was parsed as a flag`,
+			expectedHint: `write --namespace="-\x00" to pass it as a value`,
+		},
+		{
+			name:         "over 50 rune dash-led token",
+			nextArgs:     []string{"-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+			expectedNote: `"-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… to pass it as a value",
+		},
+		{
+			name:     "known short on same command",
+			nextArgs: []string{"-A"},
+		},
+		{
+			name:     "known short with equals",
+			nextArgs: []string{"-A=1"},
+		},
+		{
+			name:     "cluster starting with known short",
+			nextArgs: []string{"-Afoo"},
+		},
+		{
+			name:       "known short on subcommand itself",
+			prefixArgs: []string{"list"},
+			nextArgs:   []string{"-L"},
+		},
+		{
+			name:     "subcommand short from root",
+			nextArgs: []string{"-d"},
+		},
+		{
+			name:     "subcommand short cluster from root",
+			nextArgs: []string{"-dfoo"},
+		},
+		{
+			name:       "subcommand short from sibling",
+			prefixArgs: []string{"list"},
+			nextArgs:   []string{"-d"},
+		},
+		{
+			name:       "subcommand short cluster from sibling",
+			prefixArgs: []string{"list"},
+			nextArgs:   []string{"-dfoo"},
+		},
+		{
+			name:     "subcommand short before routed subcommand",
+			nextArgs: []string{"-d", "deploy"},
+		},
+		{
+			name:     "subcommand short cluster before routed subcommand",
+			nextArgs: []string{"-dfoo", "deploy"},
+		},
+		{
+			name:     "unknown long flag",
+			nextArgs: []string{"--other"},
+		},
+		{
+			name:     "known long flag",
+			nextArgs: []string{"--all"},
+		},
+		{
+			name:     "subcommand long flag",
+			nextArgs: []string{"--dry-run"},
+		},
+		{
+			name:     "terminator",
+			nextArgs: []string{"--"},
+		},
+		{
+			name:     "end of input",
+			nextArgs: nil,
+		},
+	}
+
+	for _, form := range flagForms {
+		for _, tokenCase := range tokenCases {
+			t.Run(form.name+"/"+tokenCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				args := make([]string, 0, len(tokenCase.prefixArgs)+1+len(tokenCase.nextArgs))
+				args = append(args, tokenCase.prefixArgs...)
+				args = append(args, form.typed)
+				args = append(args, tokenCase.nextArgs...)
+
+				var (
+					buffer   bytes.Buffer
+					exitCode int
+				)
+
+				app := conga.New[dashLedRootCLI]().
+					Name("tool").
+					Stderr(&buffer).
+					ExitFunc(func(code int) { exitCode = code }).
+					Args(args)
+
+				err := app.RunContext(t.Context())
+
+				usage := assertUsageError(t, err)
+				assert.NoError(t, usage.Unwrap())
+				assert.Equal(t, form.line1, err.Error())
+
+				diagnostic := conga.DiagnosticOf(err)
+				assert.Equal(t, form.line1, diagnostic.Message())
+				assert.Equal(t, tokenCase.expectedNote, diagnostic.Note())
+				assert.Equal(t, tokenCase.expectedHint, diagnostic.Hint())
+				assert.False(t, strings.Contains(diagnostic.Note(), "\n"))
+				assert.False(t, strings.Contains(diagnostic.Hint(), "\n"))
+
+				app.Exit(err)
+				assert.Equal(t, 2, exitCode)
+
+				if tokenCase.expectedNote != "" {
+					assert.Contains(t, buffer.String(), "  note: "+tokenCase.expectedNote+"\n  hint: "+tokenCase.expectedHint+"\n")
+				}
+			})
+		}
+	}
+
+	t.Run("alias uses declared long name in hint", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[dashLedRootCLI]().Name("tool").Args([]string{"--ns", "-x"})
+
+		err := app.RunContext(t.Context())
+
+		assertUsageError(t, err)
+
+		diagnostic := conga.DiagnosticOf(err)
+		assert.Equal(t, "flag --ns=NAMESPACE requires a value", diagnostic.Message())
+		assert.Equal(t, `"-x" starts with "-", so it was parsed as a flag`, diagnostic.Note())
+		assert.Equal(t, "write --namespace=-x to pass it as a value", diagnostic.Hint())
+	})
+}
+
+func TestMissingInputs_DashLedFlagValuesWithBuiltinShorts(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		configure    func(*conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI]
+		args         []string
+		expectedLine string
+		expectedNote string
+		expectedHint string
+	}{
+		{
+			name:         "version short on subcommand suppresses hint",
+			configure:    func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] { return app.VersionShortFlag('V') },
+			args:         []string{"list", "-n", "-V"},
+			expectedLine: "flag -n NAMESPACE requires a value",
+		},
+		{
+			name:         "help short with =false suppresses hint",
+			configure:    func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] { return app.HelpShortFlag('h') },
+			args:         []string{"-n", "-h=false"},
+			expectedLine: "flag -n NAMESPACE requires a value",
+		},
+		{
+			name: "disabled help short emits note and hint",
+			configure: func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] {
+				return app.HelpShortFlag('h').DisableHelpFlag()
+			},
+			args:         []string{"-n", "-h"},
+			expectedLine: "flag -n NAMESPACE requires a value",
+			expectedNote: `"-h" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-h to pass it as a value",
+		},
+		{
+			name: "disabled version short emits note and hint",
+			configure: func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] {
+				return app.VersionShortFlag('V').DisableVersionFlag()
+			},
+			args:         []string{"--namespace", "-V"},
+			expectedLine: "flag --namespace=NAMESPACE requires a value",
+			expectedNote: `"-V" starts with "-", so it was parsed as a flag`,
+			expectedHint: "write --namespace=-V to pass it as a value",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[dashLedRootCLI]().Name("tool")
+			app = testCase.configure(app).Args(testCase.args)
+
+			err := app.RunContext(t.Context())
+
+			assertUsageError(t, err)
+
+			diagnostic := conga.DiagnosticOf(err)
+			assert.Equal(t, testCase.expectedLine, diagnostic.Message())
+			assert.Equal(t, testCase.expectedNote, diagnostic.Note())
+			assert.Equal(t, testCase.expectedHint, diagnostic.Hint())
+		})
+	}
+
+	for _, args := range [][]string{{"-n", "-h"}, {"-n", "--help"}} {
+		t.Run("help request still renders "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[dashLedRootCLI]().
+				Name("tool").
+				HelpShortFlag('h').
+				Stdout(&buffer).
+				Args(args)
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.Contains(t, buffer.String(), "Usage:")
+		})
+	}
+}
+
+func TestMissingInputs_NegativeNumberAndLoneDashStillBind(t *testing.T) {
+	t.Parallel()
+
+	for _, flag := range []string{"-n", "--namespace"} {
+		for _, value := range []string{"-5", "-"} {
+			t.Run(flag+" "+value, func(t *testing.T) {
+				t.Parallel()
+
+				cli := new(dashLedRootCLI)
+				app := conga.New(cli).Name("tool").Args([]string{flag, value})
+
+				err := app.RunContext(t.Context())
+
+				assert.NoError(t, err)
+				assert.Equal(t, value, cli.Namespace.Get())
+			})
+		}
+	}
+}

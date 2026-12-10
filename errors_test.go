@@ -28,6 +28,15 @@ import (
 	"github.com/conga-sh/conga/system"
 )
 
+func causeTypeOf(err error) string {
+	cause := errors.Unwrap(err)
+	if cause == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%T", cause)
+}
+
 // pixelSize is a named integer that parses itself.
 type pixelSize int
 

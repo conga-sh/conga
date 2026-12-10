@@ -114,14 +114,14 @@ type selectionSnapshot struct {
 
 // runBootstrap binds bootstrap-tagged fields and runs every [Bootstrapper] in
 // the selected command chain top-down, then validates the document supplied via
-// [Bootstrap.SetConfig]. It reports false when no command in the chain
+// [Bootstrap.SetConfig]. It returns a zero result when no command in the chain
 // implements [Bootstrapper], leaving the configuration tier to file
 // resolution. It is pure: it never mutates App state, so completion can run it
 // as an observation.
-func (a *App[T]) runBootstrap(ctx context.Context, request configRequest) (bootstrapResult, bool) {
+func (a *appCore) runBootstrap(ctx context.Context, request configRequest) bootstrapResult {
 	handle, ok := a.newBootstrap(request)
 	if !ok {
-		return bootstrapResult{}, false
+		return bootstrapResult{}
 	}
 
 	restore, err := a.bindBootstrapFields(request.invocation, request.envLookup, request.tolerateBootstrap)
@@ -132,7 +132,7 @@ func (a *App[T]) runBootstrap(ctx context.Context, request configRequest) (boots
 		// value as a usage error.
 		result.err = err
 
-		return result, true
+		return result
 	}
 
 	var bootstrapErr error
@@ -157,16 +157,16 @@ func (a *App[T]) runBootstrap(ctx context.Context, request configRequest) (boots
 	if bootstrapErr != nil {
 		result.err = bootstrapErr
 
-		return result, true
+		return result
 	}
 
-	return result, true
+	return result
 }
 
 // newBootstrap builds the Bootstrap handle when any command in the chain
 // implements [Bootstrapper], sharing the App's dotenv origins map so loaded
 // keys stay attributed across phases and invocations.
-func (a *App[T]) newBootstrap(request configRequest) (*Bootstrap, bool) {
+func (a *appCore) newBootstrap(request configRequest) (*Bootstrap, bool) {
 	if !chainImplementsBootstrapper(request.invocation.cmdChain) {
 		return nil, false
 	}
@@ -184,7 +184,7 @@ func (a *App[T]) newBootstrap(request configRequest) (*Bootstrap, bool) {
 // resolution runs. The returned restore function reverts the bound containers
 // and command selection for completion invocations; normal executions ignore it
 // because the normal binding pass rewrites every value.
-func (a *App[T]) bindBootstrapFields(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) (func(), error) {
+func (a *appCore) bindBootstrapFields(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) (func(), error) {
 	snapshots, err := a.bindBootstrapContainers(invocation, envLookup, tolerate)
 	selections := markSelectedCommands(invocation.cmdChain)
 
@@ -203,7 +203,7 @@ func (a *App[T]) bindBootstrapFields(invocation parsedInvocation, envLookup func
 	return restore, nil
 }
 
-func (a *App[T]) bindBootstrapContainers(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) ([]containerSnapshot, error) {
 	state := &bindingState{
 		EnvPrefix:     a.envPrefix,
 		EnvLookup:     envLookup,
@@ -252,7 +252,7 @@ func (a *App[T]) bindBootstrapContainers(invocation parsedInvocation, envLookup 
 // bindBootstrapArgs maps positional tokens to the declared argument order and
 // binds only bootstrap-tagged arguments. Non-bootstrap arguments still advance
 // the token position so later tagged arguments resolve correctly.
-func (a *App[T]) bindBootstrapArgs(invocation parsedInvocation, state *bindingState, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapArgs(invocation parsedInvocation, state *bindingState, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
 	leaf := invocation.leaf
 	if leaf == nil {
 		return snapshots, nil
@@ -296,7 +296,7 @@ func (a *App[T]) bindBootstrapArgs(invocation parsedInvocation, state *bindingSt
 	return snapshots, nil
 }
 
-func (a *App[T]) bindBootstrapTrailingArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapTrailingArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
 	if !arg.Bootstrap || arg.Handle == nil {
 		return snapshots, nil
 	}
@@ -326,7 +326,7 @@ func (a *App[T]) bindBootstrapTrailingArg(invocation parsedInvocation, state *bi
 	return tolerateBootstrapError(snapshots, snapshot, err, tolerate)
 }
 
-func (a *App[T]) bindBootstrapTokenArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapTokenArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
 	if !arg.Bootstrap || arg.Handle == nil {
 		return snapshots, nil
 	}
@@ -339,7 +339,7 @@ func (a *App[T]) bindBootstrapTokenArg(invocation parsedInvocation, state *bindi
 	return tolerateBootstrapError(snapshots, snapshot, err, tolerate)
 }
 
-func (a *App[T]) bindBootstrapDefaultArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapDefaultArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
 	if !arg.Bootstrap || arg.Handle == nil || arg.Default == "" {
 		return snapshots, nil
 	}

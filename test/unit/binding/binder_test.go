@@ -1,0 +1,2353 @@
+package binding_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/errlines"
+)
+
+type noopRunner struct{}
+
+func (*noopRunner) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+// writeConfigFile writes a JSON configuration payload to a temporary file and
+// returns its path, standing in for the removed in-memory config map.
+func writeConfigFile(t *testing.T, content string) string {
+	t.Helper()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	assert.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+
+	return cfgPath
+}
+
+type FullServerCLI struct {
+	noopRunner
+
+	Port     conga.OptionalFlag[int]           `config:"server.port" default:"8080"           env:"CONGA_TEST_PORT" name:"port" short:"p"`
+	Timeout  conga.OptionalFlag[time.Duration] `default:"30s"        name:"timeout"`
+	Verbose  conga.OptionalFlag[bool]          `name:"verbose"       short:"v"`
+	Format   conga.OptionalFlag[string]        `default:"json"       enum:"json,yaml,table"   name:"format"`
+	TCP      conga.OptionalFlag[bool]          `name:"tcp"           xor:"transport"`
+	UDP      conga.OptionalFlag[bool]          `name:"udp"           xor:"transport"`
+	User     conga.OptionalFlag[string]        `and:"auth"           name:"user"`
+	Password conga.OptionalFlag[string]        `and:"auth"           env:"CONGA_TEST_RT_PASS" name:"pass"`
+	Tags     conga.OptionalFlag[[]string]      `name:"tag"           short:"t"`
+	Required conga.RequiredFlag[string]        `name:"api-key"`
+	Source   conga.RequiredArg[string]         `name:"<source>"`
+	Outputs  conga.OptionalArg[string]         `name:"[output]"`
+}
+
+func TestBinder_4TierResolution_CLIFlags(t *testing.T) {
+	t.Parallel()
+
+	cli := new(FullServerCLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"server": {"port": "9090"}}`))).
+		Args([]string{"--api-key", "secret123", "-p", "7070", "-v", "input.txt", "out.txt"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, 7070, cli.Port.Get())
+	assert.Equal(t, conga.SourceCLI, cli.Port.Source())
+	assert.True(t, cli.Verbose.Get())
+	assert.Equal(t, conga.SourceCLI, cli.Verbose.Source())
+	assert.Equal(t, "input.txt", cli.Source.Get())
+	assert.Equal(t, "out.txt", cli.Outputs.Get())
+	assert.Equal(t, "json", cli.Format.Get())
+	assert.Equal(t, conga.SourceDefault, cli.Format.Source())
+}
+
+func TestBinder_4TierResolution_EnvVar(t *testing.T) {
+	t.Setenv("CONGA_TEST_PORT", "5050")
+
+	cli := new(FullServerCLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"server": {"port": "9090"}}`))).
+		Args([]string{"--api-key", "secret", "file.txt"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, 5050, cli.Port.Get())
+	assert.Equal(t, conga.SourceEnv, cli.Port.Source())
+}
+
+func TestBinder_4TierResolution_ConfigFile(t *testing.T) {
+	t.Parallel()
+
+	cli := new(FullServerCLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"server": {"port": "9090"}}`))).
+		Args([]string{"--api-key", "secret", "file.txt"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, 9090, cli.Port.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+}
+
+func TestBinder_Constraints(t *testing.T) {
+	t.Parallel()
+
+	t.Run("missing required flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FullServerCLI]().
+			Args([]string{"file.txt"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, "flag --api-key is required", err.Error())
+		assertUsageError(t, err)
+	})
+
+	t.Run("XOR mutually exclusive", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FullServerCLI]().
+			Args([]string{"--api-key", "key", "--tcp", "--udp", "file.txt"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("and group violation", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FullServerCLI]().
+			Args([]string{"--api-key", "key", "--user", "admin", "file.txt"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("invalid enum", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FullServerCLI]().
+			Args([]string{"--api-key", "key", "--format", "invalid", "file.txt"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `invalid value "invalid" for flag --format`, err.Error())
+		assert.Equal(t, `accepted values: json, yaml, table`, errlines.Note(err))
+	})
+}
+
+// Validation error attribution: value constraint errors name the environment
+// variable or config key that supplied the value.
+
+type attributionCLI struct {
+	noopRunner
+
+	Mode    conga.OptionalFlag[string]   `enum:"dev,prod" env:"CONGA_TEST_ATTRIBUTION_MODE"`
+	Workers conga.OptionalFlag[int]      `range:"1..8"`
+	Tags    conga.OptionalFlag[[]string] `enum:"red,blue" env:"CONGA_TEST_ATTRIBUTION_TAGS"`
+}
+
+func TestBinder_ValidationAttribution_EnvEnum(t *testing.T) {
+	t.Setenv("CONGA_TEST_ATTRIBUTION_MODE", "qa")
+
+	app := conga.New[attributionCLI]().
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
+	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_ATTRIBUTION_MODE`)
+}
+
+func TestBinder_ValidationAttribution_EnvSliceItem(t *testing.T) {
+	t.Setenv("CONGA_TEST_ATTRIBUTION_TAGS", "red,green")
+
+	app := conga.New[attributionCLI]().
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "green" for flag --tags`, err.Error())
+	assert.Equal(t, `accepted values: red, blue`, errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_ATTRIBUTION_TAGS`)
+}
+
+func TestBinder_ValidationAttribution_ConfigEnum(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[attributionCLI]().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"mode": "qa"}`))).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
+	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
+}
+
+func TestBinder_ValidationAttribution_ConfigRange(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[attributionCLI]().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"workers": 12}`))).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `value 12 is out of range [1..8] for flag --workers`, err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "workers"`)
+}
+
+func TestBinder_ValidationAttribution_CLIUnattributed(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[attributionCLI]().
+		Args([]string{"--mode", "qa"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
+	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
+}
+
+// Subcommands & Lifecycle Hooks.
+type RootApp struct {
+	Verbose  conga.OptionalFlag[bool]  `short:"v"`
+	Cluster  conga.Command[ClusterApp] `summary:"Cluster commands"`
+	hookLogs []string
+}
+
+func (r *RootApp) PreRun(ctx context.Context, session *conga.Session) error {
+	r.hookLogs = append(r.hookLogs, "Root.PreRun")
+
+	return nil
+}
+
+type ClusterApp struct {
+	Node conga.Command[NodeApp] `summary:"Node commands"`
+}
+
+type NodeApp struct {
+	Drain conga.Command[DrainApp] `summary:"Drain node"`
+}
+
+type DrainApp struct {
+	NodeID conga.RequiredArg[string] `name:"node-id"`
+	Force  conga.OptionalFlag[bool]  `short:"f"`
+	ran    bool
+}
+
+func (d *DrainApp) Run(ctx context.Context, session *conga.Session) error {
+	d.ran = true
+
+	return nil
+}
+
+func TestSubcommandRoutingAndLifecycle(t *testing.T) {
+	t.Parallel()
+
+	cli := new(RootApp)
+	app := conga.New(cli).
+		Args([]string{"cluster", "node", "drain", "worker-1", "-f"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"Root.PreRun"}, cli.hookLogs)
+	assert.True(t, cli.Cluster.IsSelected())
+	assert.True(t, cli.Cluster.Get().Node.IsSelected())
+
+	drain := cli.Cluster.Get().Node.Get().Drain
+	assert.True(t, drain.IsSelected())
+	assert.Equal(t, "worker-1", drain.Get().NodeID.Get())
+	assert.True(t, drain.Get().Force.Get())
+	assert.True(t, drain.Get().ran)
+}
+
+func TestDashArgs(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Target  conga.RequiredArg[string] `name:"<target>"`
+		Verbose conga.OptionalFlag[bool]  `short:"v"`
+		Extra   conga.DashArgs
+	}
+
+	t.Run("success with explicit double dash", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"./pkg/...", "-v", "--", "-run", "TestFoo", "-count=1"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "./pkg/...", cli.Target.Get())
+		assert.True(t, cli.Verbose.Get())
+		assert.True(t, cli.Extra.IsSet())
+		assert.Equal(t, 3, cli.Extra.Len())
+		assert.Equal(t, "-run TestFoo -count=1", cli.Extra.String())
+	})
+
+	t.Run("failure with hint when unknown flag passed without double dash", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[CLI]().
+			Args([]string{"./pkg/...", "--run", "TestFoo"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+}
+
+func TestRouteSubcommands_TerminatorStopsRouting(t *testing.T) {
+	t.Parallel()
+
+	type SubCLI struct {
+		noopRunner
+	}
+
+	type RootCLI struct {
+		noopRunner
+
+		Deploy conga.Command[SubCLI]
+		Extra  conga.DashArgs
+	}
+
+	cli := new(RootCLI)
+	app := conga.New(cli).Args([]string{"--", "deploy"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.False(t, cli.Deploy.IsSelected())
+	assert.Equal(t, []string{"deploy"}, cli.Extra.Get())
+}
+
+func TestRouteSubcommands_TerminatorStopsPlainBranchRouting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("user branch", func(t *testing.T) {
+		t.Parallel()
+
+		type SubCLI struct {
+			noopRunner
+		}
+
+		type RootCLI struct {
+			noopRunner
+
+			Deploy conga.Command[SubCLI]
+		}
+
+		cli := new(RootCLI)
+		app := conga.New(cli).Args([]string{"--", "deploy"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `unexpected argument "deploy"`, err.Error())
+		assert.False(t, cli.Deploy.IsSelected())
+	})
+
+	t.Run("built-in help", func(t *testing.T) {
+		t.Parallel()
+
+		type RootCLI struct {
+			noopRunner
+
+			Help conga.HelpCommand
+		}
+
+		app := conga.New[RootCLI]().Args([]string{"--", "help"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `unexpected argument "help"`, err.Error())
+	})
+}
+
+func TestRawArgs(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		User    conga.OptionalFlag[string] `default:"root" short:"u"`
+		Command conga.RawArgs
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		Args([]string{"-u", "postgres", "psql", "-h", "localhost", "-U", "postgres"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "postgres", cli.User.Get())
+	assert.True(t, cli.Command.IsSet())
+	assert.Equal(t, 5, cli.Command.Len())
+	assert.Equal(t, "psql -h localhost -U postgres", cli.Command.String())
+}
+
+func TestAppConfigFile(t *testing.T) {
+	t.Parallel()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	err := os.WriteFile(cfgPath, []byte(`{"server": {"port": 9999, "timeout": "10s"}}`), 0644)
+	assert.NoError(t, err)
+
+	type ConfigApp struct {
+		noopRunner
+
+		Port    conga.OptionalFlag[int]           `config:"server.port"    name:"port"`
+		Timeout conga.OptionalFlag[time.Duration] `config:"server.timeout" name:"timeout"`
+	}
+
+	cli := new(ConfigApp)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args([]string{})
+
+	err = app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, 9999, cli.Port.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+	assert.Equal(t, 10*time.Second, cli.Timeout.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Timeout.Source())
+}
+
+func TestBinder_MapFlag(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Tags    conga.OptionalFlag[map[string]string] `help:"Tags map"     short:"t"`
+		GenTags conga.OptionalFlag[map[string]string] `help:"Generic tags" short:"g"`
+	}
+
+	t.Run("map multiple flag occurrences", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-t", "category=work", "-t", "priority=high"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Tags.IsSet())
+		assert.Equal(t, 2, len(cli.Tags.Get()))
+		assert.Equal(t, "work", cli.Tags.Get()["category"])
+		assert.Equal(t, "high", cli.Tags.Get()["priority"])
+		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
+	})
+
+	t.Run("map comma separated pairs", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-t", "env=prod,region=us-east"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Tags.IsSet())
+		assert.Equal(t, 2, len(cli.Tags.Get()))
+		assert.Equal(t, "prod", cli.Tags.Get()["env"])
+		assert.Equal(t, "us-east", cli.Tags.Get()["region"])
+	})
+
+	t.Run("conga.Flag[map[string]string] support", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-g", "k1=v1", "-g", "k2=v2"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.GenTags.IsSet())
+		assert.Equal(t, map[string]string{"k1": "v1", "k2": "v2"}, cli.GenTags.Get())
+	})
+}
+
+func TestBinder_MapFlagMergesTiers(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		ConfigFile conga.ConfigFile                      `help:"Config file"`
+		Tags       conga.OptionalFlag[map[string]string] `env:"CONGA_TEST_MERGE_TAGS"     help:"Tags map"`
+		Defaults   conga.OptionalFlag[map[string]string] `default:"base=1,shared=default" help:"Map with default"`
+		Sizes      conga.OptionalFlag[map[string]int]    `help:"Registered map"`
+	}
+
+	t.Run("config and CLI merge per key", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {"a": "config", "shared": "config"}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--tags", "b=cli"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "config", "b": "cli", "shared": "config"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
+	})
+
+	t.Run("CLI overrides config per key", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {"a": "config", "shared": "config"}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--tags", "shared=cli"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "config", "shared": "cli"}, cli.Tags.Get())
+	})
+
+	t.Run("default merges below config", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"defaults": {"shared": "config"}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"base": "1", "shared": "config"}, cli.Defaults.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Defaults.Source())
+	})
+
+	t.Run("registered map type merges per key", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"sizes": {"small": 1, "shared": 2}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--sizes", "shared=9,large=3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 1, "shared": 9, "large": 3}, cli.Sizes.Get())
+	})
+
+	t.Run("malformed config tier errors despite CLI presence", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"sizes": {"small": "notanint"}}`)
+
+		app := conga.New[CLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--sizes", "large=3"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertNotUsageError(t, err)
+		assert.Contains(t, err.Error(), "for flag --sizes")
+		assert.Equal(t, []string{fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)}, errlines.Origins(err))
+	})
+
+	t.Run("no tier leaves map unset", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Tags.IsSet())
+	})
+
+	t.Run("empty CLI flag input fails even when config supplies keys", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {"a": "config"}}`)
+
+		app := conga.New[CLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--tags", ""})
+
+		err := app.Run()
+
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assertUsageError(t, err)
+	})
+
+	t.Run("empty CLI flag input fails when no tier contributes", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[CLI]().
+			Args([]string{"--tags", ""})
+
+		err := app.Run()
+
+		assert.EqualError(t, err, "empty value for flag --tags")
+		assertUsageError(t, err)
+	})
+
+	t.Run("a config map string of only separators fails at load", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": ","}`)
+
+		app := conga.New[CLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--tags", ""})
+
+		err := app.Run()
+
+		assert.EqualError(t, err, `empty item in "," for flag --tags`)
+		assert.Equal(t, []string{`config key "tags" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
+	})
+}
+
+// CascadeMapCLI exercises map flags against cascading config files with the
+// environment and CLI tiers.
+type CascadeMapCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile                      `help:"Config file"            multi:"true"`
+	Tags   conga.OptionalFlag[map[string]string] `env:"CONGA_TEST_CASCADE_TAGS" help:"Tags map"`
+	Sizes  conga.OptionalFlag[map[string]int]    `help:"Registered size map"`
+}
+
+// CascadeLadderCLI exercises the full four-tier ladder with a map default.
+type CascadeLadderCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile                      `help:"Config file"            multi:"true"`
+	Tags   conga.OptionalFlag[map[string]string] `default:"base=def,common=def" env:"CONGA_TEST_LADDER_TAGS" help:"Tags map"`
+}
+
+func writeCascadeTagsPair(t *testing.T) (string, string) {
+	t.Helper()
+
+	lowPath := writeConfigFile(t, `{"tags": {"shared": "low", "onlyLow": "1"}}`)
+	highPath := writeConfigFile(t, `{"tags": {"onlyHigh": "2"}}`)
+
+	return lowPath, highPath
+}
+
+// TestBinder_MapFlagMergesCascadingFiles pins the within-tier merge of map
+// flags across cascading config files.
+func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("disjoint keys across two files merge", func(t *testing.T) {
+		t.Parallel()
+
+		lowPath, highPath := writeCascadeTagsPair(t)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"shared": "low", "onlyLow": "1", "onlyHigh": "2"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+	})
+
+	t.Run("nearest file wins overlapping key", func(t *testing.T) {
+		t.Parallel()
+
+		lowPath := writeConfigFile(t, `{"tags": {"shared": "low", "keep": "low"}}`)
+		highPath := writeConfigFile(t, `{"tags": {"shared": "high"}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"shared": "high", "keep": "low"}, cli.Tags.Get())
+	})
+
+	t.Run("registered map type merges across files", func(t *testing.T) {
+		t.Parallel()
+
+		lowPath := writeConfigFile(t, `{"sizes": {"small": 1, "shared": 2}}`)
+		highPath := writeConfigFile(t, `{"sizes": {"shared": 3, "large": 4}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 1, "shared": 3, "large": 4}, cli.Sizes.Get())
+	})
+
+	t.Run("value containing separator survives nested form", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {"note": "a,b"}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"note": "a,b"}, cli.Tags.Get())
+	})
+
+	t.Run("registered map value containing separator survives nested form", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {"note": "a,b,c"}}`)
+
+		type registeredMapCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                      `help:"Config file"`
+			Tags   conga.OptionalFlag[map[string]string] `help:"Registered string map"`
+		}
+
+		cli := new(registeredMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"note": "a,b,c"}, cli.Tags.Get())
+	})
+
+	t.Run("pairless map section yields to a later file's pairs", func(t *testing.T) {
+		t.Parallel()
+
+		lowPath := writeConfigFile(t, `{"tags": {"a": "low"}}`)
+		highPath := writeConfigFile(t, `{"tags": {}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "low"}, cli.Tags.Get())
+	})
+
+	t.Run("empty map section alone leaves map unset", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": {}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Tags.IsSet())
+	})
+
+	t.Run("empty typed map section alone leaves map unset", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"sizes": {}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Sizes.IsSet())
+		assert.Equal(t, conga.SourceNone, cli.Sizes.Source())
+	})
+
+	t.Run("malformed flat string errors with config attribution", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"tags": "novalue"}`)
+
+		app := conga.New[CascadeMapCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertNotUsageError(t, err)
+		assert.Contains(t, err.Error(), "invalid key-value pair")
+		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
+	})
+}
+
+// TestBinder_MapFlagCascadingTierOverrides pins how the environment and CLI
+// tiers overlay cascading config files key by key. The subtests stay
+// sequential: t.Setenv mutates process-wide state.
+func TestBinder_MapFlagCascadingTierOverrides(t *testing.T) {
+	t.Run("env overrides cascaded files per key", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_CASCADE_TAGS", "shared=env")
+
+		lowPath, highPath := writeCascadeTagsPair(t)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"shared": "env", "onlyLow": "1", "onlyHigh": "2"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Tags.Source())
+	})
+
+	t.Run("CLI overrides cascaded files and env per key", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_CASCADE_TAGS", "env=env")
+
+		lowPath, highPath := writeCascadeTagsPair(t)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{"--tags", "shared=cli,cli=cli"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"shared": "cli", "onlyLow": "1", "onlyHigh": "2", "env": "env", "cli": "cli"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
+	})
+
+	t.Run("full ladder folds every tier per key", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_LADDER_TAGS", "env=1")
+
+		lowPath := writeConfigFile(t, `{"tags": {"common": "low", "onlyLow": "1"}}`)
+		highPath := writeConfigFile(t, `{"tags": {"common": "high", "onlyHigh": "2"}}`)
+
+		cli := new(CascadeLadderCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{"--tags", "cli=1"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{
+			"base":     "def",
+			"common":   "high",
+			"onlyLow":  "1",
+			"onlyHigh": "2",
+			"env":      "1",
+			"cli":      "1",
+		}, cli.Tags.Get())
+	})
+}
+
+func TestBinder_MapFlagMergesEnvTier(t *testing.T) {
+	type CLI struct {
+		noopRunner
+
+		ConfigFile conga.ConfigFile                      `help:"Config file"`
+		Tags       conga.OptionalFlag[map[string]string] `env:"CONGA_TEST_MERGE_TAGS" help:"Tags map"`
+	}
+
+	t.Run("env merges above config and below CLI", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_MERGE_TAGS", "shared=env,envkey=env")
+		configPath := writeConfigFile(t, `{"tags": {"a": "config", "shared": "config"}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--tags", "shared=cli"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "config", "envkey": "env", "shared": "cli"}, cli.Tags.Get())
+	})
+
+	t.Run("env wins over config per key without CLI", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_MERGE_TAGS", "shared=env")
+		configPath := writeConfigFile(t, `{"tags": {"a": "config", "shared": "config"}}`)
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "config", "shared": "env"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Tags.Source())
+	})
+}
+
+func TestBinder_CounterFlag(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Verbose conga.Counter `help:"Verbosity level" short:"v"`
+	}
+
+	t.Run("single short flag -v", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.IsSet())
+		assert.Equal(t, 1, cli.Verbose.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Verbose.Source())
+	})
+
+	t.Run("clustered short flags -vvv", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-vvv"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.IsSet())
+		assert.Equal(t, 3, cli.Verbose.Get())
+	})
+
+	t.Run("repeated short flags -v -v", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v", "-v"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.IsSet())
+		assert.Equal(t, 2, cli.Verbose.Get())
+	})
+
+	t.Run("repeated long flags --verbose --verbose", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose", "--verbose"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.IsSet())
+		assert.Equal(t, 2, cli.Verbose.Get())
+	})
+
+	t.Run("long flag with attached value --verbose=2 is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose=2"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+
+	t.Run("short flag with attached value -v=2 is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v=2"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag -v does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+
+	t.Run("cluster ending in an attached value -vv=2 is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-vv=2"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag -v does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+
+	t.Run("empty attached value --verbose= is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose="})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+
+	t.Run("attached value after bare occurrences -v --verbose=2 is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v", "--verbose=2"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+
+	t.Run("non-integer attached value --verbose=abc is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose=abc"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `flag --verbose does not take a value`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+		assert.Equal(t, 0, cli.Verbose.Get())
+	})
+}
+
+func TestBinder_CounterEnvSeed(t *testing.T) {
+	t.Setenv("CONGA_TEST_VERBOSE_LEVEL", "3")
+
+	type CLI struct {
+		noopRunner
+
+		Verbose conga.Counter `env:"CONGA_TEST_VERBOSE_LEVEL" help:"Verbosity level" short:"v"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.True(t, cli.Verbose.IsSet())
+	assert.Equal(t, 3, cli.Verbose.Get())
+	assert.True(t, cli.Verbose.Changed())
+	assert.Equal(t, conga.SourceEnv, cli.Verbose.Source())
+}
+
+func TestBinder_CounterNegativeEnvRejected(t *testing.T) {
+	t.Setenv("CONGA_TEST_VERBOSE_NEGATIVE", "-4")
+
+	type CLI struct {
+		noopRunner
+
+		Verbose conga.Counter `env:"CONGA_TEST_VERBOSE_NEGATIVE" help:"Verbosity level" short:"v"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid unsigned integer value "-4" for flag --verbose`, err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_VERBOSE_NEGATIVE`)
+	assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+	assert.Equal(t, 0, cli.Verbose.Get())
+}
+
+func TestBinder_CounterNegativeConfigRejected(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Verbose conga.Counter `help:"Verbosity level" short:"v"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"verbose": -2}`))).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid unsigned integer value "-2" for flag --verbose`, err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "verbose"`)
+	assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
+	assert.Equal(t, 0, cli.Verbose.Get())
+}
+
+func TestBinder_CounterCLIOverridesEnv(t *testing.T) {
+	t.Setenv("CONGA_TEST_VERBOSE_LEVEL", "7")
+
+	type CLI struct {
+		noopRunner
+
+		Verbose conga.Counter `env:"CONGA_TEST_VERBOSE_LEVEL" help:"Verbosity level" short:"v"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		Args([]string{"-vv"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.True(t, cli.Verbose.IsSet())
+	assert.Equal(t, 2, cli.Verbose.Get())
+	assert.Equal(t, conga.SourceCLI, cli.Verbose.Source())
+	assert.True(t, cli.Verbose.Changed())
+}
+
+func TestBinder_UnknownShortFlag(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Debug conga.OptionalFlag[bool] `help:"Debug mode" short:"d"`
+	}
+
+	t.Run("single unknown short flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[CLI]().
+			Args([]string{"-Z"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown flag "-Z"`, err.Error())
+	})
+
+	t.Run("unknown short flag in cluster", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[CLI]().
+			Args([]string{"-dZ"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown shorthand flag 'Z' in "-dZ"`, err.Error())
+	})
+
+	t.Run("unknown short flag leading cluster", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[CLI]().
+			Args([]string{"-Zd"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown shorthand flag 'Z' in "-Zd"`, err.Error())
+	})
+}
+
+type unknownCommandDeployCmd struct {
+	noopRunner
+}
+
+type unknownCommandBranchCLI struct {
+	Verbose conga.Counter                          `short:"v"`
+	Quiet   conga.OptionalFlag[bool]               `short:"q"`
+	Deploy  conga.Command[unknownCommandDeployCmd] `name:"deploy"`
+}
+
+func TestRouteSubcommands_UnknownCommandAfterShorthandCluster(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "single shorthand", args: []string{"-v", "bogus"}},
+		{name: "repeated counter cluster", args: []string{"-vv", "bogus"}},
+		{name: "mixed boolean cluster", args: []string{"-vq", "bogus"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[unknownCommandBranchCLI]().Name("tool").Args(test.args)
+
+			err := app.Run()
+
+			assertUsageError(t, err)
+			assert.Equal(t, `unknown command "bogus"`, err.Error())
+		})
+	}
+}
+
+func TestRouteSubcommands_UnknownShorthandInClusterReportsUnknownFlag(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[unknownCommandBranchCLI]().Name("tool").Args([]string{"-vx", "deplo"})
+
+	err := app.Run()
+
+	assertUsageError(t, err)
+	assert.Equal(t, `unknown shorthand flag 'x' in "-vx"`, err.Error())
+}
+
+func TestRouteSubcommands_HelpRequestBeforeUnknownCommandRendersHelp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "long help", args: []string{"--help", "deplo"}},
+		{name: "short help", args: []string{"-h", "deplo"}},
+		{name: "short help in cluster", args: []string{"-vh", "deplo"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[unknownCommandBranchCLI]().
+				Name("tool").
+				HelpShortFlag('h').
+				Stdout(&buffer).
+				Args(test.args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Contains(t, buffer.String(), "Usage:")
+		})
+	}
+}
+
+func TestBinder_SliceSepNone(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Headers conga.OptionalFlag[[]string] `help:"Headers" name:"header" sep:"none" short:"H"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).
+		Args([]string{
+			"-H", "Accept: text/html,application/xhtml+xml",
+			"-H", "Authorization: Bearer token123",
+		})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.True(t, cli.Headers.IsSet())
+	assert.Equal(t, []string{
+		"Accept: text/html,application/xhtml+xml",
+		"Authorization: Bearer token123",
+	}, cli.Headers.Get())
+}
+
+func TestBinder_EmptyBoolValue(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Marks   conga.OptionalFlag[map[string]bool] `help:"Marks"`
+		Verbose conga.OptionalFlag[bool]            `help:"Verbose" short:"v"`
+	}
+
+	t.Run("bare long flag is true", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.Get())
+	})
+
+	t.Run("bare short flag is true", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.Get())
+	})
+
+	t.Run("empty long value rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--verbose="})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `invalid boolean value "" for flag --verbose`, err.Error())
+		assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+		assert.False(t, cli.Verbose.IsSet())
+	})
+
+	t.Run("empty short value rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-v="})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `invalid boolean value "" for flag --verbose`, err.Error())
+		assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+		assert.False(t, cli.Verbose.IsSet())
+	})
+
+	t.Run("empty map entry value rejected", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--marks", "a="})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `value for key "a": invalid boolean value "" for flag --marks`, err.Error())
+		assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+		assert.False(t, cli.Marks.IsSet())
+	})
+}
+
+func TestBinder_NegatableBool(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Location conga.OptionalFlag[bool] `help:"Follow redirects" negatable:"true" short:"L"`
+	}
+
+	t.Run("positive long flag --location", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--location"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Location.IsSet())
+		assert.True(t, cli.Location.Get())
+	})
+
+	t.Run("negative long flag --no-location", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--no-location"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Location.IsSet())
+		assert.False(t, cli.Location.Get())
+	})
+
+	t.Run("last flag wins positive then negative", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"-L", "--no-location"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Location.IsSet())
+		assert.False(t, cli.Location.Get())
+	})
+
+	t.Run("last flag wins negative then positive", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(CLI)
+		app := conga.New(cli).
+			Args([]string{"--no-location", "-L"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Location.IsSet())
+		assert.True(t, cli.Location.Get())
+	})
+}
+
+type NegatedTokenCLI struct {
+	noopRunner
+
+	Port    conga.OptionalFlag[int]  `name:"port"     short:"p"`
+	NetPort conga.OptionalFlag[int]  `name:"net-port"`
+	Debug   conga.OptionalFlag[bool] `name:"debug"    negatable:"true" short:"d"`
+	Verbose conga.OptionalFlag[bool] `name:"verbose"  short:"v"`
+	NoCache conga.OptionalFlag[bool] `name:"no-cache"`
+}
+
+func TestBinder_NegatedTokenRouting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("negated form of non-negatable flag is an unknown flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[NegatedTokenCLI]().Args([]string{"--no-port"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown flag "--no-port"`, err.Error())
+	})
+
+	t.Run("negated form of non-negatable bool flag is an unknown flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[NegatedTokenCLI]().Args([]string{"--no-verbose"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown flag "--no-verbose"`, err.Error())
+	})
+
+	t.Run("exact match on flag starting with no- binds without negation", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(NegatedTokenCLI)
+		app := conga.New(cli).Args([]string{"--no-cache"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.NoCache.Get())
+	})
+
+	t.Run("negated form of negatable bool flag still binds", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(NegatedTokenCLI)
+		app := conga.New(cli).Args([]string{"--no-debug"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Debug.Get())
+	})
+}
+
+func TestBinder_NegatedTokenSuggestionSuppression(t *testing.T) {
+	t.Parallel()
+
+	t.Run("no suggestion on negated non-negatable flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[NegatedTokenCLI]().Args([]string{"--no-port"})
+		err := app.RunContext(t.Context())
+
+		assertUsageError(t, err)
+		assert.Equal(t, `unknown flag "--no-port"`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+func TestBinder_CaseInsensitiveFlagSuggestion(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[NegatedTokenCLI]().Args([]string{"--PORT"})
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, `unknown flag "--PORT"`, err.Error())
+	assert.Equal(t, `did you mean "--port"?`, errlines.Hint(err))
+}
+
+func TestBinder_ShortFlagClusteringWithEqual(t *testing.T) {
+	t.Parallel()
+
+	type ShortClusterCLI struct {
+		noopRunner
+
+		All   conga.OptionalFlag[bool] `short:"a"`
+		Quiet conga.OptionalFlag[bool] `short:"q"`
+		Port  conga.OptionalFlag[int]  `short:"p"`
+	}
+
+	t.Run("single short flag with equal sign", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(ShortClusterCLI)
+		app := conga.New(cli).Args([]string{"-p=8080"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 8080, cli.Port.Get())
+	})
+
+	t.Run("clustered boolean flags and final flag with equal sign", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(ShortClusterCLI)
+		app := conga.New(cli).Args([]string{"-aqp=9090"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.All.Get())
+		assert.True(t, cli.Quiet.Get())
+		assert.Equal(t, 9090, cli.Port.Get())
+	})
+}
+
+func TestBinder_UnicodeAndEmptyPositionalArgs(t *testing.T) {
+	t.Parallel()
+
+	type PosArgsCLI struct {
+		noopRunner
+
+		Arg1 conga.RequiredArg[string] `name:"<arg1>"`
+		Arg2 conga.RequiredArg[string] `name:"<arg2>"`
+	}
+
+	cli := new(PosArgsCLI)
+	app := conga.New(cli).Args([]string{"", "こんにちは世界 🚀"})
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "", cli.Arg1.Get())
+	assert.True(t, cli.Arg1.IsSet())
+	assert.Equal(t, "こんにちは世界 🚀", cli.Arg2.Get())
+}
+
+func TestBinder_SubcommandRequired(t *testing.T) {
+	t.Parallel()
+
+	type RequiredSubParentCLI struct {
+		Subcommand conga.Command[SubcommandChildCLI] `name:"sub"`
+	}
+
+	app := conga.New[RequiredSubParentCLI]().Args([]string{})
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+}
+
+func TestBinder_FlagMissingValue(t *testing.T) {
+	t.Parallel()
+
+	type MissingValCLI struct {
+		Port conga.OptionalFlag[int]    `name:"port" short:"p"`
+		Host conga.OptionalFlag[string] `name:"host" short:"h"`
+	}
+
+	t.Run("long flag at end of args", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[MissingValCLI]().Args([]string{"--port"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("long flag followed by another flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[MissingValCLI]().Args([]string{"--port", "--host", "localhost"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("short flag at end of args", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[MissingValCLI]().Args([]string{"-p"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("short flag cluster followed by terminator", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[MissingValCLI]().Args([]string{"-p", "--"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("long flag followed by terminator", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[MissingValCLI]().Args([]string{"--port", "--"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, "flag --port=INT requires a value", err.Error())
+	})
+}
+
+func TestBinder_TerminatorAfterValueFlagDoesNotRouteSubcommand(t *testing.T) {
+	t.Parallel()
+
+	type ChildCLI struct {
+		noopRunner
+	}
+
+	type RootCLI struct {
+		noopRunner
+
+		Port  conga.OptionalFlag[int] `name:"port"`
+		Child conga.Command[ChildCLI]
+	}
+
+	app := conga.New[RootCLI]().Args([]string{"--port", "--", "child"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+	assert.Equal(t, "flag --port=INT requires a value", err.Error())
+}
+
+func TestBinder_SliceValidationDelegation(t *testing.T) {
+	t.Parallel()
+
+	type SliceValCLI struct {
+		noopRunner
+
+		Ports conga.OptionalFlag[[]int] `items:"1..3" name:"ports" range:"1024..65535"`
+	}
+
+	t.Run("valid slice elements and count", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(SliceValCLI)
+		app := conga.New(cli).Args([]string{"--ports", "8080,9090"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []int{8080, 9090}, cli.Ports.Get())
+	})
+
+	t.Run("element out of range", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[SliceValCLI]().Args([]string{"--ports", "8080,80"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("too many items", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[SliceValCLI]().Args([]string{"--ports", "1024,1025,1026,1027"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+}
+
+func TestBinder_ArgCoercionError(t *testing.T) {
+	t.Parallel()
+
+	type ArgRangeCLI struct {
+		Count conga.RequiredArg[int] `name:"<count>"`
+	}
+
+	app := conga.New[ArgRangeCLI]().Args([]string{"not-a-number"})
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertUsageError(t, err)
+}
+
+func TestBinder_PositionalMap(t *testing.T) {
+	t.Parallel()
+
+	type MapArgCLI struct {
+		noopRunner
+
+		Labels conga.RequiredArg[map[string]string] `name:"<labels...>"`
+	}
+
+	cli := new(MapArgCLI)
+	app := conga.New(cli).Args([]string{"env=prod", "team=infra"})
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(cli.Labels.Get()))
+	assert.Equal(t, "prod", cli.Labels.Get()["env"])
+	assert.Equal(t, "infra", cli.Labels.Get()["team"])
+}
+
+func TestBinder_ShortClusterAttachedValues(t *testing.T) {
+	t.Parallel()
+
+	type FlagsCLI struct {
+		noopRunner
+
+		Verbose conga.OptionalFlag[bool]   `name:"verbose" negatable:"" short:"v"`
+		Output  conga.OptionalFlag[string] `name:"output"  short:"o"`
+		Format  conga.OptionalFlag[string] `name:"format"  short:"f"`
+	}
+
+	t.Run("cluster preserves attached value on embedded non-bool flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(FlagsCLI)
+		app := conga.New(cli).Args([]string{"-vof=json"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.Get())
+		assert.Equal(t, "f=json", cli.Output.Get())
+	})
+
+	t.Run("cluster assigns attached value to terminal non-bool flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(FlagsCLI)
+		app := conga.New(cli).Args([]string{"-vo=file.txt"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Verbose.Get())
+		assert.Equal(t, "file.txt", cli.Output.Get())
+	})
+
+	t.Run("short bool flag with attached boolean value", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(FlagsCLI)
+		app := conga.New(cli).Args([]string{"-v=false"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Verbose.Get())
+		assert.True(t, cli.Verbose.IsSet())
+	})
+
+	t.Run("short bool flag with invalid attached value returns a usage error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FlagsCLI]().Args([]string{"-v=notabool"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+	})
+
+	t.Run("negated flag with attached value returns a usage error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[FlagsCLI]().Args([]string{"--no-verbose=true"})
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertUsageError(t, err)
+		assert.Equal(t, `flag --no-verbose does not take a value`, err.Error())
+	})
+}
+
+func TestBinder_DashArgsBare(t *testing.T) {
+	t.Parallel()
+
+	type BareDashCLI struct {
+		noopRunner
+
+		Extra conga.DashArgs `name:"options"`
+	}
+
+	t.Run("bare double dash marks DashArgs as set with empty slice", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(BareDashCLI)
+		app := conga.New(cli).Args([]string{"--"})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Extra.IsSet())
+		assert.Equal(t, 0, cli.Extra.Len())
+	})
+
+	t.Run("omitted double dash leaves DashArgs unset", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(BareDashCLI)
+		app := conga.New(cli).Args([]string{})
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.False(t, cli.Extra.IsSet())
+	})
+}
+
+func TestBinder_RawArgsWithDoubleDash(t *testing.T) {
+	t.Parallel()
+
+	type RawWithDashCLI struct {
+		noopRunner
+
+		Target conga.RequiredArg[string] `name:"<target>"`
+		Rest   conga.RawArgs             `name:"[rest...]"`
+	}
+
+	cli := new(RawWithDashCLI)
+	app := conga.New(cli).Args([]string{"mytarget", "--", "arg1", "--flag", "arg2"})
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "mytarget", cli.Target.Get())
+	assert.True(t, cli.Rest.IsSet())
+	assert.Equal(t, []string{"arg1", "--flag", "arg2"}, cli.Rest.Get())
+}
+
+func TestBinder_EmptyStringEnvFallsThrough(t *testing.T) {
+	type StringEnvCLI struct {
+		noopRunner
+
+		Name conga.OptionalFlag[string] `default:"default-name" env:"CONGA_TEST_APP_NAME" name:"name"`
+	}
+
+	t.Setenv("CONGA_TEST_APP_NAME", "")
+
+	cli := new(StringEnvCLI)
+	app := conga.New(cli).Args([]string{})
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "default-name", cli.Name.Get())
+	assert.True(t, cli.Name.IsSet())
+	assert.Equal(t, conga.SourceDefault, cli.Name.Source())
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestBinder_EmptyEnvFallsThroughForEveryType(t *testing.T) {
+	type namedString string
+
+	type EmptyEnvCLI struct {
+		noopRunner
+
+		Text     conga.OptionalFlag[string]            `default:"text-default"             env:"CONGA_TEST_APP_EMPTY_TEXT"`
+		Named    conga.OptionalFlag[namedString]       `default:"named-default"            env:"CONGA_TEST_APP_EMPTY_NAMED"`
+		Flag     conga.OptionalFlag[bool]              `default:"true"                     env:"CONGA_TEST_APP_EMPTY_BOOL"`
+		Count    conga.OptionalFlag[int]               `default:"7"                        env:"CONGA_TEST_APP_EMPTY_INT"`
+		Timeout  conga.OptionalFlag[time.Duration]     `default:"3s"                       env:"CONGA_TEST_APP_EMPTY_DURATION"`
+		Tags     conga.OptionalFlag[[]string]          `default:"one,two"                  env:"CONGA_TEST_APP_EMPTY_SLICE"`
+		Metadata conga.OptionalFlag[map[string]string] `default:"key=value"                env:"CONGA_TEST_APP_EMPTY_MAP"`
+		Occurred conga.Counter                         `env:"CONGA_TEST_APP_EMPTY_COUNTER"`
+	}
+
+	for _, key := range []string{
+		"CONGA_TEST_APP_EMPTY_TEXT", "CONGA_TEST_APP_EMPTY_NAMED", "CONGA_TEST_APP_EMPTY_BOOL", "CONGA_TEST_APP_EMPTY_INT",
+		"CONGA_TEST_APP_EMPTY_DURATION", "CONGA_TEST_APP_EMPTY_SLICE", "CONGA_TEST_APP_EMPTY_MAP", "CONGA_TEST_APP_EMPTY_COUNTER",
+	} {
+		t.Setenv(key, "")
+	}
+
+	cli := new(EmptyEnvCLI)
+	app := conga.New(cli).Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "text-default", cli.Text.Get())
+	assert.Equal(t, namedString("named-default"), cli.Named.Get())
+	assert.True(t, cli.Flag.Get())
+	assert.Equal(t, 7, cli.Count.Get())
+	assert.Equal(t, 3*time.Second, cli.Timeout.Get())
+	assert.Equal(t, []string{"one", "two"}, cli.Tags.Get())
+	assert.Equal(t, map[string]string{"key": "value"}, cli.Metadata.Get())
+	assert.False(t, cli.Occurred.IsSet())
+	assert.Equal(t, conga.SourceDefault, cli.Text.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Named.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Flag.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Count.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Timeout.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Tags.Source())
+	assert.Equal(t, conga.SourceDefault, cli.Metadata.Source())
+}
+
+func TestBinder_EmptyStringConfig(t *testing.T) {
+	t.Parallel()
+
+	type StringConfigCLI struct {
+		noopRunner
+
+		Name conga.OptionalFlag[string] `config:"name" default:"default-name" name:"name"`
+	}
+
+	cli := new(StringConfigCLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"name": ""}`))).
+		Args([]string{})
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "", cli.Name.Get())
+	assert.True(t, cli.Name.IsSet())
+	assert.Equal(t, conga.SourceConfig, cli.Name.Source())
+}
+
+func TestBinder_CounterCoercionError(t *testing.T) {
+	t.Parallel()
+
+	type CounterCLI struct {
+		noopRunner
+
+		Verbosity conga.Counter `name:"v" short:"v"`
+	}
+
+	app := conga.New[CounterCLI]().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"v": "not-a-number"}`))).
+		Args([]string{})
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `invalid unsigned integer value "not-a-number" for flag --v`, err.Error())
+	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "v"`)
+}
+
+type repeatedScalarCLI struct {
+	noopRunner
+
+	Name  conga.OptionalFlag[string] `name:"name"`
+	Port  conga.OptionalFlag[int]    `name:"port"`
+	Token conga.RequiredFlag[int]    `name:"token"`
+}
+
+func TestBinder_RepeatedScalarFlagLastWins(t *testing.T) {
+	t.Parallel()
+
+	t.Run("string", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(repeatedScalarCLI)
+		app := conga.New(cli).
+			Args([]string{"--token", "1", "--name", "first", "--name", "second"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "second", cli.Name.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Name.Source())
+	})
+
+	t.Run("int", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(repeatedScalarCLI)
+		app := conga.New(cli).
+			Args([]string{"--token", "1", "--port", "1", "--port", "2"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 2, cli.Port.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Port.Source())
+	})
+
+	t.Run("required flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(repeatedScalarCLI)
+		app := conga.New(cli).
+			Args([]string{"--token", "1", "--token", "3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 3, cli.Token.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Token.Source())
+	})
+}
+
+func TestBinder_RepeatedScalarFlagInvalidEarlierOccurrence(t *testing.T) {
+	t.Parallel()
+
+	t.Run("optional flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(repeatedScalarCLI)
+		app := conga.New(cli).
+			Args([]string{"--token", "1", "--port", "abc", "--port", "5"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Port.Source())
+		assert.Equal(t, 0, cli.Port.Get())
+	})
+
+	t.Run("required flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(repeatedScalarCLI)
+		app := conga.New(cli).
+			Args([]string{"--token", "x", "--token", "3"})
+
+		err := app.Run()
+
+		assertUsageError(t, err)
+		assert.Equal(t, `invalid integer value "x" for flag --token`, err.Error())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, 0, cli.Token.Get())
+	})
+}
+
+type quotedInputDeployCmd struct {
+	noopRunner
+
+	Target conga.OptionalFlag[string] `name:"target"`
+	Quiet  conga.OptionalFlag[bool]   `name:"quiet"  negatable:"true"`
+}
+
+type quotedInputMeanCmd struct {
+	noopRunner
+}
+
+type quotedInputCLI struct {
+	Verbose conga.Counter                       `name:"verbose"  short:"v"`
+	Loud    conga.OptionalFlag[bool]            `name:"loud"     negatable:"true"`
+	Port    conga.OptionalFlag[int]             `name:"port"`
+	Literal conga.OptionalFlag[bool]            `name:"no-cache"`
+	Mean    conga.Command[quotedInputMeanCmd]   `name:"mean"`
+	Deploy  conga.Command[quotedInputDeployCmd] `name:"deploy"`
+	Secret  conga.Command[quotedInputMeanCmd]   `hidden:"true"   name:"secretive"`
+}
+
+func TestBinder_QuotesTypedInputAndSuggestions(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("é", 200)
+	fifty := strings.Repeat("é", 50)
+
+	tests := []struct {
+		name    string
+		args    []string
+		message string
+		hint    string
+	}{
+		{name: "long flag with suggestion", args: []string{"--prot", "1"}, message: `unknown flag "--prot"`, hint: `did you mean "--port"?`},
+		{name: "long flag without suggestion", args: []string{"--zzzzzzzz"}, message: `unknown flag "--zzzzzzzz"`},
+		{name: "long flag with value", args: []string{"--prot=1"}, message: `unknown flag "--prot"`, hint: `did you mean "--port"?`},
+		{name: "long flag with space", args: []string{"--po rt=1"}, message: `unknown flag "--po rt"`, hint: `did you mean "--port"?`},
+		{name: "long flag truncated", args: []string{"--" + long}, message: `unknown flag "--` + fifty + `…"`},
+		{name: "long flag escape sequence", args: []string{"--zz\x1b[31m"}, message: `unknown flag "--zz\x1b[31m"`},
+		{name: "negated token", args: []string{"--no-prot"}, message: `unknown flag "--no-prot"`},
+		{name: "negated token with negatable match", args: []string{"--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-loud"?`},
+		{name: "negated token with negatable match and value", args: []string{"--no-lod=1"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-loud"?`},
+		{name: "negated token with no negatable match", args: []string{"--no-zzzzzzzz"}, message: `unknown flag "--no-zzzzzzzz"`},
+		{name: "negated token literal no- flag", args: []string{"--no-cach"}, message: `unknown flag "--no-cach"`, hint: `did you mean "--no-cache"?`},
+		{name: "short flag", args: []string{"-x"}, message: `unknown flag "-x"`},
+		{name: "short flag with value", args: []string{"-x=1"}, message: `unknown flag "-x"`},
+		{name: "short help without help flag short", args: []string{"-h"}, message: `unknown flag "-h"`, hint: `did you mean "--help"?`},
+		{name: "cluster", args: []string{"-xyz"}, message: `unknown shorthand flag 'x' in "-xyz"`},
+		{name: "cluster with value", args: []string{"-xyz=1"}, message: `unknown shorthand flag 'x' in "-xyz"`},
+		{name: "cluster with known rune", args: []string{"-vxz"}, message: `unknown shorthand flag 'x' in "-vxz"`},
+		{name: "cluster non-ASCII rune", args: []string{"-vé"}, message: `unknown shorthand flag 'é' in "-vé"`},
+		{name: "cluster control rune", args: []string{"-v\x01"}, message: `unknown shorthand flag '\x01' in "-v\x01"`},
+		{name: "cluster truncated", args: []string{"-x" + long}, message: `unknown shorthand flag 'x' in "-x` + strings.Repeat("é", 49) + `…"`},
+		{name: "command with suggestion", args: []string{"maen"}, message: `unknown command "maen"`, hint: `did you mean "mean"?`},
+		{name: "command typo", args: []string{"deplyo"}, message: `unknown command "deplyo"`, hint: `did you mean "deploy"?`},
+		{name: "command with space", args: []string{"dep loy"}, message: `unknown command "dep loy"`, hint: `did you mean "deploy"?`},
+		{name: "command truncated", args: []string{long}, message: `unknown command "` + fifty + `…"`},
+		{name: "command escape sequence", args: []string{"deplo\x1b[31m"}, message: `unknown command "deplo\x1b[31m"`},
+		{name: "counter long value", args: []string{"--verbose=2"}, message: `flag --verbose does not take a value`},
+		{name: "counter short value", args: []string{"-v=2"}, message: `flag -v does not take a value`},
+		{name: "counter cluster value", args: []string{"-vv=2"}, message: `flag -v does not take a value`},
+		{name: "counter empty value", args: []string{"--verbose="}, message: `flag --verbose does not take a value`},
+		{name: "negated bool value", args: []string{"--no-loud=true"}, message: `flag --no-loud does not take a value`},
+		{name: "subcommand flag", args: []string{"deploy", "--targt", "1"}, message: `unknown flag "--targt"`, hint: `did you mean "--target"?`},
+		{name: "subcommand flag without suggestion", args: []string{"deploy", "--zzzz"}, message: `unknown flag "--zzzz"`},
+		{name: "subcommand flag with value", args: []string{"deploy", "--targt=1"}, message: `unknown flag "--targt"`, hint: `did you mean "--target"?`},
+		{name: "subcommand flag with space", args: []string{"deploy", "--tar get=1"}, message: `unknown flag "--tar get"`, hint: `did you mean "--target"?`},
+		{name: "subcommand flag truncated", args: []string{"deploy", "--" + long}, message: `unknown flag "--` + fifty + `…"`},
+		{name: "subcommand flag escape sequence", args: []string{"deploy", "--zz\x1b[31m"}, message: `unknown flag "--zz\x1b[31m"`},
+		{name: "subcommand negated token", args: []string{"deploy", "--no-targt"}, message: `unknown flag "--no-targt"`},
+		{name: "subcommand negated token with negatable match", args: []string{"deploy", "--no-quit"}, message: `unknown flag "--no-quit"`, hint: `did you mean "--no-quiet"?`},
+		{name: "subcommand negated token reaches root negatable", args: []string{"deploy", "--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-loud"?`},
+		{name: "empty command", args: []string{""}, message: `unknown command ""`},
+		{name: "hidden command not suggested", args: []string{"secretiv"}, message: `unknown command "secretiv"`},
+		{name: "operand after terminator near a command name", args: []string{"--", "deplo"}, message: `unexpected argument "deplo"`},
+		{name: "unexpected argument truncated", args: []string{"deploy", "--", long}, message: `unexpected argument "` + fifty + `…"`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[quotedInputCLI]().Name("tool").Args(test.args)
+
+			err := app.Run()
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.hint, usage.Hint())
+			assert.Equal(t, 2, usage.ExitCode())
+		})
+	}
+}
+
+type suggestionOrderCLI struct {
+	noopRunner
+
+	Loud conga.OptionalFlag[bool] `name:"loud" negatable:"true"`
+	Load conga.OptionalFlag[bool] `name:"load" negatable:"true"`
+}
+
+type suggestionHiddenCLI struct {
+	noopRunner
+
+	Secret conga.OptionalFlag[bool] `hidden:"true" name:"secret" negatable:"true"`
+}
+
+type suggestionNoPrefixedCLI struct {
+	noopRunner
+
+	Color conga.OptionalFlag[bool] `name:"no-color" negatable:"true"`
+}
+
+type suggestionNoPrefixDistanceCLI struct {
+	noopRunner
+
+	Sort    conga.OptionalFlag[bool] `name:"sort"     negatable:"true"`
+	NoShort conga.OptionalFlag[bool] `name:"no-short"`
+}
+
+type suggestionCaseNoPrefixCLI struct {
+	noopRunner
+
+	Loud         conga.OptionalFlag[bool]   `name:"loud"           negatable:"true"`
+	VerboseOut   conga.OptionalFlag[bool]   `name:"verbose-output" negatable:"true"`
+	OutputFormat conga.OptionalFlag[string] `name:"output-format"`
+}
+
+type suggestionShadowedByHiddenNoPrefixCLI struct {
+	noopRunner
+
+	HiddenNoForce conga.OptionalFlag[bool] `hidden:"true" name:"no-force"`
+	Force         conga.OptionalFlag[bool] `name:"force"  negatable:"true"`
+}
+
+type suggestionShadowedByAliasNoPrefixCLI struct {
+	noopRunner
+
+	DisableForce conga.OptionalFlag[bool] `aliases:"no-force" name:"disable-force"`
+	Force        conga.OptionalFlag[bool] `name:"force"       negatable:"true"`
+}
+
+func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		run     func(args []string) error
+		args    []string
+		message string
+		hint    string
+	}{
+		{name: "tie on negation", run: runSuggestionApp[suggestionOrderCLI], args: []string{"--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-load"?`},
+		{name: "tie on plain", run: runSuggestionApp[suggestionOrderCLI], args: []string{"--lod"}, message: `unknown flag "--lod"`, hint: `did you mean "--load"?`},
+		{name: "hidden plain", run: runSuggestionApp[suggestionHiddenCLI], args: []string{"--secrt"}, message: `unknown flag "--secrt"`},
+		{name: "hidden negated", run: runSuggestionApp[suggestionHiddenCLI], args: []string{"--no-secrt"}, message: `unknown flag "--no-secrt"`},
+		{name: "negated literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--no-colr"}, message: `unknown flag "--no-colr"`, hint: `did you mean "--no-color"?`},
+		{name: "double negated literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--no-no-colr"}, message: `unknown flag "--no-no-colr"`, hint: `did you mean "--no-no-color"?`},
+		{name: "closer literal no- flag beats negatable", run: runSuggestionApp[suggestionNoPrefixDistanceCLI], args: []string{"--no-shrt"}, message: `unknown flag "--no-shrt"`, hint: `did you mean "--no-short"?`},
+		{name: "uppercase no- prefix on short negatable", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-LOUD"}, message: `unknown flag "--NO-LOUD"`, hint: `did you mean "--no-loud"?`},
+		{name: "mixed-case no- prefix on short negatable", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--No-Loud"}, message: `unknown flag "--No-Loud"`, hint: `did you mean "--no-loud"?`},
+		{name: "uppercase no- prefix on long negatable preserves polarity", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-VERBOSE-OUTPUT"}, message: `unknown flag "--NO-VERBOSE-OUTPUT"`, hint: `did you mean "--no-verbose-output"?`},
+		{name: "uppercase no- prefix on non-negatable suppresses hint", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-OUTPUT-FORMAT"}, message: `unknown flag "--NO-OUTPUT-FORMAT"`},
+		{name: "uppercase no- prefix on literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--NO-COLR"}, message: `unknown flag "--NO-COLR"`, hint: `did you mean "--no-color"?`},
+		{name: "hidden literal no- flag shadows negatable negation", run: runSuggestionApp[suggestionShadowedByHiddenNoPrefixCLI], args: []string{"--no-forc"}, message: `unknown flag "--no-forc"`},
+		{name: "alias no- flag shadows negatable negation", run: runSuggestionApp[suggestionShadowedByAliasNoPrefixCLI], args: []string{"--no-forc"}, message: `unknown flag "--no-forc"`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := test.run(test.args)
+
+			usage := assertUsageError(t, err)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, test.hint, usage.Hint())
+		})
+	}
+}
+
+func runSuggestionApp[T any](args []string) error {
+	return conga.New[T]().Args(args).Run()
+}

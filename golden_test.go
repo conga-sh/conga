@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -64,34 +63,6 @@ var (
 
 	//go:embed testdata/completion/command_zsh.golden
 	goldenCompletionCommandZsh string
-
-	// Golden --why provenance reports covering the representative report shapes.
-	//go:embed testdata/why/config_paths_loaded.golden
-	goldenWhyConfigPathsLoaded string
-
-	//go:embed testdata/why/config_paths_missing.golden
-	goldenWhyConfigPathsMissing string
-
-	//go:embed testdata/why/defaults.golden
-	goldenWhyDefaults string
-
-	//go:embed testdata/why/map_cascade_merge.golden
-	goldenWhyMapCascadeMerge string
-
-	//go:embed testdata/why/map_entry_width.golden
-	goldenWhyMapEntryWidth string
-
-	//go:embed testdata/why/map_merge.golden
-	goldenWhyMapMerge string
-
-	//go:embed testdata/why/redaction_badges.golden
-	goldenWhyRedactionBadges string
-
-	//go:embed testdata/why/scalar_cascade_merge.golden
-	goldenWhyScalarCascadeMerge string
-
-	//go:embed testdata/why/subcommand_report.golden
-	goldenWhySubcommandReport string
 )
 
 // updateGolden rewrites generated golden files (completion corpus and
@@ -173,15 +144,4 @@ func assertGolden(t *testing.T, relativePath, expected, got string) {
 	}
 
 	assert.Equal(t, expected, got)
-}
-
-// normalizeWhyGolden substitutes environment-specific fragments (temp paths,
-// env-derived paths) with stable placeholders before golden comparison. The
-// replacements are alternating from/to pairs.
-func normalizeWhyGolden(output string, replacements ...string) string {
-	for i := 0; i+1 < len(replacements); i += 2 {
-		output = strings.ReplaceAll(output, replacements[i], replacements[i+1])
-	}
-
-	return output
 }

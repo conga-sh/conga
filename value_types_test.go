@@ -23,6 +23,17 @@ import (
 	"github.com/conga-sh/conga/timezone"
 )
 
+type namedStringMap map[string]string
+
+func parseCIDR(raw string) (*net.IPNet, error) {
+	_, network, err := net.ParseCIDR(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CIDR %q: %w", raw, err)
+	}
+
+	return network, nil
+}
+
 // level is a named int with its own word grammar, so a registered parser and
 // plain integer parsing give different results.
 type level int
