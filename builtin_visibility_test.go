@@ -2,6 +2,7 @@ package conga_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -10,6 +11,29 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/predict"
 )
+
+type whyRunner struct{ ran bool }
+
+func (r *whyRunner) Run(_ context.Context, _ *conga.Session) error {
+	r.ran = true
+
+	return nil
+}
+
+type whyCLI struct {
+	Port    conga.OptionalFlag[int]               `help:"Listen port"`
+	Token   conga.OptionalFlag[string]            `env:"CONGA_TEST_WHY_TOKEN"  help:"API token"`
+	Shown   conga.OptionalFlag[string]            `help:"Shown value"          safe:"true"`
+	Region  conga.OptionalFlag[string]            `config:"region"             help:"Deployment region"`
+	Headers conga.OptionalFlag[map[string]string] `help:"Headers"              safe:"true"`
+	Secret  conga.OptionalFlag[string]            `help:"Hidden knob"          hidden:"true"`
+	Config  conga.ConfigFile                      `env:"CONGA_TEST_WHY_CONFIG" help:"Config path"`
+	Sub     conga.Command[whyRunner]              `summary:"Subcommand"`
+}
+
+type whyFlatCLI struct {
+	Port conga.OptionalFlag[int] `help:"Listen port"`
+}
 
 // hasCandidate reports whether any completion candidate carries the value.
 func hasCandidate(result predict.Result, value string) bool {

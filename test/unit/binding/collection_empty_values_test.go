@@ -1,4 +1,4 @@
-package conga_test
+package binding_test
 
 import (
 	"bytes"

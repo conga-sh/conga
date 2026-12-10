@@ -1,4 +1,4 @@
-package conga_test
+package config_test
 
 import (
 	"bytes"

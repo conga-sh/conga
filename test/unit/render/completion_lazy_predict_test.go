@@ -1,4 +1,4 @@
-package conga_test
+package render_test
 
 import (
 	"bytes"

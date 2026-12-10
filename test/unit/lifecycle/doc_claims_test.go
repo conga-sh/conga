@@ -1,4 +1,4 @@
-package conga_test
+package lifecycle_test
 
 import (
 	"bytes"

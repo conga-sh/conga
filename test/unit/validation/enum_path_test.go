@@ -1,4 +1,4 @@
-package conga_test
+package validation_test
 
 import (
 	"context"
