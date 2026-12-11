@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -1678,9 +1679,85 @@ func TestConfig_EnvConfigVar_MultiValueMissingEntryFails(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, "cannot read config file \""+missingPath+"\": stat "+missingPath+": no such file or directory", err.Error())
+	assert.Equal(t, "config file \""+missingPath+"\" does not exist", err.Error())
 	assert.Equal(t, conga.SourceNone, cli.ConfigFile.Source())
 	assert.Equal(t, []string(nil), cli.ConfigFile.Paths())
 	assert.Equal(t, conga.SourceNone, cli.Host.Source())
 	assert.Equal(t, "", cli.Host.Get())
+}
+
+// TestConfig_NamedFileReadErrors pins the described read failures of a named
+// config file: the access verb for a stat-visible permission failure, the read
+// verb for a stat-passing open failure, and the read verb with an is-a-directory
+// note for a directory.
+func TestConfig_NamedFileReadErrors(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode permissions are Unix-specific")
+	}
+
+	type CLI struct {
+		noopRunner
+
+		ConfigFile conga.ConfigFile
+	}
+
+	run := func(t *testing.T, target string) error {
+		t.Helper()
+
+		return conga.New[CLI]().
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", target}).
+			RunContext(t.Context())
+	}
+
+	t.Run("unreadable parent directory", func(t *testing.T) {
+		t.Parallel()
+
+		parent := t.TempDir()
+		path := filepath.Join(parent, "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
+		assert.NoError(t, os.Chmod(parent, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+		skipIfFileModesBypassed(t, path)
+
+		err := run(t, path)
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot access config file %q", path), err.Error())
+		assert.Equal(t, "permission denied", errlines.Note(err))
+	})
+
+	t.Run("unreadable file", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
+		assert.NoError(t, os.Chmod(path, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+		skipIfFileModesBypassed(t, path)
+
+		err := run(t, path)
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read config file %q", path), err.Error())
+		assert.Equal(t, "permission denied", errlines.Note(err))
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+
+		err := run(t, dir)
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read config file %q", dir), err.Error())
+		assert.Equal(t, "is a directory", errlines.Note(err))
+	})
 }

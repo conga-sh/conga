@@ -2,7 +2,7 @@
 
 # 1. Missing config file fails with non-zero exit code
 ! exec test-app --config-file nonexistent.yaml
-stderr 'cannot read config file'
+stderr 'config file "nonexistent\.yaml" does not exist'
 
 # 2. Unknown key in config file fails strict validation
 ! exec test-app --config-file invalid.yaml

@@ -305,7 +305,7 @@ func TestDomainTypes(t *testing.T) {
 			err := file.Validate(t.Context())
 
 			assert.Error(t, err)
-			assert.Equal(t, `"-" requires the stdin or stdout tag on the field`, err.Error())
+			assert.Equal(t, `"-" is not allowed`, err.Error())
 		})
 
 		t.Run("dash accepted with stdin tag", func(t *testing.T) {
@@ -755,7 +755,7 @@ func TestFileExecutableTagDotSlashNotExecutableFailsValidation(t *testing.T) {
 	err := tool.Validate(t.Context())
 
 	assertNotUsageError(t, err)
-	assert.Equal(t, fmt.Sprintf("%q is not executable", filepath.Join(workDir, "noexec")), err.Error())
+	assert.Equal(t, `"./noexec" is not executable`, err.Error())
 }
 
 func TestFileExecutableTagSubdirectoryPathBecomesAbsolute(t *testing.T) {
@@ -2165,4 +2165,241 @@ func TestByteSize_ExaUnitsRenderAndRoundTrip(t *testing.T) {
 			assert.Equal(t, parsed.Bytes(), reparsed.Bytes())
 		})
 	}
+}
+
+func TestDomainTypePermissionMessages(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode permissions are Unix-specific")
+	}
+
+	t.Run("File existing with unreadable parent", func(t *testing.T) {
+		t.Parallel()
+
+		parent := t.TempDir()
+		path := filepath.Join(parent, "file.txt")
+		assert.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
+		assert.NoError(t, os.Chmod(parent, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+		skipIfFileModesBypassed(t, path)
+
+		var file conga.File
+
+		assert.NoError(t, file.UnmarshalTextWithContext([]byte(path), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := file.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot access file %q", path), err.Error())
+		assert.Equal(t, "permission denied", conga.DiagnosticOf(err).Note())
+	})
+
+	t.Run("FileContent with unreadable file", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "secret.txt")
+		assert.NoError(t, os.WriteFile(path, []byte("secret"), 0o600))
+		assert.NoError(t, os.Chmod(path, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+		skipIfFileModesBypassed(t, path)
+
+		var content conga.FileContent
+
+		err := content.UnmarshalText([]byte(path))
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read file %q", path), err.Error())
+		assert.Equal(t, "permission denied", conga.DiagnosticOf(err).Note())
+	})
+}
+
+func TestDomainTypeMessagesKeepTypedPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("File keeps the dot-slash prefix", func(t *testing.T) {
+		t.Parallel()
+
+		var file conga.File
+
+		assert.NoError(t, file.UnmarshalTextWithContext([]byte("./missing.txt"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := file.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "./missing.txt" does not exist`, err.Error())
+	})
+
+	t.Run("Dir keeps the dot-slash prefix", func(t *testing.T) {
+		t.Parallel()
+
+		var dir conga.Dir
+
+		assert.NoError(t, dir.UnmarshalTextWithContext([]byte("./missing-dir"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := dir.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `directory "./missing-dir" does not exist`, err.Error())
+	})
+
+	t.Run("FileContent keeps the dot-slash prefix", func(t *testing.T) {
+		t.Parallel()
+
+		var content conga.FileContent
+
+		err := content.UnmarshalText([]byte("./missing.txt"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "./missing.txt" does not exist`, err.Error())
+	})
+}
+
+func TestDomainTypeMessagesKeepExpandedPath(t *testing.T) {
+	t.Run("File keeps the tilde prefix", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+
+		var file conga.File
+
+		assert.NoError(t, file.UnmarshalTextWithContext([]byte("~/missing.txt"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := file.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "~/missing.txt" does not exist`, err.Error())
+	})
+
+	t.Run("Dir keeps the environment variable prefix", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_TYPED_DIR", t.TempDir())
+
+		var dir conga.Dir
+
+		assert.NoError(t, dir.UnmarshalTextWithContext([]byte("$CONGA_TEST_TYPED_DIR/missing"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := dir.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `directory "$CONGA_TEST_TYPED_DIR/missing" does not exist`, err.Error())
+	})
+
+	t.Run("Dir keeps the tilde prefix", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+
+		var dir conga.Dir
+
+		assert.NoError(t, dir.UnmarshalTextWithContext([]byte("~/missing-dir"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := dir.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `directory "~/missing-dir" does not exist`, err.Error())
+	})
+
+	t.Run("FileContent keeps the tilde prefix", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+
+		var content conga.FileContent
+
+		err := content.UnmarshalText([]byte("~/missing.txt"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "~/missing.txt" does not exist`, err.Error())
+	})
+
+	t.Run("File keeps the environment variable prefix", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_TYPED_DIR", t.TempDir())
+
+		var file conga.File
+
+		assert.NoError(t, file.UnmarshalTextWithContext([]byte("$CONGA_TEST_TYPED_DIR/missing.txt"), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+		err := file.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "$CONGA_TEST_TYPED_DIR/missing.txt" does not exist`, err.Error())
+	})
+
+	t.Run("FileContent keeps the environment variable prefix", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_TYPED_DIR", t.TempDir())
+
+		var content conga.FileContent
+
+		err := content.UnmarshalText([]byte("$CONGA_TEST_TYPED_DIR/missing.txt"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "$CONGA_TEST_TYPED_DIR/missing.txt" does not exist`, err.Error())
+	})
+}
+
+func TestDomainTypeMissingSymlinkMessage(t *testing.T) {
+	t.Parallel()
+
+	var link conga.File
+
+	assert.NoError(t, link.UnmarshalTextWithContext([]byte("./missing-link"), conga.DecodeContext{Tags: conga.FieldTags{"symlink": "true"}}))
+
+	err := link.Validate(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, `symbolic link "./missing-link" does not exist`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+}
+
+func TestDomainTypeDirPermissionMessage(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode permissions are Unix-specific")
+	}
+
+	parent := t.TempDir()
+	path := filepath.Join(parent, "sub")
+	assert.NoError(t, os.Mkdir(path, 0o700))
+	assert.NoError(t, os.Chmod(parent, 0o000))
+
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+	skipIfFileModesBypassed(t, path)
+
+	var dir conga.Dir
+
+	assert.NoError(t, dir.UnmarshalTextWithContext([]byte(path), conga.DecodeContext{Tags: conga.FieldTags{"existing": "true"}}))
+
+	err := dir.Validate(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, fmt.Sprintf("cannot access directory %q", path), err.Error())
+	assert.Equal(t, "permission denied", errlines.Note(err))
+}
+
+func TestDomainTypeExecutableMessagesKeepTypedPath(t *testing.T) {
+	t.Run("File executable keeps the tilde prefix", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+
+		var tool conga.File
+
+		assert.NoError(t, tool.UnmarshalTextWithContext([]byte("~/missing-tool"), conga.DecodeContext{Tags: conga.FieldTags{"executable": "true"}}))
+
+		err := tool.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `executable "~/missing-tool" does not exist`, err.Error())
+	})
+
+	t.Run("File executable keeps the environment variable prefix", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_TYPED_EXE", t.TempDir())
+
+		var tool conga.File
+
+		assert.NoError(t, tool.UnmarshalTextWithContext([]byte("$CONGA_TEST_TYPED_EXE/missing-tool"), conga.DecodeContext{Tags: conga.FieldTags{"executable": "true"}}))
+
+		err := tool.Validate(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `executable "$CONGA_TEST_TYPED_EXE/missing-tool" does not exist`, err.Error())
+	})
 }

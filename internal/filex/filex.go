@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 )
 
 // ErrFileSizeLimitExceeded indicates a file or stream exceeded the maximum allowed size limit.
@@ -52,3 +54,72 @@ func ReadLimitedReader(r io.Reader, maxBytes int64) ([]byte, error) {
 
 	return data, nil
 }
+
+// DescribePathError describes a failed filesystem operation on typed in
+// user-facing prose, for the noun (file, directory, symbolic link, executable,
+// config file, .env file) named by the caller.
+//
+// A missing path reads <noun> "<typed>" does not exist, a permission failure
+// reads cannot <verb> <noun> "<typed>" with a permission denied note, and an
+// executable lookup miss reads executable "<typed>" not found in $PATH. Every
+// other failure reads cannot <verb> <noun> "<typed>" with the underlying
+// reason as its note. The verb comes from a *fs.PathError's own Op: open and
+// read read, anything else accesses.
+//
+// The does-not-exist, permission-denied and not-found-in-$PATH rows apply
+// only when the cause is a *fs.PathError or *exec.Error; any other cause
+// takes the default row. err must be non-nil.
+//
+// The returned error unwraps to err, so errors.Is and errors.As keep reaching
+// the original cause.
+func DescribePathError(noun, typed string, err error) error {
+	pathErr, isPathError := errors.AsType[*fs.PathError](err)
+	_, isExecError := errors.AsType[*exec.Error](err)
+
+	verb := "access"
+
+	if isPathError {
+		switch pathErr.Op {
+		case "open", "read":
+			verb = "read"
+		}
+	}
+
+	described := &pathError{cause: err}
+
+	switch {
+	case (isPathError || isExecError) && errors.Is(err, fs.ErrNotExist):
+		described.line = fmt.Sprintf("%s %q does not exist", noun, typed)
+	case (isPathError || isExecError) && errors.Is(err, fs.ErrPermission):
+		described.line = fmt.Sprintf("cannot %s %s %q", verb, noun, typed)
+		described.note = "permission denied"
+	case isExecError && errors.Is(err, exec.ErrNotFound):
+		described.line = fmt.Sprintf("executable %q not found in $PATH", typed)
+	default:
+		described.line = fmt.Sprintf("cannot %s %s %q", verb, noun, typed)
+
+		if isPathError {
+			described.note = pathErr.Err.Error()
+		} else {
+			described.note = err.Error()
+		}
+	}
+
+	return described
+}
+
+// pathError is the described filesystem failure: line is the user-facing line
+// 1, note the detail that does not fit in it, and cause the original error.
+type pathError struct {
+	line  string
+	note  string
+	cause error
+}
+
+func (e *pathError) Error() string { return e.line }
+
+// Note returns the detail on the failure: permission denied, the errno text,
+// or the original error's text.
+func (e *pathError) Note() string { return e.note }
+
+func (e *pathError) Unwrap() error { return e.cause }

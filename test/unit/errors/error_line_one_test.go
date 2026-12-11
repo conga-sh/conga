@@ -161,7 +161,7 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 			run: func() error {
 				return conga.New[lineOneConfigCLI]().Dotenv(missingEnv).Args(nil).RunContext(t.Context())
 			},
-			expected: fmt.Sprintf("cannot read .env file %q: open %s: no such file or directory", missingEnv, missingEnv),
+			expected: fmt.Sprintf(".env file %q does not exist", missingEnv),
 		},
 		{
 			name: "a missing config decoder",

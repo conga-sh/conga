@@ -114,7 +114,7 @@ Validated Domain Types: max_memory_bytes=2147483648
 ```
 ```sh label="Missing file" error={2}
 $ go run ./_examples/05-domain-types -i missing.txt
-domain-types: error: stat missing.txt: no such file or directory for flag --input-file
+domain-types: error: file "missing.txt" does not exist for flag --input-file
 ```
 ```sh label="Bad range" error={2}
 $ go run ./_examples/05-domain-types -i go.mod -p 9000-8000
@@ -672,7 +672,7 @@ $ WEB_CONFIG=env.yaml go run ./_examples/28-explicit-config-file
 ```
 ```sh label="File missing" error={2}
 $ go run ./_examples/28-explicit-config-file
-explicit-config-file: error: cannot read config file "bootstrap.yaml": stat bootstrap.yaml: no such file or directory
+explicit-config-file: error: config file "bootstrap.yaml" does not exist
 ```
 :::
 

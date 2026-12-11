@@ -889,7 +889,7 @@ func TestWhy_ConfigFileReadFailureError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot read config file "missing-why-config.json"`)
+	assert.Contains(t, err.Error(), `config file "missing-why-config.json" does not exist`)
 }
 
 func TestWhy_DecoderlessEnvConfigVarError(t *testing.T) {
@@ -1127,7 +1127,7 @@ func TestWhy_ConfigPathsChecked_ExplicitPath(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "cannot read config file")
+		assert.Contains(t, err.Error(), `config file "`)
 		assert.Contains(t, err.Error(), missingPath)
 	})
 }

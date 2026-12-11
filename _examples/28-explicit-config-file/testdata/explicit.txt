@@ -39,11 +39,11 @@ stdout '--port\s+9100\s+config \(bootstrap\.yaml\)'
 # 6. Missing explicit file is fatal: exit 1, not a usage error
 rm bootstrap.yaml
 exit-status 1 explicit-config-file
-stderr 'cannot read config file "bootstrap\.yaml"'
+stderr 'config file "bootstrap\.yaml" does not exist'
 
 # 7. Missing explicit file under --why fails fast with exit 1 (non-tolerant pipeline)
 exit-status 1 explicit-config-file --why
-stderr 'cannot read config file "bootstrap\.yaml"'
+stderr 'config file "bootstrap\.yaml" does not exist'
 
 -- bootstrap.yaml --
 host: explicit.example.com

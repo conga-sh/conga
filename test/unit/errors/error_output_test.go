@@ -836,7 +836,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := conga.New[outputCLI]().Dotenv(missing).Args([]string{}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read .env file %q: open %s: no such file or directory", missing, missing), err.Error())
+		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
 	})
 
 	t.Run("a completion invocation failure is returned directly", func(t *testing.T) {
