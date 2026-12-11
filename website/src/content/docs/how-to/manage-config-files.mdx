@@ -189,7 +189,7 @@ A file named in `APP_CONFIG` must exist, as with `-c`:
 
 ```sh error={2} wrap
 $ APP_CONFIG=nope.yaml cascading-searchpaths
-cascading-searchpaths: error: cannot read config file "nope.yaml": stat nope.yaml: no such file or directory
+cascading-searchpaths: error: config file "nope.yaml" does not exist
 ```
 
 An empty or blank path fails, from the flag and from the variable: `--config-file=` and a blank `APP_CONFIG=" "` both give `empty value for flag --config-file`. A list with an empty item fails too (`-c a.yaml,` gives `empty item in "a.yaml," for flag --config-file`). Each path is trimmed, so `APP_CONFIG=" a.yaml"` reads `a.yaml`.
@@ -233,7 +233,7 @@ Without `multi:"true"`, the flag takes one file and its help reads `--config-fil
 
 ```sh error={2}
 $ cascading-searchpaths -c nope.yaml
-cascading-searchpaths: error: cannot read config file "nope.yaml": stat nope.yaml: no such file or directory
+cascading-searchpaths: error: config file "nope.yaml" does not exist
 ```
 
 `ConfigFile` belongs on the root command, and subcommands read the loaded files through the session (see [List the config files a run loaded](#list-the-config-files-a-run-loaded)).

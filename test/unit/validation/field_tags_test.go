@@ -198,7 +198,7 @@ func TestFileExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, `"-" requires the stdin or stdout tag on the field for flag --input`, err.Error())
+		assert.Equal(t, `"-" is not allowed for flag --input`, err.Error())
 	})
 
 	t.Run("config value overridden by valid CLI value passes", func(t *testing.T) {
@@ -234,7 +234,7 @@ func TestFileExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
-		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --input", missing), err.Error())
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
 
@@ -479,7 +479,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertNotUsageError(t, err)
-		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --input", missing), err.Error())
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -569,6 +570,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		note          string
 		hint          string
 		causeType     string
+		cause         error // a real cause reachable through the error chain
 		usage         bool
 		exitCode      int
 		usageShown    bool
@@ -630,8 +632,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp().Args([]string{"--in", missingPath}))
 			},
-			message:    fmt.Sprintf("stat %s: no such file or directory for flag --in", missingPath),
-			causeType:  "*fs.PathError",
+			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
+			cause:      fs.ErrNotExist,
 			usage:      true,
 			exitCode:   2,
 			usageShown: false,
@@ -645,9 +647,9 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp())
 			},
-			message:    fmt.Sprintf("stat %s: no such file or directory for flag --in", missingPath),
+			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
 			from:       []string{`environment variable APP_IN`},
-			causeType:  "*fs.PathError",
+			cause:      fs.ErrNotExist,
 			usage:      false,
 			exitCode:   1,
 			usageShown: false,
@@ -674,8 +676,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp().Args([]string{"--exe", "nosuchtool"}))
 			},
-			message:    `exec: "nosuchtool": executable file not found in $PATH for flag --exe`,
-			causeType:  "*exec.Error",
+			message:    `executable "nosuchtool" not found in $PATH for flag --exe`,
+			cause:      exec.ErrNotFound,
 			usage:      true,
 			exitCode:   2,
 			usageShown: false,
@@ -688,8 +690,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp().Args([]string{"--exe", missingPath}))
 			},
-			message:    fmt.Sprintf("stat %s: no such file or directory for flag --exe", missingPath),
-			causeType:  "*fs.PathError",
+			message:    fmt.Sprintf("executable %q does not exist for flag --exe", missingPath),
+			cause:      fs.ErrNotExist,
 			usage:      true,
 			exitCode:   2,
 			usageShown: false,
@@ -701,8 +703,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, classificationApp().Args([]string{"--body", missingPath}))
 			},
-			message:    fmt.Sprintf("stat %s: no such file or directory for flag --body", missingPath),
-			causeType:  "*fs.PathError",
+			message:    fmt.Sprintf("file %q does not exist for flag --body", missingPath),
+			cause:      fs.ErrNotExist,
 			usage:      true,
 			exitCode:   2,
 			usageShown: false,
@@ -879,9 +881,9 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 				return runClassification(t, conga.New[classificationDefaultFileCLI]().Args([]string{}))
 			},
-			message:    `stat /nonexistent-conga-test/missing.txt: no such file or directory for flag --in`,
+			message:    `file "/nonexistent-conga-test/missing.txt" does not exist for flag --in`,
 			from:       []string{`default value`},
-			causeType:  "*fs.PathError",
+			cause:      fs.ErrNotExist,
 			usage:      false,
 			exitCode:   1,
 			usageShown: false,
@@ -1071,7 +1073,13 @@ func TestErrorClassificationBySource(t *testing.T) {
 			_, isUsage := errors.AsType[*conga.UsageError](result.err)
 			assert.Equal(t, testCase.usage, isUsage)
 			assert.Equal(t, testCase.exitCode, result.exitCode)
-			assert.Equal(t, testCase.causeType, causeTypeOf(result.err))
+
+			if testCase.cause != nil {
+				assert.IsError(t, result.err, testCase.cause)
+			} else {
+				assert.Equal(t, testCase.causeType, causeTypeOf(result.err))
+			}
+
 			assert.Equal(t, testCase.note, errlines.Note(result.err))
 			assert.Equal(t, testCase.hint, errlines.Hint(result.err))
 
@@ -1152,7 +1160,7 @@ func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assertNotUsageError(t, err)
-		assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --in", missing), err.Error())
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --in", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "in" in config file %q, line 1, column 8`, configPath)}, errlines.Origins(err))
 	})
 
@@ -1231,7 +1239,7 @@ func TestErrorClassificationDefaultCoercion(t *testing.T) {
 		result := runClassification(t, conga.New[CLI]().Args([]string{}))
 
 		assert.Error(t, result.err)
-		assert.Equal(t, `stat /nonexistent-conga-test/missing.txt: no such file or directory for argument [in]`, result.err.Error())
+		assert.Equal(t, `file "/nonexistent-conga-test/missing.txt" does not exist for argument [in]`, result.err.Error())
 		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
 		assertNotUsageError(t, result.err)
 		assert.Equal(t, 1, result.exitCode)
@@ -1355,7 +1363,7 @@ func TestErrorClassificationExecutableBoundary(t *testing.T) {
 
 		assert.Error(t, err)
 		assertUsageError(t, err)
-		assert.Equal(t, `exec: "nosuchtool": executable file not found in $PATH for flag --exe`, err.Error())
+		assert.Equal(t, `executable "nosuchtool" not found in $PATH for flag --exe`, err.Error())
 		assert.Equal(t, "", stdoutBuffer.String())
 	})
 
@@ -1419,7 +1427,7 @@ func TestErrorClassificationExecutableDotSlashMissingFailsValidation(t *testing.
 	err := app.Run()
 
 	assertUsageError(t, err)
-	assert.Equal(t, fmt.Sprintf("stat %s: no such file or directory for flag --exe", filepath.Join(workDir, "nosuchtool")), err.Error())
+	assert.Equal(t, `executable "./nosuchtool" does not exist for flag --exe`, err.Error())
 }
 
 // hookFailureContextKey carries, in the run context, the failure hookFailureCLI

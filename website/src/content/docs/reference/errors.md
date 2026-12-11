@@ -94,7 +94,7 @@ tool: error: flags --to-file and --to-url are mutually exclusive
 
 Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`. Every non-CLI, non-unset input passed to `For(...)` emits one line in the order `For` named it.
 
-An error about a whole config file, such as an unknown key, names the file and, for a YAML, JSON or HCL file, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`cannot read config file`, `cannot parse config file`, `multiple conflicting config files found`) and from `.env` files (`cannot read .env file`, `cannot parse .env file`) name the file in line 1 and add no `from:` line.
+An error about a whole config file, such as an unknown key, names the file and, for a YAML, JSON or HCL file, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`config file "x" does not exist`, `cannot read config file "x"`, `cannot access config file "x"`, `cannot parse config file "x"`, `unsupported config file format ".ext" for "x"`, and `multiple conflicting config files found <location>: <files>`) and from `.env` files (`.env file "x" does not exist`, `cannot read .env file "x"`, and `cannot parse .env file "x"`) name the file in line 1 and add no `from:` line.
 
 An error whose text is empty prints no lines at all.
 
@@ -293,12 +293,12 @@ Domain types that fail while converting the text (a `File` with `executable:"tru
 
 ```sh error={2}
 $ app --exe nosuchtool
-app: error: exec: "nosuchtool": executable file not found in $PATH for flag --exe
+app: error: executable "nosuchtool" not found in $PATH for flag --exe
 ```
 
 ```sh error={2}
 $ app --exe /usr/local/bin/nosuchtool
-app: error: stat /usr/local/bin/nosuchtool: no such file or directory for flag --exe
+app: error: executable "/usr/local/bin/nosuchtool" does not exist for flag --exe
 ```
 
 Both exit 2 because the value came from the command line. `--why` makes the difference between the two stages visible. A conversion-time `$PATH` miss aborts before the report renders, while the post-coercion `File.Validate` error is skipped when `--why` renders the report.

@@ -237,6 +237,24 @@ func TestMinimalHello_OptInInitializersEliminated(t *testing.T) {
 	}
 }
 
+// A live DescribePathError would keep the os/exec error text in the minimal
+// binary; asserting both symbols absent catches that, where an os/exec.LookPath
+// assertion would stay green precisely then.
+func TestMinimalHello_FileErrorDescriptionEliminated(t *testing.T) {
+	t.Parallel()
+
+	symbols := buildAndListSymbols(t, minimalExamplePath)
+
+	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
+
+	for _, symbol := range []string{
+		"github.com/conga-sh/conga/internal/filex.DescribePathError",
+		"os/exec.ErrNotFound",
+	} {
+		assert.False(t, symbols[symbol], "linker must drop the file error description: "+symbol)
+	}
+}
+
 func TestMinimalHello_FeatureResolutionPayloadEliminated(t *testing.T) {
 	t.Parallel()
 

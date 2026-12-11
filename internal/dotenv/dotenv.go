@@ -264,10 +264,20 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 			return nil
 		}
 
+		if errors.Is(err, filex.ErrFileSizeLimitExceeded) {
+			return &DotenvError{
+				Path:  path,
+				Msg:   fmt.Sprintf("cannot read .env file %q: %v", path, err),
+				Cause: err,
+			}
+		}
+
+		described := filex.DescribePathError(".env file", path, err)
+
 		return &DotenvError{
 			Path:  path,
-			Msg:   fmt.Sprintf("cannot read .env file %q: %v", path, err),
-			Cause: err,
+			Msg:   described.Error(),
+			Cause: described,
 		}
 	}
 

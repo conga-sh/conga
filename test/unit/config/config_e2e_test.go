@@ -1085,7 +1085,7 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 		err := conga.New[configTargetSingleCLI]().EnvPrefix("PROBE_").RegisterDecoder(".json", json.Decode).Args(nil).Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `cannot read config file "a,"`)
+		assert.Contains(t, err.Error(), `config file "a," does not exist`)
 	})
 
 	t.Run("empty variable is skipped", func(t *testing.T) {
@@ -1286,7 +1286,7 @@ func TestConfigTargets_Flag(t *testing.T) {
 		err := conga.New[configTargetMultiBlankSepCLI]().RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", "a,"}).Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `cannot read config file "a,"`)
+		assert.Contains(t, err.Error(), `config file "a," does not exist`)
 	})
 
 	t.Run("single value keeps a comma in the path", func(t *testing.T) {
@@ -1295,6 +1295,6 @@ func TestConfigTargets_Flag(t *testing.T) {
 		err := conga.New[configTargetSingleCLI]().RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", "a,"}).Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `cannot read config file "a,"`)
+		assert.Contains(t, err.Error(), `config file "a," does not exist`)
 	})
 }

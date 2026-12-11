@@ -39,7 +39,7 @@ stdout '--telemetry\s+bool\s+true\s+· default'
 
 # 5. Missing explicit config file fails with a clean error (exit 1)
 exit-status 1 cascading-searchpaths -c missing.yaml
-stderr 'cannot read config file "missing\.yaml"'
+stderr 'config file "missing\.yaml" does not exist'
 
 # 6. Partial cascade: missing intermediate files are skipped silently
 rm home/.config/cascading-searchpaths/cascading-searchpaths.yaml

@@ -65,7 +65,7 @@ A path that doesn't name a file is a usage error, exit 2, before `Run` starts:
 
 ```sh error={2}
 $ convert --input missing.txt
-convert: error: stat missing.txt: no such file or directory for flag --input
+convert: error: file "missing.txt" does not exist for flag --input
 ```
 
 ```sh error={2}
@@ -79,7 +79,7 @@ The flag has no `help` tag, so help describes what it accepts, including `-`:
       --input=FILE  Path to an existing file or '-' for stdin
 ```
 
-Without the `stdin` tag, CONGA rejects `-` with `"-" requires the stdin or stdout tag on the field for flag --input`. `File` also expands `~` and environment variables in the path. When the app runs inside a test with its own `Stdin`, `Reader` reads that instead of the process's standard input.
+Without the `stdin` tag, CONGA rejects `-` with `"-" is not allowed for flag --input`. `File` also expands `~` and environment variables in the path. When the app runs inside a test with its own `Stdin`, `Reader` reads that instead of the process's standard input.
 
 ## Write to a file or standard output
 
@@ -177,7 +177,7 @@ Because CONGA reads the file before `Run`, a missing file is a usage error, exit
 
 ```sh error={2}
 $ convert --input notes.txt --header missing.txt
-convert: error: stat missing.txt: no such file or directory for flag --header
+convert: error: file "missing.txt" does not exist for flag --header
 ```
 
 `FileContent` reads at most 16 MiB. Use `File` and `Reader` for anything larger. The `placeholder` tag replaces the default placeholder in help, `FILE-CONTENT`.
@@ -275,12 +275,13 @@ convert: error: "notes.txt" is a file, but a directory was expected for flag --k
 
 | What the user does | Result |
 |---|---|
-| Names a file that doesn't exist, for `File` with `existing` or for `FileContent` | `stat missing.txt: no such file or directory for flag --input`, exit 2 |
+| Names a file that doesn't exist, for a `File` with `existing` | `file "missing.txt" does not exist for flag --input`, exit 2 |
+| Names a file that doesn't exist, for a `FileContent` | `file "missing.txt" does not exist for flag --header`, exit 2 |
 | Names a directory where a file is expected | `"kept" is a directory, but a file was expected for flag --input`, exit 2 |
 | Names a file where a directory is expected | `"notes.txt" is a file, but a directory was expected for flag --keep-dir`, exit 2 |
-| Names a directory that doesn't exist, for `Dir` with `existing` | `stat nowhere: no such file or directory for flag --keep-dir`, exit 2 |
+| Names a directory that doesn't exist, for `Dir` with `existing` | `directory "nowhere" does not exist for flag --keep-dir`, exit 2 |
 | Passes an empty path to a `File`, `Dir`, or `FileContent` flag, such as `--keep-dir=` or `--keep-dir '$UNSET'` | `empty path for flag --keep-dir`, exit 2 |
-| Passes `-` to a `File` flag without `stdin` or `stdout` | `"-" requires the stdin or stdout tag on the field for flag --input`, exit 2 |
+| Passes `-` to a `File` flag without `stdin` or `stdout` | `"-" is not allowed for flag --input`, exit 2 |
 | Gives a `FileContent` flag twice | `flag --header can only be given once`, then usage, exit 2 |
 | Passes `-` to two command-line values that read standard input | `stdin can only be read once` with the note `--input and --header both use "-"`, then usage, exit 2 |
 | Gives a size without the `B` | `unknown byte size unit "M" in "10M" for flag --max-size`, with a `note: …` line listing the accepted units, exit 2 |

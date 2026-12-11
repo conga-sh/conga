@@ -24,7 +24,7 @@ stdout 'Validated Domain Types: max_memory_bytes=2147483648'
 
 # 3. Non-existent file fails existing validation
 exit-status 2 domain-types -i nonexistent.txt
-stderr 'stat nonexistent\.txt: no such file or directory for flag --input-file'
+stderr 'file "nonexistent\.txt" does not exist for flag --input-file'
 
 # 4. Directory passed to existing file validation fails
 exit-status 2 domain-types -i output_folder

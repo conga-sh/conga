@@ -92,7 +92,7 @@ env TRACE=
 # 12. Missing explicit config file fails with a clean error (config-read
 #     failures classify as runtime errors: exit 1, not usage exit 2)
 exit-status 1 twelve-factor-precedence -c nonexistent.toml
-stderr 'cannot read config file "nonexistent\.toml"'
+stderr 'config file "nonexistent\.toml" does not exist'
 
 # 13. Field tagged config:"-" is rejected inside config files
 exit-status 1 twelve-factor-precedence -c excluded.toml

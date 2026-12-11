@@ -186,7 +186,7 @@ Every named file must exist:
 
 ```sh error={2} wrap
 $ multiformat-and-dotenv
-multiformat-and-dotenv: error: cannot read .env file "config/secrets.env": open config/secrets.env: no such file or directory
+multiformat-and-dotenv: error: .env file "config/secrets.env" does not exist
 ```
 
 ## Load a .env from a directory the user picks
@@ -240,7 +240,7 @@ func (c *CLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
 
 ```sh error={2} wrap
 $ multiformat-and-dotenv --env-file nope.env
-multiformat-and-dotenv: error: cannot read .env file "nope.env": open nope.env: no such file or directory
+multiformat-and-dotenv: error: .env file "nope.env" does not exist
 ```
 
 ## Combine startup and bootstrap loading

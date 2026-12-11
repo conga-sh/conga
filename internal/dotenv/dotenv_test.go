@@ -2,8 +2,10 @@ package dotenv_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -311,10 +313,12 @@ func TestDotenv_TildeHomeExpansion(t *testing.T) {
 func TestDotenv_LoadExplicitMissingFile(t *testing.T) {
 	t.Parallel()
 
-	err := dotenv.Load(filepath.Join(t.TempDir(), "nonexistent.env"))
+	missing := filepath.Join(t.TempDir(), "nonexistent.env")
+
+	err := dotenv.Load(missing)
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot read .env file")
+	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 }
 
@@ -719,8 +723,73 @@ func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
 	readErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, missing)
 	parseErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, broken)
 
-	assert.Contains(t, readErr.Error(), `cannot read .env file "`+missing+`"`)
+	assert.Contains(t, readErr.Error(), `.env file "`+missing+`" does not exist`)
 	assert.Zero(t, errlines.Origins(readErr))
 	assert.Contains(t, parseErr.Error(), `cannot parse .env file "`+broken+`"`)
 	assert.Zero(t, errlines.Origins(parseErr))
+}
+
+// TestDotenv_ReadErrors pins the described read failures of an explicit .env
+// file: the read verb for permission failures at open (there is no stat step,
+// so no access verb), and the read verb with an is-a-directory note for a
+// directory.
+func TestDotenv_ReadErrors(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode permissions are Unix-specific")
+	}
+
+	load := func(path string) error {
+		return dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, path)
+	}
+
+	t.Run("unreadable parent directory", func(t *testing.T) {
+		t.Parallel()
+
+		parent := t.TempDir()
+		path := filepath.Join(parent, "app.env")
+		assert.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o600))
+		assert.NoError(t, os.Chmod(parent, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+		skipIfFileModesBypassed(t, path)
+
+		err := load(path)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", path), err.Error())
+		assert.Equal(t, "permission denied", errlines.Note(err))
+	})
+
+	t.Run("unreadable file", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "app.env")
+		assert.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o600))
+		assert.NoError(t, os.Chmod(path, 0o000))
+
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+		skipIfFileModesBypassed(t, path)
+
+		err := load(path)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", path), err.Error())
+		assert.Equal(t, "permission denied", errlines.Note(err))
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+
+		err := load(dir)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", dir), err.Error())
+		assert.Equal(t, "is a directory", errlines.Note(err))
+	})
 }

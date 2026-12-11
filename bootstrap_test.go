@@ -476,7 +476,7 @@ func TestBootstrapper_DotenvErrorsReturnedAsIs(t *testing.T) {
 		{
 			name:    "dotenv explicit missing",
 			load:    func(b *conga.Bootstrap) error { return b.DotenvExplicit(missing) },
-			message: fmt.Sprintf("cannot read .env file %q: open %s: no such file or directory", missing, missing),
+			message: fmt.Sprintf(".env file %q does not exist", missing),
 			cause:   fs.ErrNotExist,
 		},
 	}

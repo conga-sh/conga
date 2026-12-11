@@ -124,6 +124,7 @@ var (
 //nolint:recvcheck // Inspection hooks (String/MarshalText/Help/Predict/IsStdio/Reader/Writer/Stat) use value receivers for value semantics; mutating and decoding hooks (UnmarshalText/UnmarshalTextWithContext/Validate/TagSpecs) use pointer receivers.
 type File struct {
 	path        string
+	typed       string // path text as typed, for messages
 	existing    bool
 	stdin       bool
 	stdout      bool
@@ -170,28 +171,28 @@ func (f *File) Validate(ctx context.Context) error {
 	if f.symlink {
 		info, err := os.Lstat(f.path)
 		if err != nil {
-			return err
+			return filex.DescribePathError("symbolic link", f.typed, err)
 		}
 
 		if info.Mode()&os.ModeSymlink == 0 {
-			return &pathKindError{path: f.path, kind: pathKindExpectSymlink}
+			return &pathKindError{path: f.typed, kind: pathKindExpectSymlink}
 		}
 
 		return nil
 	}
 
 	if f.executable {
-		return validateExecutablePath(f.path)
+		return validateExecutablePath(f.path, f.typed)
 	}
 
 	if f.existing {
 		info, err := os.Stat(f.path)
 		if err != nil {
-			return err
+			return filex.DescribePathError("file", f.typed, err)
 		}
 
 		if info.IsDir() {
-			return &pathKindError{path: f.path, kind: pathKindExpectFile}
+			return &pathKindError{path: f.typed, kind: pathKindExpectFile}
 		}
 	}
 
@@ -257,11 +258,12 @@ func (f *File) UnmarshalTextWithContext(text []byte, decodeContext DecodeContext
 	if executable {
 		path, err = resolveExecutablePath(expanded)
 		if err != nil {
-			return err
+			return filex.DescribePathError("executable", source, err)
 		}
 	}
 
 	f.path = path
+	f.typed = source
 	f.applyTags(decodeContext.Tags)
 	f.stdinSource = decodeContext.Stdin
 	f.stdoutSink = decodeContext.Stdout
@@ -455,16 +457,20 @@ func (f *FileContent) UnmarshalTextWithContext(text []byte, decodeContext Decode
 
 	info, err := os.Stat(path)
 	if err != nil {
-		return err
+		return filex.DescribePathError("file", raw, err)
 	}
 
 	if info.IsDir() {
-		return &pathKindError{path: path, kind: pathKindExpectFile}
+		return &pathKindError{path: raw, kind: pathKindExpectFile}
 	}
 
 	data, err := filex.ReadLimited(path, maxFileContentSize)
 	if err != nil {
-		return err
+		if errors.Is(err, filex.ErrFileSizeLimitExceeded) {
+			return err
+		}
+
+		return filex.DescribePathError("file", raw, err)
 	}
 
 	*f = FileContent(data)
@@ -490,6 +496,7 @@ func (f *FileContent) UnmarshalTextWithContext(text []byte, decodeContext Decode
 // See https://docs.conga.sh/reference/domain-types/.
 type Dir struct {
 	path     string
+	typed    string // path text as typed, for messages
 	existing bool
 }
 
@@ -513,11 +520,11 @@ func (d *Dir) Validate(ctx context.Context) error {
 
 	info, err := os.Stat(d.path)
 	if err != nil {
-		return err
+		return filex.DescribePathError("directory", d.typed, err)
 	}
 
 	if !info.IsDir() {
-		return &pathKindError{path: d.path, kind: pathKindExpectDir}
+		return &pathKindError{path: d.typed, kind: pathKindExpectDir}
 	}
 
 	return nil
@@ -554,6 +561,7 @@ func (d *Dir) UnmarshalTextWithContext(text []byte, decodeContext DecodeContext)
 	}
 
 	d.path = path
+	d.typed = string(text)
 	d.existing = decodeContext.Tags.Bool("existing")
 
 	return nil
@@ -840,7 +848,7 @@ func (e *pathKindError) Error() string {
 type stdioCapabilityError struct{}
 
 func (stdioCapabilityError) Error() string {
-	return `"-" requires the stdin or stdout tag on the field`
+	return `"-" is not allowed`
 }
 
 // emptyPathError reports a File, Dir, or FileContent value whose path is empty
@@ -1211,18 +1219,18 @@ func fileGlobPatterns(tags FieldTags) []string {
 	return patterns
 }
 
-func validateExecutablePath(path string) error {
+func validateExecutablePath(path, typed string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return err
+		return filex.DescribePathError("executable", typed, err)
 	}
 
 	if info.IsDir() {
-		return &pathKindError{path: path, kind: pathKindExpectExecutableFile}
+		return &pathKindError{path: typed, kind: pathKindExpectExecutableFile}
 	}
 
 	if runtime.GOOS != "windows" && info.Mode()&0111 == 0 {
-		return &executableError{path: path}
+		return &executableError{path: typed}
 	}
 
 	return nil

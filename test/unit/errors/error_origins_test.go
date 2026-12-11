@@ -181,7 +181,7 @@ func TestErrorOrigins_Defaults(t *testing.T) {
 
 		err := originApp("").Args([]string{"--retries", "1", "5"}).RunContext(t.Context())
 
-		assert.Equal(t, "stat /nonexistent/token: no such file or directory for flag --token", err.Error())
+		assert.Equal(t, `file "/nonexistent/token" does not exist for flag --token`, err.Error())
 		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
 	})
 
@@ -292,9 +292,11 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 	})
 
 	t.Run("cannot read names the file in line one and adds no origin line", func(t *testing.T) {
-		err := originApp(filepath.Join(t.TempDir(), "missing.json")).Args([]string{"5"}).RunContext(t.Context())
+		missingPath := filepath.Join(t.TempDir(), "missing.json")
 
-		assert.Contains(t, err.Error(), "cannot read config file")
+		err := originApp(missingPath).Args([]string{"5"}).RunContext(t.Context())
+
+		assert.Contains(t, err.Error(), `config file "`+missingPath+`" does not exist`)
 		assert.Zero(t, errlines.Origins(err))
 	})
 
@@ -456,7 +458,7 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 		missingErr := originApp("").Dotenv(missing).SetenvFunc(t.Setenv).Args([]string{"5"}).RunContext(t.Context())
 		brokenErr := originApp("").Dotenv(broken).SetenvFunc(t.Setenv).Args([]string{"5"}).RunContext(t.Context())
 
-		assert.Contains(t, missingErr.Error(), `cannot read .env file "`+missing+`"`)
+		assert.Contains(t, missingErr.Error(), `.env file "`+missing+`" does not exist`)
 		assert.Zero(t, errlines.Origins(missingErr))
 		assert.Contains(t, brokenErr.Error(), `cannot parse .env file "`+broken+`"`)
 		assert.Zero(t, errlines.Origins(brokenErr))

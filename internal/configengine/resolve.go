@@ -1,6 +1,7 @@
 package configengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -323,10 +324,20 @@ func (r Resolver) defaultSearchCandidatePaths() []string {
 func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *configdata.Data) error {
 	data, err := filex.ReadLimited(path, maxConfigFileSize)
 	if err != nil {
+		if errors.Is(err, filex.ErrFileSizeLimitExceeded) {
+			return &configError{
+				path:  path,
+				msg:   fmt.Sprintf("cannot read config file %q: %v", path, err),
+				cause: err,
+			}
+		}
+
+		described := filex.DescribePathError("config file", path, err)
+
 		return &configError{
 			path:  path,
-			msg:   fmt.Sprintf("cannot read config file %q: %v", path, err),
-			cause: err,
+			msg:   described.Error(),
+			cause: described,
 		}
 	}
 
@@ -416,10 +427,12 @@ func resolveNamedConfigFiles(targets []string, source container.Source) ([]strin
 func resolveExplicitConfigFile(target string) (string, error) {
 	clean := pathx.Expand(target)
 	if _, err := os.Stat(clean); err != nil {
+		described := filex.DescribePathError("config file", target, err)
+
 		return "", &configError{
 			path:  target,
-			msg:   fmt.Sprintf("cannot read config file %q: %v", target, err),
-			cause: err,
+			msg:   described.Error(),
+			cause: described,
 		}
 	}
 
