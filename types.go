@@ -438,12 +438,14 @@ func (f *OptionalFlag[T]) String() string {
 // RequiredFlag represents a mandatory command-line flag of type T.
 //
 // The requirement is satisfied if a value is supplied by a command-line flag,
-// an environment variable, or a configuration file. The schema builder rejects
-// the default struct tag on required flags: a fallback value would satisfy the
-// requirement without any caller input and make it meaningless. If no source
-// provides a value, Run returns a [*UsageError] before any lifecycle stage,
-// starting with [Validator.Validate], executes, and [App.Exit] exits with
-// status 2.
+// an environment variable, or a configuration file. An empty value fails
+// the requirement. A required flag that takes one value rejects "", and a
+// required list flag rejects an empty list, both failing as a value error
+// with its origin. The schema builder rejects the default struct tag on
+// required flags: a fallback value would satisfy the requirement without any
+// caller input and make it meaningless. If no source provides a value, Run
+// returns a [*UsageError] before any lifecycle stage, starting with
+// [Validator.Validate], executes, and [App.Exit] exits with status 2.
 //
 // When satisfied, [RequiredFlag.Changed] reports true and [RequiredFlag.IsSet]
 // reports true.
@@ -564,6 +566,9 @@ func (a *OptionalArg[T]) String() string {
 // declaration order. If omitted and no struct default tag is present, Run
 // returns a [*UsageError] before any lifecycle stage, starting with [Validator.Validate],
 // executes, and [App.Exit] exits with status 2.
+//
+// An empty value fails the requirement. A required argument that takes one
+// value rejects "", failing as a value error.
 type RequiredArg[T any] struct {
 	value        T
 	set          bool

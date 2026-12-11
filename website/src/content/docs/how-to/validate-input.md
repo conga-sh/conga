@@ -49,7 +49,21 @@ Usage:
 Run 'export --help' for more information.
 ```
 
-The usage line shows `--token=STRING` outside `[flags]`. `EnvPrefix("EXPORT")` gives each flag an environment variable, `EXPORT_TOKEN` for this one. A value there, or in a config file when the app reads one, also satisfies a required flag, so the user can leave `--token` off the command line. A required flag can't have a `default` tag.
+The usage line shows `--token=STRING` outside `[flags]`. `EnvPrefix("EXPORT")` gives each flag an environment variable, `EXPORT_TOKEN` for this one. A value there, or in a config file when the app reads one, also satisfies a required flag, so the user can leave `--token` off the command line. An empty value fails the requirement, so `--token=` reports `empty value for flag --token`. A required flag can't have a `default` tag.
+
+If `""` is a valid value, use `conga.OptionalFlag[string]` instead of `conga.RequiredFlag[string]` and check `IsSet` in `Validate`, returning an error when the flag was left out:
+
+```go
+func (e *Export) Validate(ctx context.Context, session *conga.Session) error {
+	if !e.Token.IsSet() {
+		return session.UsageError("flag --token is required")
+	}
+
+	return nil
+}
+```
+
+The returned error prints what a missing required flag prints, exit 2, with a usage block. With `conga.OptionalFlag[string]`, `--token=` passes and counts as set for groups.
 
 ## Allow only a set of values
 
@@ -376,6 +390,8 @@ export: error: invalid date "2026/02/01" for --since
 | What the user does | Result |
 |---|---|
 | Leaves out a required flag | `flag --token is required`, then usage, exit 2 |
+| Passes `--token=` | `empty value for flag --token`, exit 2 |
+| Leaves `token: ""` in a config file when the app reads one | `empty value for flag --token`, with a `from:` line, exit 1 |
 | Leaves out several required flags | One error names them all, in the form `flags --a and --b are required`, then usage, exit 2 |
 | Sets the required flag in the environment only | Works |
 | Gives a value outside the `enum` list | `invalid value "xml" for flag --format`, with a `note: accepted values: json, csv, yaml` line, exit 2 |

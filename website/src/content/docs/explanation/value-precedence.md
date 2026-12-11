@@ -112,7 +112,7 @@ Not every container reads all four sources.
 
 ### Required flags
 
-`RequiredFlag[T]` has no fallback. If the command line, environment, and config files all leave it unset, resolution stops before the command runs with a usage error (exit code 2).
+`RequiredFlag[T]` has no fallback. If the command line, environment, and config files all leave it unset, resolution stops before the command runs with a usage error (exit code 2). An empty value or an empty list fails the requirement.
 
 ### Per-flag opt-outs
 
@@ -151,7 +151,7 @@ With `app.Dotenv()`, variables from `.env` files enter the process environment b
 
 ### Empty environment variables
 
-An empty variable (`FOO=`) counts as unset for every flag type, string flags included, so lower sources apply. To set a string flag to the empty string, pass `--flag ""` on the command line.
+An empty variable (`FOO=`) counts as unset for every flag type, string flags included, so lower sources apply. To set an optional string flag to the empty string, pass `--flag ""` on the command line.
 
 ## Provenance tracking
 

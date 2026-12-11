@@ -1745,3 +1745,119 @@ func TestValidation_RangeBoundErrorsNameTheLimitThroughSchemaBuild(t *testing.T)
 func runBuild[T any]() error {
 	return conga.New[T]().Args([]string{}).RunContext(context.Background())
 }
+
+func TestItemCountBounds_SlicesAndMaps(t *testing.T) {
+	t.Parallel()
+
+	t.Run("slices", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Exact1 conga.OptionalFlag[[]string] `items:"1"   name:"exact1"`
+			Exact2 conga.OptionalFlag[[]string] `items:"2"   name:"exact2"`
+			Min1   conga.OptionalFlag[[]string] `items:"1.." name:"min1"`
+			Min2   conga.OptionalFlag[[]string] `items:"2.." name:"min2"`
+			Max1   conga.OptionalFlag[[]string] `items:"..1" name:"max1"`
+			Max2   conga.OptionalFlag[[]string] `items:"..2" name:"max2"`
+		}
+
+		cases := []struct {
+			name    string
+			flag    string
+			value   string
+			wantErr string // "" when the count satisfies the bound
+		}{
+			{name: "exact1 satisfied", flag: "exact1", value: "a"},
+			{name: "exact1 violated", flag: "exact1", value: "a,b", wantErr: `item count 2 must be exactly 1 for flag --exact1`},
+			{name: "exact2 satisfied", flag: "exact2", value: "a,b"},
+			{name: "exact2 violated low", flag: "exact2", value: "a", wantErr: `item count 1 must be exactly 2 for flag --exact2`},
+			{name: "exact2 violated high", flag: "exact2", value: "a,b,c", wantErr: `item count 3 must be exactly 2 for flag --exact2`},
+			{name: "min1 satisfied", flag: "min1", value: "a"},
+			{name: "min1 satisfied more", flag: "min1", value: "a,b"},
+			{name: "min2 satisfied", flag: "min2", value: "a,b"},
+			{name: "min2 violated", flag: "min2", value: "a", wantErr: `item count 1 must be >= 2 for flag --min2`},
+			{name: "max1 satisfied", flag: "max1", value: "a"},
+			{name: "max1 violated", flag: "max1", value: "a,b", wantErr: `item count 2 must be <= 1 for flag --max1`},
+			{name: "max2 satisfied", flag: "max2", value: "a,b"},
+			{name: "max2 violated", flag: "max2", value: "a,b,c", wantErr: `item count 3 must be <= 2 for flag --max2`},
+		}
+
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				app := conga.New[CLI]().Args([]string{"--" + testCase.flag, testCase.value})
+				err := app.RunContext(t.Context())
+
+				if testCase.wantErr == "" {
+					assert.NoError(t, err)
+
+					return
+				}
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.wantErr, err.Error())
+				assertUsageError(t, err)
+				assert.Equal(t, 2, app.ExitCode(err))
+			})
+		}
+	})
+
+	t.Run("maps", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Exact1 conga.OptionalFlag[map[string]string] `items:"1"   name:"exact1"`
+			Exact2 conga.OptionalFlag[map[string]string] `items:"2"   name:"exact2"`
+			Min1   conga.OptionalFlag[map[string]string] `items:"1.." name:"min1"`
+			Min2   conga.OptionalFlag[map[string]string] `items:"2.." name:"min2"`
+			Max1   conga.OptionalFlag[map[string]string] `items:"..1" name:"max1"`
+			Max2   conga.OptionalFlag[map[string]string] `items:"..2" name:"max2"`
+		}
+
+		cases := []struct {
+			name    string
+			flag    string
+			value   string
+			wantErr string
+		}{
+			{name: "exact1 satisfied", flag: "exact1", value: "a=1"},
+			{name: "exact1 violated", flag: "exact1", value: "a=1,b=2", wantErr: `item count 2 must be exactly 1 for flag --exact1`},
+			{name: "exact2 satisfied", flag: "exact2", value: "a=1,b=2"},
+			{name: "exact2 violated low", flag: "exact2", value: "a=1", wantErr: `item count 1 must be exactly 2 for flag --exact2`},
+			{name: "exact2 violated high", flag: "exact2", value: "a=1,b=2,c=3", wantErr: `item count 3 must be exactly 2 for flag --exact2`},
+			{name: "min1 satisfied", flag: "min1", value: "a=1"},
+			{name: "min1 satisfied more", flag: "min1", value: "a=1,b=2"},
+			{name: "min2 satisfied", flag: "min2", value: "a=1,b=2"},
+			{name: "min2 violated", flag: "min2", value: "a=1", wantErr: `item count 1 must be >= 2 for flag --min2`},
+			{name: "max1 satisfied", flag: "max1", value: "a=1"},
+			{name: "max1 violated", flag: "max1", value: "a=1,b=2", wantErr: `item count 2 must be <= 1 for flag --max1`},
+			{name: "max2 satisfied", flag: "max2", value: "a=1,b=2"},
+			{name: "max2 violated", flag: "max2", value: "a=1,b=2,c=3", wantErr: `item count 3 must be <= 2 for flag --max2`},
+		}
+
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				app := conga.New[CLI]().Args([]string{"--" + testCase.flag, testCase.value})
+				err := app.RunContext(t.Context())
+
+				if testCase.wantErr == "" {
+					assert.NoError(t, err)
+
+					return
+				}
+
+				assert.Error(t, err)
+				assert.Equal(t, testCase.wantErr, err.Error())
+				assertUsageError(t, err)
+				assert.Equal(t, 2, app.ExitCode(err))
+			})
+		}
+	})
+}

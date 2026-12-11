@@ -295,7 +295,7 @@ func TestEmptyDomainRequiredFlags(t *testing.T) {
 type emptyPlainStringCLI struct {
 	noopRunner
 
-	X conga.RequiredFlag[string] `name:"x"`
+	X conga.OptionalFlag[string] `name:"x"`
 }
 
 func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {

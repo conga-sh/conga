@@ -401,20 +401,24 @@ type shapeRequiredCLI struct {
 	Tags conga.RequiredFlag[[]string]
 }
 
-func TestConfigValueShapes_EmptyListSatisfiesRequiredFlag(t *testing.T) {
+func TestConfigValueShapes_EmptyListRejectsRequiredFlag(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\n"))
-	cli := new(shapeRequiredCLI)
-	err := conga.New(cli).
+	app := conga.New[shapeRequiredCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
 
-	assert.NoError(t, err)
-	assert.True(t, cli.Tags.IsSet())
-	assert.Equal(t, []string{}, cli.Tags.Get())
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, "empty value for flag --tags", err.Error())
+	diagnostic := conga.DiagnosticOf(err)
+	assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q, line 1, column 7", "tags", cfgPath)}, diagnostic.Origins())
+	assert.Equal(t, "", diagnostic.Note())
+	assert.Equal(t, "", diagnostic.Hint())
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 type shapeGroupCLI struct {

@@ -1810,7 +1810,7 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 
 	a.collectDeprecationNotices(invocation.cmdChain)
 
-	if err := validateFlagValueConstraints(invocation.cmdChain, state.Origins, state.EnumSpellings); err != nil {
+	if err := validateFlagValueConstraints(invocation.cmdChain, state); err != nil {
 		return err
 	}
 
