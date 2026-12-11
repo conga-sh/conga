@@ -1663,8 +1663,8 @@ func TestBinder_UnicodeAndEmptyPositionalArgs(t *testing.T) {
 	type PosArgsCLI struct {
 		noopRunner
 
-		Arg1 conga.RequiredArg[string] `name:"<arg1>"`
-		Arg2 conga.RequiredArg[string] `name:"<arg2>"`
+		Arg1 conga.OptionalArg[string] `name:"<arg1>"`
+		Arg2 conga.OptionalArg[string] `name:"<arg2>"`
 	}
 
 	cli := new(PosArgsCLI)

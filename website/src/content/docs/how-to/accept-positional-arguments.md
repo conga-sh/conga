@@ -244,6 +244,7 @@ Collection starts after the last required positional, so words up to that point 
 | What happens | When | Result |
 |---|---|---|
 | The user leaves out a required argument | Run | `argument <source> is required`, exit 2 |
+| The user passes `""` to a required argument | Run | `empty value for argument <source>`, exit 2 |
 | The user leaves out several required arguments | Run | `arguments <source> and <target> are required`, exit 2 |
 | The user gives more words than the arguments take | Run | `unexpected argument "c"`, exit 2 |
 | The user puts a forwarded option before `--` | Run | `unknown flag "--delete"`, exit 2 |

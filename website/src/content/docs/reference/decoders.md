@@ -143,7 +143,7 @@ TOML rejects every integer outside the `int64` range, and HCL rejects a number t
 
 ## Lists and maps
 
-A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`), so `tags: "a,"` fails `empty item in "a,"` like `--tags=a,`, and `tags: ""` fails `empty value for flag --tags`. An empty list (`tags: []`) is a value that replaces the lists from lower config files and the flag's default. A `null` or a nested list as an item is an error.
+A list binds to a slice flag item by item. Each item reaches the flag as written, so `tags: ["a,b", c]` binds `a,b` and `c` whatever the flag's `sep`, and `tags: [" a ", b]` keeps the spaces around `a`. A string for a slice flag is split on `sep` and trimmed like a command-line value (`tags: "a, b"` binds `a` and `b`), so `tags: "a,"` fails `empty item in "a,"` like `--tags=a,`, and `tags: ""` fails `empty value for flag --tags`. For an optional list, an empty list (`tags: []`) is a value that replaces the lists from lower config files and the flag's default. A required list flag rejects it as `empty value for flag --tags`. A `null` or a nested list as an item is an error.
 
 A list or a map for a single-valued flag fails (exit 1), and so does a map for a slice flag, a list for a feature, and a list or a single value for a subcommand section:
 

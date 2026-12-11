@@ -76,7 +76,9 @@ func WithPredictor(p predict.Predictor) RegistrationOption
 
 `HelpCommand` (with `Path() []string`), `VersionCommand` (with `JSON() bool`), and `CompletionCommand` (with `Shell() string`) are the opt-in built-in subcommand containers.
 
-`RequiredFlag[T]` rejects `default`, `xor`, and `oneof` tags. When satisfied by input, environment, or configuration, both `Changed()` and `IsSet()` report true.
+`RequiredFlag[T]` rejects `default`, `xor`, and `oneof` tags. When satisfied by input, environment, or configuration, both `Changed()` and `IsSet()` report true. An empty value fails the requirement. A required flag that takes one value rejects `""`, and a required list flag rejects an empty list, both failing as a value error with its origin.
+
+`RequiredArg[T]` rejects an empty value when the argument takes one value, so `""` fails as a value error instead of binding.
 
 ## Lifecycle interfaces
 
@@ -258,7 +260,7 @@ The document is the highest-precedence part of the config source and overlays fi
 | `Int(key, value)`, `Uint(key, value)`, `Float(key, value)` | Records the number as decimal text for the built-in sized numeric types. An untyped integer literal for `Uint` or `Float` needs a typed conversion (`uint(8080)`) or, for `Float`, a decimal point (`1.0`). `Int` accepts the literal as is. |
 | `Duration(key, value)` | Records the duration in the form `time.ParseDuration` reads |
 | `Text(key, value)` | Records what an `encoding.TextMarshaler` marshals to. The text must be one the flag's parser reads back. A `MarshalText` error fails the run, naming the key and the origin. A nil value panics |
-| `List(key, items)` | Records a list, each item as written. A nil or empty list is an empty list, which a slice flag takes and a map flag rejects as `empty value for flag --<name>` |
+| `List(key, items)` | Records a list, each item as written. A nil or empty list records an empty list. An optional slice flag takes it, and a required slice flag or a map flag rejects it as `empty value for flag --<name>` |
 | `Map(key, entries)` | Records each entry of `entries` in sorted key order in the section `key`. A nil or empty map writes nothing |
 
 Maps merge leaf by leaf: a later write to an entry replaces only that entry, and entries written earlier survive. For a flag with a dotted config tag such as `config:"meta.labels"`, write `Section("meta").Map("labels", labels)`. Map entry keys that contain dots are never split. Writing to the zero `ConfigBuilder` panics. See [How to load domain documents](/how-to/load-domain-documents/).

@@ -755,7 +755,7 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 		err := conga.New[CLI]().Args([]string{"--hosts", "a,b,c"}).RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, `expected exactly 0b10 items, got 3 for flag --hosts`, err.Error())
+		assert.Equal(t, `item count 3 must be exactly 0b10 for flag --hosts`, err.Error())
 		assertUsageError(t, err)
 	})
 
@@ -819,9 +819,9 @@ func TestIntegerSyntax_CountMessagesKeepBoundSpelling(t *testing.T) {
 		{name: "len min", args: []string{"--at-least", "europe"}, message: `value "europe" length 6 must be >= 0o10 for flag --at-least`},
 		{name: "len max", args: []string{"--at-most", "europe"}, message: `value "europe" length 6 must be <= 0b11 for flag --at-most`},
 		{name: "len min and max", args: []string{"--between", "europe"}, message: `value "europe" length 6 is out of range [0x2..0x4] for flag --between`},
-		{name: "items exact", args: []string{"--hosts", "a"}, message: `expected exactly 0x2 items, got 1 for flag --hosts`},
-		{name: "items min", args: []string{"--zones", "a"}, message: `expected at least 0b11 items, got 1 for flag --zones`},
-		{name: "items max", args: []string{"--peers", "a,b"}, message: `expected at most 0o1 items, got 2 for flag --peers`},
+		{name: "items exact", args: []string{"--hosts", "a"}, message: `item count 1 must be exactly 0x2 for flag --hosts`},
+		{name: "items min", args: []string{"--zones", "a"}, message: `item count 1 must be >= 0b11 for flag --zones`},
+		{name: "items max", args: []string{"--peers", "a,b"}, message: `item count 2 must be <= 0o1 for flag --peers`},
 		{name: "items min and max", args: []string{"--nodes", "a,b,c,d"}, message: `item count 4 is out of range [0x2..0x3] for flag --nodes`},
 	}
 

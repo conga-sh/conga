@@ -77,6 +77,11 @@ type bindingState struct {
 	// its winning value (one entry per slice element), so post-bind enum
 	// errors quote what the user typed.
 	EnumSpellings map[*spec.Flag][]string
+	// EmptyRequired records the required flags whose winning value was empty
+	// (raw "" for a single-value flag, or zero items for a slice flag); a nil
+	// map records none. Post-bind constraint validation rejects them after
+	// the field's own constraints.
+	EmptyRequired map[*spec.Flag]bool
 }
 
 // recordEnumSpellings remembers the input text of a flag's winning value
@@ -91,6 +96,16 @@ func (b *bindingState) recordEnumSpellings(flagSpec *spec.Flag, spellings []stri
 	}
 
 	b.EnumSpellings[flagSpec] = spellings
+}
+
+// recordEmptyRequired remembers a required flag whose winning value was empty,
+// so post-bind validation rejects it after the field's own constraints.
+func (b *bindingState) recordEmptyRequired(flagSpec *spec.Flag) {
+	if b.EmptyRequired == nil {
+		b.EmptyRequired = make(map[*spec.Flag]bool)
+	}
+
+	b.EmptyRequired[flagSpec] = true
 }
 
 // recordOrigin remembers where an environment- or config-sourced flag value
@@ -1127,28 +1142,6 @@ func (decoder mapEntryDecoder) scalar(text string, targetType reflect.Type) (ref
 	return value, nil
 }
 
-// countMessages are the formats a count-range check reports: an exact count
-// missed, a count out of range (count, minimum, maximum), and a count below
-// the minimum or above the maximum. countFirst orders the count before the
-// bound in the exact, minimum, and maximum formats.
-type countMessages struct {
-	exact      string
-	outOfRange string
-	belowMin   string
-	aboveMax   string
-	countFirst bool
-}
-
-// bound formats a message that names the count and one bound, the bound
-// spelled as the tag writes it.
-func (messages countMessages) bound(format string, count int, bound string) string {
-	if messages.countFirst {
-		return fmt.Sprintf(format, count, bound)
-	}
-
-	return fmt.Sprintf(format, bound, count)
-}
-
 // orderedFlagGroups holds flags grouped by group name while preserving the
 // first-declaration order of the group names. Group validation is
 // command-scoped, and declaration order keeps multi-group failures
@@ -1635,6 +1628,10 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 
 		if err := resolver.check(arg, SourceCLI).scalar(constraints, typedValue); err != nil {
 			return false, err
+		}
+
+		if arg.Required && raw == "" {
+			return false, resolver.check(arg, SourceCLI).invalid("empty value")
 		}
 
 		argStateOf(arg.Handle).setValue(typedValue, SourceCLI, "")
@@ -2390,6 +2387,10 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 
 	if len(input.values) > 0 {
 		state.recordEnumSpellings(flagSpec, input.values[len(input.values)-1:])
+
+		if flagSpec.Required && input.values[len(input.values)-1] == "" {
+			state.recordEmptyRequired(flagSpec)
+		}
 	}
 
 	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
@@ -2426,6 +2427,11 @@ func applySliceCoercion(binding flagBinding, input flagInput, check valueCheck) 
 	}
 
 	state.recordEnumSpellings(flagSpec, items)
+
+	if flagSpec.Required && len(items) == 0 {
+		state.recordEmptyRequired(flagSpec)
+	}
+
 	flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
 
 	return nil
@@ -3057,8 +3063,8 @@ func validateAndGroups(andGroups orderedFlagGroups, naming flagGroupNaming) erro
 }
 
 // validateFlagValueConstraint checks one flag's per-value constraints after
-// binding. origins attributes the value to its source.
-func validateFlagValueConstraint(flagSpec *spec.Flag, origins map[*spec.Flag]valueOrigin, spellings []string) error {
+// binding. state attributes the value to its source.
+func validateFlagValueConstraint(flagSpec *spec.Flag, state *bindingState) error {
 	target := flagStateOf(flagSpec.Handle)
 	if !target.IsSet() {
 		return nil
@@ -3068,35 +3074,44 @@ func validateFlagValueConstraint(flagSpec *spec.Flag, origins map[*spec.Flag]val
 	constraints := constraintSet{
 		enum:        flagSpec.Enum,
 		integerEnum: flagSpec.IntegerEnum,
-		spellings:   spellings,
+		spellings:   state.EnumSpellings[flagSpec],
 		length:      flagSpec.Len,
 		valueRange:  flagSpec.Range,
 		items:       flagSpec.Items,
 	}
 
-	check := valueCheck{flag: flagSpec, origin: originOf(origins, flagSpec, target.Source())}
+	check := valueCheck{flag: flagSpec, origin: originOf(state.Origins, flagSpec, target.Source())}
 
 	if flagSpec.IsSlice {
-		return check.slice(constraints, value)
-	}
-
-	if flagSpec.IsMap {
+		if err := check.slice(constraints, value); err != nil {
+			return err
+		}
+	} else if flagSpec.IsMap {
 		// A map merges keys from several sources, so its item count names no
 		// single variable or key. Its error type follows the highest
 		// contributing tier recorded on the container.
 		check.origin = valueOrigin{source: check.origin.source}
 
-		return check.mapItems(constraints.items, value)
+		if err := check.mapItems(constraints.items, value); err != nil {
+			return err
+		}
+	} else if err := check.scalar(constraints, value); err != nil {
+		return err
 	}
 
-	return check.scalar(constraints, value)
+	if state.EmptyRequired[flagSpec] {
+		return check.invalid("empty value")
+	}
+
+	return nil
 }
 
 // validateFlagValueConstraints checks per-flag value constraints after binding.
-// origins attributes each value to its source (see [bindingState.Origins]); a
-// nil map attributes none. spellings holds the
-// input text of integer-enum values (see [bindingState.EnumSpellings]).
-func validateFlagValueConstraints(cmdChain []*spec.Command, origins map[*spec.Flag]valueOrigin, spellings map[*spec.Flag][]string) error {
+// state attributes each value to its source (see [bindingState.Origins]); a
+// nil map attributes none. state.EnumSpellings holds the
+// input text of integer-enum values (see [bindingState.EnumSpellings]);
+// state.EmptyRequired marks required flags whose winning value was empty.
+func validateFlagValueConstraints(cmdChain []*spec.Command, state *bindingState) error {
 	for _, cmd := range cmdChain {
 		for _, flagSpec := range cmd.Flags {
 			if flagSpec.Handle == nil {
@@ -3104,7 +3119,7 @@ func validateFlagValueConstraints(cmdChain []*spec.Command, origins map[*spec.Fl
 				continue
 			}
 
-			if err := validateFlagValueConstraint(flagSpec, origins, spellings[flagSpec]); err != nil {
+			if err := validateFlagValueConstraint(flagSpec, state); err != nil {
 				return err
 			}
 		}
@@ -3378,7 +3393,7 @@ func parseIntBound(raw string) (int, bool) {
 	return value, true
 }
 
-func checkIntRange(count int, rangeSpec *spec.Range, messages countMessages) (string, bool) {
+func checkIntRange(noun string, count int, rangeSpec *spec.Range) (string, bool) {
 	if rangeSpec == nil {
 		return "", true
 	}
@@ -3391,7 +3406,7 @@ func checkIntRange(count int, rangeSpec *spec.Range, messages countMessages) (st
 
 	if rangeSpec.Exact && parsedMin {
 		if count != minValue {
-			return messages.bound(messages.exact, count, rangeSpec.MinStr), false
+			return fmt.Sprintf("%s %d must be exactly %s", noun, count, rangeSpec.MinStr), false
 		}
 
 		return "", true
@@ -3399,18 +3414,18 @@ func checkIntRange(count int, rangeSpec *spec.Range, messages countMessages) (st
 
 	if hasMin && hasMax {
 		if count < minValue || count > maxValue {
-			return fmt.Sprintf(messages.outOfRange, count, rangeSpec.MinStr, rangeSpec.MaxStr), false
+			return fmt.Sprintf("%s %d "+coerce.IntervalFormat, noun, count, rangeSpec.MinStr, rangeSpec.MaxStr), false
 		}
 
 		return "", true
 	}
 
 	if hasMin && count < minValue {
-		return messages.bound(messages.belowMin, count, rangeSpec.MinStr), false
+		return fmt.Sprintf("%s %d must be >= %s", noun, count, rangeSpec.MinStr), false
 	}
 
 	if hasMax && count > maxValue {
-		return messages.bound(messages.aboveMax, count, rangeSpec.MaxStr), false
+		return fmt.Sprintf("%s %d must be <= %s", noun, count, rangeSpec.MaxStr), false
 	}
 
 	return "", true
@@ -3423,13 +3438,7 @@ func checkStringLen(value any, rangeSpec *spec.Range) (string, bool) {
 
 	length := utf8.RuneCountInString(stringx.Stringify(value))
 
-	return checkIntRange(length, rangeSpec, countMessages{
-		exact:      "length %d must be exactly %s",
-		outOfRange: "length %d " + coerce.IntervalFormat,
-		belowMin:   "length %d must be >= %s",
-		aboveMax:   "length %d must be <= %s",
-		countFirst: true,
-	})
+	return checkIntRange("length", length, rangeSpec)
 }
 
 func checkItemCount(collectionValue reflect.Value, rangeSpec *spec.Range) (string, bool) {
@@ -3437,12 +3446,7 @@ func checkItemCount(collectionValue reflect.Value, rangeSpec *spec.Range) (strin
 		return "", true
 	}
 
-	return checkIntRange(collectionValue.Len(), rangeSpec, countMessages{
-		exact:      "expected exactly %s items, got %d",
-		outOfRange: "item count %d " + coerce.IntervalFormat,
-		belowMin:   "expected at least %s items, got %d",
-		aboveMax:   "expected at most %s items, got %d",
-	})
+	return checkIntRange("item count", collectionValue.Len(), rangeSpec)
 }
 
 // callSelfValidator invokes SelfValidator on value, asserting both the direct

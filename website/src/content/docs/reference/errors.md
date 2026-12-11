@@ -71,7 +71,7 @@ A flag that takes no value (a counter, a negated flag such as `--no-color`, and 
 
 ### Report every missing input
 
-Missing input errors come after coercion, value-constraint and group-conflict errors, so a value that is wrong or in conflict fails first, wherever it came from. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
+Missing input errors come after coercion, value-constraint and group-conflict errors, so a flag value that is wrong or in conflict fails first, wherever it came from. An empty value for a required flag, or an empty list for a required list flag, is a wrong value, so it fails as a value error before any missing input. CONGA checks an empty value for a required argument when it binds that argument, so the error comes after missing flags and groups and before the run reports a later required argument as missing. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
 
 | Missing | Message |
 |---|---|
