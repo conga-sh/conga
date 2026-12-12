@@ -455,9 +455,45 @@ func (kind collectionKind) skipped(source collectionSource, input collectionInpu
 	return source.env
 }
 
-func TestCollectionEmptyValue_Matrix(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-	// The environment rows set a variable, so no row of the matrix is parallel.
-	for _, source := range collectionSources() { //nolint:paralleltest // uses t.Setenv
+func TestCollectionEmptyValue_Matrix(t *testing.T) {
+	t.Parallel()
+
+	for _, source := range collectionSources() {
+		if source.env {
+			continue
+		}
+
+		for _, kind := range collectionKinds() {
+			for _, separator := range collectionSeparators() {
+				runner := collectionRunners()[collectionVariant{separator.name, "none"}]
+
+				for _, input := range kind.inputs {
+					text := input.text
+					if !separator.disabled {
+						text = strings.ReplaceAll(text, ",", collectionSeparatorChar(separator))
+					}
+
+					name := fmt.Sprintf("%s/%s/%s/%s", source.name, kind.name, separator.name, input.name)
+
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+
+						input.text = text
+						assertCollectionRow(t, kind, separator, source, input, runner)
+					})
+				}
+			}
+		}
+	}
+}
+
+//nolint:paralleltest // uses t.Setenv
+func TestCollectionEmptyValue_Matrix_Sequential(t *testing.T) {
+	for _, source := range collectionSources() {
+		if !source.env {
+			continue
+		}
+
 		for _, kind := range collectionKinds() {
 			for _, separator := range collectionSeparators() {
 				runner := collectionRunners()[collectionVariant{separator.name, "none"}]
@@ -1311,7 +1347,11 @@ type collectionFeaturesPlainCLI struct {
 }
 
 func TestCollectionEmptyValue_Features(t *testing.T) {
-	t.Run("command line", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
+	t.Parallel()
+
+	t.Run("command line", func(t *testing.T) {
+		t.Parallel()
+
 		testCases := []struct {
 			args    []string
 			message string
@@ -1328,28 +1368,6 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 		}
 	})
 
-	t.Run("environment with a flag tag", func(t *testing.T) {
-		t.Setenv("COLL_FEATURES", "http3=true,")
-
-		err := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
-
-		assertCollectionExit1(t, err, `empty item in "http3=true," for flag --feature-gates`, "environment variable COLL_FEATURES")
-
-		t.Setenv("COLL_FEATURES", "=true")
-
-		err = conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
-
-		assertCollectionExit1(t, err, `empty key in key-value pair "=true" for flag --feature-gates`, "environment variable COLL_FEATURES")
-	})
-
-	t.Run("environment without a flag tag has no subject", func(t *testing.T) {
-		t.Setenv("COLL_FEATURES", "=true")
-
-		err := conga.New[collectionFeaturesPlainCLI]().EnableFeatures().Args(nil).Run()
-
-		assertCollectionExit1(t, err, `empty key in key-value pair "=true"`, "environment variable COLL_FEATURES")
-	})
-
 	configRows := []struct {
 		name    string
 		file    string
@@ -1364,7 +1382,7 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 		{"list empty item", "app.json", `{"features": ["http3=true", ""]}`, `invalid key-value pair for section "features"`, "item 2 is empty", `, line 1, column 29`},
 	}
 
-	for _, row := range configRows { //nolint:paralleltest // uses t.Setenv
+	for _, row := range configRows {
 		for name, cli := range map[string]func(string) error{
 			"with a flag tag": func(path string) error {
 				return conga.New[collectionFeaturesTaggedCLI]().
@@ -1388,6 +1406,7 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 			},
 		} {
 			t.Run("config "+row.name+" "+name, func(t *testing.T) {
+				t.Parallel()
 				path := writeConfigFixture(t, row.file, []byte(row.content))
 
 				err := cli(path)
@@ -1400,4 +1419,28 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCollectionEmptyValue_Features_Sequential(t *testing.T) {
+	t.Run("environment with a flag tag", func(t *testing.T) {
+		t.Setenv("COLL_FEATURES", "http3=true,")
+
+		err := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
+
+		assertCollectionExit1(t, err, `empty item in "http3=true," for flag --feature-gates`, "environment variable COLL_FEATURES")
+
+		t.Setenv("COLL_FEATURES", "=true")
+
+		err = conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
+
+		assertCollectionExit1(t, err, `empty key in key-value pair "=true" for flag --feature-gates`, "environment variable COLL_FEATURES")
+	})
+
+	t.Run("environment without a flag tag has no subject", func(t *testing.T) {
+		t.Setenv("COLL_FEATURES", "=true")
+
+		err := conga.New[collectionFeaturesPlainCLI]().EnableFeatures().Args(nil).Run()
+
+		assertCollectionExit1(t, err, `empty key in key-value pair "=true"`, "environment variable COLL_FEATURES")
+	})
 }

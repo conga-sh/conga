@@ -3890,10 +3890,12 @@ type featureNoCLIGatedDescendantCLI struct {
 
 // A root NoCLI Features container does not mask a descendant flag of the same
 // name when checking whether a suggestion is gated.
-//
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate(t *testing.T) {
+	t.Parallel()
+
 	t.Run("gate off drops hint", func(t *testing.T) {
+		t.Parallel()
+
 		app := conga.New[featureNoCLIGatedDescendantCLI]().
 			Name("task").
 			EnableFeatures().
@@ -3905,7 +3907,9 @@ func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate(t *testing.T) {
 		assert.Equal(t, `unknown flag "--featur"`, err.Error())
 		assert.Equal(t, "", errlines.Hint(err))
 	})
+}
 
+func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate_Sequential(t *testing.T) {
 	t.Run("gate on keeps hint", func(t *testing.T) {
 		t.Setenv("CONGA_TEST_NOCLI_HINT_FEATURES", "gentle-force=true")
 

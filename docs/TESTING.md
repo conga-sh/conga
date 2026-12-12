@@ -158,6 +158,8 @@ Typical absence targets: disabled built-in flags (`--help`, `--version`, `--why`
 
 All test functions and `t.Run` blocks should invoke `t.Parallel()` unless the test modifies process-wide state (such as `t.Setenv(...)` or process working directories).
 
+When one parent mixes plain subtests with subtests that modify process-wide state, split it into `TestX` (parallel) and `TestX_Sequential` (sequential). Table-driven parents share one case list, partitioned by the sequential predicate (a case is sequential exactly when it mutates process-wide state, including through a helper). Hand-written parents split by moving the subtests. When a case's data comes from process-wide state, such as fixtures computed after a parent-level `t.Setenv`, build those cases in the sequential parent instead. The parallel parent calls `t.Parallel()` itself and in each plain subtest, and the sequential parent calls it nowhere. Write each parent's own loop. A shared `runCases(t, parallel bool)` helper fails both linters. A `//nolint:paralleltest` exception is for a test that is sequential as a whole because of process-wide state, either the test's own subject or the wholly sequential parent of a split whose mutation the linter cannot see. A parent that also contains plain subtests splits instead.
+
 ---
 
 ## 6. Running Tests via Task

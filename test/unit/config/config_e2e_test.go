@@ -641,37 +641,11 @@ func runConfigExcluded[T any](t *testing.T, cli *T, variable, value string) {
 // A ConfigFile with env:"-" reads no variable: neither the one derived from
 // its flag name (<PREFIX>_CONFIG_FILE, <PREFIX>_CONFIG) nor a malformed value.
 func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable(t *testing.T) {
-	t.Run("single with a valid path", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "good")
-	})
+	t.Parallel()
 
-	t.Run("single with a malformed list", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "a,")
-	})
+	t.Run("why shows no variable", func(t *testing.T) {
+		t.Parallel()
 
-	t.Run("multi with a valid path", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedMultiCLI), "APP_CONFIG_FILE", "good")
-	})
-
-	t.Run("multi with a malformed list", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedMultiCLI), "APP_CONFIG_FILE", "a,")
-	})
-
-	t.Run("named single with a valid path", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedNamedSingleCLI), "APP_CONFIG", "good")
-	})
-
-	t.Run("named multi with a valid path", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		runConfigExcluded(t, new(configExcludedNamedMultiCLI), "APP_CONFIG", "good")
-	})
-
-	t.Run("single with both derived variables set", func(t *testing.T) {
-		t.Setenv("APP_CONFIG", writeConfigFile(t, `{"name": "from-file"}`))
-
-		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "good")
-	})
-
-	t.Run("why shows no variable", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
 		var stdout bytes.Buffer
 
 		err := conga.New[configExcludedSingleCLI]().
@@ -695,7 +669,9 @@ func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable(t *testing.T) 
 		assert.Equal(t, []string{"--config-file", "unset", "-", "-"}, strings.Fields(line))
 	})
 
-	t.Run("why shows a dash in the env column with a config-file flag", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
+	t.Run("why shows a dash in the env column with a config-file flag", func(t *testing.T) {
+		t.Parallel()
+
 		good := writeConfigFixture(t, "good.json", []byte(`{}`))
 
 		var stdout bytes.Buffer
@@ -720,6 +696,77 @@ func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable(t *testing.T) 
 		}
 
 		assert.Equal(t, []string{"--config-file", good, "cli", "-", "-"}, strings.Fields(line))
+	})
+}
+
+//nolint:paralleltest // uses t.Setenv
+func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable_Sequential(t *testing.T) {
+	rows := []struct {
+		name     string
+		variable string
+		value    string
+		run      func(t *testing.T, variable string, value string)
+	}{
+		{
+			name: "single with a valid path", variable: "APP_CONFIG_FILE", value: "good",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedSingleCLI), variable, value)
+			},
+		},
+		{
+			name: "single with a malformed list", variable: "APP_CONFIG_FILE", value: "a,",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedSingleCLI), variable, value)
+			},
+		},
+		{
+			name: "multi with a valid path", variable: "APP_CONFIG_FILE", value: "good",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedMultiCLI), variable, value)
+			},
+		},
+		{
+			name: "multi with a malformed list", variable: "APP_CONFIG_FILE", value: "a,",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedMultiCLI), variable, value)
+			},
+		},
+		{
+			name: "named single with a valid path", variable: "APP_CONFIG", value: "good",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedNamedSingleCLI), variable, value)
+			},
+		},
+		{
+			name: "named multi with a valid path", variable: "APP_CONFIG", value: "good",
+			run: func(t *testing.T, variable string, value string) {
+				t.Helper()
+
+				runConfigExcluded(t, new(configExcludedNamedMultiCLI), variable, value)
+			},
+		},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			row.run(t, row.variable, row.value)
+		})
+	}
+
+	t.Run("single with both derived variables set", func(t *testing.T) {
+		t.Setenv("APP_CONFIG", writeConfigFile(t, `{"name": "from-file"}`))
+
+		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "good")
 	})
 }
 
@@ -1168,6 +1215,33 @@ func TestConfigTargets_DotenvAttribution(t *testing.T) { //nolint:paralleltest /
 }
 
 func TestConfigTargets_PathsAreTrimmed(t *testing.T) {
+	t.Parallel()
+
+	good := writeConfigFixture(t, "good.json", []byte(`{"name": "from-file"}`))
+	empty := writeConfigFixture(t, "empty.json", []byte(`{}`))
+
+	t.Run("single flag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(configTargetSingleCLI)
+		err := conga.New(cli).RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", " " + good}).Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, good, cli.Config.Path())
+	})
+
+	t.Run("multi flag with sep none", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(configTargetMultiNoSepCLI)
+		err := conga.New(cli).RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", " " + empty}).Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{empty}, cli.Config.Paths())
+	})
+}
+
+func TestConfigTargets_PathsAreTrimmed_Sequential(t *testing.T) {
 	good := writeConfigFixture(t, "good.json", []byte(`{"name": "from-file"}`))
 	empty := writeConfigFixture(t, "empty.json", []byte(`{}`))
 
@@ -1180,22 +1254,6 @@ func TestConfigTargets_PathsAreTrimmed(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, good, cli.Config.Path())
 		assert.Equal(t, "from-file", cli.Name.Get())
-	})
-
-	t.Run("single flag", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		cli := new(configTargetSingleCLI)
-		err := conga.New(cli).RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", " " + good}).Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, good, cli.Config.Path())
-	})
-
-	t.Run("multi flag with sep none", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-		cli := new(configTargetMultiNoSepCLI)
-		err := conga.New(cli).RegisterDecoder(".json", json.Decode).Args([]string{"--config-file", " " + empty}).Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, []string{empty}, cli.Config.Paths())
 	})
 
 	t.Run("loaded files differ from bound paths by expansion", func(t *testing.T) {

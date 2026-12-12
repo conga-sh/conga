@@ -76,9 +76,11 @@ func tokenFile(t *testing.T) string {
 	return path
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
+	t.Parallel()
+
 	t.Run("--config-file", func(t *testing.T) {
+		t.Parallel()
 		path := writeConfigFile(t, `{"port": "abc"}`)
 
 		err := originApp("").Args([]string{"--config-file", path, "--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
@@ -87,20 +89,46 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
+	t.Run("ConfigExplicit", func(t *testing.T) {
+		t.Parallel()
+		path := writeConfigFile(t, `{"port": "abc"}`)
+
+		err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
+	})
+
+	t.Run("search paths", func(t *testing.T) {
+		t.Parallel()
+		path := writeConfigFile(t, `{"port": "abc"}`)
+
+		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(path)).
+			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
+	})
+
+	t.Run("cascading names the file that holds the bad value", func(t *testing.T) {
+		t.Parallel()
+		goodPath := writeConfigFile(t, `{"port": 1}`)
+		badPath := writeConfigFile(t, `{"port": "abc"}`)
+
+		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(badPath, goodPath), conga.ConfigCascading()).
+			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+
+		assert.Equal(t, []string{`config key "port" in config file "` + badPath + `", line 1, column 10`}, errlines.Origins(err))
+	})
+}
+
+func TestErrorOrigins_ConfigFileMatrix_Sequential(t *testing.T) {
 	t.Run("the config file environment variable", func(t *testing.T) {
 		path := writeConfigFile(t, `{"port": "abc"}`)
 
 		t.Setenv("TOOL_CONFIG", path)
 
 		err := originApp("").EnvPrefix("TOOL_").Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
-
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
-	})
-
-	t.Run("ConfigExplicit", func(t *testing.T) {
-		path := writeConfigFile(t, `{"port": "abc"}`)
-
-		err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -120,27 +148,6 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
-	})
-
-	t.Run("search paths", func(t *testing.T) {
-		path := writeConfigFile(t, `{"port": "abc"}`)
-
-		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigPaths(path)).
-			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
-
-		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
-	})
-
-	t.Run("cascading names the file that holds the bad value", func(t *testing.T) {
-		goodPath := writeConfigFile(t, `{"port": 1}`)
-		badPath := writeConfigFile(t, `{"port": "abc"}`)
-
-		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigPaths(badPath, goodPath), conga.ConfigCascading()).
-			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
-
-		assert.Equal(t, []string{`config key "port" in config file "` + badPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("a relative path is shown as typed", func(t *testing.T) {
@@ -271,9 +278,11 @@ func TestErrorOrigins_Documents(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_WholeFileErrors(t *testing.T) {
+	t.Parallel()
+
 	t.Run("an unknown key names the config file", func(t *testing.T) {
+		t.Parallel()
 		path := writeConfigFile(t, `{"prot": 1}`)
 
 		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
@@ -284,6 +293,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 	})
 
 	t.Run("cannot parse names the file in line one and adds no origin line", func(t *testing.T) {
+		t.Parallel()
 		path := writeConfigFile(t, `{not json`)
 
 		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
@@ -293,6 +303,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 	})
 
 	t.Run("cannot read names the file in line one and adds no origin line", func(t *testing.T) {
+		t.Parallel()
 		missingPath := filepath.Join(t.TempDir(), "missing.json")
 
 		err := originApp(missingPath).Args([]string{"5"}).RunContext(t.Context())
@@ -302,6 +313,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 	})
 
 	t.Run("an unsupported format names the file in line one and adds no origin line", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "tool.ini")
 
 		assert.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
@@ -311,7 +323,9 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		assert.Contains(t, err.Error(), "unsupported config file format")
 		assert.Zero(t, errlines.Origins(err))
 	})
+}
 
+func TestErrorOrigins_WholeFileErrors_Sequential(t *testing.T) {
 	t.Run("conflicting config files name the directory in line one and add no origin line", func(t *testing.T) {
 		directory := t.TempDir()
 
@@ -328,9 +342,11 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_Features(t *testing.T) {
+	t.Parallel()
+
 	t.Run("an invalid feature value from the config file names the file", func(t *testing.T) {
+		t.Parallel()
 		path := writeConfigFile(t, `{"experiments": {"level": "9"}}`)
 
 		err := conga.New[originFeatureCLI]().EnableFeatures().RegisterDecoder(".json", json.Decode).
@@ -342,6 +358,7 @@ func TestErrorOrigins_Features(t *testing.T) {
 	})
 
 	t.Run("a feature value 01 reads the integer note", func(t *testing.T) {
+		t.Parallel()
 		err := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"}).RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "01" for feature "level"`, err.Error())
@@ -350,12 +367,16 @@ func TestErrorOrigins_Features(t *testing.T) {
 	})
 
 	t.Run("an unknown feature suggestion is quoted", func(t *testing.T) {
+		t.Parallel()
 		err := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "levle=1"}).RunContext(t.Context()) //nolint:misspell // intentionally misspelled feature name
 
 		assert.Equal(t, `unknown feature "levle"`, err.Error()) //nolint:misspell // intentionally misspelled feature name
 		assert.Equal(t, `did you mean "level"?`, errlines.Hint(err))
 	})
+}
 
+//nolint:paralleltest // subtests mutate the process environment with t.Setenv
+func TestErrorOrigins_Features_Sequential(t *testing.T) {
 	t.Run("an invalid feature value from a .env file names the file", func(t *testing.T) {
 		envPath := filepath.Join(t.TempDir(), ".env.local")
 
@@ -466,8 +487,9 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_PostBindConstraints(t *testing.T) {
+	t.Parallel()
+
 	type rangeCLI struct {
 		noopRunner
 
@@ -475,6 +497,7 @@ func TestErrorOrigins_PostBindConstraints(t *testing.T) {
 	}
 
 	t.Run("a range violation from a config file names the file", func(t *testing.T) {
+		t.Parallel()
 		path := writeConfigFile(t, `{"size": 11}`)
 
 		err := conga.New[rangeCLI]().RegisterDecoder(".json", json.Decode).
@@ -483,6 +506,15 @@ func TestErrorOrigins_PostBindConstraints(t *testing.T) {
 		assert.Equal(t, "value 11 is out of range [1..10] for flag --size", err.Error())
 		assert.Equal(t, []string{`config key "size" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
+}
+
+//nolint:paralleltest // subtests mutate the process environment with t.Setenv
+func TestErrorOrigins_PostBindConstraints_Sequential(t *testing.T) {
+	type rangeCLI struct {
+		noopRunner
+
+		Size conga.OptionalFlag[int] `env:"TOOL_SIZE" name:"size" range:"1..10"`
+	}
 
 	t.Run("a range violation from a .env file names the file", func(t *testing.T) {
 		envPath := filepath.Join(t.TempDir(), ".env")
@@ -495,8 +527,9 @@ func TestErrorOrigins_PostBindConstraints(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestErrorOrigins_SelfValidator(t *testing.T) {
+	t.Parallel()
+
 	type existingCLI struct {
 		noopRunner
 
@@ -504,6 +537,7 @@ func TestErrorOrigins_SelfValidator(t *testing.T) {
 	}
 
 	t.Run("a config value names the file", func(t *testing.T) {
+		t.Parallel()
 		missing := filepath.Join(t.TempDir(), "missing.txt")
 		path := writeConfigFile(t, `{"input": "`+missing+`"}`)
 
@@ -512,6 +546,15 @@ func TestErrorOrigins_SelfValidator(t *testing.T) {
 
 		assert.Equal(t, []string{`config key "input" in config file "` + path + `", line 1, column 11`}, errlines.Origins(err))
 	})
+}
+
+//nolint:paralleltest // subtests mutate the process environment with t.Setenv
+func TestErrorOrigins_SelfValidator_Sequential(t *testing.T) {
+	type existingCLI struct {
+		noopRunner
+
+		Input conga.OptionalFlag[conga.File] `env:"TOOL_INPUT" existing:"true" name:"input"`
+	}
 
 	t.Run("a .env value names the .env file", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing.txt")
@@ -741,138 +784,273 @@ func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wa
 	assert.Equal(t, "", app.UsageBlock(err))
 }
 
-func runMapEntryAttributionCases[T any](t *testing.T, spec mapEntrySpec[T]) {
-	t.Helper()
+type mapEntryAttributionCase struct {
+	name       string
+	run        func(t *testing.T)
+	sequential bool
+}
 
+func mapEntryAttributionCases[T any](spec mapEntrySpec[T]) []mapEntryAttributionCase {
 	configJSON := `{"` + spec.configKey + `": {"b": "` + spec.bad + `"}}`
 	validArg := "a=" + spec.valid
 	badArg := "b=" + spec.bad
 
-	t.Run("command line", func(t *testing.T) {
-		app, _ := spec.newApp()
+	return []mapEntryAttributionCase{
+		{
+			name: "command line",
+			run: func(t *testing.T) {
+				t.Helper()
 
-		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg + "," + badArg}), spec.wantMessage, spec.wantCause, nil, true, 2)
-	})
+				app, _ := spec.newApp()
 
-	t.Run("environment variable under a command-line entry", func(t *testing.T) {
-		t.Setenv(spec.envName, badArg)
+				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg + "," + badArg}), spec.wantMessage, spec.wantCause, nil, true, 2)
+			},
+		},
+		{
+			name:       "environment variable under a command-line entry",
+			sequential: true,
+			run: func(t *testing.T) {
+				t.Helper()
 
-		app, _ := spec.newApp()
+				t.Setenv(spec.envName, badArg)
 
-		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-			[]string{`environment variable ` + spec.envName}, false, 1)
-	})
+				app, _ := spec.newApp()
 
-	t.Run(".env file under a command-line entry", func(t *testing.T) {
-		envPath := filepath.Join(t.TempDir(), ".env")
-		assert.NoError(t, os.WriteFile(envPath, []byte(spec.envName+"="+badArg+"\n"), 0o600))
+				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+					[]string{`environment variable ` + spec.envName}, false, 1)
+			},
+		},
+		{
+			name:       ".env file under a command-line entry",
+			sequential: true,
+			run: func(t *testing.T) {
+				t.Helper()
 
-		app, _ := spec.newApp()
+				envPath := filepath.Join(t.TempDir(), ".env")
+				assert.NoError(t, os.WriteFile(envPath, []byte(spec.envName+"="+badArg+"\n"), 0o600))
 
-		assertMapEntryError(t, app.Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-			[]string{`environment variable ` + spec.envName + ` in .env file "` + envPath + `"`}, false, 1)
-	})
+				app, _ := spec.newApp()
 
-	t.Run("config file under a command-line entry", func(t *testing.T) {
-		path := writeConfigFile(t, configJSON)
+				assertMapEntryError(t, app.Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+					[]string{`environment variable ` + spec.envName + ` in .env file "` + envPath + `"`}, false, 1)
+			},
+		},
+		{
+			name: "config file under a command-line entry",
+			run: func(t *testing.T) {
+				t.Helper()
 
-		app, _ := spec.newApp()
+				path := writeConfigFile(t, configJSON)
 
-		assertMapEntryError(t, app.RegisterDecoder(".json", json.Decode).ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-			[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
-	})
+				app, _ := spec.newApp()
 
-	t.Run("search tier config under a command-line entry", func(t *testing.T) {
-		directory := t.TempDir()
+				assertMapEntryError(t, app.RegisterDecoder(".json", json.Decode).ConfigOptions(conga.ConfigExplicit(path)).
+					Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+					[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
+			},
+		},
+		{
+			name:       "search tier config under a command-line entry",
+			sequential: true,
+			run: func(t *testing.T) {
+				t.Helper()
 
-		t.Setenv("XDG_CONFIG_HOME", directory)
+				directory := t.TempDir()
 
-		assert.NoError(t, os.MkdirAll(filepath.Join(directory, "meentry"), 0o700))
+				t.Setenv("XDG_CONFIG_HOME", directory)
 
-		path := filepath.Join(directory, "meentry", "config.json")
-		assert.NoError(t, os.WriteFile(path, []byte(configJSON), 0o600))
+				assert.NoError(t, os.MkdirAll(filepath.Join(directory, "meentry"), 0o700))
 
-		app, _ := spec.newApp()
+				path := filepath.Join(directory, "meentry", "config.json")
+				assert.NoError(t, os.WriteFile(path, []byte(configJSON), 0o600))
 
-		assertMapEntryError(t, app.Name("meentry").RegisterDecoder(".json", json.Decode).
-			Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-			[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
-	})
+				app, _ := spec.newApp()
 
-	t.Run("config document under a command-line entry", func(t *testing.T) {
-		app, setDocument := spec.newApp()
+				assertMapEntryError(t, app.Name("meentry").RegisterDecoder(".json", json.Decode).
+					Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+					[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
+			},
+		},
+		{
+			name: "config document under a command-line entry",
+			run: func(t *testing.T) {
+				t.Helper()
 
-		var document conga.ConfigDocument
-		document.From("profile dev").Map(spec.configKey, map[string]string{"b": spec.bad})
-		setDocument(&document)
+				app, setDocument := spec.newApp()
 
-		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-			[]string{`config key "` + spec.configKey + `" set by profile dev`}, false, 1)
-	})
+				var document conga.ConfigDocument
+				document.From("profile dev").Map(spec.configKey, map[string]string{"b": spec.bad})
+				setDocument(&document)
+
+				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+					[]string{`config key "` + spec.configKey + `" set by profile dev`}, false, 1)
+			},
+		},
+	}
+}
+
+func mapEntryValidFixtures(t *testing.T) (string, string) {
+	t.Helper()
+
+	var validFile, validDir string
+
+	validFile = filepath.Join(t.TempDir(), "a.txt")
+	assert.NoError(t, os.WriteFile(validFile, []byte("ok"), 0o600))
+
+	validDir = t.TempDir()
+
+	return validFile, validDir
+}
+
+func mapEntryFileSpec(validFile string) mapEntrySpec[mapEntryFilesCLI] {
+	return mapEntrySpec[mapEntryFilesCLI]{
+		flagName:    "files",
+		envName:     "ME_FILES",
+		configKey:   "files",
+		column:      17,
+		valid:       validFile,
+		bad:         "/nope",
+		wantMessage: `file "/nope" does not exist for flag --files entry "b"`,
+		wantCause:   `file "/nope" does not exist`,
+		newApp: func() (*conga.App[mapEntryFilesCLI], func(*conga.ConfigDocument)) {
+			cli := &mapEntryFilesCLI{}
+
+			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+		},
+	}
+}
+
+func mapEntryDirSpec(validDir string) mapEntrySpec[mapEntryDirsCLI] {
+	return mapEntrySpec[mapEntryDirsCLI]{
+		flagName:    "dirs",
+		envName:     "ME_DIRS",
+		configKey:   "dirs",
+		column:      16,
+		valid:       validDir,
+		bad:         "/nope",
+		wantMessage: `directory "/nope" does not exist for flag --dirs entry "b"`,
+		wantCause:   `directory "/nope" does not exist`,
+		newApp: func() (*conga.App[mapEntryDirsCLI], func(*conga.ConfigDocument)) {
+			cli := &mapEntryDirsCLI{}
+
+			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+		},
+	}
+}
+
+func mapEntryScoresSpec() mapEntrySpec[mapEntryScoresCLI] {
+	return mapEntrySpec[mapEntryScoresCLI]{
+		flagName:    "scores",
+		envName:     "ME_SCORES",
+		configKey:   "scores",
+		column:      18,
+		valid:       "1",
+		bad:         "999",
+		wantMessage: `score 999 must be between 0 and 100 for flag --scores entry "b"`,
+		wantCause:   `score 999 must be between 0 and 100`,
+		newApp: func() (*conga.App[mapEntryScoresCLI], func(*conga.ConfigDocument)) {
+			cli := &mapEntryScoresCLI{}
+
+			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+		},
+	}
 }
 
 // TestErrorOrigins_MapEntryAttribution runs every map element type that
 // validates its entries through every source, with the passing entry from a
 // higher tier than the failing one.
-func TestErrorOrigins_MapEntryAttribution(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
-	validFile := filepath.Join(t.TempDir(), "a.txt")
-	assert.NoError(t, os.WriteFile(validFile, []byte("ok"), 0o600))
+func TestErrorOrigins_MapEntryAttribution(t *testing.T) {
+	t.Parallel()
 
-	validDir := t.TempDir()
+	validFile, validDir := mapEntryValidFixtures(t)
 
-	t.Run("file entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
-		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryFilesCLI]{
-			flagName:    "files",
-			envName:     "ME_FILES",
-			configKey:   "files",
-			column:      17,
-			valid:       validFile,
-			bad:         "/nope",
-			wantMessage: `file "/nope" does not exist for flag --files entry "b"`,
-			wantCause:   `file "/nope" does not exist`,
-			newApp: func() (*conga.App[mapEntryFilesCLI], func(*conga.ConfigDocument)) {
-				cli := &mapEntryFilesCLI{}
+	t.Run("file entries", func(t *testing.T) {
+		t.Parallel()
 
-				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-			},
-		})
+		for _, testCase := range mapEntryAttributionCases(mapEntryFileSpec(validFile)) {
+			if testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				testCase.run(t)
+			})
+		}
 	})
 
-	t.Run("dir entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
-		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryDirsCLI]{
-			flagName:    "dirs",
-			envName:     "ME_DIRS",
-			configKey:   "dirs",
-			column:      16,
-			valid:       validDir,
-			bad:         "/nope",
-			wantMessage: `directory "/nope" does not exist for flag --dirs entry "b"`,
-			wantCause:   `directory "/nope" does not exist`,
-			newApp: func() (*conga.App[mapEntryDirsCLI], func(*conga.ConfigDocument)) {
-				cli := &mapEntryDirsCLI{}
+	t.Run("dir entries", func(t *testing.T) {
+		t.Parallel()
 
-				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-			},
-		})
+		for _, testCase := range mapEntryAttributionCases(mapEntryDirSpec(validDir)) {
+			if testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				testCase.run(t)
+			})
+		}
 	})
 
-	t.Run("user SelfValidator entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
-		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryScoresCLI]{
-			flagName:    "scores",
-			envName:     "ME_SCORES",
-			configKey:   "scores",
-			column:      18,
-			valid:       "1",
-			bad:         "999",
-			wantMessage: `score 999 must be between 0 and 100 for flag --scores entry "b"`,
-			wantCause:   `score 999 must be between 0 and 100`,
-			newApp: func() (*conga.App[mapEntryScoresCLI], func(*conga.ConfigDocument)) {
-				cli := &mapEntryScoresCLI{}
+	t.Run("user SelfValidator entries", func(t *testing.T) {
+		t.Parallel()
 
-				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-			},
-		})
+		for _, testCase := range mapEntryAttributionCases(mapEntryScoresSpec()) {
+			if testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				testCase.run(t)
+			})
+		}
+	})
+}
+
+//nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
+func TestErrorOrigins_MapEntryAttribution_Sequential(t *testing.T) {
+	validFile, validDir := mapEntryValidFixtures(t)
+
+	t.Run("file entries", func(t *testing.T) {
+		for _, testCase := range mapEntryAttributionCases(mapEntryFileSpec(validFile)) {
+			if !testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				testCase.run(t)
+			})
+		}
+	})
+
+	t.Run("dir entries", func(t *testing.T) {
+		for _, testCase := range mapEntryAttributionCases(mapEntryDirSpec(validDir)) {
+			if !testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				testCase.run(t)
+			})
+		}
+	})
+
+	t.Run("user SelfValidator entries", func(t *testing.T) {
+		for _, testCase := range mapEntryAttributionCases(mapEntryScoresSpec()) {
+			if !testCase.sequential {
+				continue
+			}
+
+			t.Run(testCase.name, func(t *testing.T) {
+				testCase.run(t)
+			})
+		}
 	})
 }
 
