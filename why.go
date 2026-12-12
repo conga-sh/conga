@@ -23,11 +23,10 @@ type whyJSONFormatterFunc func(report *why.Report) string
 type whyRowTypeFunc func(flagSpec *spec.Flag) string
 
 type whyHooks struct {
-	render              func(session *Session, format string)
-	bindSession         func(session *Session)
-	recordMapProvenance func(session *Session, flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value)
-	jsonFormatter       whyJSONFormatterFunc
-	rowType             whyRowTypeFunc
+	render        func(session *Session, format string)
+	bindSession   func(session *Session)
+	jsonFormatter whyJSONFormatterFunc
+	rowType       whyRowTypeFunc
 }
 
 // mapFlagProvenance is the per-key provenance of a merged map flag recorded
@@ -38,18 +37,10 @@ type whyHooks struct {
 type mapFlagProvenance struct {
 	sources map[string]ValueSource
 	origins map[string]configdata.Value
-}
-
-func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value) {
-	if s == nil {
-		return
-	}
-
-	if s.mapProvenance == nil {
-		s.mapProvenance = make(map[*spec.Flag]mapFlagProvenance)
-	}
-
-	s.mapProvenance[flag] = mapFlagProvenance{sources: sources, origins: origins}
+	// configKey and envName carry the pieces a failing entry's origin needs:
+	// the map flag's config key and its winning environment variable.
+	configKey string
+	envName   string
 }
 
 func (s *Session) lookupMapProvenance(flag *spec.Flag) (map[string]ValueSource, map[string]configdata.Value) {
@@ -64,11 +55,10 @@ func (s *Session) lookupMapProvenance(flag *spec.Flag) (map[string]ValueSource, 
 
 func (a *appCore) installWhyRenderer(settings whySettings) {
 	a.whyHooks = &whyHooks{
-		render:              a.renderWhy,
-		bindSession:         a.bindWhySession,
-		recordMapProvenance: (*Session).recordMapProvenance,
-		jsonFormatter:       settings.jsonFormatter,
-		rowType:             settings.rowType,
+		render:        a.renderWhy,
+		bindSession:   a.bindWhySession,
+		jsonFormatter: settings.jsonFormatter,
+		rowType:       settings.rowType,
 	}
 }
 

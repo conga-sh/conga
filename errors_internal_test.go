@@ -2,6 +2,7 @@ package conga
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os/exec"
 	"reflect"
@@ -602,4 +603,71 @@ func TestApp_UsageBlock_LeavesHelpOptionsUnchanged(t *testing.T) {
 		"      --help              Show help\n"+
 		"      --version           Show version", first)
 	assert.Equal(t, 57, app.resolvedHelpOptions().Width)
+}
+
+type mapProvenancePlainCLI struct {
+	Files   OptionalFlag[map[string]string] `name:"files"`
+	session *Session
+}
+
+func (c *mapProvenancePlainCLI) Run(_ context.Context, session *Session) error {
+	c.session = session
+
+	return nil
+}
+
+type mapProvenanceScore int
+
+func (s mapProvenanceScore) Validate(_ context.Context) error {
+	if s > 100 {
+		return errors.New("score is too large")
+	}
+
+	return nil
+}
+
+type mapProvenanceScoreCLI struct {
+	Scores OptionalFlag[map[string]mapProvenanceScore] `env:"MAP_PROV_SCORES" name:"scores"`
+}
+
+func (c *mapProvenanceScoreCLI) Run(_ context.Context, _ *Session) error { return nil }
+
+// TestMapProvenanceRecordingGate_PlainMap pins that with --why off, a map
+// whose element type lacks Validate records nothing in Session.mapProvenance.
+func TestMapProvenanceRecordingGate_PlainMap(t *testing.T) {
+	t.Parallel()
+
+	cli := &mapProvenancePlainCLI{}
+	app := New(cli).Args([]string{"--files", "a=1"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.True(t, cli.session != nil)
+	assert.Zero(t, cli.session.mapProvenance)
+}
+
+// TestMapProvenanceRecordingGate_SelfValidatorElement pins that with --why
+// off, a map whose element type implements SelfValidator records enough to
+// attribute a failing entry to its own source.
+func TestMapProvenanceRecordingGate_SelfValidatorElement(t *testing.T) {
+	t.Setenv("MAP_PROV_SCORES", "b=101")
+
+	app := New[mapProvenanceScoreCLI]().Args([]string{"--scores", "a=1"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, `score is too large for flag --scores entry "b"`, err.Error())
+	assert.Equal(t, []string{`environment variable MAP_PROV_SCORES`}, errlines.Origins(err))
+
+	_, isUsage := errors.AsType[*UsageError](err)
+	assert.False(t, isUsage)
+
+	cause := errors.Unwrap(err)
+	assert.True(t, cause != nil, "expected the validator error as cause")
+
+	if cause != nil {
+		assert.Equal(t, `score is too large`, cause.Error())
+	}
 }

@@ -87,7 +87,6 @@ func TestMinimalHello_WhyEliminated(t *testing.T) {
 
 	for symbol := range symbols {
 		assert.False(t, strings.Contains(symbol, "internal/why."), "linker must drop the why report: "+symbol)
-		assert.False(t, strings.Contains(symbol, "recordMapProvenance"), "linker must drop the map provenance recorder: "+symbol)
 		assert.False(t, strings.Contains(symbol, "lookupMapProvenance"), "linker must drop the map provenance lookup: "+symbol)
 	}
 }
@@ -114,8 +113,7 @@ func TestMinimalHello_ErrorBuilderEliminated(t *testing.T) {
 
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
-	// recordMapProvenance and lookupMapProvenance are guarded in
-	// TestMinimalHello_WhyEliminated above.
+	// lookupMapProvenance is guarded in TestMinimalHello_WhyEliminated above.
 	for symbol := range symbols {
 		assert.False(t, strings.Contains(symbol, "conga.ErrorBuilder"), "linker must drop ErrorBuilder: "+symbol)
 		assert.False(t, strings.Contains(symbol, "inputValue"), "linker must drop Input markers: "+symbol)

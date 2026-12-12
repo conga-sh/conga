@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -657,4 +658,309 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		assert.Equal(t, []string{`config key "files" set by profile dev`}, errlines.Origins(err))
 	})
+
+	t.Run("whole-map SelfValidator keeps the highest tier over a config entry", func(t *testing.T) {
+		t.Parallel()
+
+		type wholeMapCLI struct {
+			noopRunner
+
+			Limits conga.OptionalFlag[wholeMapSelfValidator] `name:"limits"`
+		}
+
+		path := writeConfigFile(t, `{"limits": {"cpu": "2"}}`)
+
+		err := conga.New[wholeMapCLI]().RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--limits", "mem=3"}).RunContext(t.Context())
+
+		assert.Equal(t, `map policy rejected for flag --limits`, err.Error())
+		assertUsageError(t, err)
+		assert.Zero(t, errlines.Origins(err))
+	})
+}
+
+type mapEntryFilesCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Files conga.OptionalFlag[map[string]conga.File] `env:"ME_FILES" existing:"true" name:"files"`
+}
+
+type mapEntryDirsCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Dirs conga.OptionalFlag[map[string]conga.Dir] `env:"ME_DIRS" existing:"true" name:"dirs"`
+}
+
+type mapEntryScoresCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Scores conga.OptionalFlag[map[string]SelfValidatingScore] `env:"ME_SCORES" name:"scores"`
+}
+
+// mapEntrySpec describes one map element type for the attribution matrix: a
+// passing entry "a" and a failing entry "b" from each source.
+type mapEntrySpec[T any] struct {
+	flagName    string
+	envName     string
+	configKey   string
+	column      int
+	valid       string
+	bad         string
+	wantMessage string
+	wantCause   string
+	newApp      func() (*conga.App[T], func(*conga.ConfigDocument))
+}
+
+func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wantCause string, wantOrigins []string, wantUsage bool, wantExit int) {
+	t.Helper()
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, wantMessage, err.Error())
+
+	cause := errors.Unwrap(err)
+	assert.True(t, cause != nil, "expected the validator error as cause")
+
+	if cause != nil {
+		assert.Equal(t, wantCause, cause.Error())
+	}
+
+	if wantOrigins == nil {
+		assert.Zero(t, errlines.Origins(err))
+	} else {
+		assert.Equal(t, wantOrigins, errlines.Origins(err))
+	}
+
+	_, isUsage := errors.AsType[*conga.UsageError](err)
+	assert.Equal(t, wantUsage, isUsage)
+	assert.Equal(t, wantExit, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+func runMapEntryAttributionCases[T any](t *testing.T, spec mapEntrySpec[T]) {
+	t.Helper()
+
+	configJSON := `{"` + spec.configKey + `": {"b": "` + spec.bad + `"}}`
+	validArg := "a=" + spec.valid
+	badArg := "b=" + spec.bad
+
+	t.Run("command line", func(t *testing.T) {
+		app, _ := spec.newApp()
+
+		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg + "," + badArg}), spec.wantMessage, spec.wantCause, nil, true, 2)
+	})
+
+	t.Run("environment variable under a command-line entry", func(t *testing.T) {
+		t.Setenv(spec.envName, badArg)
+
+		app, _ := spec.newApp()
+
+		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+			[]string{`environment variable ` + spec.envName}, false, 1)
+	})
+
+	t.Run(".env file under a command-line entry", func(t *testing.T) {
+		envPath := filepath.Join(t.TempDir(), ".env")
+		assert.NoError(t, os.WriteFile(envPath, []byte(spec.envName+"="+badArg+"\n"), 0o600))
+
+		app, _ := spec.newApp()
+
+		assertMapEntryError(t, app.Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+			[]string{`environment variable ` + spec.envName + ` in .env file "` + envPath + `"`}, false, 1)
+	})
+
+	t.Run("config file under a command-line entry", func(t *testing.T) {
+		path := writeConfigFile(t, configJSON)
+
+		app, _ := spec.newApp()
+
+		assertMapEntryError(t, app.RegisterDecoder(".json", json.Decode).ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+			[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
+	})
+
+	t.Run("search tier config under a command-line entry", func(t *testing.T) {
+		directory := t.TempDir()
+
+		t.Setenv("XDG_CONFIG_HOME", directory)
+
+		assert.NoError(t, os.MkdirAll(filepath.Join(directory, "meentry"), 0o700))
+
+		path := filepath.Join(directory, "meentry", "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(configJSON), 0o600))
+
+		app, _ := spec.newApp()
+
+		assertMapEntryError(t, app.Name("meentry").RegisterDecoder(".json", json.Decode).
+			Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+			[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
+	})
+
+	t.Run("config document under a command-line entry", func(t *testing.T) {
+		app, setDocument := spec.newApp()
+
+		var document conga.ConfigDocument
+		document.From("profile dev").Map(spec.configKey, map[string]string{"b": spec.bad})
+		setDocument(&document)
+
+		assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
+			[]string{`config key "` + spec.configKey + `" set by profile dev`}, false, 1)
+	})
+}
+
+// TestErrorOrigins_MapEntryAttribution runs every map element type that
+// validates its entries through every source, with the passing entry from a
+// higher tier than the failing one.
+func TestErrorOrigins_MapEntryAttribution(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
+	validFile := filepath.Join(t.TempDir(), "a.txt")
+	assert.NoError(t, os.WriteFile(validFile, []byte("ok"), 0o600))
+
+	validDir := t.TempDir()
+
+	t.Run("file entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
+		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryFilesCLI]{
+			flagName:    "files",
+			envName:     "ME_FILES",
+			configKey:   "files",
+			column:      17,
+			valid:       validFile,
+			bad:         "/nope",
+			wantMessage: `file "/nope" does not exist for flag --files entry "b"`,
+			wantCause:   `file "/nope" does not exist`,
+			newApp: func() (*conga.App[mapEntryFilesCLI], func(*conga.ConfigDocument)) {
+				cli := &mapEntryFilesCLI{}
+
+				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+			},
+		})
+	})
+
+	t.Run("dir entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
+		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryDirsCLI]{
+			flagName:    "dirs",
+			envName:     "ME_DIRS",
+			configKey:   "dirs",
+			column:      16,
+			valid:       validDir,
+			bad:         "/nope",
+			wantMessage: `directory "/nope" does not exist for flag --dirs entry "b"`,
+			wantCause:   `directory "/nope" does not exist`,
+			newApp: func() (*conga.App[mapEntryDirsCLI], func(*conga.ConfigDocument)) {
+				cli := &mapEntryDirsCLI{}
+
+				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+			},
+		})
+	})
+
+	t.Run("user SelfValidator entries", func(t *testing.T) { //nolint:paralleltest // env cases use t.Setenv and cannot run in parallel
+		runMapEntryAttributionCases(t, mapEntrySpec[mapEntryScoresCLI]{
+			flagName:    "scores",
+			envName:     "ME_SCORES",
+			configKey:   "scores",
+			column:      18,
+			valid:       "1",
+			bad:         "999",
+			wantMessage: `score 999 must be between 0 and 100 for flag --scores entry "b"`,
+			wantCause:   `score 999 must be between 0 and 100`,
+			newApp: func() (*conga.App[mapEntryScoresCLI], func(*conga.ConfigDocument)) {
+				cli := &mapEntryScoresCLI{}
+
+				return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
+			},
+		})
+	})
+}
+
+type namedStringKey string
+
+type stringerKey string
+
+func (k stringerKey) String() string { return "display-" + string(k) }
+
+type mapEntryNamedKeyCLI struct {
+	noopRunner
+
+	Plain conga.OptionalFlag[map[namedStringKey]SelfValidatingScore] `name:"plain"`
+	Shown conga.OptionalFlag[map[stringerKey]SelfValidatingScore]    `name:"shown"`
+}
+
+// TestErrorOrigins_MapEntryNamedStringKeys keeps the entry text the raw key
+// while the from: line still resolves through the recorded provenance.
+func TestErrorOrigins_MapEntryNamedStringKeys(t *testing.T) {
+	t.Parallel()
+
+	configJSON := func(key string) string { return `{"` + key + `": {"b": "999"}}` }
+
+	t.Run("plain named string key", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, configJSON("plain"))
+
+		err := conga.New[mapEntryNamedKeyCLI]().RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--plain", "a=1"}).RunContext(t.Context())
+
+		assert.Equal(t, `score 999 must be between 0 and 100 for flag --plain entry "b"`, err.Error())
+		assert.Equal(t, []string{`config key "plain" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
+		assertNotUsageError(t, err)
+	})
+
+	t.Run("named string key with a String method", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, configJSON("shown"))
+
+		err := conga.New[mapEntryNamedKeyCLI]().RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--shown", "a=1"}).RunContext(t.Context())
+
+		assert.Equal(t, `score 999 must be between 0 and 100 for flag --shown entry "b"`, err.Error())
+		assert.Equal(t, []string{`config key "shown" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
+		assertNotUsageError(t, err)
+	})
+}
+
+// TestErrorOrigins_MapEntryCascadingConfig names the second cascading file
+// for the entry it set.
+func TestErrorOrigins_MapEntryCascadingConfig(t *testing.T) {
+	t.Parallel()
+
+	type cascadingMapEntryCLI struct {
+		noopRunner
+
+		Config conga.ConfigFile                                   `multi:"true"  name:"config-file"`
+		Scores conga.OptionalFlag[map[string]SelfValidatingScore] `name:"scores"`
+	}
+
+	first := writeConfigFile(t, `{"scores": {"a": "1"}}`)
+	second := writeConfigFile(t, `{"scores": {"b": "999"}}`)
+
+	err := conga.New[cascadingMapEntryCLI]().RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(first, second), conga.ConfigCascading()).
+		Args([]string{}).RunContext(t.Context())
+
+	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
+	assert.Equal(t, []string{`config key "scores" in config file "` + second + `", line 1, column 18`}, errlines.Origins(err))
+	assertNotUsageError(t, err)
+}
+
+type mapEntryDefaultCLI struct {
+	noopRunner
+
+	Scores conga.OptionalFlag[map[string]SelfValidatingScore] `default:"b=999" env:"ME_DEF_SCORES" name:"scores"`
+}
+
+// TestErrorOrigins_MapEntryFromDefault attributes a default entry failing
+// under a command-line entry to the default.
+func TestErrorOrigins_MapEntryFromDefault(t *testing.T) {
+	t.Parallel()
+
+	err := conga.New[mapEntryDefaultCLI]().Args([]string{"--scores", "a=1"}).RunContext(t.Context())
+
+	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
+	assert.Equal(t, []string{"default value"}, errlines.Origins(err))
+	assertNotUsageError(t, err)
 }
