@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -13,8 +14,10 @@ import (
 	"github.com/conga-sh/conga/timezone"
 )
 
-//nolint:paralleltest // timezone package tests mutate the process-global ZONEINFO environment variable.
 func TestLocation(t *testing.T) {
+	t.Parallel()
+	assertZoneInfoUnset(t)
+
 	cli := new(timezoneTestCLI)
 	app := conga.New(cli).
 		Args([]string{"-z", "America/New_York"}).
@@ -26,8 +29,10 @@ func TestLocation(t *testing.T) {
 	assert.Equal(t, "America/New_York", cli.Zone.Get().String())
 }
 
-//nolint:paralleltest // timezone package tests mutate the process-global ZONEINFO environment variable.
 func TestLocation_InvalidZone(t *testing.T) {
+	t.Parallel()
+	assertZoneInfoUnset(t)
+
 	app := conga.New[timezoneTestCLI]().
 		Args([]string{"-z", "Mars/Crater"}).
 		Use(timezone.RegisterLocation)
@@ -46,9 +51,14 @@ func TestLocation_InvalidZone(t *testing.T) {
 	assert.Equal(t, wantCause.Error(), cause.Error())
 }
 
-//nolint:paralleltest // timezone package tests mutate the process-global ZONEINFO environment variable.
 func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
+	t.Parallel()
+	assertZoneInfoUnset(t)
+
 	t.Run("trimmed valid zone", func(t *testing.T) {
+		t.Parallel()
+		assertZoneInfoUnset(t)
+
 		cli := new(timezoneTestCLI)
 		app := conga.New(cli).
 			Args([]string{"-z", " UTC"}).
@@ -61,6 +71,9 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 	})
 
 	t.Run("padded invalid zone quotes trimmed", func(t *testing.T) {
+		t.Parallel()
+		assertZoneInfoUnset(t)
+
 		app := conga.New[timezoneTestCLI]().
 			Args([]string{"-z", " Mars/Base "}).
 			Use(timezone.RegisterLocation)
@@ -81,6 +94,9 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 
 	for _, blank := range []string{"", "   "} {
 		t.Run("empty or whitespace", func(t *testing.T) {
+			t.Parallel()
+			assertZoneInfoUnset(t)
+
 			app := conga.New[timezoneTestCLI]().
 				Args([]string{"-z", blank}).
 				Use(timezone.RegisterLocation)
@@ -96,8 +112,10 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // timezone package tests mutate the process-global ZONEINFO environment variable.
 func TestLocation_Completion(t *testing.T) {
+	t.Parallel()
+	assertZoneInfoUnset(t)
+
 	var buffer bytes.Buffer
 
 	app := conga.New[timezoneTestCLI]().
@@ -118,4 +136,10 @@ type timezoneTestCLI struct {
 
 func (c *timezoneTestCLI) Run(_ context.Context, _ *conga.Session) error {
 	return nil
+}
+
+func assertZoneInfoUnset(t *testing.T) {
+	t.Helper()
+
+	assert.Equal(t, "", os.Getenv("ZONEINFO"))
 }

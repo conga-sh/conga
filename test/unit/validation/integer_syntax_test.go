@@ -1101,8 +1101,15 @@ func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
 	assert.True(t, strings.HasPrefix(lines[1], "  "+outOfTypeOrigin(source, field)), "origin line %q", lines[1])
 }
 
-//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
-func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval(t *testing.T) {
+type outOfTypeCase struct {
+	name       string
+	run        func(t *testing.T)
+	sequential bool
+}
+
+func outOfTypeIntervalCases() []outOfTypeCase {
+	var cases []outOfTypeCase
+
 	for _, kind := range outOfTypeKinds() {
 		for _, source := range []string{"cli", "env", "config"} {
 			literals := []string{kind.high}
@@ -1111,58 +1118,116 @@ func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval(t *testing.T) {
 			}
 
 			for _, raw := range literals {
-				t.Run(kind.name+"/"+source+"/flag/"+raw, func(t *testing.T) {
-					err := kind.flag(t, source, raw)
+				cases = append(cases, outOfTypeCase{
+					name:       kind.name + "/" + source + "/flag/" + raw,
+					sequential: source == "env",
+					run: func(t *testing.T) {
+						t.Helper()
 
-					assert.Error(t, err)
-					assert.Equal(t, `value `+raw+` is out of range `+kind.interval+` for flag --level`, err.Error())
-					assert.IsError(t, err, strconv.ErrRange)
+						err := kind.flag(t, source, raw)
 
-					assertOutOfTypeSource(t, err, source, "level")
+						assert.Error(t, err)
+						assert.Equal(t, `value `+raw+` is out of range `+kind.interval+` for flag --level`, err.Error())
+						assert.IsError(t, err, strconv.ErrRange)
+
+						assertOutOfTypeSource(t, err, source, "level")
+					},
 				})
 			}
 
-			t.Run(kind.name+"/"+source+"/slice element", func(t *testing.T) {
-				err := kind.slice(t, source, "1,"+kind.high)
+			cases = append(cases, outOfTypeCase{
+				name:       kind.name + "/" + source + "/slice element",
+				sequential: source == "env",
+				run: func(t *testing.T) {
+					t.Helper()
 
-				assert.Error(t, err)
-				assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
-				assertOutOfTypeSource(t, err, source, "levels")
-			})
+					err := kind.slice(t, source, "1,"+kind.high)
 
-			t.Run(kind.name+"/"+source+"/map value", func(t *testing.T) {
-				err := kind.mapped(t, source, kind.high)
+					assert.Error(t, err)
+					assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
+					assertOutOfTypeSource(t, err, source, "levels")
+				},
+			}, outOfTypeCase{
+				name:       kind.name + "/" + source + "/map value",
+				sequential: source == "env",
+				run: func(t *testing.T) {
+					t.Helper()
 
-				assert.Error(t, err)
-				assert.Equal(t, `value for key "key": value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
-				assertOutOfTypeSource(t, err, source, "levels")
+					err := kind.mapped(t, source, kind.high)
+
+					assert.Error(t, err)
+					assert.Equal(t, `value for key "key": value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
+					assertOutOfTypeSource(t, err, source, "levels")
+				},
 			})
 		}
 
-		t.Run(kind.name+"/positional", func(t *testing.T) {
-			err := kind.arg(t, "cli", kind.high)
+		cases = append(cases, outOfTypeCase{
+			name: kind.name + "/positional",
+			run: func(t *testing.T) {
+				t.Helper()
 
-			assert.Error(t, err)
-			assertUsageError(t, err)
-			assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for argument <level>`, err.Error())
+				err := kind.arg(t, "cli", kind.high)
+
+				assert.Error(t, err)
+				assertUsageError(t, err)
+				assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for argument <level>`, err.Error())
+			},
+		}, outOfTypeCase{
+			name: kind.name + "/default flag",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := kind.defaultFlag(t)
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for flag --level`, err.Error())
+				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+			},
+		}, outOfTypeCase{
+			name: kind.name + "/default argument",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := kind.defaultArg(t)
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for argument <level>`, err.Error())
+				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+			},
 		})
+	}
 
-		t.Run(kind.name+"/default flag", func(t *testing.T) {
-			err := kind.defaultFlag(t)
+	return cases
+}
 
-			assert.Error(t, err)
-			assertNotUsageError(t, err)
-			assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for flag --level`, err.Error())
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range outOfTypeIntervalCases() {
+		if testCase.sequential {
+			continue
+		}
+
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			testCase.run(t)
 		})
+	}
+}
 
-		t.Run(kind.name+"/default argument", func(t *testing.T) {
-			err := kind.defaultArg(t)
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval_Sequential(t *testing.T) {
+	for _, testCase := range outOfTypeIntervalCases() {
+		if !testCase.sequential {
+			continue
+		}
 
-			assert.Error(t, err)
-			assertNotUsageError(t, err)
-			assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for argument <level>`, err.Error())
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.run(t)
 		})
 	}
 }
@@ -1195,8 +1260,7 @@ type outOfTypeFloatDefaultArgCLI[T any] struct {
 	Level conga.OptionalArg[T] `default:"1e999" help:"Level" name:"<level>"`
 }
 
-//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
-func TestIntegerSyntax_OutOfFloatTypeNamesTheType(t *testing.T) {
+func outOfTypeFloatCases() []outOfTypeCase {
 	floatKinds := []struct {
 		name        string
 		flag        outOfTypeShape
@@ -1242,6 +1306,8 @@ func TestIntegerSyntax_OutOfFloatTypeNamesTheType(t *testing.T) {
 		},
 	}
 
+	cases := make([]outOfTypeCase, 0, 12*len(floatKinds))
+
 	for _, kind := range floatKinds {
 		raw := "1e39"
 		if kind.name == "float64" {
@@ -1251,55 +1317,111 @@ func TestIntegerSyntax_OutOfFloatTypeNamesTheType(t *testing.T) {
 		message := `value "` + raw + `" is out of range for ` + kind.name
 
 		for _, source := range []string{"cli", "env", "config"} {
-			t.Run(kind.name+"/"+source+"/flag", func(t *testing.T) {
-				err := kind.flag(t, source, raw)
+			cases = append(cases, outOfTypeCase{
+				name:       kind.name + "/" + source + "/flag",
+				sequential: source == "env",
+				run: func(t *testing.T) {
+					t.Helper()
 
-				assert.Error(t, err)
-				assert.Equal(t, message+` for flag --level`, err.Error())
-				assertOutOfTypeSource(t, err, source, "level")
-			})
+					err := kind.flag(t, source, raw)
 
-			t.Run(kind.name+"/"+source+"/slice element", func(t *testing.T) {
-				err := kind.slice(t, source, "1,"+raw)
+					assert.Error(t, err)
+					assert.Equal(t, message+` for flag --level`, err.Error())
+					assertOutOfTypeSource(t, err, source, "level")
+				},
+			}, outOfTypeCase{
+				name:       kind.name + "/" + source + "/slice element",
+				sequential: source == "env",
+				run: func(t *testing.T) {
+					t.Helper()
 
-				assert.Error(t, err)
-				assert.Equal(t, message+` for flag --levels`, err.Error())
-				assertOutOfTypeSource(t, err, source, "levels")
-			})
+					err := kind.slice(t, source, "1,"+raw)
 
-			t.Run(kind.name+"/"+source+"/map value", func(t *testing.T) {
-				err := kind.mapped(t, source, raw)
+					assert.Error(t, err)
+					assert.Equal(t, message+` for flag --levels`, err.Error())
+					assertOutOfTypeSource(t, err, source, "levels")
+				},
+			}, outOfTypeCase{
+				name:       kind.name + "/" + source + "/map value",
+				sequential: source == "env",
+				run: func(t *testing.T) {
+					t.Helper()
 
-				assert.Error(t, err)
-				assert.Equal(t, `value for key "key": `+message+` for flag --levels`, err.Error())
-				assertOutOfTypeSource(t, err, source, "levels")
+					err := kind.mapped(t, source, raw)
+
+					assert.Error(t, err)
+					assert.Equal(t, `value for key "key": `+message+` for flag --levels`, err.Error())
+					assertOutOfTypeSource(t, err, source, "levels")
+				},
 			})
 		}
 
-		t.Run(kind.name+"/positional", func(t *testing.T) {
-			err := kind.arg(t, "cli", raw)
+		cases = append(cases, outOfTypeCase{
+			name: kind.name + "/positional",
+			run: func(t *testing.T) {
+				t.Helper()
 
-			assert.Error(t, err)
-			assertUsageError(t, err)
-			assert.Equal(t, message+` for argument <level>`, err.Error())
+				err := kind.arg(t, "cli", raw)
+
+				assert.Error(t, err)
+				assertUsageError(t, err)
+				assert.Equal(t, message+` for argument <level>`, err.Error())
+			},
+		}, outOfTypeCase{
+			name: kind.name + "/default flag",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := kind.defaultFlag(t)
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for flag --level`, err.Error())
+				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+			},
+		}, outOfTypeCase{
+			name: kind.name + "/default argument",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := kind.defaultArg(t)
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for argument <level>`, err.Error())
+				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+			},
 		})
+	}
 
-		t.Run(kind.name+"/default flag", func(t *testing.T) {
-			err := kind.defaultFlag(t)
+	return cases
+}
 
-			assert.Error(t, err)
-			assertNotUsageError(t, err)
-			assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for flag --level`, err.Error())
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+func TestIntegerSyntax_OutOfFloatTypeNamesTheType(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range outOfTypeFloatCases() {
+		if testCase.sequential {
+			continue
+		}
+
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			testCase.run(t)
 		})
+	}
+}
 
-		t.Run(kind.name+"/default argument", func(t *testing.T) {
-			err := kind.defaultArg(t)
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestIntegerSyntax_OutOfFloatTypeNamesTheType_Sequential(t *testing.T) {
+	for _, testCase := range outOfTypeFloatCases() {
+		if !testCase.sequential {
+			continue
+		}
 
-			assert.Error(t, err)
-			assertNotUsageError(t, err)
-			assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for argument <level>`, err.Error())
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.run(t)
 		})
 	}
 }

@@ -372,9 +372,12 @@ func TestCompletionScript_EnvPrefix(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
 func TestCompletion_DigitLeadingDerivedPrefixDescriptionsToggle(t *testing.T) {
+	t.Parallel()
+
 	t.Run("unset shows descriptions", func(t *testing.T) {
+		t.Parallel()
+
 		var buffer bytes.Buffer
 
 		app := conga.New[PlainAppCLI]().
@@ -389,7 +392,9 @@ func TestCompletion_DigitLeadingDerivedPrefixDescriptionsToggle(t *testing.T) {
 		assert.Contains(t, buffer.String(), "--name")
 		assert.Contains(t, buffer.String(), "App name")
 	})
+}
 
+func TestCompletion_DigitLeadingDerivedPrefixDescriptionsToggle_Sequential(t *testing.T) {
 	t.Run("underscore-led variable hides descriptions", func(t *testing.T) {
 		t.Setenv("_7Z_COMPLETION_DESCRIPTIONS", "0")
 

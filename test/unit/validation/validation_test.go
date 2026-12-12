@@ -1536,9 +1536,16 @@ func runCounterOverflow[C any](t *testing.T, source, raw string) error {
 	return app.Args([]string{}).RunContext(t.Context())
 }
 
-//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
-func TestValidation_CounterBeyondIntStatesTheCountInterval(t *testing.T) {
+type counterOverflowCase struct {
+	name       string
+	run        func(t *testing.T)
+	sequential bool
+}
+
+func counterOverflowCases() []counterOverflowCase {
 	maxInt := strconv.Itoa(math.MaxInt)
+
+	cases := make([]counterOverflowCase, 0, 12)
 
 	for _, source := range []string{"env", "config"} {
 		origin := "environment variable CONGA_TEST_COUNTER_VERBOSE"
@@ -1546,53 +1553,110 @@ func TestValidation_CounterBeyondIntStatesTheCountInterval(t *testing.T) {
 			origin = `config key "verbose"`
 		}
 
-		t.Run(source+"/no range tag", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowCLI](t, source, "99999999999999999999")
+		cases = append(cases, counterOverflowCase{
+			name:       source + "/no range tag",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
 
-			assert.Error(t, err)
-			assertNotUsageError(t, err)
-			assert.Equal(t, "value 99999999999999999999 is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
-			assert.IsError(t, err, strconv.ErrRange)
-			assert.Zero(t, conga.DiagnosticOf(err).Note())
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: "+origin)
+				err := runCounterOverflow[counterOverflowCLI](t, source, "99999999999999999999")
+
+				assert.Error(t, err)
+				assertNotUsageError(t, err)
+				assert.Equal(t, "value 99999999999999999999 is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+				assert.IsError(t, err, strconv.ErrRange)
+				assert.Zero(t, conga.DiagnosticOf(err).Note())
+				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: "+origin)
+			},
+		}, counterOverflowCase{
+			name:       source + "/fits 64 bits but not an int",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := runCounterOverflow[counterOverflowCLI](t, source, strconv.FormatUint(uint64(math.MaxInt)+1, 10))
+
+				assert.Error(t, err)
+				assert.Equal(t, "value "+strconv.FormatUint(uint64(math.MaxInt)+1, 10)+" is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+			},
+		}, counterOverflowCase{
+			name:       source + "/max-only tag",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := runCounterOverflow[counterOverflowClosedCLI](t, source, "99999999999999999999")
+
+				assert.Error(t, err)
+				assert.Equal(t, "value 99999999999999999999 is out of range [0..5] for flag --verbose", err.Error())
+				assert.Equal(t, nil, errors.Unwrap(err))
+			},
+		}, counterOverflowCase{
+			name:       source + "/min-only tag",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := runCounterOverflow[counterOverflowOpenCLI](t, source, "99999999999999999999")
+
+				assert.Error(t, err)
+				assert.Equal(t, "value 99999999999999999999 is out of range [3.."+maxInt+"] for flag --verbose", err.Error())
+				assert.Equal(t, nil, errors.Unwrap(err))
+			},
+		}, counterOverflowCase{
+			name:       source + "/two-sided tag",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := runCounterOverflow[counterOverflowBothCLI](t, source, "99999999999999999999")
+
+				assert.Error(t, err)
+				assert.Equal(t, "value 99999999999999999999 is out of range [1..5] for flag --verbose", err.Error())
+				assert.Equal(t, nil, errors.Unwrap(err))
+			},
+		}, counterOverflowCase{
+			name:       source + "/negative keeps its wording",
+			sequential: source == "env",
+			run: func(t *testing.T) {
+				t.Helper()
+
+				err := runCounterOverflow[counterOverflowCLI](t, source, "-1")
+
+				assert.Error(t, err)
+				assert.Equal(t, `invalid unsigned integer value "-1" for flag --verbose`, err.Error())
+			},
 		})
+	}
 
-		t.Run(source+"/fits 64 bits but not an int", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowCLI](t, source, strconv.FormatUint(uint64(math.MaxInt)+1, 10))
+	return cases
+}
 
-			assert.Error(t, err)
-			assert.Equal(t, "value "+strconv.FormatUint(uint64(math.MaxInt)+1, 10)+" is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+func TestValidation_CounterBeyondIntStatesTheCountInterval(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range counterOverflowCases() {
+		if testCase.sequential {
+			continue
+		}
+
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			testCase.run(t)
 		})
+	}
+}
 
-		t.Run(source+"/max-only tag", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowClosedCLI](t, source, "99999999999999999999")
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestValidation_CounterBeyondIntStatesTheCountInterval_Sequential(t *testing.T) {
+	for _, testCase := range counterOverflowCases() {
+		if !testCase.sequential {
+			continue
+		}
 
-			assert.Error(t, err)
-			assert.Equal(t, "value 99999999999999999999 is out of range [0..5] for flag --verbose", err.Error())
-			assert.Equal(t, nil, errors.Unwrap(err))
-		})
-
-		t.Run(source+"/min-only tag", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowOpenCLI](t, source, "99999999999999999999")
-
-			assert.Error(t, err)
-			assert.Equal(t, "value 99999999999999999999 is out of range [3.."+maxInt+"] for flag --verbose", err.Error())
-			assert.Equal(t, nil, errors.Unwrap(err))
-		})
-
-		t.Run(source+"/two-sided tag", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowBothCLI](t, source, "99999999999999999999")
-
-			assert.Error(t, err)
-			assert.Equal(t, "value 99999999999999999999 is out of range [1..5] for flag --verbose", err.Error())
-			assert.Equal(t, nil, errors.Unwrap(err))
-		})
-
-		t.Run(source+"/negative keeps its wording", func(t *testing.T) {
-			err := runCounterOverflow[counterOverflowCLI](t, source, "-1")
-
-			assert.Error(t, err)
-			assert.Equal(t, `invalid unsigned integer value "-1" for flag --verbose`, err.Error())
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.run(t)
 		})
 	}
 }

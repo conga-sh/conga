@@ -544,13 +544,30 @@ func classificationApp() *conga.App[classificationCLI] {
 		Args([]string{})
 }
 
-// TestErrorClassificationBySource is the single table that #162 asks for: one
-// subtest per failure shape, asserting the exact message, the error type,
-// the usage classification, the exit code through App.Exit, and whether the
-// usage block renders.
-//
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
-func TestErrorClassificationBySource(t *testing.T) {
+type classificationCase struct {
+	name          string
+	run           func(t *testing.T) classificationRunResult
+	message       string
+	from          []string // a prefix of each origin line, in order
+	note          string
+	hint          string
+	causeType     string
+	cause         error // a real cause reachable through the error chain
+	usage         bool
+	exitCode      int
+	usageShown    bool
+	skipOnWindows bool
+	sequential    bool
+}
+
+// classificationCases builds the single case table that issue #162 asks for,
+// shared by TestErrorClassificationBySource and
+// TestErrorClassificationBySource_Sequential. One subtest per failure shape
+// asserts the exact message, the error type, the usage classification, the
+// exit code through App.Exit, and whether the usage block renders.
+func classificationCases(t *testing.T) []classificationCase {
+	t.Helper()
+
 	if runtime.GOOS == "windows" {
 		t.Log("path-kind, executable-bit, and $PATH messages are Unix-specific; those rows are skipped")
 	}
@@ -562,20 +579,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 
 	dirPath := t.TempDir()
 
-	testCases := []struct {
-		name          string
-		run           func(t *testing.T) classificationRunResult
-		message       string
-		from          []string // a prefix of each origin line, in order
-		note          string
-		hint          string
-		causeType     string
-		cause         error // a real cause reachable through the error chain
-		usage         bool
-		exitCode      int
-		usageShown    bool
-		skipOnWindows bool
-	}{
+	return []classificationCase{
 		{
 			name: "default positional range constraint",
 			run: func(t *testing.T) classificationRunResult {
@@ -639,7 +643,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "environment existing path missing",
+			name:       "environment existing path missing",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -736,7 +741,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: true,
 		},
 		{
-			name: "environment map entry malformed",
+			name:       "environment map entry malformed",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -785,7 +791,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "environment feature invalid value",
+			name:       "environment feature invalid value",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -804,7 +811,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "configuration feature unknown name",
+			name:       "configuration feature unknown name",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -825,7 +833,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "environment feature unknown name",
+			name:       "environment feature unknown name",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -902,7 +911,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: true,
 		},
 		{
-			name: "xor group conflict between environment members",
+			name:       "xor group conflict between environment members",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -936,7 +946,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "xor group conflict with one command-line member",
+			name:       "xor group conflict with one command-line member",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -965,7 +976,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: true,
 		},
 		{
-			name: "oneof group conflict between environment members",
+			name:       "oneof group conflict between environment members",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -999,7 +1011,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 		{
-			name: "oneof group conflict with one command-line member",
+			name:       "oneof group conflict with one command-line member",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -1028,7 +1041,8 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: true,
 		},
 		{
-			name: "and group with an environment member",
+			name:       "and group with an environment member",
+			sequential: true,
 			run: func(t *testing.T) classificationRunResult {
 				t.Helper()
 
@@ -1058,69 +1072,97 @@ func TestErrorClassificationBySource(t *testing.T) {
 			usageShown: false,
 		},
 	}
+}
 
-	//nolint:paralleltest // subtests mutate the process environment with t.Setenv
-	for _, testCase := range testCases {
+func runClassificationCase(t *testing.T, testCase classificationCase) {
+	t.Helper()
+
+	if testCase.skipOnWindows && runtime.GOOS == "windows" {
+		t.Skip("Unix-specific path and executable diagnostics")
+	}
+
+	result := testCase.run(t)
+
+	assert.Error(t, result.err)
+	assert.Equal(t, testCase.message, result.err.Error())
+	_, isUsage := errors.AsType[*conga.UsageError](result.err)
+	assert.Equal(t, testCase.usage, isUsage)
+	assert.Equal(t, testCase.exitCode, result.exitCode)
+
+	if testCase.cause != nil {
+		assert.IsError(t, result.err, testCase.cause)
+	} else {
+		assert.Equal(t, testCase.causeType, causeTypeOf(result.err))
+	}
+
+	assert.Equal(t, testCase.note, errlines.Note(result.err))
+	assert.Equal(t, testCase.hint, errlines.Hint(result.err))
+
+	origins := errlines.Origins(result.err)
+
+	assert.Equal(t, len(testCase.from), len(origins))
+
+	var builder strings.Builder
+
+	builder.WriteString("app: error: ")
+	builder.WriteString(testCase.message)
+	builder.WriteByte('\n')
+
+	for index, from := range testCase.from {
+		assert.True(t, strings.HasPrefix(origins[index], from))
+
+		builder.WriteString("  from: ")
+		builder.WriteString(origins[index])
+		builder.WriteByte('\n')
+	}
+
+	if testCase.note != "" {
+		builder.WriteString("  note: ")
+		builder.WriteString(testCase.note)
+		builder.WriteByte('\n')
+	}
+
+	if testCase.hint != "" {
+		builder.WriteString("  hint: ")
+		builder.WriteString(testCase.hint)
+		builder.WriteByte('\n')
+	}
+
+	expectedPrefix := builder.String()
+
+	assert.True(t, strings.HasPrefix(result.output, expectedPrefix))
+	assert.Equal(t, testCase.usageShown, strings.Contains(result.output, "\nUsage:\n"))
+
+	if !testCase.usageShown {
+		assert.Equal(t, expectedPrefix, result.output)
+	}
+}
+
+func TestErrorClassificationBySource(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range classificationCases(t) {
+		if testCase.sequential {
+			continue
+		}
+
 		t.Run(testCase.name, func(t *testing.T) {
-			if testCase.skipOnWindows && runtime.GOOS == "windows" {
-				t.Skip("Unix-specific path and executable diagnostics")
-			}
+			t.Parallel()
 
-			result := testCase.run(t)
+			runClassificationCase(t, testCase)
+		})
+	}
+}
 
-			assert.Error(t, result.err)
-			assert.Equal(t, testCase.message, result.err.Error())
-			_, isUsage := errors.AsType[*conga.UsageError](result.err)
-			assert.Equal(t, testCase.usage, isUsage)
-			assert.Equal(t, testCase.exitCode, result.exitCode)
+//nolint:paralleltest // subtests mutate process-wide state (t.Setenv, t.Chdir)
+func TestErrorClassificationBySource_Sequential(t *testing.T) {
+	for _, testCase := range classificationCases(t) {
+		if !testCase.sequential {
+			continue
+		}
 
-			if testCase.cause != nil {
-				assert.IsError(t, result.err, testCase.cause)
-			} else {
-				assert.Equal(t, testCase.causeType, causeTypeOf(result.err))
-			}
-
-			assert.Equal(t, testCase.note, errlines.Note(result.err))
-			assert.Equal(t, testCase.hint, errlines.Hint(result.err))
-
-			origins := errlines.Origins(result.err)
-
-			assert.Equal(t, len(testCase.from), len(origins))
-
-			var builder strings.Builder
-
-			builder.WriteString("app: error: ")
-			builder.WriteString(testCase.message)
-			builder.WriteByte('\n')
-
-			for index, from := range testCase.from {
-				assert.True(t, strings.HasPrefix(origins[index], from))
-
-				builder.WriteString("  from: ")
-				builder.WriteString(origins[index])
-				builder.WriteByte('\n')
-			}
-
-			if testCase.note != "" {
-				builder.WriteString("  note: ")
-				builder.WriteString(testCase.note)
-				builder.WriteByte('\n')
-			}
-
-			if testCase.hint != "" {
-				builder.WriteString("  hint: ")
-				builder.WriteString(testCase.hint)
-				builder.WriteByte('\n')
-			}
-
-			expectedPrefix := builder.String()
-
-			assert.True(t, strings.HasPrefix(result.output, expectedPrefix))
-			assert.Equal(t, testCase.usageShown, strings.Contains(result.output, "\nUsage:\n"))
-
-			if !testCase.usageShown {
-				assert.Equal(t, expectedPrefix, result.output)
-			}
+		t.Run(testCase.name, func(t *testing.T) {
+			runClassificationCase(t, testCase)
 		})
 	}
 }
