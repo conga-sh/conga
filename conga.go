@@ -1778,23 +1778,17 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		}
 	}
 
-	var recordMapProvenance func(session *Session, flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value)
-	if a.whyHooks != nil {
-		recordMapProvenance = a.whyHooks.recordMapProvenance
-	}
-
 	state := &bindingState{
-		Session:             session,
-		RecordMapProvenance: recordMapProvenance,
-		WantMapProvenance:   a.whyHooks != nil,
-		EnvPrefix:           a.envPrefix,
-		ConfigData:          a.configData,
-		ConfigOrigins:       resolution.loadedPaths,
-		DotenvOrigins:       a.dotenvOrigins,
-		TypeParsers:         a.collectTypeParsers(),
-		Stdin:               session.stdin,
-		Stdout:              session.stdout,
-		StdinClaim:          &session.stdinClaim,
+		Session:           session,
+		WantMapProvenance: a.whyHooks != nil,
+		EnvPrefix:         a.envPrefix,
+		ConfigData:        a.configData,
+		ConfigOrigins:     resolution.loadedPaths,
+		DotenvOrigins:     a.dotenvOrigins,
+		TypeParsers:       a.collectTypeParsers(),
+		Stdin:             session.stdin,
+		Stdout:            session.stdout,
+		StdinClaim:        &session.stdinClaim,
 	}
 
 	err := resolveFlags(invocation.cmdChain, invocation.flagValues, state)
@@ -1968,7 +1962,7 @@ func (a *appCore) validateExecution(ctx context.Context, session *Session, leaf 
 	}
 
 	if !leaf.IsBuiltin() {
-		if err := validateCustomValues(ctx, cmdChain, session.flagOrigins); err != nil {
+		if err := validateCustomValues(ctx, cmdChain, session); err != nil {
 			return err
 		}
 	}

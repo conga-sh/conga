@@ -436,7 +436,7 @@ func (p ValidatedPortNumber) Validate(_ context.Context) error {
 }
 
 type SelfValidatingMapEntryCLI struct {
-	Ports conga.OptionalFlag[map[string]ValidatedPortNumber]
+	Ports conga.OptionalFlag[map[string]ValidatedPortNumber] `env:"REGRESSION_PORTS"`
 }
 
 func (c *SelfValidatingMapEntryCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
@@ -472,6 +472,25 @@ func TestRegression_SelfValidatingMapEntryValues(t *testing.T) {
 		assertUsageError(t, err)
 		assert.Equal(t, `port 99999 is out of range 1..65535 for flag --ports entry "bad"`, err.Error())
 	})
+}
+
+// TestRegression_SelfValidatingMapEntryFromEnv ensures an invalid entry from
+// the environment keeps its own attribution under a command-line entry. It is
+// not parallel because it sets an environment variable.
+func TestRegression_SelfValidatingMapEntryFromEnv(t *testing.T) {
+	t.Setenv("REGRESSION_PORTS", "bad=99999")
+
+	app := conga.New[SelfValidatingMapEntryCLI]().
+		Args([]string{"--ports", "http=80"})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `port 99999 is out of range 1..65535 for flag --ports entry "bad"`, err.Error())
+	assert.Equal(t, []string{`environment variable REGRESSION_PORTS`}, errlines.Origins(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
 }
 
 type SelfValidatingMapArgCLI struct {

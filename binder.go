@@ -51,10 +51,6 @@ type bindingState struct {
 	// It is enabled when Why is active or when feature error attribution needs
 	// the contributing tier of each feature key.
 	WantMapProvenance bool
-	// RecordMapProvenance receives the per-key provenance of an ordinary map
-	// flag. It is installed only when Why is enabled, keeping the recording
-	// machinery out of binary-only runs.
-	RecordMapProvenance func(session *Session, flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value)
 	// EnvLookup overrides os.LookupEnv for environment binding. The completion
 	// path supplies the shell's injected environment; nil reads the process
 	// environment directly.
@@ -778,8 +774,14 @@ type mapMergeResult struct {
 	merged     any
 	provenance map[string]ValueSource
 	origins    map[string]configdata.Value
+	// recorded reports whether per-key provenance was recorded for this merge.
+	recorded bool
+	// configKey is the config tier's key for the map flag, set when the config
+	// tier folds, so a failing entry can name its own config origin.
+	configKey string
 	// envName records the winning environment variable of the map flag's env
-	// tier, so feature-map errors can attribute combined-map keys to it.
+	// tier, so failing map entries and feature-map errors can attribute keys
+	// to it.
 	envName string
 	// envEntryNames maps each key contributed by the per-feature environment
 	// tier to the winning variable name, so feature-map errors can name the
@@ -820,8 +822,9 @@ type mapTierInput struct {
 	source     ValueSource
 	name       string
 	// dotenvOrigins maps an environment variable name to the .env file that
-	// supplied it. It attributes env-tier map keys to their .env file in the
-	// --why report; it is set only on environment tiers.
+	// supplied it. It attributes env-tier map keys to their .env file in
+	// --why reports and failing map-entry errors; it is set only on
+	// environment tiers.
 	dotenvOrigins map[string]string
 }
 
@@ -836,24 +839,30 @@ func (tier mapTierInput) envOrigin() string {
 }
 
 // mapProvenance records each merged key's tier and origin when the run asks
-// for per-key provenance (--why, feature error attribution). Its zero value
-// records nothing.
+// for per-key provenance (--why, feature error attribution) or the flag's
+// element type implements SelfValidator. Its zero value records nothing.
 type mapProvenance struct {
 	sources map[string]ValueSource
 	origins map[string]configdata.Value
 }
 
 // newMapProvenance returns a recording mapProvenance when state wants map
-// provenance, and the zero value otherwise.
-func newMapProvenance(state *bindingState) mapProvenance {
-	if state == nil || !state.WantMapProvenance {
+// provenance or the flag's element type validates itself (so a failing entry
+// can be attributed to its own source), and the zero value otherwise.
+func newMapProvenance(state *bindingState, flagSpec *spec.Flag) mapProvenance {
+	if state == nil {
 		return mapProvenance{}
 	}
 
-	return mapProvenance{
-		sources: make(map[string]ValueSource),
-		origins: make(map[string]configdata.Value),
+	if state.WantMapProvenance || (flagSpec != nil && flagSpec.TargetType != nil &&
+		flagSpec.TargetType.Kind() == reflect.Map && elemImplementsSelfValidator(flagSpec.TargetType.Elem())) {
+		return mapProvenance{
+			sources: make(map[string]ValueSource),
+			origins: make(map[string]configdata.Value),
+		}
 	}
+
+	return mapProvenance{}
 }
 
 // recording reports whether record stores anything, so callers can skip
@@ -876,6 +885,7 @@ func (provenance mapProvenance) record(key string, source ValueSource, origin co
 func (provenance mapProvenance) publish(result *mapMergeResult) {
 	result.provenance = provenance.sources
 	result.origins = provenance.origins
+	result.recorded = provenance.recording()
 }
 
 // stringMapFold merges a map[string]string flag's tiers key by key into
@@ -908,7 +918,7 @@ func (fold stringMapFold) tier(tier mapTierInput) error {
 }
 
 // values folds a tier's raw key=value tokens. recorded is the origin each key
-// records for --why.
+// records for per-key provenance.
 func (fold stringMapFold) values(rawValues []string, origin valueOrigin, recorded configdata.Value) error {
 	if len(rawValues) == 0 {
 		return nil
@@ -945,6 +955,8 @@ func (fold stringMapFold) values(rawValues []string, origin valueOrigin, recorde
 // trip, and every key records the config tier as its provenance with the
 // contributing file as its origin.
 func (fold stringMapFold) config(entries map[string]configdata.Value, configKey string) error {
+	fold.result.configKey = configKey
+
 	for key, entry := range entries {
 		fold.merged[key] = entry.Raw
 		fold.provenance.record(key, SourceConfig, entry.Provenance())
@@ -1029,7 +1041,7 @@ func (fold typedMapFold) tier(tier mapTierInput) error {
 }
 
 // values parses a tier's raw key=value tokens and merges them. recorded is the
-// origin each key records for --why.
+// origin each key records for per-key provenance.
 func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded configdata.Value) error {
 	if len(rawValues) == 0 {
 		return nil
@@ -1066,6 +1078,7 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 // originating file recorded.
 func (fold typedMapFold) config(entries map[string]configdata.Value, configKey string) error {
 	result := fold.result
+	result.configKey = configKey
 	flagSpec := fold.binding.flagSpec
 	decoder := fold.binding.mapEntryDecoder()
 
@@ -1673,8 +1686,11 @@ func (resolver argResolver) check(arg *spec.Arg, source ValueSource) valueCheck 
 // when it was one. It is a struct because an (entry, err) pair would return
 // nil for both on a passing value, which nilnil rejects.
 type customValueFailure struct {
-	err   error
-	entry *string
+	err error
+	// entry is the display form of the failing map entry's key, and
+	// lookupKey its recorded-provenance form (stringx.Stringify of the key).
+	entry     *string
+	lookupKey string
 }
 
 // finallyError holds a non-nil primary execution error together with one or
@@ -1711,6 +1727,42 @@ type panicError struct {
 
 func (e *panicError) Error() string {
 	return fmt.Sprintf("panic: %v", e.value)
+}
+
+// recordMapProvenance stores a merged map flag's per-key provenance, with the
+// config key and winning environment variable a failing entry's origin needs,
+// on the session. It is always linked with the binder. Publishing stays gated
+// on recording, and a nil session (bootstrap and completion binding states)
+// records nothing.
+func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueSource, origins map[string]configdata.Value, configKey, envName string) {
+	if s == nil {
+		return
+	}
+
+	if s.mapProvenance == nil {
+		s.mapProvenance = make(map[*spec.Flag]mapFlagProvenance)
+	}
+
+	s.mapProvenance[flag] = mapFlagProvenance{sources: sources, origins: origins, configKey: configKey, envName: envName}
+}
+
+// elemImplementsSelfValidator reports whether elem or its pointer implements
+// SelfValidator, mirroring callSelfValidator's value and pointer forms.
+func elemImplementsSelfValidator(elem reflect.Type) bool {
+	if elem == nil {
+		return false
+	}
+
+	validatorType := reflect.TypeFor[SelfValidator]()
+	if elem.Implements(validatorType) {
+		return true
+	}
+
+	if elem.Kind() == reflect.Pointer {
+		return false
+	}
+
+	return reflect.PointerTo(elem).Implements(validatorType)
 }
 
 // originOf returns the origin recorded for flagSpec when it matches source, and
@@ -2534,8 +2586,8 @@ func applyFlagValue(binding flagBinding) error {
 			target.setValue(result.merged, result.highestTier, result.sourceDetail())
 			state.recordOrigin(flagSpec, mapFlagOrigin(result, state))
 
-			if state.RecordMapProvenance != nil {
-				state.RecordMapProvenance(state.Session, flagSpec, result.provenance, result.origins)
+			if result.recorded {
+				state.Session.recordMapProvenance(flagSpec, result.provenance, result.origins, result.configKey, result.envName)
 			}
 		}
 
@@ -3483,13 +3535,54 @@ func callSelfValidator(ctx context.Context, value any) error {
 	return nil
 }
 
+// mapEntryOrigin returns a failing map entry's own recorded origin when the
+// session recorded per-key provenance for the flag, so a config, environment
+// or default entry is attributed to the source that set it. A whole-map
+// failure, a command-line entry, and an unrecorded entry keep the map's
+// whole-value origin, which for a command-line entry is bare (no from: line).
+func mapEntryOrigin(session *Session, flagSpec *spec.Flag, failure customValueFailure, fallbackSource ValueSource) valueOrigin {
+	var origins map[*spec.Flag]valueOrigin
+	if session != nil {
+		origins = session.flagOrigins
+	}
+
+	if failure.entry == nil || session == nil {
+		return originOf(origins, flagSpec, fallbackSource)
+	}
+
+	provenance, ok := session.mapProvenance[flagSpec]
+	if !ok {
+		return originOf(origins, flagSpec, fallbackSource)
+	}
+
+	source, ok := provenance.sources[failure.lookupKey]
+	if !ok {
+		return originOf(origins, flagSpec, fallbackSource)
+	}
+
+	recordedOrigin := provenance.origins[failure.lookupKey]
+
+	switch source {
+	case SourceConfig:
+		return configValueOrigin(provenance.configKey, recordedOrigin)
+	case SourceEnv:
+		return envValueOrigin(provenance.envName, recordedOrigin.Origin)
+	case SourceDefault:
+		return valueOrigin{source: SourceDefault, name: flagSpec.Default}
+	default:
+		return originOf(origins, flagSpec, fallbackSource)
+	}
+}
+
 // validateCustomValues runs SelfValidator domain-type validation for every
 // resolved flag and positional argument. It executes after the Session is
 // constructed so validation observes the final value of the configuration
 // cascade, with the context of the active invocation. Failures inherit the
-// value's source: environment-, configuration-, and default-sourced values
-// are input errors and carry the same origin as coercion errors.
-func validateCustomValues(ctx context.Context, cmdChain []*spec.Command, origins map[*spec.Flag]valueOrigin) error {
+// source that set the value. A map entry failure inherits the source that set
+// that entry, and every other failure the value's source. Environment-,
+// configuration-, and default-sourced values are input errors and carry the
+// same origin as coercion errors.
+func validateCustomValues(ctx context.Context, cmdChain []*spec.Command, session *Session) error {
 	for _, cmd := range cmdChain {
 		for _, flagSpec := range cmd.Flags {
 			target := flagStateOf(flagSpec.Handle)
@@ -3503,7 +3596,7 @@ func validateCustomValues(ctx context.Context, cmdChain []*spec.Command, origins
 				return &inputError{
 					flag:   flagSpec,
 					entry:  failure.entry,
-					origin: originOf(origins, flagSpec, target.Source()),
+					origin: mapEntryOrigin(session, flagSpec, failure, target.Source()),
 					msg:    failure.err.Error(),
 					cause:  failure.err,
 				}
@@ -3574,7 +3667,7 @@ func validateCustomValueTree(ctx context.Context, value any) customValueFailure 
 		for _, keyStr := range strKeys {
 			entry := reflectedValue.MapIndex(keyMap[keyStr]).Interface()
 			if err := callSelfValidator(ctx, entry); err != nil {
-				return customValueFailure{err: err, entry: &keyStr}
+				return customValueFailure{err: err, entry: &keyStr, lookupKey: stringx.Stringify(keyMap[keyStr].Interface())}
 			}
 		}
 
@@ -3777,7 +3870,7 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 	fold := stringMapFold{
 		binding:    binding,
 		merged:     make(map[string]string),
-		provenance: newMapProvenance(state),
+		provenance: newMapProvenance(state, binding.flagSpec),
 		result:     result,
 	}
 
@@ -3816,7 +3909,7 @@ func foldTiers(tiers []mapTierInput, fold func(mapTierInput) error) error {
 
 // attachDotenvOrigins records the run's dotenv origins on each environment
 // tier of a map merge, so env-tier keys are attributed to their .env file in
-// the --why report. It is a no-op when provenance is not being recorded.
+// per-key provenance.
 func attachDotenvOrigins(tiers []mapTierInput, state *bindingState) {
 	if state == nil || state.DotenvOrigins == nil {
 		return
@@ -3914,7 +4007,7 @@ func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries
 	fold := typedMapFold{
 		binding:    binding,
 		merged:     reflect.MakeMap(binding.flagSpec.TargetType),
-		provenance: newMapProvenance(state),
+		provenance: newMapProvenance(state, binding.flagSpec),
 		result:     result,
 	}
 

@@ -141,6 +141,8 @@ This matches the convention of Kubernetes `--feature-gates`, Helm `--set`, and `
 
 Because every source contributes, CONGA parses map entries from every active source, even when the command line also sets the flag. A malformed entry on the command line is a `*conga.UsageError` (exit 2). A malformed entry in a config file or an environment variable comes from a lower source, so it is not a usage error and exits 1, even when the command line also sets the flag. The error names the origin on a `from:` line, such as `environment variable TOOL_LABELS` or `config key "labels" in config file "tool.yaml"`, which a YAML, JSON or HCL file extends with the line and column of the value (`config key "labels" in config file "tool.yaml", line 2, column 3`).
 
+The same attribution applies when a map entry fails its own validation. When the entry type implements `SelfValidator`, CONGA attributes the failing entry's error to the source that set that entry. A failing entry from the command line is a `*conga.UsageError` (exit 2, no `from:` line, no usage block). A failing entry from a config file, an environment variable, or a `default` tag is an ordinary error (exit 1) with its own `from:` line, even when a higher source contributed other keys to the same map. A whole-map `SelfValidator` on the map type itself keeps the map's highest-source attribution.
+
 ### Feature maps
 
 A `conga.Features[T]` container resolves through the same key-by-key merge, then overlays its fields' `default` tags, so features no source names keep their defaults. CONGA canonicalizes feature keys before merging, so precedence follows the source, never the spelling. The application's `EnvPrefix` never applies to features. [About feature toggles](/explanation/feature-toggles/) explains the merge and its environment variables.
@@ -155,7 +157,7 @@ An empty variable (`FOO=`) counts as unset for every flag type, string flags inc
 
 ## Provenance tracking
 
-Every container records the source that won and the exact origin within it. For a value from the config source, the origin is the file path as resolved, or the label a bootstrap document recorded with `ConfigDocument.From`, falling back to the config key when the document gives no label. A scalar or slice names its single winning file, and a merged map lists every contributing file in load order:
+Every container records the source that won and the exact origin within it. For a value from the config source, the origin is the file path as resolved, or the label a bootstrap document recorded with `ConfigDocument.From`, falling back to the config key when the document gives no label. A scalar or slice names its single winning file, and a merged map lists every contributing file in load order. When `--why` is on, a merged map also records each key's source and origin. A map whose element type validates itself records the same per-key provenance even without `--why`, so a failing entry can be attributed to the source that set it.
 
 ```go
 source := cmd.Addr.Source()       // conga.SourceCLI, SourceEnv, SourceConfig, etc.
