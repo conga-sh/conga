@@ -46,7 +46,7 @@ func (u *Upload) Run(ctx context.Context, session *conga.Session) error {
 
 ### Byte size parsing
 
-`ByteSize` input is strict and case-sensitive. It accepts exact byte counts, SI metric units ending in `B`, and IEC binary units:
+`ByteSize` input trims surrounding whitespace, is strict and case-sensitive, and rejects empty or whitespace-only values with `empty byte size` (`empty byte size for flag --<name>` on a flag). It accepts exact byte counts, SI metric units ending in `B`, and IEC binary units:
 
 | Form | Examples | Meaning |
 |------|----------|---------|

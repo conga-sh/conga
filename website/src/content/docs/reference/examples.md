@@ -721,7 +721,7 @@ $ go run ./_examples/30-bootstrapper -f _examples/30-bootstrapper/testdata/fixtu
 pipeline deploy: needs=[build] steps=[./deploy.sh]
 ```
 
-Uses: `Bootstrapper`, `Bootstrap.SetConfig`, `ConfigDocument`, `bootstrap`
+Uses: `Bootstrapper`, `Bootstrap.SetConfig`, `ConfigDocument`, `ConfigDocument.From`, `ConfigBuilder`, `bootstrap`
 
 ## Shell completion
 
@@ -981,8 +981,10 @@ Uses: `ConfigFile`, `Features[T]`, `RequiredFlag[T]`, `DashArgs`, `executable`, 
 | `CompletionCommand` | [25](#25-flat-completion-subcommand) |
 | `CompletionEnvPrefix` | [19](#19-shell-completion) |
 | `config` | [13](#13-twelve-factor-precedence) |
+| `ConfigBuilder` | [30](#30-bootstrapper) |
 | `ConfigCascading` | [15](#15-cascading-searchpaths), [17](#17-config-profiles) |
 | `ConfigDocument` | [30](#30-bootstrapper) |
+| `ConfigDocument.From` | [30](#30-bootstrapper) |
 | `ConfigExplicit` | [28](#28-explicit-config-file) |
 | `ConfigFile` | [13](#13-twelve-factor-precedence), [17](#17-config-profiles), [99](#99-kitchen-sink) |
 | `ConfigPaths` | [15](#15-cascading-searchpaths), [18](#18-config-searchpaths) |

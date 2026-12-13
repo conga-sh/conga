@@ -3,11 +3,11 @@ title: Errors and exit codes
 description: The Diagnostic, UsageError and ExitCoder types, the from, note and hint lines Exit prints, the exit codes 0, 1, 2, and an ExitCoder's own code, and how Exit renders usage.
 ---
 
-CONGA reports a command-line mistake as a `*conga.UsageError` and rejects invalid schemas before execution begins. `app.Run` and `app.RunContext` return whatever failed as is, with an untyped `nil` on success. An error returned by a command's own `Run` or lifecycle hook keeps its text, type, and identity, and `Finally` receives the same value. When `Finally` hooks also fail, the run's error remains the primary error and the `Finally` errors are suppressed alongside it (or, when stages succeeded and more than one `Finally` hook fails, the first becomes the primary). `Unwrap`, `errors.Is`, `errors.As`, and `ExitCode` see only the primary error, while `Error()`, `app.Exit`, and `conga.DiagnosticOf` surface every error. Tell the kinds apart by type with `errors.AsType`. A cause that CONGA did not write itself, such as an error returned by a `TextUnmarshaler`, a standard library error, or an error from the application, stays reachable through `errors.Is` and `errors.As`.
+CONGA reports a command-line mistake as a `*conga.UsageError` and rejects invalid schemas before execution begins. `app.Run` and `app.RunContext` return whatever failed as is, with an untyped `nil` on success. An error returned by a command's own `Run` or lifecycle hook keeps its text, type, and identity, and `Finally` receives the same value. When `Finally` hooks also fail, the run's error remains the primary error and the `Finally` errors are suppressed alongside it (or, when stages succeeded and more than one `Finally` hook fails, the first becomes the primary). `Unwrap`, `errors.Is`, `errors.As`, and `ExitCode` see only the primary error, while `Error()`, `app.Exit`, and `conga.DiagnosticOf` surface every error. Tell failure kinds apart by type with `errors.AsType`. Causes CONGA wraps, such as an error returned by a `TextUnmarshaler`, a standard library error, or an error from the application, stay reachable through `errors.Is` and `errors.As`. See [How to report and handle errors](/how-to/report-and-handle-errors/) for recipes on `DiagnosticOf`, `Originer`/`Noter`/`Hinter`, `Session.Error()`, and custom error handling.
 
-## Reading an error with DiagnosticOf
+## `Diagnostic` and `DiagnosticOf`
 
-`conga.DiagnosticOf(err)` reads any error (a CONGA error, a hook's error, a developer wrapper around `Run`'s result, or a join) from the outside in into a `conga.Diagnostic`. It holds the pieces `app.Exit` prints, so a program that reports errors itself can print, render or log the same lines. Programs that only call `app.Exit(app.Run())` never link `conga.Diagnostic` or its marshalers into the binary. Its fields are unexported:
+`conga.DiagnosticOf(err)` reads any error (a CONGA error, a hook's error, a developer wrapper around `Run`'s result, or a join) from the outside in into a `conga.Diagnostic`. It holds the pieces `app.Exit` prints, and programs that only call `app.Exit(app.Run())` never link `conga.Diagnostic` or its marshalers into the binary. Its fields are unexported:
 
 ```go
 func DiagnosticOf(err error) Diagnostic
@@ -23,35 +23,35 @@ func (d Diagnostic) MarshalText() ([]byte, error)
 func (d Diagnostic) Format(state fmt.State, verb rune)
 ```
 
-`Message()` returns the error's text, which is line 1 of what `app.Exit` prints and nothing more. `Origins()`, `Note()` and `Hint()` return the lines `app.Exit` prints below line 1 by the chain rule, agreeing with `app.Exit` even when a developer wraps `Run`'s result with `fmt.Errorf`. [Custom error handling](#custom-error-handling) shows a program that reports errors itself.
+`Message()` returns line 1 of what `app.Exit` prints. `Origins()`, `Note()`, and `Hint()` return the lines `app.Exit` prints below line 1 by the chain rule, reading from the outermost error in `errors.As` order that returns a non-empty value.
 
-A `conga.Diagnostic` does not implement `error`. It has no `Error()` or `Unwrap()` method, so it can't be returned from a hook, passed to `app.Exit` or `app.ExitCode`, joined with `errors.Join`, or compared with `errors.Is`, and `==` between two values doesn't compile. `app.ExitCode` decides the exit code from the outermost `conga.ExitCoder` in the chain, and `app.UsageBlock` returns the usage block, so a `Diagnostic` has neither.
+A `conga.Diagnostic` does not implement `error` (it has no `Error()` or `Unwrap()` method), and `==` between two values does not compile. `app.ExitCode` decides the exit code from the outermost `conga.ExitCoder` in the chain, and `app.UsageBlock` returns the usage block.
 
-An error that stands for several errors (an `errors.Join` of them, or a primary error with suppressed `Finally` errors) has one member per error. `Message()` joins their first lines with newlines, `Origins()`, `Note()` and `Hint()` describe the first non-empty member, and `Members()` returns each non-empty member as its own `conga.Diagnostic`. `Members()` splits errors the way `app.Exit` does, including a primary error paired with suppressed `Finally` errors.
+An error that stands for several errors (an `errors.Join` of them, or a primary error with suppressed `Finally` errors) has one member per error. `Message()` joins their first lines with newlines, `Origins()`, `Note()` and `Hint()` describe the first non-empty member, and `Members()` returns each non-empty member as its own `conga.Diagnostic`, matching `app.Exit`.
 
-`DiagnosticOf(nil)` returns the zero `conga.Diagnostic`. Its `Message()` is empty, its `Members()` is nil and its `MarshalJSON` returns `null`.
+`Render()` returns line 1 followed by the indented `from:`, `note:`, and `hint:` lines for every non-empty member as plain text, with no `<app>: error:` prefix, color, or trailing newline. `Format` implements `fmt.Formatter`: `%v` and `%s` print `Message()`, `%+v` prints `Render()`, and other verbs format `Message()` with that verb.
 
-## The lines below an error
+`MarshalJSON()` returns `{"error": <line 1>, "from": [...], "note": "...", "hint": "..."}` with keys other than `"error"` omitted when empty, adding `"more": [...]` when there are multiple members. `MarshalText()` returns `<line 1> (from: <origin>; <origin>; note: ...; hint: ...)` omitting empty parts and parentheses when only line 1 is present, joining multiple members with ` | `.
 
-`app.Exit` prints `<app>: error: ` and line 1, then indented lines in a fixed order. One `from:` line per origin comes first, then one `note:` line and one `hint:` line. This example comes from [building an error with `session.Error()`](#classify-errors-by-input-source-with-sessionerror) when `TOOL_PORT=80`:
+`DiagnosticOf(nil)` returns the zero `conga.Diagnostic`, whose `Message()` is `""`, `Render()` is `""`, `Members()` is `nil`, `MarshalText()` is `""`, and `MarshalJSON()` returns `null`.
+
+## Error line format
+
+`app.Exit` prints `<app>: error: ` and line 1, then indented lines in a fixed order: one `from:` line per origin first, then one `note:` line and one `hint:` line.
+
+- `from:` names where a value came from: `environment variable TOOL_PORT`, `config key "port" in config file "/home/alice/.config/tool/config.yaml"` (with `, line N, column N` after the file for YAML, JSON, and HCL), `config key "port" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable set by a `.env` file appends ` in .env file ".env.local"`. CONGA's own value errors name the flag on line 1 so `from:` omits it, while an error built by `session.Error()` or a group conflict prefixes the line with the flag (`--port: `). A command-line value omits `from:`.
+- `note:` gives additional detail on line 1, such as accepted values or units.
+- `hint:` names the action that fixes the issue, as an imperative or a "did you mean" suggestion.
+
+Errors supply these pieces through the structural interfaces `conga.Originer`, `conga.Noter`, and `conga.Hinter`:
 
 ```go
-return session.Error().For(&c.Port).
-	Note("ports below 1024 need root").
-	Hint("use a port of 1024 or higher").
-	Newf("port %d is privileged", port)
+type Originer interface { error; Origins() []string }
+type Noter    interface { error; Note() string }
+type Hinter   interface { error; Hint() string }
 ```
 
-```text no-copy
-tool: error: port 80 is privileged
-  from: --port: environment variable TOOL_PORT
-  note: ports below 1024 need root
-  hint: use a port of 1024 or higher
-```
-
-- `from:` says where the value came from. It shows `environment variable TOOL_PORT`, `config key "port" in config file "/home/alice/.config/tool/config.yaml"`, with `, line N, column N` after the file for a YAML, JSON or HCL file (`config key "port" in config file "/home/alice/.config/tool/config.yaml", line 3, column 9`), `config key "port" set by profile dev` for a `ConfigDocument` value, or `default value` for a `default` tag. An environment variable that a `.env` file set adds ` in .env file ".env.local"`. CONGA's own value errors name the flag on line 1, so `from:` omits it, while an error built by `session.Error()` or a group conflict starts the line with the flag (`--port: `). A command-line value has no `from:` line.
-- `note:` gives more detail on the issue line 1 states, such as the accepted values or units.
-- `hint:` says what to do about it, as an imperative or a "did you mean" suggestion.
+`app.Exit` and `conga.DiagnosticOf` evaluate each piece independently from the outside in, skipping any implementer that returns an empty result. The outermost error in the chain returning a non-empty value supplies it, so an outer `Hint()` replaces an inner `Hint()` while preserving an inner `Note()` and `Origins()`. At most one `note:` line and one `hint:` line print. If your own code inspects `conga.Originer`, `conga.Noter`, or `conga.Hinter` directly with `errors.As` or `errors.AsType`, note that Go's traversal stops at the first implementer even if it returns an empty value. A wrapper type that implements one of these methods should forward to its wrapped error when it adds none so direct `errors.As` lookups agree with `app.Exit` and `conga.DiagnosticOf`.
 
 ### Line 1 grammar
 
@@ -59,19 +59,19 @@ Command-line errors state line 1 in one of three shapes.
 
 | Shape | Form | Examples |
 |---|---|---|
-| A wrong value | `<problem> for <subject>` | `invalid integer value "abc" for flag --port`, `invalid value "xml" for flag --why`, `value 300 is out of range [-128..127] for flag --level` |
+| A wrong value | `<problem> for <subject>` | `invalid integer value "abc" for flag --port`, `invalid value "xml" for flag --why`, `value 300 is out of range [-128..127] for flag --level`, `score 999 must be between 0 and 100 for flag --scores entry "b"` |
 | An input's state or a relation | `<subject> <predicate>` | `flag --port is required`, `flag --replicas=INT requires a value`, `flag --verbose does not take a value`, `command "deploy" requires a subcommand` |
 | An unrecognized token | `unknown\|unexpected <kind> "<token>"` | `unknown flag "--prot"`, `unknown command "zzzzz"`, `unexpected argument "extra"` |
 
-A flag and an argument keep their kind word (`flag`, `argument`). A delimited name (`--port`, `-p`, `<source>`) is written bare, and a word-like name, a value, or a token the user typed is in double quotes. Text the user typed is truncated after 50 characters with a trailing `…`, as in `unknown flag "--prot"`. The one single-quoted item is the rune of an unknown shorthand flag (`unknown shorthand flag 'x' in "-xyz"`). A "did you mean" suggestion is double-quoted too, and a flag suggestion keeps its dashes, as in `did you mean "--port"?`.
+A map entry that fails `SelfValidator` or domain validation appends `entry "<key>"` to the subject (`... for flag --files entry "b"`). A flag and an argument keep their kind word (`flag`, `argument`). Delimited names (`--port`, `-p`, `<source>`) are bare, while word-like names, values, and typed tokens are double-quoted and truncated after 50 characters with a trailing `…`. An unknown shorthand flag rune is single-quoted (`unknown shorthand flag 'x' in "-xyz"`). A "did you mean" suggestion is double-quoted, and a flag suggestion keeps its dashes (`did you mean "--port"?`).
 
-An integer outside its field's type states the type's interval, or the interval or accepted values of the field's `range` or `enum` tag (see [Values outside the field's type](/reference/struct-tags/#values-outside-the-fields-type)). A duration outside the `time.Duration` range adds a `note:` with the limit (`max 2562047h47m16.854775807s`). A value that does not fit its type fails with an error that unwraps to `strconv.ErrRange`. A `range` or `enum` violation built from a tag has no cause.
+An integer outside its field's type states the type's interval, or the interval or accepted values of the field's `range` or `enum` tag (see [Values outside the field's type](/reference/struct-tags/#values-outside-the-fields-type)). A duration outside the `time.Duration` range adds a `note:` with the limit (`max 2562047h47m16.854775807s`). A value that overflows its type unwraps to `strconv.ErrRange`, while a `range` or `enum` violation built from a tag has no cause.
 
-A flag that takes no value (a counter, a negated flag such as `--no-color`, and `--why` without `conga.WhyOptionJSON()`) fails with `flag <name> does not take a value` when given one, naming the flag as typed (`--verbose`, and `-v` for `-v=2`, `-vv=2` and `-av=2`). A flag that takes a value and gets none fails with `flag --name=PLACEHOLDER requires a value`, or `flag -n PLACEHOLDER requires a value` for a short flag. The placeholder is the field's `placeholder` tag, then `KEY=VALUE` for a map, `PATH` for the config file flag, then the name of the value's type (`INT`, `STRING`, `DURATION`, `FILE`). The placeholder omits default values, and omits the `,...` that the usage line adds to slices and maps. When the missing value is followed by a single-dash token other than a negative number (at least two characters, starting with `-` rather than `--`), and its first rune matches no short flag declared anywhere in the command tree (including subcommands and active built-in short flags), the error adds `note: "<token>" starts with "-", so it was parsed as a flag` and `hint: write --<flag>=<value> to pass it as a value`. For `-n -x` or `--namespace -x`, line 1 names the typed flag (`-n` or `--namespace`), while `hint:` always names the long form (`write --namespace=-x to pass it as a value`). Both lines truncate the token after 50 runes, and `hint:` quotes the right-hand side with Go string quoting when it contains whitespace, control characters, `"`, or `'`. Operands after the `--` terminator and extra operands on a leaf command fail with `unexpected argument`.
+A flag that takes no value (a counter, a negated flag such as `--no-color`, and `--why` without `conga.WhyOptionJSON()`) fails with `flag <name> does not take a value` when given one, naming the flag as typed (`--verbose`, and `-v` for `-v=2`, `-vv=2`, and `-av=2`). A flag that takes a value and gets none fails with `flag --name=PLACEHOLDER requires a value`, or `flag -n PLACEHOLDER requires a value` for a short flag. The placeholder comes from the field's `placeholder` tag, then `KEY=VALUE` for a map, `PATH` for the config file flag, then the value type name (`INT`, `STRING`, `DURATION`, `FILE`), omitting defaults and `,...`. When the missing value is followed by an unrecognized single-dash token other than a negative number (at least two characters starting with `-`, whose first rune matches no short flag anywhere in the command tree), the error adds `note: "<token>" starts with "-", so it was parsed as a flag` and `hint: write --<flag>=<value> to pass it as a value` (using the long flag name and Go-quoting the right-hand side if it contains whitespace, control characters, `"`, or `'`). Operands after `--` and extra operands on a leaf command fail with `unexpected argument`.
 
-### Report every missing input
+### Missing inputs
 
-Missing input errors come after coercion, value-constraint and group-conflict errors, so a flag value that is wrong or in conflict fails first, wherever it came from. An empty value for a required flag, or an empty list for a required list flag, is a wrong value, so it fails as a value error before any missing input. CONGA checks an empty value for a required argument when it binds that argument, so the error comes after missing flags and groups and before the run reports a later required argument as missing. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument, as separate `*conga.UsageError` values. One covers all the flags, one covers each group, and one covers all the arguments. Two or more are joined with `errors.Join`, and a single one is returned as is. `app.Exit` prints one `error:` line per member and the usage block once, and the exit code is 2.
+Missing input errors come after coercion, value-constraint, and group-conflict errors, so a value that is wrong or in conflict fails first, wherever it came from. An empty value for a required flag, or an empty list for a required list flag, is a value error and fails before any missing input. CONGA checks an empty value for a required argument when binding that argument, after missing flags and groups and before later required arguments are reported missing. When nothing else fails, one run reports every missing required flag, every `oneof` group with no member, and every missing required argument as separate `*conga.UsageError` values (one for all flags, one per group, and one for all arguments), joined with `errors.Join` when two or more occur. `app.Exit` prints one `error:` line per member and the usage block once, with exit code 2.
 
 | Missing | Message |
 |---|---|
@@ -82,9 +82,9 @@ Missing input errors come after coercion, value-constraint and group-conflict er
 | One required argument | `argument <source> is required` |
 | Several required arguments | `arguments <source> and <target> are required` |
 
-A `oneof` group with one visible member (a single-member group, or one narrowed by `hidden`, `deprecated` or a feature gate) counts as that flag being required and joins the flag list, in the order the command chain declares the flags. A required argument with a `default` tag is satisfied by it and never reported. No positional argument is converted while a flag or group is missing, so none reads a file or standard input. `--why` reports nothing as missing.
+A `oneof` group with one visible member (a single-member group, or one narrowed by `hidden`, `deprecated`, or a feature gate) counts as that flag being required and joins the flag list in command-chain declaration order. A required argument with a `default` tag is satisfied by it. Positional arguments are converted only after flags and groups succeed, so none reads a file or standard input while a flag or group is missing. `--why` ignores missing flags and group errors.
 
-A flag group conflict has one `from:` line per member that did not come from the command line, flag first:
+A flag group conflict adds one `from:` line per member that did not come from the command line, flag first:
 
 ```text no-copy
 tool: error: flags --to-file and --to-url are mutually exclusive
@@ -92,66 +92,21 @@ tool: error: flags --to-file and --to-url are mutually exclusive
   from: --to-url: config key "to-url" in config file "tool.yaml", line 3, column 9
 ```
 
-Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`. Every non-CLI, non-unset input passed to `For(...)` emits one line in the order `For` named it.
+Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`, emitting one line per non-CLI, non-unset input in the order `For` named them.
 
-An error about a whole config file, such as an unknown key, names the file and, for a YAML, JSON or HCL file, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). The errors from finding and loading files (`config file "x" does not exist`, `cannot read config file "x"`, `cannot access config file "x"`, `cannot parse config file "x"`, `unsupported config file format ".ext" for "x"`, and `multiple conflicting config files found <location>: <files>`) and from `.env` files (`.env file "x" does not exist`, `cannot read .env file "x"`, and `cannot parse .env file "x"`) name the file in line 1 and add no `from:` line.
+An error about a whole config file, such as an unknown key, names the file and, for YAML, JSON, or HCL, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). File discovery and loading errors (`config file "x" does not exist`, `cannot read config file "x"`, `cannot access config file "x"`, `cannot parse config file "x"`, `unsupported config file format ".ext" for "x"`, and `multiple conflicting config files found <location>: <files>`) and `.env` errors (`.env file "x" does not exist`, `cannot read .env file "x"`, `cannot access .env file "x"`, and `cannot parse .env file "x"`) name the file on line 1 and add no `from:` line.
 
-An error whose text is empty prints no lines at all.
-
-### See every line of an error
-
-`Error()` of every CONGA error is line 1 alone, so `log.Fatal(err)`, `t.Fatal(err)` and `assert.NoError(t, err)` show line 1 and leave out the `from:`, `note:` and `hint:` lines. Two ways show every line. Pass the error to `app.Exit` with `Stderr` and `ExitFunc` set, which is what a test captures, or call `conga.DiagnosticOf(err).Render()` (or format it with `%+v`).
-
-### Supply the lines from your own errors
-
-An error type supplies lines by implementing the structural interfaces `conga.Originer`, `conga.Noter` and `conga.Hinter`:
-
-```go
-type Originer interface{ error; Origins() []string }
-type Noter    interface{ error; Note() string }
-type Hinter   interface{ error; Hint() string }
-```
-
-An empty result prints no line. Implement only the methods the error has something to say for. Because the interfaces are structural, any error type implementing those method names participates. CONGA's own errors implement the same methods, so a developer's error gets the same layout.
-
-`Exit` reads each piece by the chain rule. The outermost error in the chain that returns a non-empty value supplies it, in `errors.As` traversal order. Text added around an error on line 1 does not matter, because the lines come from the chain:
-
-```go
-return fmt.Errorf("limit: %w", byteSizeErr)
-```
-
-```text no-copy
-tool: error: limit: unknown byte size unit "XB" in "5XB"
-  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB
-```
-
-A wrapper's own `Hint()` replaces CONGA's hint, and the note and the hint can come from different errors in one chain. At most one `note:` line and one `hint:` line print.
-
-A custom error type can also supply `note:` and `hint:` while `session.Error().For(&c.Port).Wrap(err)` supplies `from:` through the chain, printing the same output as the `ErrorBuilder` call in [The lines below an error](#the-lines-below-an-error):
-
-```go
-type privilegedPortError struct{ port int }
-
-func (e *privilegedPortError) Error() string { return fmt.Sprintf("port %d is privileged", e.port) }
-func (e *privilegedPortError) Note() string  { return "ports below 1024 need root" }
-func (e *privilegedPortError) Hint() string  { return "use a port of 1024 or higher" }
-```
-
-```go
-return session.Error().For(&c.Port).Wrap(&privilegedPortError{port})
-```
-
-`errors.As` stops at the first implementer in a chain even when it returns an empty result, so `errors.AsType[conga.Hinter](err)` may stop at a wrapper whose `Hint()` is empty. CONGA's own errors never hide their cause's pieces. A CONGA error that wraps a cause returns its own `Origins()`, `Note()` or `Hint()` when it has one, and otherwise the cause's, so `errors.AsType` on the three interfaces agrees with `Exit` for them. A developer type that wraps another error should do the same, by returning the wrapped error's piece when it has none or by not implementing the method. Pass any error to `conga.DiagnosticOf(err)` to apply the chain rule from the outside in and match `Exit`.
+An error whose `Error()` returns `""` prints no lines.
 
 ### Joined errors
 
-An error with `Unwrap() []error` whose text is its members' texts joined by newlines (the shape `errors.Join` returns) prints member by member. Each member gets its own `<app>: error:` prefix, lines and colors, a nested join is flattened, and a nil member is skipped. An `fmt.Errorf` with two `%w`, a join that `fmt.Errorf` wraps, and a member whose own text spans lines print as one error, with later lines as they are.
+An error with `Unwrap() []error` whose text equals its members' texts joined by newlines (the shape `errors.Join` returns) prints member by member. Each member gets its own `<app>: error:` prefix, lines, and colors; nested joins flatten, and nil members are skipped. An `fmt.Errorf` with two `%w`, a join wrapped by `fmt.Errorf`, and a member whose own text spans lines print as one error.
 
-The usage block prints once, after every line, and only when the `*conga.UsageError` is the error that sets the exit code. In a join the first member with an `ExitCode()` sets the code, so `errors.Join(usageErr, exit75Err)` exits 2 with the usage block and `errors.Join(exit75Err, usageErr)` exits 75 without one.
+The usage block prints once, after every line, and only when the `*conga.UsageError` sets the exit code. In a join, the first member with an `ExitCode()` sets the code, so `errors.Join(usageErr, exit75Err)` exits 2 with the usage block and `errors.Join(exit75Err, usageErr)` exits 75 without one.
 
 ### Colors
 
-`Exit` colors the labels when stderr is a terminal. `error:` is bold red, `from:` and `note:` are dim, and `hint:` is bold cyan. Line 1 keeps the default foreground. These variables decide:
+`Exit` colors labels when stderr is a terminal: `error:` is bold red, `from:` and `note:` are dim, and `hint:` is bold cyan, while line 1 keeps the default foreground.
 
 | Variable | Effect |
 |---|---|
@@ -160,47 +115,7 @@ The usage block prints once, after every line, and only when the `*conga.UsageEr
 | `CLICOLOR` | `0` turns colors off |
 | `TERM` | `dumb` turns colors off when none of `CONGA_COLOR`, `NO_COLOR` and `CLICOLOR` sets a preference |
 
-`--why` uses the same rules for stdout. On Windows, CONGA turns on the console's escape-code handling when the stream is a console.
-
-### Render plain text or print with %+v
-
-`conga.DiagnosticOf(err).Render()` returns line 1 followed by the indented `from:`, `note:` and `hint:` lines for every non-empty member as plain text, with no `<app>: error:` prefix, no color, and no trailing newline. `conga.Diagnostic` also implements `fmt.Formatter`. `%v` and `%s` print `Message()`, `%+v` prints the same multi-line form as `Render()`, and every other verb, such as `%q`, formats `Message()` with that verb.
-
-```go
-if err := app.RunContext(t.Context()); err != nil {
-	t.Fatal(conga.DiagnosticOf(err).Render())
-}
-```
-
-### Log with log/slog
-
-`conga.Diagnostic` implements `json.Marshaler` and `encoding.TextMarshaler`, so passing `conga.DiagnosticOf(err)` to `log/slog` records an object in `slog.NewJSONHandler` and a compact one-line string in `slog.NewTextHandler` from one call site, with no `encoding/json` import:
-
-```go
-slog.Error("run failed", "err", conga.DiagnosticOf(err))
-```
-
-```text no-copy
-{"level":"ERROR","msg":"run failed","err":{"error":"invalid integer value \"abc\" for flag --port"}}
-level=ERROR msg="run failed" err="invalid integer value \"abc\" for flag --port"
-```
-
-A value that came from the environment adds `"from"`, and the text form adds the origin in parentheses:
-
-```text no-copy
-{"level":"ERROR","msg":"run failed","err":{"error":"invalid integer value \"abc\" for flag --port","from":["environment variable APP_PORT"]}}
-level=ERROR msg="run failed" err="invalid integer value \"abc\" for flag --port (from: environment variable APP_PORT)"
-```
-
-Both samples leave out the `time` attribute, which a `ReplaceAttr` function removes.
-
-The object is `{"error": <line 1>, "from": [...], "note": "...", "hint": "..."}`, with every key but `error` left out when empty (`error` is always present for a non-nil error). An error with several members adds `"more": [...]`. The text form is `<line 1> (from: <origin>; <origin>; note: ...; hint: ...)`, with several members joined by ` | `.
-
-Because `DiagnosticOf` walks from the outside in, wrapping `Run`'s result with `fmt.Errorf("main: %w", err)` before calling `conga.DiagnosticOf(wrapped)` preserves the outer message and any outer `Hint()` in both handlers.
-
-### Show a usage block from your own error
-
-`*conga.UsageError` is the only error that shows a usage block, and exit code 2 and the block go together. Return an error through `session.Error().Usage(true).Wrap(err)`, `session.Error().For(...).Wrap(err)` with two or more named inputs where at least one came from the command line, or `session.UsageErrorf("%w", err)`. All three keep the error's hint and note.
+`--why` uses the same rules for stdout. On Windows, CONGA turns on console escape-code handling when the stream is a console.
 
 ## Exit codes
 
@@ -287,7 +202,9 @@ app: error: invalid integer value "abc" for flag --port
   from: default value
 ```
 
-The command-line value is a usage error with exit 2. The other three exit 1. `errors.As` and `errors.Is` reach the original cause in all four cases, so an application `TextUnmarshaler` error, a standard library `*fs.PathError`, and a sentinel such as `fs.ErrNotExist` remain inspectable.
+The command-line value is a usage error with exit 2, while the other three exit 1. `errors.As` and `errors.Is` reach the original cause in all four cases, so an application `TextUnmarshaler` error, a standard library `*fs.PathError`, and a sentinel such as `fs.ErrNotExist` remain inspectable.
+
+When a map flag merges entries from multiple sources, each entry keeps the source and origin of the tier that last wrote that entry (CLI, environment variable, `.env` file, config file with line and column, `ConfigDocument`, or default value). An entry failing `SelfValidator` or domain validation appends `entry "<key>"` to line 1, exits 2 as a `*conga.UsageError` (with no usage block) when that entry came from the command line, and exits 1 with a `from:` line naming that entry's own origin when it came from a lower source, even when another entry on the same map flag came from the command line.
 
 Domain types that fail while converting the text (a `File` with `executable:"true"`, for example) follow the same rule. A bare name is resolved on `$PATH` during conversion, and an absolute path converts cleanly and fails `File.Validate`:
 
@@ -319,9 +236,9 @@ Return `session.UsageError` or `session.UsageErrorf` when a check always reports
 
 `Bootstrapper.Bootstrap` errors also come back with their text unchanged and no prefix. A plain error exits 1, an `ExitCoder` exits with its code, and a nested app's `*conga.UsageError` exits 2.
 
-### Classify errors by input source with Session.Error
+### Input classification with `Session.Error`
 
-`session.Error()` returns a `conga.ErrorBuilder` value that classifies the error from the sources of the `conga.Input` containers passed to `For`, and attaches `from:`, `note:`, and `hint:` lines:
+`session.Error()` returns a `conga.ErrorBuilder` value that classifies the error from the sources of the `conga.Input` containers passed to `For`, and attaches `from:`, `note:`, and `hint:` lines (see [How to report and handle errors](/how-to/report-and-handle-errors/#classify-errors-by-input-source-with-sessionerror)):
 
 ```go
 type Input interface{ /* sealed */ }
@@ -339,16 +256,16 @@ func (b ErrorBuilder) Wrap(err error) error
 func (b ErrorBuilder) Wrapf(err error, format string, args ...any) error
 ```
 
-`ErrorBuilder` is a value type, so calling `For`, `Usage`, `Note`, or `Hint` returns a new builder without mutating earlier ones.
+`ErrorBuilder` is a value type, so `For`, `Usage`, `Note`, and `Hint` return updated copies without mutating earlier builders.
 
 `Input` is satisfied by pointers to pure value containers (`*OptionalFlag`, `*RequiredFlag`, `*OptionalArg`, `*RequiredArg`, `*Counter`, `*DashArgs`, and `*RawArgs`). Passing a value copy, a plain variable, `*Command`, `*ConfigFile`, or `*Features` fails to compile. `*DashArgs` and `*RawArgs` count as command-line inputs when `IsSet()` or non-empty, and as unset otherwise.
 
 Each terminal keeps line 1 verbatim without appending a flag or argument suffix:
 
 - `New(message)` builds an error with line 1 equal to `message` and no cause.
-- `Newf(format, args...)` formats via `fmt.Errorf`, keeping any `%w` operands reachable through `errors.Is`, `errors.As`, and `errors.Unwrap`.
+- `Newf(format, args...)` formats via `fmt.Errorf`, keeping `%w` operands reachable through `errors.Is`, `errors.As`, and `errors.Unwrap`.
 - `Wrap(err)` returns `nil` when `err` is `nil`. Otherwise it keeps `err.Error()` as line 1, sets `err` as the unwrapped cause, and inherits `err`'s `Origins()` (when `For` produces no `from:` line), `Note()`, and `Hint()` unless overridden on the builder.
-- `Wrapf(err, format, args...)` returns `nil` when `err` is `nil`. Otherwise it formats the prefix via `fmt.Sprintf`, joins prefix and `err.Error()` with `": "` (omitting the separator when either side is empty), and sets `err` as the unwrapped cause. Use `Newf` when you need `%w` placement or multiple wrapped errors.
+- `Wrapf(err, format, args...)` returns `nil` when `err` is `nil`. Otherwise it formats the prefix via `fmt.Sprintf`, joins prefix and `err.Error()` with `": "` (omitting the separator when either side is empty), and sets `err` as the unwrapped cause.
 
 When `.Usage` is omitted, `ErrorBuilder` classifies the error from the inputs named in `For`:
 
@@ -360,9 +277,7 @@ When `.Usage` is omitted, `ErrorBuilder` classifies the error from the inputs na
 | `.Usage(true)` | Any (with or without `For`) | `*conga.UsageError` | 2 | Mode's usage block | One per non-CLI, non-unset input |
 | `.Usage(false)` | Any (with or without `For`) | Unexported error | 1 | None | One per non-CLI, non-unset input |
 
-A conditional check whose `For(...)` inputs may all be unset uses `.Usage(true)` for exit 2 with usage.
-
-On a nil or uninitialized `*Session`, `Session.Error()` never panics, classifies from each container's own `Source()`, and omits `from:` lines and the usage block. On an initialized session, passing an `Input` that is not bound to an active command in the command chain panics.
+On a nil or uninitialized `*Session`, `Session.Error()` classifies from each container's own `Source()` and omits `from:` lines and the usage block. On an initialized session, passing an `Input` not bound to an active command in the command chain panics.
 
 ## Feature-gating and map-folding failures
 
@@ -436,46 +351,7 @@ Developer misuse of the API panics with a fixed message instead of returning an 
 | `ConfigBuilder.Section("")` or `ConfigBuilder.Map("", ...)` | `conga: ConfigBuilder.Section: section name cannot be empty` |
 | `ConfigBuilder.Text` with a nil `encoding.TextMarshaler` or a nil pointer | `conga: ConfigBuilder.Text: nil TextMarshaler` |
 
-A panic whose message starts with `conga: invariant violation:` is a bug in CONGA, not misuse, and is worth reporting.
-
-## Custom error handling
-
-Custom error handling reports the error returned by `app.Run()` or `app.RunContext(ctx)` itself instead of delegating to `app.Exit(err)`. `conga.DiagnosticOf(err)` returns a `conga.Diagnostic` whose `Members()` give the lines, `app.UsageBlock(err)` returns the usage block that goes with the error, and `app.ExitCode(err)` returns the exit code. The snippet uses its own prefix and no color. `UsageBlock` returns `""` when `app.Exit` prints no block. When it returns text, `app.Exit` prints a blank line before it only if it printed error lines, and a newline after it, as the snippet does:
-
-```go
-if err := app.RunContext(ctx); err != nil {
-	printed := false
-
-	for _, item := range conga.DiagnosticOf(err).Members() {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", item.Message())
-		for _, origin := range item.Origins() {
-			fmt.Fprintf(os.Stderr, "  from: %s\n", origin)
-		}
-		if note := item.Note(); note != "" {
-			fmt.Fprintf(os.Stderr, "  note: %s\n", note)
-		}
-		if hint := item.Hint(); hint != "" {
-			fmt.Fprintf(os.Stderr, "  hint: %s\n", hint)
-		}
-
-		printed = true
-	}
-
-	if block := app.UsageBlock(err); block != "" {
-		if printed {
-			fmt.Fprintln(os.Stderr)
-		}
-
-		fmt.Fprintln(os.Stderr, block)
-	}
-
-	os.Exit(app.ExitCode(err))
-}
-```
-
-A failure from the environment, a config file or a default is not a `*conga.UsageError`, so `UsageBlock` returns `""` for it ([which failures are usage errors](#which-failures-are-usage-errors)). A value error from the command line also gets `""`. A nested app's `*conga.UsageError` that an outer app returns follows the outer app's `UsageOnError` mode.
-
-[About error reporting](/explanation/error-reporting/) covers the separation of error values from process termination.
+A panic whose message starts with `conga: invariant violation:` indicates an internal CONGA bug.
 
 ## Usage rendering on errors
 

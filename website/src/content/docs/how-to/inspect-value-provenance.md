@@ -227,7 +227,7 @@ type Server struct {
 	Port   conga.OptionalFlag[int]               `default:"8080" help:"Listen port" safe:"true" short:"p"`
 	Token  conga.OptionalFlag[string]            `help:"API token"`
 	Labels conga.OptionalFlag[map[string]string] `help:"Labels attached to metrics" safe:"true"`
-	Debug  conga.OptionalFlag[bool]              `help:"Print where each setting came from" safe:"true"`
+	Debug  conga.OptionalFlag[bool]              `help:"Print where each setting came from"`
 }
 
 func (s *Server) Run(ctx context.Context, session *conga.Session) error {

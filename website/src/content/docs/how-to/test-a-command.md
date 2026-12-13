@@ -236,16 +236,17 @@ func TestNameFromDotenvFile(t *testing.T) {
 
 ## Check errors and exit codes
 
-`app.Exit(err)` formats the error to the app's `Stderr` and calls `os.Exit`:
+`app.Exit(err)` formats the error to the app's `Stderr` and exits using the rules in [Exit codes](/reference/errors/#exit-codes). Calling `t.Fatal(err)` prints line 1 (`err.Error()`) without the `from:`, `note:`, and `hint:` lines below it. Call `conga.DiagnosticOf(err).Render()` to see every line when failing a test, and use `app.ExitCode(err)` and `app.UsageBlock(err)` to check exit codes and usage output directly without `app.Exit`:
 
-- Exit code `0` when `err` is `nil`.
-- Exit code `2` when `errors.AsType[*conga.UsageError](err)` finds a usage error (an unknown flag, a command-line value of the wrong type, a command-line value that fails `range` or `enum`, an error from `session.UsageError`, or an error from `session.Error()` with a command-line input or `.Usage(true)`).
-- The code of the outermost `conga.ExitCoder` in the error chain, for an error that implements `ExitCode() int`.
-- Exit code `1` for any other error, such as an error returned from `Run`, a missing or malformed config or `.env` file, an environment-, config-, or default-sourced value failure, or an invalid struct tag. See [Errors](/reference/errors/) for every error type.
+```go title="main_test.go"
+if err := app.RunContext(t.Context()); err != nil && !wantErr {
+	t.Fatalf("unexpected error:\n%s", conga.DiagnosticOf(err).Render())
+}
+```
 
-In a test, `os.Exit` would stop the test binary, so pass `ExitFunc` to record the code instead. The test also imports `errors`:
+In a test, `os.Exit` would stop the test binary, so pass `ExitFunc` to record the code `app.Exit(err)` picks, or inspect `app.ExitCode(err)` and `app.UsageBlock(err)` directly. The test also imports `errors`:
 
-```go title="main_test.go" {12}
+```go title="main_test.go" {12,19,23,27}
 func TestUnknownFlagExitsWithUsageError(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +263,14 @@ func TestUnknownFlagExitsWithUsageError(t *testing.T) {
 	err := app.RunContext(t.Context())
 	if _, ok := errors.AsType[*conga.UsageError](err); !ok {
 		t.Fatalf("expected a usage error, got %v", err)
+	}
+
+	if got := app.ExitCode(err); got != 2 {
+		t.Errorf("app.ExitCode() = %d, want 2", got)
+	}
+
+	if block := app.UsageBlock(err); !strings.Contains(block, "Usage:\n  hello [flags]") {
+		t.Errorf("app.UsageBlock() = %q, want usage summary", block)
 	}
 
 	app.Exit(err)

@@ -239,13 +239,13 @@ A map flag's row shows `(N keys)` and the highest source that contributed, with 
 
 The text report has these parts, in this order, and leaves out any part with nothing to show:
 
-1. Flag table: each flag of the active command, with its value (`██████` for a flag without `safe:"true"`), source, environment variable, and config key.
-2. Global flags: the same table for flags declared on parent commands.
-3. Features: every declared feature toggle, its value, and its source.
-4. Config decoders: the registered config file extensions.
-5. Config paths: each place the program searched and what it found there (`loaded: <file>`, `no config file`, `directory does not exist`), with the files it looked for. Without `ConfigCascading`, the search stops at the first place that has a file, and each later place shows `skipped (an earlier location loaded)`. A file named by the `ConfigFile` flag, by `<PREFIX>_CONFIG`, or by `ConfigExplicit` replaces the search, so the section lists no search places. The named file shows `loaded`, and any named file it outranks follows as `skipped`, in that order of precedence. A skipped file is never opened. In JSON, both kinds of skipped row have the status `skipped`. When a bootstrap document records scopes with `ConfigBuilder.Scope`, the origin path appears once and the flag's source shows the scope.
-6. Config file suggestions: where the user could create a config file, when none was loaded.
-7. A redaction note, when any value is shown as `██████`.
+1. The flag table shows each flag of the active command, with its value (`██████` for a flag without `safe:"true"`), source, environment variable, and config key.
+2. The global flags table repeats that layout for flags declared on parent commands.
+3. The features table lists every declared feature toggle, its value, and its source.
+4. The config decoders line lists the registered config file extensions.
+5. The config paths list shows each place the program searched and what it found there (`loaded: <file>`, `no config file`, `directory does not exist`), with the files it looked for. Without `ConfigCascading`, the search stops at the first place that has a file, and each later place shows `skipped (an earlier location loaded)`. A file named by the `ConfigFile` flag, by `<PREFIX>_CONFIG`, or by `ConfigExplicit` replaces the search, so the section lists no search places. The named file shows `loaded`, and any named file it outranks follows as `skipped`, in that order of precedence. A skipped file is never opened. In JSON, both kinds of skipped row have the status `skipped`. When a bootstrap document records scopes with `ConfigBuilder.Scope`, the origin path appears once and the flag's source shows the scope.
+6. The config file suggestions list shows where the user could create a config file, when none was loaded.
+7. A redaction note prints at the bottom when any value is shown as `██████`.
 
 A value prints as `██████` unless one of these makes it visible:
 
@@ -309,11 +309,12 @@ The driver prints the candidates for the last word in the shell's format and exi
 If an application implements [`conga.Bootstrapper`](/how-to/load-domain-documents/), the completion driver binds fields tagged `bootstrap:"true"` from the command line, environment, and defaults, and runs `Bootstrap` before candidate generation. Predictors and feature gates therefore see the values `Bootstrap` loads from `.env` files or a document. The driver restores bootstrap and selection state before returning candidates.
 
 With completion enabled, several elements complete without custom code:
-- Flag names (long flags, short runes, aliases, and negatable forms), omitting deprecated flags.
-- Subcommands, command aliases, and command sections with typo-correction suggestions.
-- Enum values restricted by `enum:"..."` tags.
-- Paths for the `conga.File`, `conga.FileContent`, and `conga.Dir` domain types.
-- The shell names after `completion` or `--completion`.
+
+- Flag names (long flags, short runes, aliases, and negatable forms) complete automatically, omitting deprecated flags.
+- Subcommands, command aliases, and command sections complete with typo-correction suggestions.
+- Enum values restricted by `enum:"..."` tags complete as candidates.
+- Paths complete for the `conga.File`, `conga.FileContent`, and `conga.Dir` domain types.
+- The shell names complete after `completion` or `--completion`.
 
 Once a member of an `xor` or `oneof` group is on the command line, its sibling members are no longer offered.
 

@@ -80,9 +80,11 @@ type pipeline struct {
 
 ## Read the document in Bootstrap
 
-`Bootstrap` reads the file and records its settings in a `conga.ConfigDocument`, first the top-level values and then the selected pipeline's, which replace them:
+`Bootstrap` reads the file with `go.yaml.in/yaml/v4` (`yaml.WithKnownFields()` rejects unknown keys instead of ignoring them) and records its settings in a `conga.ConfigDocument`, first the top-level values and then the selected pipeline's, which replace them:
 
 ```go title="main.go"
+import "go.yaml.in/yaml/v4"
+
 func (c *CLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 	// [!callout /File/] Already resolved, since bootstrap fields bind before `Bootstrap` runs.
 	path := c.File.Get()
@@ -93,7 +95,7 @@ func (c *CLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 	}
 
 	var file pipelineFile
-	if err := yaml.Unmarshal(data, &file); err != nil {
+	if err := yaml.Load(data, &file, yaml.WithKnownFields()); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 
@@ -259,7 +261,7 @@ Any error that `Bootstrap` returns comes back as is ([Errors and exit codes](/re
 ```text no-copy error={1,2,3,4,7,9} wrap
 bootstrapper: error: open nope.yaml: no such file or directory
 bootstrapper: error: pipeline.yaml has no pipeline "release"
-bootstrapper: error: parse broken.yaml: yaml: line 1: did not find expected ',' or ']'
+bootstrapper: error: parse broken.yaml: go-yaml load error in parser (while parsing a flow node) at L2.C1: did not find expected node content
 bootstrapper: error: invalid value "loud" for flag --log-level
   from: config key "log-level" set by pipeline.yaml
   note: accepted values: debug, info, warn, error
