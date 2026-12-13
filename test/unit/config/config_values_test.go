@@ -470,12 +470,13 @@ func TestConfigPositions_TOMLNumbersBindAsExactText(t *testing.T) {
 	for content, want := range testCases {
 		cfgPath := writeConfigFixture(t, "shop.toml", []byte(content))
 		cli := new(positionCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			Name("shop").
 			RegisterDecoder(".toml", toml.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{}).
-			Run()
+			Args([]string{})
+
+		err := app.Run()
 
 		assert.NoError(t, err, content)
 		assert.Equal(t, want, cli.Port.Get(), content)
@@ -788,12 +789,13 @@ func TestConfigPositions_CustomDecoderNilObjectIsEmpty(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
-	err := conga.New[positionCLI]().
+	app := conga.New[positionCLI]().
 		Name("shop").
 		RegisterDecoder(".conf", func(_ []byte) (*decoder.Object, error) { return nil, nil }). //nolint:nilnil // a nil object is the documented empty document
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 }
@@ -805,7 +807,7 @@ func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 	// text fields only); a number kind for a text field fails.
 	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
 	cli := new(positionCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		Name("shop").
 		RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 			object := decoder.NewObject()
@@ -814,8 +816,9 @@ func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 			return object
 		})).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, 8080, cli.Port.Get())
@@ -867,7 +870,7 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 			for _, why := range []string{"--why", "--why=json"} {
 				var buffer bytes.Buffer
 
-				err := conga.New[positionCLI]().
+				app := conga.New[positionCLI]().
 					Name("shop").
 					EnableWhy(conga.WhyOptionJSON()).
 					Stdout(&buffer).
@@ -875,8 +878,9 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 					RegisterDecoder(".yaml", yaml.Decode).
 					RegisterDecoder(".hcl", hcl.Decode).
 					ConfigOptions(conga.ConfigExplicit(cfgPath)).
-					Args([]string{why}).
-					Run()
+					Args([]string{why})
+
+				err := app.Run()
 
 				assert.NoError(t, err, why)
 				assert.Contains(t, buffer.String(), testCase.name, why)
@@ -953,12 +957,13 @@ func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 
 		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"plain": ""}`))
 		cli := new(typedEmptyCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			Name("shop").
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{}).
-			Run()
+			Args([]string{})
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, "", cli.Plain.Get())
@@ -980,12 +985,13 @@ func TestConfigValues_EmptyStringBindsZeroValueWhenTheParserAcceptsIt(t *testing
 	// 5.14.2.3 (S3, P1): netip.Addr and net.IP bind their zero value for "".
 	cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"addr": "", "ip": ""}`))
 	cli := new(addrEmptyCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		Name("shop").
 		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, netip.Addr{}, cli.Address.Get())
@@ -1014,11 +1020,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": 1}`))
 		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": ""}`))
-		err := conga.New[cascadeEmptyCLI]().
+		app := conga.New[cascadeEmptyCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		// 5.14.2.3 (S3): the higher "" no longer hides the lower value
 		// silently; the empty string binds and fails in the parser.
@@ -1032,11 +1039,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		lower := writeConfigFixture(t, "lower.json", []byte(`{"tags": ["a"]}`))
 		higher := writeConfigFixture(t, "higher.json", []byte(`{"tags": ""}`))
-		err := conga.New[cascadeEmptyCLI]().
+		app := conga.New[cascadeEmptyCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		// 5.14.2.3 (S3, S11): the empty string reaches the collection check.
 		assertNotUsageError(t, err)
@@ -1049,11 +1057,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": null, "labels": {}}`))
 		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": 8080, "labels": {"a": "1"}}`))
-		err := conga.New[cascadeEmptyCLI]().
+		app := conga.New[cascadeEmptyCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		// 5.14.2.3 (S4, S7, E1): structure fails when the file loads, for every
 		// file, even when a higher file overrides the key.
@@ -1069,11 +1078,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 		lower := writeConfigFixture(t, "lower.json", []byte(`{"port": ""}`))
 		higher := writeConfigFixture(t, "higher.json", []byte(`{"port": 8080}`))
 		cli := new(cascadeEmptyCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		// 5.14.2.3 (E1): a typed "" fails only when it is the value that binds.
 		assert.NoError(t, err)
@@ -1085,11 +1095,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"port": ""}`))
 		cli := new(cascadeEmptyCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{"--port", "1"}).
-			Run()
+			Args([]string{"--port", "1"})
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, 1, cli.Port.Get())
@@ -1099,11 +1110,12 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 		t.Parallel()
 
 		cfgPath := writeConfigFixture(t, "lower.yaml", []byte("port: null\n"))
-		err := conga.New[cascadeEmptyCLI]().
+		app := conga.New[cascadeEmptyCLI]().
 			RegisterDecoder(".yaml", yaml.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{"--port", "1"}).
-			Run()
+			Args([]string{"--port", "1"})
+
+		err := app.Run()
 
 		// 5.14.2.3 (S4, E1): the command line cannot rescue a load-time failure.
 		assertNotUsageError(t, err)
@@ -1117,12 +1129,13 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		lower := writeConfigFixture(t, "lower.yaml", []byte("labels: {}\n"))
 		higher := writeConfigFixture(t, "higher.json", []byte(`{"labels": {"a": "1"}}`))
-		err := conga.New[cascadeEmptyCLI]().
+		app := conga.New[cascadeEmptyCLI]().
 			RegisterDecoder(".yaml", yaml.Decode).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-			Args([]string{"--labels", "b=2"}).
-			Run()
+			Args([]string{"--labels", "b=2"})
+
+		err := app.Run()
 
 		// 5.14.2.3 (S7, E1): an empty map fails when the file loads, even with
 		// a higher file and the command line to override it.

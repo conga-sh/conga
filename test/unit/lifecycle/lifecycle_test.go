@@ -797,7 +797,9 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 				cli.leafFin = leafFin
 				testCase.configure(cli, stageErr)
 
-				err := conga.New(cli).Args([]string{"mid", "leaf"}).RunContext(t.Context())
+				app := conga.New(cli).Args([]string{"mid", "leaf"})
+
+				err := app.RunContext(t.Context())
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.wantError, err.Error())
@@ -940,7 +942,9 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 		cli.leafRun = stageBehavior{err: &matrixTaggedError{message: "inner run", note: "inner run note"}}
 		cli.leafFin = &finallyBehavior{err: &matrixTaggedError{message: "inner finally", hint: "inner fin hint"}}
 
-		innerErr := conga.New(cli).Args([]string{"mid", "leaf"}).RunContext(t.Context())
+		innerApp := conga.New(cli).Args([]string{"mid", "leaf"})
+
+		innerErr := innerApp.RunContext(t.Context())
 		extraErr := &matrixTaggedError{message: "outer extra", hint: "extra hint"}
 		joined := errors.Join(innerErr, extraErr)
 
@@ -980,7 +984,9 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 		cli.leafRun = stageBehavior{err: primaryErr}
 		cli.leafFin = &finallyBehavior{err: finallyErr}
 
-		innerErr := conga.New(cli).Args([]string{"mid", "leaf"}).RunContext(t.Context())
+		innerApp := conga.New(cli).Args([]string{"mid", "leaf"})
+
+		innerErr := innerApp.RunContext(t.Context())
 		wrapped := fmt.Errorf("outer: %w", innerErr)
 
 		var stderrBuffer bytes.Buffer

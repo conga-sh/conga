@@ -52,7 +52,11 @@ func NewSessionWithEnv(targetShell string, lookup EnvLookup, envPrefix string) *
 		return &Session{envPrefix: envPrefix}
 	}
 
-	return &Session{driver: driver, state: driver.open(lookup), envPrefix: envPrefix}
+	return &Session{
+		driver:    driver,
+		state:     driver.open(lookup),
+		envPrefix: envPrefix,
+	}
 }
 
 // Patch applies shell-specific completion argument patching: bash's redirect

@@ -249,15 +249,30 @@ func decodeHCLBody(body *hclsyntax.Body, data []byte) (*decoder.Object, error) {
 		block := item.block
 
 		if len(block.Labels) > 0 {
-			return nil, &structureError{kind: structureLabeledBlock, position: block.DefRange(), blockType: block.Type, labels: block.Labels}
+			return nil, &structureError{
+				kind:      structureLabeledBlock,
+				position:  block.DefRange(),
+				blockType: block.Type,
+				labels:    block.Labels,
+			}
 		}
 
 		if first, isDuplicate := firstBlocks[block.Type]; isDuplicate {
-			return nil, &structureError{kind: structureDuplicateBlock, position: block.DefRange(), blockType: block.Type, other: first}
+			return nil, &structureError{
+				kind:      structureDuplicateBlock,
+				position:  block.DefRange(),
+				blockType: block.Type,
+				other:     first,
+			}
 		}
 
 		if attr, isAttribute := body.Attributes[block.Type]; isAttribute {
-			return nil, &structureError{kind: structureAttributeConflict, position: block.DefRange(), blockType: block.Type, other: attr.SrcRange}
+			return nil, &structureError{
+				kind:      structureAttributeConflict,
+				position:  block.DefRange(),
+				blockType: block.Type,
+				other:     attr.SrcRange,
+			}
 		}
 
 		firstBlocks[block.Type] = block.DefRange()
@@ -376,7 +391,12 @@ func convertObjectLiteral(literal *hclsyntax.ObjectConsExpr) (*decoder.Object, e
 		keyRange := item.KeyExpr.Range()
 
 		if first, isDuplicate := firstKeys[key]; isDuplicate {
-			return nil, &structureError{kind: structureDuplicateKey, position: keyRange, key: key, other: first}
+			return nil, &structureError{
+				kind:     structureDuplicateKey,
+				position: keyRange,
+				key:      key,
+				other:    first,
+			}
 		}
 
 		firstKeys[key] = keyRange

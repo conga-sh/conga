@@ -227,7 +227,14 @@ func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, envLookup
 			snapshot := snapshotContainer(flagSpec.Handle)
 			snapshots = append(snapshots, snapshot)
 
-			if err := applyFlagValue(flagBinding{cmd: cmd, cmdChain: invocation.cmdChain, flagSpec: flagSpec, cliValues: invocation.flagValues, state: state}); err != nil {
+			binding := flagBinding{
+				cmd:       cmd,
+				cmdChain:  invocation.cmdChain,
+				flagSpec:  flagSpec,
+				cliValues: invocation.flagValues,
+				state:     state,
+			}
+			if err := applyFlagValue(binding); err != nil {
 				snapshot.restore()
 
 				if !tolerate {

@@ -107,7 +107,12 @@ func wrapDecodeError(data []byte, err error) error {
 
 	column = runeColumn(data, line, column)
 
-	return &decodeError{line: line, column: column, message: strings.TrimPrefix(failure.Error(), "toml: "), cause: failure}
+	return &decodeError{
+		line:    line,
+		column:  column,
+		message: strings.TrimPrefix(failure.Error(), "toml: "),
+		cause:   failure,
+	}
 }
 
 // runeColumn converts the byte column on a line to a rune column. A line or

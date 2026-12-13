@@ -1213,7 +1213,9 @@ func TestConfigDocument_ListsBindItemsAsWritten(t *testing.T) {
 				testCase.write(document.From("embedded"))
 			})}
 
-			err := bootstrapApp(cli).Args([]string{}).Run()
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
 
 			assert.NoError(t, err)
 			assert.Equal(t, testCase.want, cli.Tags.Get())
@@ -1232,7 +1234,11 @@ func TestConfigDocument_ListIsCopiedWhenWritten(t *testing.T) {
 		items[0] = "changed"
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, cli.Tags.Get())
 }
 
@@ -1243,7 +1249,9 @@ func TestConfigDocument_MapForScalarFlagIsRejected(t *testing.T) {
 		document.From("taskrc").Map("host", map[string]string{"a": "b"})
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid string value for flag --host`, err.Error())
@@ -1258,7 +1266,9 @@ func TestConfigDocument_ListForScalarFlagWithoutOriginNamesOnlyTheKey(t *testing
 		document.From("").List("port", []string{"1", "2"})
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
@@ -1273,7 +1283,9 @@ func TestConfigDocument_MapForSliceFlagIsRejected(t *testing.T) {
 		document.From("taskrc").Map("tags", map[string]string{"a": "b"})
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid string value for flag --tags`, err.Error())
@@ -1288,7 +1300,9 @@ func TestConfigDocument_ListForFeatureEntryIsRejected(t *testing.T) {
 		document.From("taskrc").Section("experiments").List("force-all", []string{"true"})
 	})}
 
-	err := bootstrapApp(cli).EnableFeatures().Args([]string{}).Run()
+	app := bootstrapApp(cli).EnableFeatures().Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid boolean value for feature "force-all"`, err.Error())
@@ -1303,7 +1317,9 @@ func TestConfigDocument_ShapeErrorNamesTheScopedOrigin(t *testing.T) {
 		document.From("pipeline.yaml").Scope("deploy step").List("host", []string{"a"})
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid string value for flag --host`, err.Error())
@@ -1344,7 +1360,11 @@ func TestConfigDocument_TextBindsMarshaledValue(t *testing.T) {
 				document.From("embedded").Text("host", testCase.value)
 			})}
 
-			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
 			assert.Equal(t, testCase.want, cli.Host.Get())
 			assert.Equal(t, conga.SourceConfig, cli.Host.Source())
 		})
@@ -1391,7 +1411,11 @@ func TestConfigDocument_TypedValueMethodsBind(t *testing.T) {
 			Duration("timeout", 90*time.Minute)
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, "web", cli.Name.Get())
 	assert.True(t, cli.Verbose.Get())
 	assert.Equal(t, int64(-9000000000), cli.Count.Get())
@@ -1434,7 +1458,11 @@ func TestConfigDocument_TypedValueMethodsFormatTheStoredText(t *testing.T) {
 				testCase.write(document.From("embedded"))
 			})}
 
-			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
 			assert.Equal(t, testCase.want, cli.Name.Get())
 		})
 	}
@@ -1462,7 +1490,11 @@ func TestConfigDocument_ScopeReplacesAndClears(t *testing.T) {
 				testCase.scope(document.From(testCase.origin)).String("host", "h")
 			})}
 
-			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
 			assert.Equal(t, testCase.want, cli.Host.SourceDetail())
 		})
 	}
@@ -1509,7 +1541,11 @@ func TestConfigDocument_NestedSectionsBindMultiLevelNamespaces(t *testing.T) {
 		db.String("host", "db1")
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, 5, cli.MaxConns.Get())
 	assert.Equal(t, "db1", cli.Host.Get())
 }
@@ -1528,7 +1564,11 @@ func TestConfigDocument_MapUnderDottedTagUsesSection(t *testing.T) {
 		document.From("f.yaml").Section("meta").Map("labels", map[string]string{"b": "2", "a": "1"})
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Labels.Get())
 }
 
@@ -1539,7 +1579,11 @@ func TestConfigDocument_DottedMapEntryKeysAreNotSplit(t *testing.T) {
 		document.From("f.yaml").Section("headers").String("app.kubernetes.io/name", "web")
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"app.kubernetes.io/name": "web"}, cli.Headers.Get())
 }
 
@@ -1558,7 +1602,11 @@ func TestConfigDocument_DepthThreeMapAndSiblingWrites(t *testing.T) {
 		meta.Map("labels", map[string]string{"a": "1", "b": "2"})
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Labels.Get())
 
 	siblings := &depthCLI{doc: documentWith(func(document *conga.ConfigDocument) {
@@ -1567,7 +1615,11 @@ func TestConfigDocument_DepthThreeMapAndSiblingWrites(t *testing.T) {
 		labels.String("b", "2")
 	})}
 
-	assert.NoError(t, bootstrapApp(siblings).Args([]string{}).Run())
+	siblingsApp := bootstrapApp(siblings).Args([]string{})
+
+	err = siblingsApp.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, siblings.Labels.Get())
 }
 
@@ -1598,7 +1650,11 @@ func TestConfigDocument_KeysInOneSectionKeepIndependentOrigins(t *testing.T) {
 		document.From("one.yaml").Scope("s1").Section("deploy").Int("replicas", 3)
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	app := bootstrapApp(cli).Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, "one.yaml › s1", cli.Deploy.Get().Replicas.SourceDetail())
 
 	type twoCLI struct {
@@ -1614,7 +1670,11 @@ func TestConfigDocument_KeysInOneSectionKeepIndependentOrigins(t *testing.T) {
 		document.From("two.yaml").Scope("s2").Section("app").Int("port", 9)
 	})}
 
-	assert.NoError(t, bootstrapApp(two).Args([]string{}).Run())
+	twoApp := bootstrapApp(two).Args([]string{})
+
+	err = twoApp.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, "one.yaml › s1", two.Host.SourceDetail())
 	assert.Equal(t, "two.yaml › s2", two.Port.SourceDetail())
 }
@@ -1628,7 +1688,9 @@ func TestConfigDocument_MixedWritesKeepChronologicalOrder(t *testing.T) {
 		document.From("three").Section("headers").String("a", "3")
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "3", "b": "2"}, cli.Headers.Get())
@@ -1642,7 +1704,9 @@ func TestConfigDocument_EmptyMapWritesNothing(t *testing.T) {
 		document.From("one").Map("headers", map[string]string{})
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, conga.SourceNone, cli.Headers.Source())
@@ -1656,7 +1720,11 @@ func TestConfigDocument_ListClearsAnOptionalList(t *testing.T) {
 		document.From("two").List("tags", nil)
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, []string{}, cli.Tags.Get())
 	assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
 }
@@ -1750,7 +1818,9 @@ func TestConfigDocument_TextMarshalErrorIsReportedOnValidate(t *testing.T) {
 			d.From("taskrc").Text("host", documentFailingText{err: errBoom})
 		})}
 
-		err := bootstrapApp(cli).Args([]string{}).Run()
+		app := bootstrapApp(cli).Args([]string{})
+
+		err := app.Run()
 
 		assert.IsError(t, err, errBoom)
 	})
@@ -1830,7 +1900,11 @@ func TestConfigDocument_MapInsideSubcommandSection(t *testing.T) {
 		document.From("taskrc").Section("deploy").Section("labels").String("app", "web")
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	app := bootstrapApp(cli).Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"app": "web"}, cli.Deploy.Get().Labels.Get())
 	assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Labels.Source())
 }
@@ -1843,7 +1917,11 @@ func TestConfigDocument_KeysInOneSubcommandSectionKeepIndependentOrigins(t *test
 		document.From("two").Section("deploy").String("region", "eu")
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{"deploy"}).Run())
+	app := bootstrapApp(cli).Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.Equal(t, 3, cli.Deploy.Get().Replicas.Get())
 	assert.Equal(t, "eu", cli.Deploy.Get().Region.Get())
 	assert.Equal(t, "one › s1", cli.Deploy.Get().Replicas.SourceDetail())
@@ -1890,7 +1968,11 @@ func TestConfigDocument_MapFlagAcceptsFlatTokens(t *testing.T) {
 				testCase.write(document.From("taskrc"))
 			})}
 
-			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
 			assert.Equal(t, map[string]string{"a": "1", "b": "2"}, cli.Headers.Get())
 		})
 	}
@@ -1933,7 +2015,9 @@ func TestConfigDocument_EmptyStringFollowsTheFieldParser(t *testing.T) {
 		document.From("taskrc").String("port", "")
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
@@ -1949,7 +2033,11 @@ func TestConfigDocument_TextOfZeroValueBindsIt(t *testing.T) {
 		document.From("taskrc").Text("addr", netip.Addr{})
 	})}
 
-	assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
 	assert.True(t, cli.Addr.IsSet())
 	assert.Equal(t, netip.Addr{}, cli.Addr.Get())
 	assert.Equal(t, conga.SourceConfig, cli.Addr.Source())
@@ -1964,7 +2052,9 @@ func TestConfigDocument_ListOfNilOnMapFlagIsRejected(t *testing.T) {
 		document.From("taskrc").List("headers", nil)
 	})}
 
-	err := bootstrapApp(cli).Args([]string{}).Run()
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, "empty value for flag --headers", err.Error())
@@ -1991,7 +2081,9 @@ func TestConfigDocument_EmptyStructuredKeysAreRejected(t *testing.T) {
 			t.Parallel()
 
 			cli := &documentMapCLI{doc: documentWith(testCase.build)}
-			err := bootstrapApp(cli).Args([]string{}).Run()
+			app := bootstrapApp(cli).Args([]string{})
+
+			err := app.Run()
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, `invalid string key for flag --headers`, err.Error())
@@ -2035,8 +2127,11 @@ func TestConfigDocument_EmptyMapAndSectionWriteNothing(t *testing.T) {
 			t.Parallel()
 
 			cli := &documentMapCLI{doc: documentWith(testCase.build)}
+			app := bootstrapApp(cli).Args([]string{})
 
-			assert.NoError(t, bootstrapApp(cli).Args([]string{}).Run())
+			err := app.Run()
+
+			assert.NoError(t, err)
 			assert.Equal(t, conga.SourceNone, cli.Headers.Source())
 		})
 	}

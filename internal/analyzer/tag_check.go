@@ -299,6 +299,8 @@ func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object,
 // and reports whether the container is valid. It also returns the first valid
 // field whose env tag declares a variable, so surface validation and the env
 // binding pass need no additional scan for the declarer.
+//
+//nolint:funlen // linear per-field validation loop plus stage check
 func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object, innerType types.Type, structType *types.Struct) (bool, string) {
 	// An anonymous feature struct is named by the path of its declaring
 	// field, mirroring the runtime schema builder.
@@ -390,7 +392,11 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 			envDeclarer = innerField.Name()
 		}
 
-		stagedFields = append(stagedFields, stagedField{obj: innerField, name: name, stage: field.Stage})
+		stagedFields = append(stagedFields, stagedField{
+			obj:   innerField,
+			name:  name,
+			stage: field.Stage,
+		})
 	}
 
 	if slices.ContainsFunc(stagedFields, func(entry stagedField) bool { return entry.stage != "" }) {
@@ -630,7 +636,11 @@ func (w *walker) checkExclusiveAndOverlap(node *commandNode, fieldObject types.O
 			continue
 		}
 
-		pair := groupPair{kind: exclusive.kind, exclusive: group, and: andGroup}
+		pair := groupPair{
+			kind:      exclusive.kind,
+			exclusive: group,
+			and:       andGroup,
+		}
 		if firstFlag, ok := branchGroups[pair]; ok {
 			switch exclusive.kind {
 			case "oneof":

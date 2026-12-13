@@ -272,7 +272,11 @@ type KeyBuilder struct {
 func (b KeyBuilder) Set(key string) EntryBuilder {
 	b.require("Set")
 
-	return EntryBuilder{object: b.object, key: key, keyPos: b.keyPos}
+	return EntryBuilder{
+		object: b.object,
+		key:    key,
+		keyPos: b.keyPos,
+	}
 }
 
 // Section is [Object.Section] with the key at the position given to
@@ -453,12 +457,20 @@ func (o *Object) add(key string, keyPos Pos, value Value) {
 	}
 
 	o.index[key] = len(o.entries)
-	o.entries = append(o.entries, Entry{Key: key, KeyPos: keyPos, Value: value})
+	o.entries = append(o.entries, Entry{
+		Key:    key,
+		KeyPos: keyPos,
+		Value:  value,
+	})
 }
 
 func (o *Object) repeat(key string, pos, firstPos Pos) {
 	if o.duplicate == nil {
-		o.duplicate = &DuplicateKey{Key: key, Pos: pos, FirstPos: firstPos}
+		o.duplicate = &DuplicateKey{
+			Key:      key,
+			Pos:      pos,
+			FirstPos: firstPos,
+		}
 	}
 }
 

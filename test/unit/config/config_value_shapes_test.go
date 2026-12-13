@@ -298,12 +298,13 @@ func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `invalid string value for flag --host`, `dry_run.db.host`, ", line 1, column 22"},
 	} {
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
-		err := conga.New[snakeValueShapeCLI]().
+		app := conga.New[snakeValueShapeCLI]().
 			Name("shop").
 			RegisterDecoder(".yaml", yaml.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath), conga.ConfigKeyCase(conga.SnakeCase)).
-			Args([]string{"dry-run"}).
-			Run()
+			Args([]string{"dry-run"})
+
+		err := app.Run()
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, testCase.message, err.Error(), key)
@@ -362,13 +363,14 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 			t.Parallel()
 
 			cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
-			err := conga.New[shapeFeaturesCLI]().
+			app := conga.New[shapeFeaturesCLI]().
 				Name("shop").
 				EnableFeatures().
 				RegisterDecoder(".yaml", yaml.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
-				Args([]string{}).
-				Run()
+				Args([]string{})
+
+			err := app.Run()
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
@@ -382,13 +384,14 @@ func TestConfigValueShapes_UnknownFeatureWithListPassesThrough(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features: {bogus: [1, 2]}\n"))
-	err := conga.New[shapeFeaturesCLI]().
+	app := conga.New[shapeFeaturesCLI]().
 		Name("shop").
 		EnableFeatures().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `unknown feature "bogus" in section "features"`, err.Error())
@@ -439,11 +442,12 @@ func TestConfigValueShapes_EmptyListCountsAsSuppliedInGroups(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\nname: x\n"))
-	err := conga.New[shapeGroupCLI]().
+	app := conga.New[shapeGroupCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.Equal(t, "flags --tags and --name are mutually exclusive", err.Error())
 	assert.Equal(t, []string{
@@ -453,11 +457,12 @@ func TestConfigValueShapes_EmptyListCountsAsSuppliedInGroups(t *testing.T) {
 
 	oneOfPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\n"))
 	oneOf := new(shapeOneOfCLI)
-	err = conga.New(oneOf).
+	oneOfApp := conga.New(oneOf).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(oneOfPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err = oneOfApp.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{}, oneOf.Tags.Get())
@@ -474,11 +479,12 @@ func TestConfigValueShapes_EmptyListReplacesDefaultAndLowerFile(t *testing.T) {
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\n"))
 	cli := new(shapeDefaultCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{}, cli.Tags.Get())
@@ -498,11 +504,12 @@ func TestConfigValueShapes_EmptyListReplacesLowerConfigLayer(t *testing.T) {
 	lower := writeConfigFixture(t, "lower.yaml", []byte("tags: [a, b]\n"))
 	higher := writeConfigFixture(t, "higher.yaml", []byte("tags: []\n"))
 	cli := new(shapeCascadeCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{}, cli.Tags.Get())
@@ -525,11 +532,12 @@ func TestConfigValueShapes_TypedNilSliceFromDocumentReplacesFileList(t *testing.
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: [a, b]\n"))
 	cli := new(shapeDocumentCLI)
 	cli.doc = &document
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{}, cli.Tags.Get())
@@ -553,21 +561,23 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("level: [debug, info]\n"))
 
-	err := conga.New[shapeLevelCLI]().
+	app := conga.New[shapeLevelCLI]().
 		RegisterType(parseLevel).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid level value for flag --level`, err.Error())
 
-	err = conga.New[shapeLevelCLI]().
+	plainApp := conga.New[shapeLevelCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err = plainApp.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid integer value for flag --level`, err.Error())
@@ -577,12 +587,13 @@ func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("count: [1, 2]\n"))
-	err := conga.New[shapeIntCLI]().
+	app := conga.New[shapeIntCLI]().
 		RegisterType(func(text string) (int, error) { return len(text), nil }).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid integer value for flag --count`, err.Error())
@@ -599,11 +610,12 @@ func TestConfigValueShapes_DashItemIsNotSplitOrTrimmed(t *testing.T) {
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("inputs: [\" - \"]\n"))
 	cli := new(shapeStdinCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(cli.Inputs.Get()))
@@ -622,21 +634,23 @@ func TestConfigValueShapes_IntegerEnumSliceFromList(t *testing.T) {
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("picks: [1, 3]\n"))
 	cli := new(shapeEnumCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []int8{1, 3}, cli.Picks.Get())
 
 	badPath := writeConfigFixture(t, "bad.yaml", []byte("picks: [1, 4]\n"))
-	err = conga.New[shapeEnumCLI]().
+	badApp := conga.New[shapeEnumCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(badPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err = badApp.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid value "4" for flag --picks`, err.Error())
@@ -662,12 +676,13 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 			t.Parallel()
 
 			cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
-			err := conga.New[snakeValueShapeCLI]().
+			app := conga.New[snakeValueShapeCLI]().
 				Name("shop").
 				RegisterDecoder(".yaml", yaml.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath), conga.ConfigKeyCase(conga.CamelCase)).
-				Args([]string{"dry-run"}).
-				Run()
+				Args([]string{"dry-run"})
+
+			err := app.Run()
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
@@ -717,15 +732,16 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 			t.Parallel()
 
 			cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
-			err := conga.New[shapeKindsCLI]().
+			app := conga.New[shapeKindsCLI]().
 				Name("shop").
 				Use(timezone.RegisterLocation).
 				Use(network.RegisterInterface).
 				Use(system.RegisterUser).
 				RegisterDecoder(".yaml", yaml.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
-				Args([]string{}).
-				Run()
+				Args([]string{})
+
+			err := app.Run()
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, testCase.message, err.Error())
@@ -740,12 +756,13 @@ func TestConfigValueShapes_StdinItemFromListBindsStdin(t *testing.T) {
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("inputs: ['-', a]\n"))
 	cli := new(shapeStdinCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Stdin(strings.NewReader("")).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(cli.Inputs.Get()))
@@ -758,12 +775,13 @@ func TestConfigValueShapes_StdinTwiceInListFails(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("inputs: ['-', '-']\n"))
-	err := conga.New[shapeStdinCLI]().
+	app := conga.New[shapeStdinCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Stdin(strings.NewReader("")).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--inputs uses "-" twice`, errlines.Note(err))
@@ -911,12 +929,13 @@ func TestConfigMapString_CascadeReportsTheBadFile(t *testing.T) {
 	good := writeConfigFixture(t, "good.json", []byte(`{"labels": "a=1"}`))
 	bad := writeConfigFixture(t, "bad.json", []byte(`{"labels": "b=2,"}`))
 
-	err := conga.New[cascadeShapeCLI]().
+	app := conga.New[cascadeShapeCLI]().
 		Name("shop").
 		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigPaths(good, bad), conga.ConfigCascading()).
-		Args(nil).
-		Run()
+		Args(nil)
+
+	err := app.Run()
 
 	assert.Equal(t, `empty item in "b=2," for flag --labels`, err.Error())
 	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 12`, bad)}, errlines.Origins(err))
@@ -948,12 +967,13 @@ func TestConfigMapString_Sep(t *testing.T) {
 		"blank": "a=1,b=2"
 	}`))
 	cli := new(mapSepCLI)
-	err := conga.New(cli).
+	app := conga.New(cli).
 		Name("shop").
 		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigExplicit(path)).
-		Args(nil).
-		Run()
+		Args(nil)
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "my-value"}, cli.Dash.Get())
@@ -991,15 +1011,16 @@ func TestConfigMapString_DeclarationOrder(t *testing.T) {
 			t.Parallel()
 
 			path := writeConfigFixture(t, testCase.file, []byte(testCase.content))
-			err := conga.New[mapOrderCLI]().
+			app := conga.New[mapOrderCLI]().
 				Name("shop").
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".yaml", yaml.Decode).
 				RegisterDecoder(".hcl", hcl.Decode).
 				RegisterDecoder(".toml", toml.Decode).
 				ConfigOptions(conga.ConfigExplicit(path)).
-				Args(nil).
-				Run()
+				Args(nil)
+
+			err := app.Run()
 
 			assertCollectionExit1(t, err, testCase.message, fmt.Sprintf("config key %q in config file %q", testCase.key, path)+testCase.origin)
 		})
@@ -1048,12 +1069,13 @@ func TestConfigMapString_InactiveSubcommandSectionFailsAtLoad(t *testing.T) {
 	path := writeConfigFixture(t, "shop.json", []byte(`{"deploy": {"dlabels": "x"}}`))
 
 	for _, args := range [][]string{{"status"}, {"deploy"}} {
-		err := conga.New[mapSubcommandCLI]().
+		app := conga.New[mapSubcommandCLI]().
 			Name("shop").
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args(args).
-			Run()
+			Args(args)
+
+		err := app.Run()
 
 		assert.EqualError(t, err, `invalid key-value pair "x" for flag --dlabels`)
 	}
@@ -1078,7 +1100,9 @@ func TestConfigMapString_DocumentEntries(t *testing.T) {
 			t.Parallel()
 
 			cli := &documentMapCLI{doc: documentWith(testCase.build)}
-			err := bootstrapApp(cli).Args(nil).Run()
+			app := bootstrapApp(cli).Args(nil)
+
+			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
 			assert.Equal(t, testCase.note, errlines.Note(err))
@@ -1265,13 +1289,14 @@ func TestConfigValueShapes_NumberForRegisteredStructTypeFails(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.toml", []byte("custom = 5\n"))
-	err := conga.New[registeredTextCLI]().
+	app := conga.New[registeredTextCLI]().
 		Name("shop").
 		RegisterType(parseRegisteredText).
 		RegisterDecoder(".toml", toml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{}).
-		Run()
+		Args([]string{})
+
+	err := app.Run()
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid registered text value for flag --custom`, err.Error())
@@ -1389,14 +1414,15 @@ func TestConfigValueShapes_NullSpellingsFailPerDecoder(t *testing.T) {
 			t.Parallel()
 
 			cfgPath := writeConfigFixture(t, testCase.file, []byte(testCase.content))
-			err := conga.New[nullPortCLI]().
+			app := conga.New[nullPortCLI]().
 				Name("shop").
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".yaml", yaml.Decode).
 				RegisterDecoder(".hcl", hcl.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
-				Args([]string{}).
-				Run()
+				Args([]string{})
+
+			err := app.Run()
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, `invalid integer value for flag --port`, err.Error())
@@ -1489,13 +1515,14 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 		// 5.14.2.3 (S4, H2): a features section whose lines are all commented
 		// out is a null and fails at the null's position.
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features:\n  # tracing: true\n"))
-		err := conga.New[shapeFeaturesCLI]().
+		app := conga.New[shapeFeaturesCLI]().
 			Name("shop").
 			EnableFeatures().
 			RegisterDecoder(".yaml", yaml.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{}).
-			Run()
+			Args([]string{})
+
+		err := app.Run()
 
 		assertNotUsageError(t, err)
 		assert.Equal(t, `empty value for section "features"`, err.Error())

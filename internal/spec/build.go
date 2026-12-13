@@ -539,7 +539,11 @@ func (b *schemaBuilder) buildConfigFileFlagSpec(structField reflect.StructField,
 		IsConfigFile: true,
 		IsSlice:      isMulti,
 		Sep:          sep,
-		Predictor:    &PredictorSpec{Kind: PredictorKindFile, Name: "file", Patterns: slices.Clone(b.opts.ConfigFilePatterns)},
+		Predictor: &PredictorSpec{
+			Kind:     PredictorKindFile,
+			Name:     "file",
+			Patterns: slices.Clone(b.opts.ConfigFilePatterns),
+		},
 	}, nil
 }
 
@@ -672,7 +676,11 @@ func (b *schemaBuilder) checkFlagGroupOverlap(flagSpec *Flag) error {
 }
 
 func (b *schemaBuilder) checkExclusiveAndOverlap(kind, exclusiveGroup, andGroup, flagName string) error {
-	pair := groupPair{kind: kind, exclusive: exclusiveGroup, and: andGroup}
+	pair := groupPair{
+		kind:      kind,
+		exclusive: exclusiveGroup,
+		and:       andGroup,
+	}
 	if firstFlag, ok := b.exclusiveAndPairs[pair]; ok {
 		switch kind {
 		case "oneof":
@@ -922,7 +930,11 @@ func (b *schemaBuilder) validateTrailingCollectorField(structField reflect.Struc
 		return trailingCollector{}, b.fieldContextError(structField.Name, err)
 	}
 
-	return trailingCollector{help: helpText, bootstrap: bootstrap, predictor: predictorSpec}, nil
+	return trailingCollector{
+		help:      helpText,
+		bootstrap: bootstrap,
+		predictor: predictorSpec,
+	}, nil
 }
 
 // processDashArgsField validates and stores the '--' trailing-arguments

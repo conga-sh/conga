@@ -143,7 +143,9 @@ func TestIntegerSyntax_FlagLeadingZero(t *testing.T) {
 func TestIntegerSyntax_NegativeFlagLeadingZero(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-0755"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-0755"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "-0755" for flag --offset`, err.Error())
@@ -155,7 +157,9 @@ func TestIntegerSyntax_NegativeFlagLeadingZero(t *testing.T) {
 func TestIntegerSyntax_LeadingZeroWithNonOctalDigits(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "0089"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "0089"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "0089" for flag --offset`, err.Error())
@@ -167,7 +171,9 @@ func TestIntegerSyntax_LeadingZeroWithNonOctalDigits(t *testing.T) {
 func TestIntegerSyntax_UnderscoreRejected(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "1_000"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "1_000"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "1_000" for flag --offset`, err.Error())
@@ -177,7 +183,9 @@ func TestIntegerSyntax_UnderscoreRejected(t *testing.T) {
 func TestIntegerSyntax_PrefixWithoutDigits(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "0x"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "0x"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "0x" for flag --offset`, err.Error())
@@ -199,7 +207,9 @@ func TestIntegerSyntax_PositionalPrefixed(t *testing.T) {
 func TestIntegerSyntax_PositionalLeadingZero(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"07"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"07"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "07" for argument <count>`, err.Error())
@@ -211,7 +221,9 @@ func TestIntegerSyntax_PositionalLeadingZero(t *testing.T) {
 func TestIntegerSyntax_PositionalPrefixedOutOfRange(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxCLI]().Args([]string{"0x80"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxCLI]().Args([]string{"0x80"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `value 128 is out of range [-128..127] for argument <count>`, err.Error())
@@ -221,7 +233,9 @@ func TestIntegerSyntax_PositionalPrefixedOutOfRange(t *testing.T) {
 func TestIntegerSyntax_EnvLeadingZero(t *testing.T) {
 	t.Setenv("CONGA_TEST_INTEGER_SYNTAX_MODE", "0755")
 
-	err := conga.New[integerSyntaxEnvCLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[integerSyntaxEnvCLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
@@ -353,7 +367,9 @@ func TestIntegerSyntax_EnumComparesNumbers(t *testing.T) {
 func TestIntegerSyntax_EnumRejectsOtherNumber(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxEnumCLI]().Args([]string{"--pick", "0x11"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxEnumCLI]().Args([]string{"--pick", "0x11"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x11" for flag --pick`, err.Error())
@@ -364,7 +380,13 @@ func TestIntegerSyntax_EnumRejectsOtherNumber(t *testing.T) {
 func TestIntegerSyntax_EnumRejectsLastRepeatedValue(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[integerSyntaxEnumCLI]().Args([]string{"--pick", "0x10", "--pick", "0o21"}).RunContext(t.Context())
+	app := conga.New[integerSyntaxEnumCLI]().
+		Args([]string{
+			"--pick", "0x10",
+			"--pick", "0o21",
+		})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0o21" for flag --pick`, err.Error())
@@ -381,7 +403,9 @@ func TestIntegerSyntax_EnumEnvSpelling(t *testing.T) {
 		Pick conga.OptionalFlag[int] `enum:"0x10,20" env:"CONGA_TEST_INTEGER_SYNTAX_PICK" help:"Pick"`
 	}
 
-	err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[CLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x11" for flag --pick`, err.Error())
@@ -399,7 +423,9 @@ func TestIntegerSyntax_EnumDefaultSpelling(t *testing.T) {
 		Slot conga.OptionalArg[uint16] `default:"0x7" enum:"0X1F,0" help:"Slot"`
 	}
 
-	err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[CLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x7" for argument <slot>`, err.Error())
@@ -426,7 +452,9 @@ func TestIntegerSyntax_EnumSliceElements(t *testing.T) {
 	t.Run("rejected element", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxEnumCLI]().Args([]string{"--sizes", "1, 0x3"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxEnumCLI]().Args([]string{"--sizes", "1, 0x3"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid value "0x3" for flag --sizes`, err.Error())
@@ -453,7 +481,9 @@ func TestIntegerSyntax_EnumPositional(t *testing.T) {
 	t.Run("rejected", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxEnumCLI]().Args([]string{"0b101"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxEnumCLI]().Args([]string{"0b101"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid value "0b101" for argument <slot>`, err.Error())
@@ -489,7 +519,9 @@ func TestIntegerSyntax_EnumSchemaErrors(t *testing.T) {
 			Pick conga.OptionalFlag[int] `enum:"0755,8" help:"Pick"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Pick: enum value "0755" is not a valid int`, err.Error())
@@ -506,7 +538,9 @@ func TestIntegerSyntax_EnumSchemaErrors(t *testing.T) {
 			Pick conga.OptionalArg[int] `enum:"one" help:"Pick"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Pick: enum value "one" is not a valid int`, err.Error())
@@ -521,7 +555,9 @@ func TestIntegerSyntax_EnumSchemaErrors(t *testing.T) {
 			Pick conga.OptionalFlag[[]uint8] `enum:"0x100" help:"Pick"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Pick: enum value "0x100" is out of range for uint8`, err.Error())
@@ -566,7 +602,9 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 	t.Run("value below the prefixed bound", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxRangeCLI]().Args([]string{"--width", "15"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxRangeCLI]().Args([]string{"--width", "15"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `value 15 is out of range [0x10..0x20] for flag --width`, err.Error())
@@ -576,7 +614,9 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 	t.Run("value above the prefixed bound", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxRangeCLI]().Args([]string{"--size", "9"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxRangeCLI]().Args([]string{"--size", "9"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `value 9 is out of range [0b1..0o10] for flag --size`, err.Error())
@@ -592,7 +632,9 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 			Width conga.OptionalFlag[int] `help:"Width" range:"010..20"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Width: range min bound "010" is not a valid int`, err.Error())
@@ -609,7 +651,9 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 			Size conga.OptionalFlag[uint] `help:"Size" range:"1..020"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Size: range max bound "020" is not a valid uint`, err.Error())
@@ -648,7 +692,9 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 	t.Run("leading zero level", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxFeatureCLI]().EnableFeatures().Args([]string{"--feature", "depth=02"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxFeatureCLI]().EnableFeatures().Args([]string{"--feature", "depth=02"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid integer value "02" for feature "depth"`, err.Error())
@@ -670,7 +716,9 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 			Features conga.Features[levels] `flag:"feature"`
 		}
 
-		err := conga.New[CLI]().EnableFeatures().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().EnableFeatures().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct levels field Depth: invalid feature enum value "02"`, err.Error())
@@ -695,7 +743,9 @@ func TestIntegerSyntax_CounterEnv(t *testing.T) {
 	t.Run("leading zero count", func(t *testing.T) {
 		t.Setenv("CONGA_TEST_INTEGER_SYNTAX_VERBOSE", "02")
 
-		err := conga.New[integerSyntaxCounterEnvCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[integerSyntaxCounterEnvCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid unsigned integer value "02" for flag --verbose`, err.Error())
@@ -736,7 +786,9 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 			Region conga.OptionalFlag[string] `help:"Region" len:"0x2..0x4"`
 		}
 
-		err := conga.New[CLI]().Args([]string{"--region", "europe"}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{"--region", "europe"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `value "europe" length 6 is out of range [0x2..0x4] for flag --region`, err.Error())
@@ -752,7 +804,9 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 			Hosts conga.OptionalFlag[[]string] `help:"Hosts" items:"0b10"`
 		}
 
-		err := conga.New[CLI]().Args([]string{"--hosts", "a,b,c"}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{"--hosts", "a,b,c"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `item count 3 must be exactly 0b10 for flag --hosts`, err.Error())
@@ -768,7 +822,9 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 			Region conga.OptionalFlag[string] `help:"Region" len:"010"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Region: invalid len min bound "010"`, err.Error())
@@ -785,7 +841,9 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 			Hosts conga.OptionalFlag[[]string] `help:"Hosts" items:"1..05"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Hosts: invalid items max bound "05"`, err.Error())
@@ -829,7 +887,9 @@ func TestIntegerSyntax_CountMessagesKeepBoundSpelling(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[integerSyntaxCountCLI]().Args(testCase.args).RunContext(t.Context())
+			app := conga.New[integerSyntaxCountCLI]().Args(testCase.args)
+
+			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
 			assert.Equal(t, testCase.message, err.Error())
@@ -850,7 +910,9 @@ func TestIntegerSyntax_SignedCountBound(t *testing.T) {
 			Region conga.OptionalFlag[string] `help:"Region" len:"-05"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Region: invalid len min bound "-05"`, err.Error())
@@ -866,7 +928,9 @@ func TestIntegerSyntax_SignedCountBound(t *testing.T) {
 			Hosts conga.OptionalFlag[[]string] `help:"Hosts" items:"..-1"`
 		}
 
-		err := conga.New[CLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[CLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct CLI field Hosts: invalid items max bound "-1"`, err.Error())
@@ -880,7 +944,9 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 	t.Run("flag value", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-0x8000000000000001"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-0x8000000000000001"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, fmt.Sprintf(`value -0x8000000000000001 is out of range [%d..%d] for flag --offset`, math.MinInt, math.MaxInt), err.Error())
@@ -890,7 +956,9 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 	t.Run("positional", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxCLI]().Args([]string{"-0x81"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxCLI]().Args([]string{"-0x81"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `value -129 is out of range [-128..127] for argument <count>`, err.Error())
@@ -900,7 +968,9 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 	t.Run("positional beyond int64", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[integerSyntaxCLI]().Args([]string{"-0x8000000000000001"}).RunContext(t.Context())
+		app := conga.New[integerSyntaxCLI]().Args([]string{"-0x8000000000000001"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `value -0x8000000000000001 is out of range [-128..127] for argument <count>`, err.Error())
@@ -1235,12 +1305,13 @@ func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval_Sequential(t *testing.T) {
 func TestIntegerSyntax_OutOfTypeNumericConfigLiteral(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[outOfTypeFlagCLI[int8]]().
+	app := conga.New[outOfTypeFlagCLI[int8]]().
 		Name("app").
 		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"level": 300}`))).
-		Args([]string{}).
-		RunContext(t.Context())
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)

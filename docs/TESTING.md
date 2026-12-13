@@ -80,6 +80,41 @@ A named intermediate does not create a distinct Act step when it only renames th
 
 The blank lines around the assert block still separate Arrange from Verify. Keep an intermediate when the name carries meaning the expression does not (a clamped expectation, a rendering index reused by later assertions, a downcast value inspected by several assertions), when the initializer is a multi-line literal or closure, when the value is mutated or captured (defer/closure), or when inlining pushes the line past readability. The Act-step `err := app.Run()` binding stays: it names the single invocation under test.
 
+### Chained Acts, Table Rows, and Complicated Lines
+
+- **Bind `app` before calling `Run`/`RunContext` (enforced by `conga-lint -code-style`).** Inside `Test…` functions and their subtests, build the app into a plain variable (`app := …`), leave a blank line, then call `err := app.Run()` or `err := app.RunContext(ctx)`. Never chain `Run`/`RunContext` directly onto a builder expression or pass it inline to an assertion. Function literals inside a composite literal (such as a table row's `run: func() error { … }`) are exempt because calling that function is the test's Act. Test helpers and fixture command methods are also exempt.
+- **Test literals and table rows.** Struct literals and table rows in tests are not checked by the linter. Short rows stay on one line, and expanding a long row is the author's choice, using keyed fields when it is expanded.
+- **Split complicated lines.** If you have to match brackets or count commas to see where a piece of a line ends, split it. Put a builder chain one call per line, bind a long call's subject to a variable first, and put a CLI argument slice with two or more flags (or flags mixed with positional arguments) one flag and its value per line with each positional argument on its own line. Short chains with simple arguments stay on one line (`base.Exclude("x").Include("y")`).
+
+Builder chain and CLI argument slice:
+
+```go
+// Before
+err := originApp("").Args([]string{"--config-file", path, "--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+
+// After
+app := originApp("").
+	Args([]string{
+		"--config-file", path,
+		"--retries", "1",
+		"--token", "x",
+		"5",
+	})
+
+err := app.RunContext(t.Context())
+```
+
+Long call expression in an assertion:
+
+```go
+// Before
+assert.True(t, workspace.RunPowerShellCompletion(t, "domain-types", "& domain-types --comp").HasItem("--completion"), "expected --completion candidate")
+
+// After
+result := workspace.RunPowerShellCompletion(t, "domain-types", "& domain-types --comp")
+assert.True(t, result.HasItem("--completion"), "expected --completion candidate")
+```
+
 ---
 
 ## 3. Assertion Grouping & Sub-Target Inspection

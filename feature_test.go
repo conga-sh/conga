@@ -3968,7 +3968,9 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args(test.args).RunContext(t.Context())
+			app := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args(test.args)
+
+			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
 			assertUsageError(t, err)
@@ -3981,7 +3983,9 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 func TestFeature_LevelBeyondItsTypeFromTheCombinedEnvironment(t *testing.T) {
 	t.Setenv("CONGA_TEST_LEVELS_FEATURES", "signed=300")
 
-	err := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+	app := conga.New[featureLevelsCombinedCLI]().Name("task").EnableFeatures().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
@@ -3993,7 +3997,9 @@ func TestFeature_LevelBeyondItsTypeFromTheCombinedEnvironment(t *testing.T) {
 func TestFeature_LevelBeyondItsTypeFromAFeatureVariable(t *testing.T) {
 	t.Setenv("CONGA_TEST_LEVELS_UNSIGNED", "300")
 
-	err := conga.New[featureLevelsPerFeatureCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+	app := conga.New[featureLevelsPerFeatureCLI]().Name("task").EnableFeatures().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
@@ -4008,13 +4014,14 @@ func TestFeature_LevelBeyondItsTypeFromConfig(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), ".taskrc.yml")
 	assert.NoError(t, os.WriteFile(configPath, []byte("experiments:\n  signed: 300\n"), 0o600))
 
-	err := conga.New[featureLevelsCombinedCLI]().
+	app := conga.New[featureLevelsCombinedCLI]().
 		Name("task").
 		EnableFeatures().
 		RegisterDecoder(".yml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(configPath)).
-		Args([]string{}).
-		RunContext(t.Context())
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
@@ -4056,7 +4063,9 @@ type featureNegativeSignedEnum struct {
 func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[featureEnumOverflowCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+	app := conga.New[featureEnumOverflowCLI]().Name("task").EnableFeatures().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct featureEnumOverflow field Level: invalid feature enum value "300"`, err.Error())
@@ -4066,7 +4075,9 @@ func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
 func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[featureNegativeSignedEnumCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+	app := conga.New[featureNegativeSignedEnumCLI]().Name("task").EnableFeatures().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertNotUsageError(t, err)
@@ -4078,7 +4089,9 @@ func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
 func TestFeature_MissingEnumIsReportedBeforeTheDefault(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[featureDefaultWithoutEnumCLI]().Name("task").EnableFeatures().Args([]string{}).RunContext(t.Context())
+	app := conga.New[featureDefaultWithoutEnumCLI]().Name("task").EnableFeatures().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its positive levels`, err.Error())

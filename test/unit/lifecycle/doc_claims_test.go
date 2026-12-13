@@ -128,7 +128,9 @@ func TestDocClaims_DeprecatedTagRestrictions(t *testing.T) {
 	t.Run("required flag", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[docClaimsRequiredDeprecatedCLI]().Args([]string{"--token", "x"}).Run()
+		app := conga.New[docClaimsRequiredDeprecatedCLI]().Args([]string{"--token", "x"})
+
+		err := app.Run()
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct docClaimsRequiredDeprecatedCLI field Token: tag "deprecated" cannot be used on required flags`, err.Error())
@@ -138,7 +140,9 @@ func TestDocClaims_DeprecatedTagRestrictions(t *testing.T) {
 	t.Run("version command", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[docClaimsVersionDeprecatedCLI]().Args([]string{}).Run()
+		app := conga.New[docClaimsVersionDeprecatedCLI]().Args([]string{})
+
+		err := app.Run()
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct docClaimsVersionDeprecatedCLI field Version: tag "deprecated" is invalid on version command`, err.Error())
@@ -148,7 +152,9 @@ func TestDocClaims_DeprecatedTagRestrictions(t *testing.T) {
 	t.Run("completion command", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[docClaimsCompletionDeprecatedCLI]().EnableCompletion().Args([]string{}).Run()
+		app := conga.New[docClaimsCompletionDeprecatedCLI]().EnableCompletion().Args([]string{})
+
+		err := app.Run()
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct docClaimsCompletionDeprecatedCLI field Completion: tag "deprecated" is invalid on completion command`, err.Error())
@@ -161,11 +167,11 @@ func TestDocClaims_SubcommandEnvPrefixReplacesAppPrefix(t *testing.T) {
 	t.Setenv("CONGA_TEST_DOC_APP_DOC_WORKER_CONCURRENCY", "9")
 
 	cli := new(docClaimsEnvPrefixCLI)
-
-	err := conga.New(cli).
+	app := conga.New(cli).
 		EnvPrefix("CONGA_TEST_DOC_APP").
-		Args([]string{"worker"}).
-		Run()
+		Args([]string{"worker"})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, 7, cli.Worker.Get().Concurrency.Get())
@@ -176,11 +182,12 @@ func TestDocClaims_SubcommandEnvPrefixHelpHint(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err := conga.New[docClaimsEnvPrefixCLI]().
+	app := conga.New[docClaimsEnvPrefixCLI]().
 		EnvPrefix("CONGA_TEST_DOC_APP").
 		Stdout(&buffer).
-		Args([]string{"worker", "--help"}).
-		Run()
+		Args([]string{"worker", "--help"})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Contains(t, buffer.String(), "[env: DOC_WORKER_CONCURRENCY]")
@@ -192,11 +199,11 @@ func TestDocClaims_EnvTagOverridesSubcommandEnvPrefix(t *testing.T) {
 	t.Setenv("DOC_WORKER_TOKEN", "derived")
 
 	cli := new(docClaimsEnvPrefixCLI)
-
-	err := conga.New(cli).
+	app := conga.New(cli).
 		EnvPrefix("CONGA_TEST_DOC_APP").
-		Args([]string{"worker"}).
-		Run()
+		Args([]string{"worker"})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, "explicit", cli.Worker.Get().Token.Get())

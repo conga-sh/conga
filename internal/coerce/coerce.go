@@ -314,7 +314,13 @@ func AsIntegerOverflow(err error) (IntegerOverflow, bool) {
 // math.MaxInt, so strconv.IntSize-1 unsigned bits. cause is the parse error of
 // raw, so the failure matches strconv.ErrRange.
 func CounterOverflow(raw string, cause error) error {
-	return &numError{raw: raw, targetType: reflect.TypeFor[uint](), bits: strconv.IntSize - 1, kind: numErrorOutOfRange, cause: cause}
+	return &numError{
+		raw:        raw,
+		targetType: reflect.TypeFor[uint](),
+		bits:       strconv.IntSize - 1,
+		kind:       numErrorOutOfRange,
+		cause:      cause,
+	}
 }
 
 // contextAwareTextUnmarshaler mirrors conga.ContextAwareTextUnmarshaler:
@@ -447,7 +453,12 @@ func (e *numError) overflow() IntegerOverflow {
 	bits := cmp.Or(e.bits, e.targetType.Bits())
 	low, high := integerLimits(e.targetType.Kind(), bits)
 
-	return IntegerOverflow{Raw: e.raw, Decimal: decimalOf(e.raw, e.targetType), Low: low, High: high}
+	return IntegerOverflow{
+		Raw:     e.raw,
+		Decimal: decimalOf(e.raw, e.targetType),
+		Low:     low,
+		High:    high,
+	}
 }
 
 // emptyInputError is an empty whole value, or with item an empty item
@@ -825,10 +836,20 @@ func wrapParseNumError(err error, raw string, targetType reflect.Type, noun stri
 	}
 
 	if errors.Is(err, strconv.ErrRange) {
-		return &numError{raw: raw, targetType: targetType, kind: numErrorOutOfRange, cause: cause}
+		return &numError{
+			raw:        raw,
+			targetType: targetType,
+			kind:       numErrorOutOfRange,
+			cause:      cause,
+		}
 	}
 
-	return &numError{raw: raw, noun: noun, kind: numErrorInvalid, cause: cause}
+	return &numError{
+		raw:   raw,
+		noun:  noun,
+		kind:  numErrorInvalid,
+		cause: cause,
+	}
 }
 
 func ensureAssignable(value any, targetType reflect.Type) (any, error) {

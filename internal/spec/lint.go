@@ -279,7 +279,11 @@ func parseFileFilterPredictor(value string) (*PredictorSpec, error) {
 		return nil, schemaErrorf("invalid predictor syntax %q: empty pattern element in file filter", value)
 	}
 
-	return &PredictorSpec{Kind: PredictorKindFile, Name: "file", Patterns: patterns}, nil
+	return &PredictorSpec{
+		Kind:     PredictorKindFile,
+		Name:     "file",
+		Patterns: patterns,
+	}, nil
 }
 
 func validateColonPrefixTypo(value, prefix string) error {

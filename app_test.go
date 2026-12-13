@@ -331,10 +331,11 @@ func TestApp_ZeroValue(t *testing.T) {
 
 		var stdoutBuffer bytes.Buffer
 
-		err := new(conga.App[ZeroAppCLI]).
+		app := new(conga.App[ZeroAppCLI]).
 			Args([]string{"-p", "7777"}).
-			Stdout(&stdoutBuffer).
-			RunContext(t.Context())
+			Stdout(&stdoutBuffer)
+
+		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
 		assert.Equal(t, stdoutBuffer.String(), "CacheEnabled: true Port: 7777 TagList: []\n")
@@ -348,9 +349,10 @@ func TestApp_ZeroValue(t *testing.T) {
 			stdoutBuffer bytes.Buffer
 		)
 
-		err := app.Args([]string{"-p", "7777"}).
-			Stdout(&stdoutBuffer).
-			RunContext(t.Context())
+		app.Args([]string{"-p", "7777"}).
+			Stdout(&stdoutBuffer)
+
+		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
 		assert.Equal(t, stdoutBuffer.String(), "CacheEnabled: true Port: 7777 TagList: []\n")
@@ -364,10 +366,11 @@ func TestApp_ZeroValue(t *testing.T) {
 			stdoutBuffer bytes.Buffer
 		)
 
-		err := conga.New(&cli).
+		app := conga.New(&cli).
 			Args([]string{"-p", "7777"}).
-			Stdout(&stdoutBuffer).
-			RunContext(t.Context())
+			Stdout(&stdoutBuffer)
+
+		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
 		assert.Equal(t, cli.Port.Get(), 7777)

@@ -193,7 +193,9 @@ func TestSchema_EnumNextToPathRulesBuilds(t *testing.T) {
 	t.Run("File with glob and no enum", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[globFileCLI]().Args(nil).Run()
+		app := conga.New[globFileCLI]().Args(nil)
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 	})
@@ -201,7 +203,9 @@ func TestSchema_EnumNextToPathRulesBuilds(t *testing.T) {
 	t.Run("File pointer with a domain tag", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[pointerFileExistingCLI]().Args(nil).Run()
+		app := conga.New[pointerFileExistingCLI]().Args(nil)
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 	})
@@ -209,10 +213,11 @@ func TestSchema_EnumNextToPathRulesBuilds(t *testing.T) {
 	t.Run("string with enum and a registered predictor", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[enumRegisteredPredictorCLI]().
+		app := conga.New[enumRegisteredPredictorCLI]().
 			Predictor("envs", predict.Values("dev", "prod")).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 	})
@@ -221,8 +226,9 @@ func TestSchema_EnumNextToPathRulesBuilds(t *testing.T) {
 		t.Parallel()
 
 		cli := new(enumHTTPMethodCLI)
+		app := conga.New(cli).Args([]string{"--method", "POST"})
 
-		err := conga.New(cli).Args([]string{"--method", "POST"}).Run()
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, network.HTTPMethod("POST"), cli.Method.Get())

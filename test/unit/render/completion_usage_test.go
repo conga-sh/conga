@@ -24,7 +24,9 @@ func TestComplete_PredictorUsageOutranksFlagHelp(t *testing.T) {
 
 		var buffer bytes.Buffer
 
-		err := predictorUsageApp(&buffer, "zsh").Run()
+		app := predictorUsageApp(&buffer, "zsh")
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t,
@@ -37,7 +39,9 @@ func TestComplete_PredictorUsageOutranksFlagHelp(t *testing.T) {
 
 		var buffer bytes.Buffer
 
-		err := predictorUsageApp(&buffer, "powershell").Run()
+		app := predictorUsageApp(&buffer, "powershell")
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t,
@@ -50,7 +54,9 @@ func TestComplete_PredictorUsageOutranksFlagHelp(t *testing.T) {
 
 		var buffer bytes.Buffer
 
-		err := predictorUsageApp(&buffer, "bash").Run()
+		app := predictorUsageApp(&buffer, "bash")
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, "D\t", buffer.String())
@@ -61,7 +67,9 @@ func TestComplete_PredictorUsageOutranksFlagHelp(t *testing.T) {
 
 		var buffer bytes.Buffer
 
-		err := predictorUsageApp(&buffer, "fish").Run()
+		app := predictorUsageApp(&buffer, "fish")
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, "", buffer.String())

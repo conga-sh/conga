@@ -284,7 +284,11 @@ func (l *lexer) scanOperator(fdNumber string) {
 	}
 
 	raw := fdNumber + text
-	l.tokens = append(l.tokens, Token{Kind: kind, Value: text, Raw: raw})
+	l.tokens = append(l.tokens, Token{
+		Kind:  kind,
+		Value: text,
+		Raw:   raw,
+	})
 	l.pos += len(text)
 }
 
@@ -330,7 +334,12 @@ func (w *wordBuilder) rawText() string {
 
 // token materializes the word token.
 func (w *wordBuilder) token() Token {
-	return Token{Kind: Word, Value: w.value.String(), Raw: w.raw.String(), OpenQuote: w.openQuote}
+	return Token{
+		Kind:      Word,
+		Value:     w.value.String(),
+		Raw:       w.raw.String(),
+		OpenQuote: w.openQuote,
+	}
 }
 
 // scanSingleQuote consumes a single-quoted region: every character is

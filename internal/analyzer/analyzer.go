@@ -297,6 +297,7 @@ func newAnalyzerFlags() flag.FlagSet {
 	flags := flag.FlagSet{}
 	flags.Bool("builder-order", false, "check that builder calls at conga.New construction sites follow the canonical method order")
 	flags.Var(&builderOrderSpec{}, "builder-order-spec", "canonical builder call order: comma- or newline-separated App method names, or @path to read one per line (defaults to the built-in order)")
+	flags.Bool("code-style", false, "check repository code-style rules (packed production struct literals and chained test Acts)")
 
 	return flags
 }
@@ -307,6 +308,8 @@ func run(pass *analysis.Pass) (any, error) {
 	if err := checkBuilderCallOrder(pass); err != nil {
 		return nil, err
 	}
+
+	checkCodeStyle(pass)
 
 	anchors := discoverAnchors(pass)
 	if len(anchors) == 0 {
@@ -413,7 +416,11 @@ func anchorFromCall(pass *analysis.Pass, call *ast.CallExpr) *anchor {
 		return nil
 	}
 
-	return &anchor{packageObject: newFunc.Pkg(), rootType: rootType, position: call.Pos()}
+	return &anchor{
+		packageObject: newFunc.Pkg(),
+		rootType:      rootType,
+		position:      call.Pos(),
+	}
 }
 
 // newCallSelector unwraps the callee selector of both supported conga.New call

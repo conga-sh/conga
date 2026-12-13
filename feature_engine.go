@@ -224,7 +224,14 @@ func bindFeatureMap(cmd *spec.Command, cmdChain []*spec.Command, flagValues map[
 
 	var result mapMergeResult
 
-	if err := foldMapTiers(flagBinding{cmd: cmd, cmdChain: cmdChain, flagSpec: cmd.FeatureFlag, cliValues: flagValues, state: state}, featureEnvTier(cmd, state), &result); err != nil {
+	binding := flagBinding{
+		cmd:       cmd,
+		cmdChain:  cmdChain,
+		flagSpec:  cmd.FeatureFlag,
+		cliValues: flagValues,
+		state:     state,
+	}
+	if err := foldMapTiers(binding, featureEnvTier(cmd, state), &result); err != nil {
 		return nil, nil, err
 	}
 
@@ -352,7 +359,14 @@ func completionProvidedMap(cmd *spec.Command, flagValues map[*spec.Flag][]string
 
 	var result mapMergeResult
 
-	if err := foldMapTiers(flagBinding{cmd: cmd, cmdChain: []*spec.Command{cmd}, flagSpec: cmd.FeatureFlag, cliValues: flagValues, state: state}, featureEnvTier(cmd, state), &result); err != nil {
+	binding := flagBinding{
+		cmd:       cmd,
+		cmdChain:  []*spec.Command{cmd},
+		flagSpec:  cmd.FeatureFlag,
+		cliValues: flagValues,
+		state:     state,
+	}
+	if err := foldMapTiers(binding, featureEnvTier(cmd, state), &result); err != nil {
 		return nil
 	}
 
@@ -609,7 +623,12 @@ func collectPrunedSubtree(cmd *spec.Command, prefix string, featureExpr string, 
 	pruned := make([]prunedFlag, 0, len(cmd.Flags))
 
 	for _, flagSpec := range cmd.Flags {
-		pruned = append(pruned, prunedFlag{flag: flagSpec, prefix: prefix, featureExpr: featureExpr, failingTerms: failingTerms})
+		pruned = append(pruned, prunedFlag{
+			flag:         flagSpec,
+			prefix:       prefix,
+			featureExpr:  featureExpr,
+			failingTerms: failingTerms,
+		})
 	}
 
 	for _, subcommand := range cmd.Subcommands {

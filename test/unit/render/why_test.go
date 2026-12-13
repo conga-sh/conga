@@ -74,13 +74,14 @@ func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
 
 				var buffer bytes.Buffer
 
-				err := conga.New[hoistConfigCLI]().
+				app := conga.New[hoistConfigCLI]().
 					Name("cloudctl").
 					EnvPrefix("CONGA_TEST_HOIST_").
 					Version("1.2.3").
 					Stdout(&buffer).
-					Args([]string{request.flag}).
-					Run()
+					Args([]string{request.flag})
+
+				err := app.Run()
 
 				assert.NoError(t, err)
 				assert.Contains(t, buffer.String(), request.want)
@@ -91,13 +92,14 @@ func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
 
 				var buffer bytes.Buffer
 
-				err := conga.New[hoistMultiConfigCLI]().
+				app := conga.New[hoistMultiConfigCLI]().
 					Name("cloudctl").
 					EnvPrefix("CONGA_TEST_HOIST_").
 					Version("1.2.3").
 					Stdout(&buffer).
-					Args([]string{request.flag}).
-					Run()
+					Args([]string{request.flag})
+
+				err := app.Run()
 
 				assert.NoError(t, err)
 				assert.Contains(t, buffer.String(), request.want)
