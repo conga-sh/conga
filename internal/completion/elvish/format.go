@@ -101,7 +101,7 @@ func sanitizeField(s string) string {
 // normalizeStyle translates a style token string to elvish's `styled`
 // vocabulary: the attribute, named-color, bright-*, bg-*, and colorN tokens
 // pass through verbatim (elvish's styling parser accepts them), while
-// truecolor tokens (#rrggbb, rgb(r,g,b) — including bg- prefixed forms)
+// truecolor tokens (#rrggbb, rgb(r,g,b), including bg- prefixed forms)
 // normalize to the nearest indexed color, which elvish renders as
 // colorN/bg-colorN. An empty style renders as "default".
 func normalizeStyle(s string) string {

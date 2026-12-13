@@ -1,44 +1,14 @@
-// Package cond provides lightweight, generic conditional assignment and fallback utilities
-// designed to eliminate temporary variable boilerplate and improve code readability.
+// Package cond provides lightweight generic conditional assignment and fallback
+// helpers (If and SetOrDefaultFunc).
 //
-// # Guidelines & Best Practices ("Simple is Best")
+// Because Go evaluates function arguments eagerly before invoking the callee,
+// avoid passing slice-indexing or formatting expressions to [If] when the
+// condition guards against panics or allocations; use a standard if statement
+// instead:
 //
-// 1. Top-Level Clarity: Use cond helpers directly at assignment boundaries to avoid
-// declaring intermediate mutable variables.
-//
-//	// Good:
-//	baseDir := cmp.Or(ctx.Dir, ".")
-//
-//	// Avoid:
-//	var baseDir string = "."
-//	if ctx.Dir != "" {
-//	    baseDir = ctx.Dir
-//	}
-//
-// 2. Avoid Deep Nesting: Do not nest cond calls inside other cond calls or wrap them
-// in wide function chains. Keep invocations flat and readable.
-//
-// 3. Eager Evaluation Awareness (CRITICAL - DO NOT BLINDLY REFACTOR):
-// In Go, function arguments are evaluated eagerly before the function executes.
-// Never pass expressions that could panic or expensive function calls inside eager branches.
-// Always favor standard Go if statements when branches guard against panics or perform side-effects.
-//
-//	// ANTI-PATTERN 1 (Runtime Panic via Index Out of Range):
-//	// When len(paths) == 0, paths[len(paths)-1] evaluates paths[-1] BEFORE cond.If executes!
-//	path := cond.If(len(paths) > 0, paths[len(paths)-1], fallback) // CRASH!
-//
-//	// ANTI-PATTERN 2 (Runtime Panic via Slice Bounds):
-//	// When len(args) <= 1, args[1] causes index out of range [1] during argument evaluation!
-//	shell := cond.If(len(args) > 1, args[1], "") // CRASH!
-//
-//	// ANTI-PATTERN 3 (Allocation Regression):
-//	// fmt.Sprintf is executed on EVERY single iteration, even when count == 1!
-//	desc := cond.If(count > 1, fmt.Sprintf("%d items", count), "1 item") // WASTEFUL ALLOCATION!
-//
-//	// CORRECT (Use standard Go if statements):
 //	var shell string
 //	if len(args) > 1 {
-//	    shell = args[1]
+//		shell = args[1]
 //	}
 package cond
 

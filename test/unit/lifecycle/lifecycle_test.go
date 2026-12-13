@@ -227,21 +227,21 @@ func TestLifecycle_FullHappyPath(t *testing.T) {
 	assert.NoError(t, err)
 
 	expectedLogs := []string{
-		// 1. Top-down Validate
+		// Top-down Validate
 		"Root.Validate",
 		"Cluster.Validate",
 		"Node.Validate",
-		// 2. Top-down PreRun
+		// Top-down PreRun
 		"Root.PreRun",
 		"Cluster.PreRun",
 		"Node.PreRun",
-		// 3. Leaf Run
+		// Leaf Run
 		"Node.Run",
-		// 4. Bottom-up PostRun (success only)
+		// Bottom-up PostRun (success only)
 		"Node.PostRun",
 		"Cluster.PostRun",
 		"Root.PostRun",
-		// 5. Bottom-up Finally
+		// Bottom-up Finally
 		"Node.Finally(err=false)",
 		"Cluster.Finally(err=false)",
 		"Root.Finally(err=false)",
@@ -270,15 +270,15 @@ func TestLifecycle_PreRunPartialFailure_Issue04(t *testing.T) {
 	assert.Contains(t, err.Error(), "node prerun failed")
 
 	expectedLogs := []string{
-		// 1. Top-down Validate
+		// Top-down Validate
 		"Root.Validate",
 		"Cluster.Validate",
 		"Node.Validate",
-		// 2. Top-down PreRun (Node fails)
+		// Top-down PreRun (Node fails)
 		"Root.PreRun",
 		"Cluster.PreRun",
 		"Node.PreRun",
-		// 3. Unwind Finally for initialized ancestors only (Cluster then Root)
+		// Unwind Finally for initialized ancestors only (Cluster then Root)
 		"Cluster.Finally(err=true)",
 		"Root.Finally(err=true)",
 	}
@@ -301,17 +301,17 @@ func TestLifecycle_RunFailure_SkipsPostRun_RunsAllFinally(t *testing.T) {
 	assert.Contains(t, err.Error(), "node run failed")
 
 	expectedLogs := []string{
-		// 1. Top-down Validate
+		// Top-down Validate
 		"Root.Validate",
 		"Cluster.Validate",
 		"Node.Validate",
-		// 2. Top-down PreRun
+		// Top-down PreRun
 		"Root.PreRun",
 		"Cluster.PreRun",
 		"Node.PreRun",
-		// 3. Leaf Run (fails)
+		// Leaf Run (fails)
 		"Node.Run",
-		// 4. PostRun skipped! Bottom-up Finally runs for all:
+		// PostRun skipped; bottom-up Finally runs for all
 		"Node.Finally(err=true)",
 		"Cluster.Finally(err=true)",
 		"Root.Finally(err=true)",
@@ -404,19 +404,19 @@ func TestLifecycle_PostRunFailure_StopsAndUnwinds(t *testing.T) {
 	assert.Contains(t, err.Error(), "node postrun failed")
 
 	expectedLogs := []string{
-		// 1. Top-down Validate
+		// Top-down Validate
 		"Root.Validate",
 		"Cluster.Validate",
 		"Node.Validate",
-		// 2. Top-down PreRun
+		// Top-down PreRun
 		"Root.PreRun",
 		"Cluster.PreRun",
 		"Node.PreRun",
-		// 3. Leaf Run succeeds
+		// Leaf Run succeeds
 		"Node.Run",
-		// 4. Bottom-up PostRun (Node fails; Cluster/Root PostRun skipped)
+		// Bottom-up PostRun (Node fails; Cluster/Root PostRun skipped)
 		"Node.PostRun",
-		// 5. Guaranteed bottom-up Finally
+		// Guaranteed bottom-up Finally
 		"Node.Finally(err=true)",
 		"Cluster.Finally(err=true)",
 		"Root.Finally(err=true)",
@@ -439,20 +439,20 @@ func TestLifecycle_PostRunFailure_ClusterUnwindsBeforeRoot(t *testing.T) {
 	assert.Contains(t, err.Error(), "cluster postrun failed")
 
 	expectedLogs := []string{
-		// 1. Top-down Validate
+		// Top-down Validate
 		"Root.Validate",
 		"Cluster.Validate",
 		"Node.Validate",
-		// 2. Top-down PreRun
+		// Top-down PreRun
 		"Root.PreRun",
 		"Cluster.PreRun",
 		"Node.PreRun",
-		// 3. Leaf Run succeeds
+		// Leaf Run succeeds
 		"Node.Run",
-		// 4. Bottom-up PostRun (Node succeeds, Cluster fails, Root skipped)
+		// Bottom-up PostRun (Node succeeds, Cluster fails, Root skipped)
 		"Node.PostRun",
 		"Cluster.PostRun",
-		// 5. Guaranteed bottom-up Finally
+		// Guaranteed bottom-up Finally
 		"Node.Finally(err=true)",
 		"Cluster.Finally(err=true)",
 		"Root.Finally(err=true)",

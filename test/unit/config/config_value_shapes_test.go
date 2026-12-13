@@ -139,8 +139,8 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 func TestConfigValueShapes_NullSectionBindsNothing(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S4, S7) accepts an empty or null subcommand or namespace
-	// section: it binds nothing instead of reporting an unknown key.
+	// Empty or null subcommand or namespace sections bind nothing instead of
+	// reporting an unknown key.
 	for _, key := range []string{"deploy", "db"} {
 		_, _, err := runShape(t, "shop.yaml", key+": null\n", "status")
 
@@ -885,7 +885,7 @@ func TestConfigMapString_ListItems(t *testing.T) {
 func TestConfigMapString_NestedKeys(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (P5) names the empty key in the key frame with its own note.
+	// An empty map key is named in the key frame with its own note.
 	_, cfgPath, err := runShape(t, "shop.json", "{\n  \"labels\": {\n    \"\": \"x\"\n  }\n}\n", "status")
 
 	assertNotUsageError(t, err)
@@ -909,7 +909,7 @@ func TestConfigMapString_NestedKeys(t *testing.T) {
 func TestConfigMapString_Null(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S4, H2) makes a null fail "empty value for flag --labels".
+	// A null map fails with "empty value for flag --labels".
 	for file, content := range map[string]string{"shop.json": `{"labels": null}`, "shop.yaml": "labels:\n"} {
 		_, cfgPath, err := runShape(t, file, content, "status")
 
@@ -1042,7 +1042,7 @@ func TestConfigMapString_DeclarationOrder(t *testing.T) {
 
 			_, cfgPath, err := runShape(t, row.file, row.content, "status")
 
-			// 5.14.2.3 (P5) rewords the empty structured key.
+			// An empty structured key reports "key is empty".
 			assert.Equal(t, `invalid string key for flag --labels`, err.Error())
 			assert.Equal(t, "key is empty", errlines.Note(err))
 			assert.Equal(t, fmt.Sprintf(`config key "labels" in config file %q, `, cfgPath)+row.origin, errlines.Origins(err)[0])
@@ -1129,7 +1129,7 @@ func (a *parsingArray) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// textKindCLI holds one flag per value type the S19 kind check judges: string
+// textKindCLI holds one flag per text value type checked at load time: string
 // kind (plain, named, and readers), struct kind (path and time types,
 // pointers), a self-parsing array, and the slice, pointer and map shapes of
 // the readers.
@@ -1183,7 +1183,7 @@ func runTextKind(t *testing.T, name, content string) (*conga.App[textKindCLI], *
 	return app, cli, cfgPath, err
 }
 
-// TestConfigValueShapes_NumberForTextFieldFails covers the S19 messages table:
+// TestConfigValueShapes_NumberForTextFieldFails covers the typed-scalar error messages:
 // a number, boolean or date from JSON, TOML or HCL for a text field, a text
 // list item or a text map value fails with the CLI's frame, the kind on the
 // note, and the hint only where quoting fixes the value.
@@ -1264,8 +1264,8 @@ func TestConfigValueShapes_NumberForTextFieldFails(t *testing.T) {
 func TestConfigValueShapes_YAMLNumbersBindAsText(t *testing.T) {
 	t.Parallel()
 
-	// S19 does not cover YAML: every scalar arrives as text as written, so
-	// the number keeps its spelling and the date reaches the time parser.
+	// YAML scalars arrive as text as written, so the number keeps its spelling
+	// and the date reaches the time parser.
 	_, cli, _, err := runTextKind(t, "shop.yaml", "name: 1.10\nsignal: 15\nwhen: 2026-01-02T03:04:05Z\n")
 
 	assert.NoError(t, err)
@@ -1275,8 +1275,8 @@ func TestConfigValueShapes_YAMLNumbersBindAsText(t *testing.T) {
 	assert.Equal(t, time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC), cli.When.Get())
 }
 
-// registeredText is a registered non-numeric type: struct kind, so an
-// unquoted number for it fails S19 without a hint (P3).
+// registeredText is a registered non-numeric type (struct kind), so an
+// unquoted number for it fails without a hint.
 type registeredText struct {
 	value string
 }
@@ -1310,8 +1310,8 @@ type registeredTextCLI struct {
 	Custom conga.OptionalFlag[registeredText] `name:"custom"`
 }
 
-// numericKindCLI holds one flag per numeric value type that keeps taking a
-// number from every format (S20, R1, S26).
+// numericKindCLI holds one flag per numeric value type that accepts a
+// number from every format.
 type numericKindCLI struct {
 	noopRunner
 
@@ -1393,8 +1393,8 @@ type nullPortCLI struct {
 func TestConfigValueShapes_NullSpellingsFailPerDecoder(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S4): every spelling of null reaches the engine as KindNull and
-	// fails, at the position the decoder recorded.
+	// Every spelling of null reaches the engine as KindNull and fails at the
+	// position the decoder recorded.
 	testCases := []struct {
 		name    string
 		file    string
@@ -1435,9 +1435,8 @@ func TestConfigValueShapes_NullSpellingsFailPerDecoder(t *testing.T) {
 func TestConfigValueShapes_EmptySectionsBindNothingInEveryFormat(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S4, S7 amendment): an empty or null subcommand or namespace
-	// section contributes nothing and is accepted, including a section whose
-	// last key is commented out.
+	// An empty or null subcommand or namespace section contributes nothing and
+	// is accepted, including a section whose last key is commented out.
 	testCases := []struct {
 		name    string
 		file    string
@@ -1512,8 +1511,8 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 	t.Run("yaml null section", func(t *testing.T) {
 		t.Parallel()
 
-		// 5.14.2.3 (S4, H2): a features section whose lines are all commented
-		// out is a null and fails at the null's position.
+		// A features section whose lines are all commented out is null and fails at
+		// the null's position.
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features:\n  # tracing: true\n"))
 		app := conga.New[shapeFeaturesCLI]().
 			Name("shop").

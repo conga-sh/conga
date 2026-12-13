@@ -10,7 +10,7 @@ import (
 // positions still quoted, while the engine expects resolved tokens.
 // Double- and single-quoted spans are
 // re-lexed to their first quote-resolved word (only when the leading quote
-// is closed — an unterminated span is the word being completed and passes
+// is closed; an unterminated span is the word being completed and passes
 // through raw); backtick-wrapped spans lose their backticks; every other
 // word passes through unchanged.
 func Patch(args []string) []string {

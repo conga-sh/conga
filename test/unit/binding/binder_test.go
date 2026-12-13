@@ -823,8 +823,8 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S7): the empty map contributes nothing, so it fails at load
-		// even though the lower file has pairs.
+		// An empty map contributes nothing, so it fails at load even though
+		// the lower file has pairs.
 		assert.EqualError(t, err, "empty value for flag --tags")
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})
@@ -841,7 +841,7 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S7): an empty map contributes nothing, so it fails.
+		// An empty map contributes nothing, so it fails.
 		assert.EqualError(t, err, "empty value for flag --tags")
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})
@@ -858,7 +858,7 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S7): an empty map contributes nothing, so it fails.
+		// An empty map contributes nothing, so it fails.
 		assert.EqualError(t, err, "empty value for flag --sizes")
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 	})

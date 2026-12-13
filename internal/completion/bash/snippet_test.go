@@ -81,8 +81,8 @@ func TestSnippet_RegistersAliases(t *testing.T) {
 // TestSnippet_IdentifierHygiene pins the quoting contract for hostile command
 // names: the completer function name is always a sanitized identifier (a raw
 // name with spaces or metacharacters produces unparseable bash), the xargs
-// invocation target is "$cmd" — the command word the user typed, never the
-// raw generation-time name — registration lines keep the raw name quoted, and
+// invocation target is "$cmd" (the command word the user typed, never the
+// raw generation-time name), registration lines keep the raw name quoted, and
 // the raw name never appears as executable text outside quotes.
 func TestSnippet_IdentifierHygiene(t *testing.T) {
 	t.Parallel()

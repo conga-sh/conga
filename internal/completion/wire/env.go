@@ -140,8 +140,8 @@ func Tooltip() bool {
 }
 
 // ZshQuote returns the quote the user opened in the word being completed,
-// read from CONGA_ZSH_QUOTE: '\”, '"', or 0 for an unquoted word (or any
-// other value).
+// read from CONGA_ZSH_QUOTE: a single quote ('), a double quote ("), or 0 for
+// an unquoted word (or any other value).
 func ZshQuote() byte {
 	switch os.Getenv(EnvZshQuote) {
 	case "'":

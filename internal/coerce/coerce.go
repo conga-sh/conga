@@ -530,12 +530,11 @@ func (e *assignabilityError) Error() string {
 // targetType, delivering the field's declared tags and the engine's
 // configured streams to context-aware text unmarshalers.
 func scalar(raw string, targetType reflect.Type, decodeContext DecodeContext) (any, error) {
-	// 1. TextUnmarshaler (context-aware preferred)
+	// Prefer TextUnmarshaler (context-aware when implemented) over built-in coercion.
 	if value, ok, err := coerceTextUnmarshaler(raw, targetType, decodeContext); ok || err != nil {
 		return value, explainTimeError(err, raw, targetType)
 	}
 
-	// 2. Standard primitives & specialized types
 	switch targetType.Kind() {
 	case reflect.String:
 		return convertValue(raw, targetType), nil

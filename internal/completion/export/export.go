@@ -15,8 +15,7 @@ import (
 
 // StyleResolver renders the optional per-candidate "sgr" field: the ECMA-48
 // SGR parameter numbers translated from the candidate's style tokens. It
-// returns "" when the candidate carries no style (powershell's translation,
-// Phase 5).
+// returns "" when the candidate carries no style (PowerShell's translation).
 type StyleResolver func(candidate wire.Candidate) string
 
 // Format renders candidates and directives in the export framing: a

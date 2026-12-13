@@ -1,5 +1,5 @@
 // Package libpkg declares command structs for the anchorpkg fixture, which
-// instantiates a CLI whose hierarchy lives in another package — the layout
+// instantiates a CLI whose hierarchy lives in another package, the layout
 // real consumers use when the conga.New anchor sits in a main package.
 package libpkg
 

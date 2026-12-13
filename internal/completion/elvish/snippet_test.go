@@ -68,8 +68,8 @@ func TestSnippet_QuotesNameWithMetacharacters(t *testing.T) {
 // TestSnippet_IdentifierHygiene pins the quoting contract for hostile command
 // names: elvish registration keys must stay the literal command name (elvish
 // dispatches arg-completers by key), quoted with wire.QuoteElvish whenever
-// the name carries any elvish metacharacter — including the separators,
-// redirections, globbing, and comment markers `; | & < > * ? #` — and the
+// the name carries any elvish metacharacter (including the separators,
+// redirections, globbing, and comment markers `; | & < > * ? #`), and the
 // raw name never appears as executable text outside quotes.
 func TestSnippet_IdentifierHygiene(t *testing.T) {
 	t.Parallel()

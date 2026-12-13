@@ -1302,7 +1302,7 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 		})
 		assert.NoError(t, err)
 
-		// 1. Default flags (staging + backend)
+		// Default flags (staging + backend)
 		invoked := spec.Complete(cmdSpec, []string{"exec", ""}, opts)
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
@@ -1311,7 +1311,7 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 		assert.True(t, slices.Contains(values, "auth-stage-beta"))
 		assert.False(t, slices.Contains(values, "api-prod-8a"))
 
-		// 2. Overridden subcommand flag (--namespace frontend)
+		// Overridden subcommand flag (--namespace frontend)
 		invoked = spec.Complete(cmdSpec, []string{"exec", "--namespace", "frontend", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
@@ -1320,7 +1320,7 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 		assert.True(t, slices.Contains(values, "web-stage-2"))
 		assert.False(t, slices.Contains(values, "api-stage-alpha"))
 
-		// 3. Overridden root flag before subcommand (--profile production)
+		// Overridden root flag before subcommand (--profile production)
 		invoked = spec.Complete(cmdSpec, []string{"--profile", "production", "exec", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
@@ -1329,7 +1329,7 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 		assert.True(t, slices.Contains(values, "auth-prod-7c"))
 		assert.False(t, slices.Contains(values, "api-stage-alpha"))
 
-		// 4. Overridden root and subcommand flags together
+		// Overridden root and subcommand flags together
 		invoked = spec.Complete(cmdSpec, []string{"exec", "--namespace", "database", "--profile", "production", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })

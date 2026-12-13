@@ -138,8 +138,8 @@ func sanitizedCandidates(candidates []wire.Candidate) []wire.Candidate {
 
 // insertionValue resolves the text bash inserts for one candidate: the value
 // with the wordbreak prefix stripped (the shell replaces only the text after
-// the last wordbreak rune), falling back to the engine display — the tail
-// after the attached separator — when the prefix does not match the value
+// the last wordbreak rune), falling back to the engine display (the tail
+// after the attached separator) when the prefix does not match the value
 // (e.g. the mid-quote word `--env="pro`).
 func insertionValue(candidate wire.Candidate, wordbreakPrefix string) string {
 	value := candidate.Value
@@ -203,8 +203,8 @@ func continueDoubleQuote(value string, closeQuote bool) string {
 }
 
 // continueSingleQuote renders a value inside a single quote the user opened:
-// every character is literal except '\”, written as `'\”`. closeQuote
-// appends the closing '\”.
+// every character is literal except the single quote ('), which closes the
+// quote, emits \', and reopens it. closeQuote appends the closing '.
 func continueSingleQuote(value string, closeQuote bool) string {
 	value = strings.ReplaceAll(value, "'", `'\''`)
 
@@ -256,7 +256,7 @@ func noSpaceForAny(directives wire.Directives, candidates []wire.Candidate) bool
 // commonValuePrefix returns the longest common prefix of every candidate's
 // value when it extends the word being completed: the first-tab stem
 // insertion ("prod-" for prod-us-east-1/prod-eu-west-1). Flag values
-// (leading "-") never collapse — the user needs the flag list, and the typed
+// (leading "-") never collapse: the user needs the flag list, and the typed
 // dashes already bound the word.
 func commonValuePrefix(candidates []wire.Candidate, toComplete string) string {
 	if len(candidates) == 0 {

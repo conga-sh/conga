@@ -101,7 +101,7 @@ func multiSnippet(name string, aliases []string) string {
 }
 
 // registration renders one -CommandName argument: the command name plus its
-// .exe variant — both active on Windows (PowerShell resolves bare names to
+// .exe variant: both active on Windows (PowerShell resolves bare names to
 // their .exe executables), the variant a comment elsewhere.
 func registration(name string) string {
 	quoted := wire.QuotePowerShell(name)

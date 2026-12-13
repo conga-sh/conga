@@ -3879,7 +3879,7 @@ func executeLifecycle(ctx context.Context, session *Session) error {
 		return combineFinallyErrors(causeErr, unwindFinally(ctx, session, initialized, causeErr, causeErr, nil))
 	}
 
-	// 1. Top-down PreRun execution
+	// Run PreRun hooks top-down.
 	for _, cmd := range cmdChain {
 		if pre, ok := getCmdTarget(cmd).(PreRunner); ok {
 			if err := pre.PreRun(ctx, session); err != nil {
@@ -3890,12 +3890,11 @@ func executeLifecycle(ctx context.Context, session *Session) error {
 		initialized = append(initialized, cmd)
 	}
 
-	// 2. Execute Leaf Command Run
 	if err := runner.Run(ctx, session); err != nil {
 		return runFinally(err)
 	}
 
-	// 3. Bottom-up PostRun execution (Only executed on success)
+	// Run PostRun hooks bottom-up only after Run succeeds.
 	for _, cmd := range slices.Backward(initialized) {
 		if post, ok := getCmdTarget(cmd).(PostRunner); ok {
 			if err := post.PostRun(ctx, session); err != nil {
@@ -3904,7 +3903,6 @@ func executeLifecycle(ctx context.Context, session *Session) error {
 		}
 	}
 
-	// 4. Guaranteed Teardown
 	return runFinally(nil)
 }
 

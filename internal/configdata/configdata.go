@@ -172,8 +172,8 @@ func (data *Data) EnsureMap(keys []string) map[string]Value {
 }
 
 // ScalarValue returns the scalar value and its origin stored under key.
-// Consumers that need the provenance — such as the value binder and the
-// programmatic configuration document — prefer it over a raw-string accessor.
+// Consumers that need the provenance (such as the value binder and the
+// programmatic configuration document) prefer it over a raw-string accessor.
 func (data *Data) ScalarValue(key string) (Value, bool) {
 	val, exists := data.scalars[key]
 

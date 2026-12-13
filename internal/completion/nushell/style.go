@@ -107,7 +107,7 @@ func convertStyle(styleTokens string) *styleRecord {
 
 // convertColor translates one CONGA color token into nushell's vocabulary:
 // indexed colors (color0-color255) and truecolor tokens (#rrggbb, rgb(r,g,b))
-// normalize to hex — nushell takes hex codes but not xterm palette numbers —
+// normalize to hex (nushell takes hex codes but not xterm palette numbers),
 // and named colors map onto nushell's own names (bright-* foregrounds are
 // nushell's light_* names).
 func convertColor(color string) string {

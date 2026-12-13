@@ -97,7 +97,7 @@ func interpolateHelp(helpText string, values helpVarValues) (string, helpVars, e
 // analyzer never invents a diagnostic the runtime would not report. Config-file
 // flags only ever substitute {{env}}, so the other variables stay unavailable.
 // The features container substitutes {{enum}} (the declared feature names) and
-// {{env}} — the latter only for its combined-map surface, so a container whose
+// {{env}}, the latter only for its combined-map surface, so a container whose
 // sole environment surface is a per-feature envprefix or field env tags lacks
 // it. Container-level default, range, len, and items are not part of the
 // model, so their variables stay unavailable.
@@ -122,8 +122,8 @@ func helpVarAvailability(tag reflect.StructTag, role string, envPrefix string, e
 }
 
 // envVarsDeclared mirrors ResolveFlagEnvVars and extractConfigFileEnvVars: a
-// field binds environment variables when its env tag names them, or — for
-// flags and config-file flags — when the tag is absent and an env prefix
+// field binds environment variables when its env tag names them, or (for
+// flags and config-file flags) when the tag is absent and an env prefix
 // supplies the name; env:"-" disables binding outright. Positional arguments
 // never bind them. The features container substitutes {{env}} only for its
 // combined-map surface, so its explicit env names are the sole source: neither

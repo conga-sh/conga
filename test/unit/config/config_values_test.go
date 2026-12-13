@@ -93,8 +93,8 @@ func TestConfigValues_JSONIntegersBindExactly(t *testing.T) {
 func TestConfigValues_JSONNumberForTextFails(t *testing.T) {
 	t.Parallel()
 
-	// 5.39 D15 made JSON numbers typed (KindNumber), so 5.14.2.3 (S19) rejects
-	// them on a text field, exact literals included.
+	// JSON numbers arrive typed (KindNumber) and are rejected on a text field,
+	// exact literals included.
 	testCases := []struct {
 		name    string
 		content string
@@ -282,9 +282,9 @@ func TestConfigValues_HCLNumberObjectKeyRejected(t *testing.T) {
 func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S19, S21, C1) rejects every TOML datetime for a time.Time
-	// field: line 1 already names time, so the note is dropped, and the hint
-	// tells the RFC 3339 quoting that fixes it (P3, R3).
+	// Every TOML datetime is rejected for a time.Time field: line 1 already
+	// names time, so the note is dropped, and the hint gives the RFC 3339
+	// quoting that fixes it.
 	testCases := []struct {
 		name    string
 		content string
@@ -803,8 +803,8 @@ func TestConfigPositions_CustomDecoderNilObjectIsEmpty(t *testing.T) {
 func TestConfigPositions_CustomDecoderNumberKindsBindAsText(t *testing.T) {
 	t.Parallel()
 
-	// A number kind for a numeric field keeps binding as its text (S19 covers
-	// text fields only); a number kind for a text field fails.
+	// A number kind for a numeric field binds as its text; a number kind for
+	// a text field fails.
 	cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
 	cli := new(positionCLI)
 	app := conga.New(cli).
@@ -892,8 +892,8 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 	}
 }
 
-// typedEmptyCLI holds one OptionalFlag per typed field an empty config string
-// reaches (S3).
+// typedEmptyCLI holds one OptionalFlag per typed field that receives an
+// empty config string.
 type typedEmptyCLI struct {
 	noopRunner
 
@@ -913,8 +913,8 @@ type typedEmptyCLI struct {
 func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S3): a config "" on a typed field goes to the field's parser,
-	// which fails with its own message and the config key on the from: line.
+	// A config "" on a typed field goes to the field's parser, which fails
+	// with its own message and the config key on the from: line.
 	testCases := []struct {
 		name    string
 		key     string
@@ -982,7 +982,7 @@ type addrEmptyCLI struct {
 func TestConfigValues_EmptyStringBindsZeroValueWhenTheParserAcceptsIt(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S3, P1): netip.Addr and net.IP bind their zero value for "".
+	// netip.Addr and net.IP bind their zero value for "".
 	cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"addr": "", "ip": ""}`))
 	cli := new(addrEmptyCLI)
 	app := conga.New(cli).
@@ -1027,8 +1027,8 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S3): the higher "" no longer hides the lower value
-		// silently; the empty string binds and fails in the parser.
+		// The higher "" does not hide the lower value silently; the empty string
+		// binds and fails in the parser.
 		assertNotUsageError(t, err)
 		assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
@@ -1046,7 +1046,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S3, S11): the empty string reaches the collection check.
+		// The empty string reaches the collection check.
 		assertNotUsageError(t, err)
 		assert.Equal(t, `empty value for flag --tags`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
@@ -1064,8 +1064,8 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S4, S7, E1): structure fails when the file loads, for every
-		// file, even when a higher file overrides the key.
+		// Structural errors fail when the file loads, for every file, even when a
+		// higher file overrides the key.
 		assertNotUsageError(t, err)
 		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
@@ -1085,7 +1085,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (E1): a typed "" fails only when it is the value that binds.
+		// A typed "" fails only when it is the value that binds.
 		assert.NoError(t, err)
 		assert.Equal(t, 8080, cli.Port.Get())
 	})
@@ -1117,7 +1117,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S4, E1): the command line cannot rescue a load-time failure.
+		// The command line cannot rescue a load-time failure.
 		assertNotUsageError(t, err)
 		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
@@ -1137,8 +1137,8 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		// 5.14.2.3 (S7, E1): an empty map fails when the file loads, even with
-		// a higher file and the command line to override it.
+		// An empty map fails when the file loads, even with a higher file and the
+		// command line to override it.
 		assertNotUsageError(t, err)
 		assert.Equal(t, `empty value for flag --labels`, err.Error())
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))

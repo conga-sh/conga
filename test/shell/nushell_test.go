@@ -622,7 +622,7 @@ func TestNushell_AutoloadPersistence(t *testing.T) {
 
 	binPath := filepath.Join(workspace.BinDir, "shell-completion")
 
-	// 1. Run shell-completion completion nushell --help and assert instructions match the two-stage autoload format
+	// Run shell-completion completion nushell --help and assert instructions match the two-stage autoload format
 	helpCmd := exec.CommandContext(t.Context(), binPath, "completion", "nushell", "--help")
 	helpCmd.Dir = workspace.WorkDir
 	helpCmd.Env = append(os.Environ(), "HOME="+workspace.HomeDir)
@@ -636,7 +636,7 @@ func TestNushell_AutoloadPersistence(t *testing.T) {
 	assert.NotContains(t, helpOut, ">>")
 	assert.NotContains(t, helpOut, "echo '")
 
-	// 2. Execute the setup command in nushell: save completions to the autoload directory
+	// Execute the setup command in nushell: save completions to the autoload directory
 	setupNu := fmt.Sprintf(`mkdir ($nu.default-config-dir | path join "autoload"); %s completion nushell | save -f ($nu.default-config-dir | path join "autoload/shell-completion.nu")`, binPath)
 	nuCmd := exec.CommandContext(t.Context(), nuPath, "-c", setupNu)
 	nuCmd.Dir = workspace.WorkDir
@@ -649,7 +649,7 @@ func TestNushell_AutoloadPersistence(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, len(data) > 0, "autoload script should not be empty")
 
-	// 3. Verify that sourcing the autoloaded script in a new Nushell session provides completions
+	// Verify that sourcing the autoloaded script in a new Nushell session provides completions
 	testScript := fmt.Sprintf(`
 source %s
 do $shell_completion_completer ["shell-completion", "dep"] | to json

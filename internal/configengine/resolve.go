@@ -38,7 +38,7 @@ type Resolver struct {
 // EffectiveSearchPaths returns the search paths driving configuration file
 // resolution: the author-declared tier when present, otherwise the built-in
 // conventional tier (${XDG_CONFIG_HOME:-~/.config}/<app-name>), or nil when
-// the tier is unavailable — the application name cannot be resolved, or no
+// the tier is unavailable: the application name cannot be resolved, or no
 // configuration decoder is registered (config-incapable apps never touch the
 // filesystem).
 func (r Resolver) EffectiveSearchPaths() []string {
@@ -109,7 +109,7 @@ func (r Resolver) SkippedTargets(flagTargets []string, cmd *spec.Command) []stri
 // the configuration environment variable, then the explicit option. The first
 // that names a path is used, and each path it names must exist and be
 // readable: a named path that is missing is a fatal error. Tier paths are probed opportunistically: the first
-// existing file wins, or — in cascading mode — every existing file is
+// existing file wins, or (in cascading mode) every existing file is
 // collected in precedence order (lowest to highest) for merging. Returns the
 // loaded paths, the validated configuration data, and the value source; an
 // empty file set yields a source of SourceNone. With no flag targets, the
@@ -369,7 +369,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 // explicit option path (SourceConfig). Each named path must exist and be
 // readable: a missing one is a fatal error. Without a named source, the search
 // tier is probed opportunistically (SourceConfig): the first existing file
-// wins, or — in cascading mode — every existing file is collected in
+// wins, or (in cascading mode) every existing file is collected in
 // precedence order (lowest to highest) for merging. Returns an empty set and
 // SourceNone when nothing resolves.
 func findConfigFiles(targets configTargets) ([]string, container.Source, error) {

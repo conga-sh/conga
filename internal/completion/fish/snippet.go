@@ -21,8 +21,8 @@ import (
 // and a token string unescape rejects, such as a trailing `\`, passes through
 // raw), strips the command name, and feeds the words to
 // the binary's __complete entry point (docs/completion-wire-protocol.md),
-// invoking the binary under the command name the user actually typed —
-// $words[1] (local ./path, PATH lookup, alias, etc.) — so the callback
+// invoking the binary under the command name the user actually typed,
+// $words[1] (local ./path, PATH lookup, alias, etc.), so the callback
 // re-invokes the exact binary rather than a generation-time name. Because
 // fish itself tokenizes, no shell-side re-lexing, sed plumbing, or
 // unclosed-quote retry is needed. The 2>/dev/null suppression keeps diagnostics off the terminal:

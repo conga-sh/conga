@@ -362,7 +362,7 @@ func TestConfig_PreParsedFlag(t *testing.T) {
 
 // TestConfig_MultiFlagTierFirstHitWithoutCascading pins the de-entanglement of
 // flag arity and tier mode: a multi:"true" config-file flag falls back to the
-// first existing tier file unless Cascading() is declared — arity never
+// first existing tier file unless Cascading() is declared; arity never
 // implies merge mode.
 func TestConfig_MultiFlagTierFirstHitWithoutCascading(t *testing.T) {
 	t.Parallel()
@@ -400,7 +400,7 @@ func TestConfig_MultiFlagTierFirstHitWithoutCascading(t *testing.T) {
 // TestConfig_MultiFlagTierCascadingMerge pins that ConfigCascading() merges every
 // existing tier file into the multi flag in load order (lowest precedence
 // first), and that Paths() reports exactly the loaded files. The tier list is
-// precedence-ordered highest first — the same convention as first-hit mode.
+// precedence-ordered highest first, matching first-hit mode.
 func TestConfig_MultiFlagTierCascadingMerge(t *testing.T) {
 	t.Parallel()
 

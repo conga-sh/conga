@@ -2,8 +2,8 @@
 // cascading⟹multi guard for multi-anchor packages: builder-option evidence is
 // aggregated package-wide, so a multi:"true" root walked first cannot mask a
 // later violating root either. The analyzer skips the guard entirely for
-// packages anchoring more than one conga.New root — it may only miss
-// diagnostics, never invent them — and the runtime schema guard stays the
+// packages anchoring more than one conga.New root (it may only miss
+// diagnostics, never invent them), and the runtime schema guard stays the
 // per-root source of truth.
 package cascadingmasked
 

@@ -36,15 +36,15 @@ go run ./_examples/29-feature-toggles -c features.yaml admin
 
 - By default `--quic` and `--allow-insecure` are absent from `--help`, as is
   the `admin` command. `strict-tls` and `metrics` are declared with
-  `default:"true"`, so strict TLS is on out of the box.
-- `--quic` declares `feature:"http3"`: an experimental transport stays hidden
+  `default:"true"`, so strict TLS is on automatically.
+- `--quic` declares `feature:"http3"`. An experimental transport stays hidden
   until an operator opts in.
-- `--allow-insecure` declares `feature:"!strict-tls"`: the legacy plaintext
+- `--allow-insecure` declares `feature:"!strict-tls"`. The legacy plaintext
   escape hatch exists only while strict TLS is disabled, and disappears the
   moment the default-on security feature is in force.
-- `admin` declares `feature:"admin-api"`: the whole experimental subcommand is
+- `admin` declares `feature:"admin-api"`. The whole experimental subcommand is
   pruned until the feature is enabled.
-- `metrics` has no gated member; it is declared as an ordinary feature field and
+- `metrics` has no gated member. It is declared as an ordinary feature field and
   consumed through `Features.Get()`, while an environment variable can switch
   the default back off.
 - `Features` explicitly declares `env:"API_FEATURES"` because `app.EnvPrefix("API")`
@@ -56,7 +56,7 @@ go run ./_examples/29-feature-toggles -c features.yaml admin
   unknown feature name in the section fails with a did-you-mean hint.
 - An environment variable that targets an inactive gated flag is ignored
   (pruning removes the flag before environment binding), so stale ambient
-  variables never break a run; only CLI and config inputs are rejected.
+  variables never break a run. Only CLI and config inputs are rejected.
 
 The complete scenarios live in [`testdata/`](testdata/):
 [`baseline.txt`](testdata/baseline.txt) (default posture and enforcement),
