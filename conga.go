@@ -2076,7 +2076,8 @@ func (a *appCore) renderCompletionHelp(cmdChain []*spec.Command, completionValue
 		compCmd = buildBareCompletionHelpCommand(cmdChain, a.completionShells)
 	}
 
-	fmt.Fprintln(a.stdout, help.FormatWith(append(slices.Clone(cmdChain), compCmd), a.helpOptions))
+	helpChain := append(slices.Clone(cmdChain), compCmd)
+	fmt.Fprintln(a.stdout, help.FormatWith(helpChain, a.helpOptions))
 
 	return true, nil
 }
@@ -2128,8 +2129,8 @@ func (a *appCore) collectSubcommandDeprecationNotices(cmdChain []*spec.Command) 
 			continue
 		}
 
-		a.deprecationNotices = append(a.deprecationNotices,
-			fmt.Sprintf("WARNING: command '%s' is deprecated: %s", commandPath(cmdChain, cmd), cmd.Deprecated))
+		notice := fmt.Sprintf("WARNING: command '%s' is deprecated: %s", commandPath(cmdChain, cmd), cmd.Deprecated)
+		a.deprecationNotices = append(a.deprecationNotices, notice)
 	}
 }
 

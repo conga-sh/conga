@@ -50,7 +50,8 @@ func (s *Session) Format(toComplete string, directives wire.Directives, candidat
 	}
 
 	lines := make([]string, 0, len(candidates)+len(directives.Messages)+1)
-	lines = append(lines, "D\t"+strings.Join(headerTokens(directives, candidates, collapsed, successive), " "))
+	header := strings.Join(headerTokens(directives, candidates, collapsed, successive), " ")
+	lines = append(lines, "D\t"+header)
 
 	for _, message := range directives.Messages {
 		lines = append(lines, "M\t"+sanitizeField(message))

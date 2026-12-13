@@ -116,7 +116,9 @@ func parsePredictorSpec(structTag reflect.StructTag, targetType reflect.Type, is
 		return inferPredictorSpec(targetType, tags, opts), nil
 	}
 
-	spec, err := validateExplicitPredictor(strings.TrimSpace(tagValue), isBool, slices.Sorted(maps.Keys(opts.RegisteredPredictors)), true)
+	registeredNames := slices.Sorted(maps.Keys(opts.RegisteredPredictors))
+
+	spec, err := validateExplicitPredictor(strings.TrimSpace(tagValue), isBool, registeredNames, true)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +154,9 @@ func parseTrailingArgsPredictor(structTag reflect.StructTag, opts *Options) (*Pr
 		return &PredictorSpec{Kind: PredictorKindNone, Name: "none"}, nil
 	}
 
-	return validateExplicitPredictor(strings.TrimSpace(tagValue), false, slices.Sorted(maps.Keys(opts.RegisteredPredictors)), true)
+	registeredNames := slices.Sorted(maps.Keys(opts.RegisteredPredictors))
+
+	return validateExplicitPredictor(strings.TrimSpace(tagValue), false, registeredNames, true)
 }
 
 // inferPredictorSpec resolves the predictor for a field without an explicit

@@ -601,7 +601,8 @@ func pruneInactiveFeatures(cmd *spec.Command, prefix string, activeFeatures map[
 		subcommandPrefix := joinSubcommandPrefix(prefix, subcommand.Name)
 
 		if subcommand.Feature != "" && !spec.MatchFeature(subcommand.Feature, activeFeatures) {
-			pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandPrefix, subcommand.Feature, spec.FailingFeatureTerms(subcommand.Feature, activeFeatures))...)
+			failingTerms := spec.FailingFeatureTerms(subcommand.Feature, activeFeatures)
+			pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandPrefix, subcommand.Feature, failingTerms)...)
 
 			return false
 		}

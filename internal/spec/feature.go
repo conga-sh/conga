@@ -258,7 +258,9 @@ func NormalizeFeatureExpression(featureExpr string) string {
 // runtime schema builder and the static analyzer share it as the single source
 // of truth for duplicate and empty-name diagnostics.
 func FeatureFieldName(fieldName string, tag reflect.StructTag) (string, error) {
-	name := casing.Kebab(cmp.Or(strings.TrimSpace(tag.Get("name")), fieldName))
+	tagName := strings.TrimSpace(tag.Get("name"))
+
+	name := casing.Kebab(cmp.Or(tagName, fieldName))
 	if name == "" {
 		return "", schemaErrorf("feature field %s declares an empty name", fieldName)
 	}

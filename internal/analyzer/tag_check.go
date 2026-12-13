@@ -370,7 +370,9 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		if firstField, ok := seen[name]; ok {
-			w.reportFieldErrorAt(node, innerField, firstField.Pos(), spec.WithOwner(spec.DuplicateFeatureError(name, firstField.Name()), innerStructName, innerField.Name()))
+			duplicateErr := spec.DuplicateFeatureError(name, firstField.Name())
+			ownedErr := spec.WithOwner(duplicateErr, innerStructName, innerField.Name())
+			w.reportFieldErrorAt(node, innerField, firstField.Pos(), ownedErr)
 
 			valid = false
 
@@ -533,7 +535,9 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 		}
 	}
 
-	w.reportFieldError(node, fieldObject, spec.ValidatePredictorTag(tag, isBasicKind(targetType, types.Bool), w.options.registeredNames, !w.options.registeredNamesAmbiguous))
+	isBool := isBasicKind(targetType, types.Bool)
+	predictorErr := spec.ValidatePredictorTag(tag, isBool, w.options.registeredNames, !w.options.registeredNamesAmbiguous)
+	w.reportFieldError(node, fieldObject, predictorErr)
 	w.checkBootstrapField(node, fieldObject, tag, targetType)
 	w.checkValidationSpecs(node, fieldObject, tag, targetType, tagSpecs)
 
@@ -1026,11 +1030,13 @@ func isFilterSignature(signature *types.Signature) bool {
 		return false
 	}
 
-	if !types.Identical(types.Unalias(signature.Params().At(0).Type()), types.Typ[types.String]) {
+	paramType := types.Unalias(signature.Params().At(0).Type())
+	if !types.Identical(paramType, types.Typ[types.String]) {
 		return false
 	}
 
-	if !types.Identical(types.Unalias(signature.Results().At(0).Type()), types.Typ[types.Bool]) {
+	resultType := types.Unalias(signature.Results().At(0).Type())
+	if !types.Identical(resultType, types.Typ[types.Bool]) {
 		return false
 	}
 
@@ -1255,7 +1261,8 @@ func staticParsesItself(targetType types.Type) bool {
 		return false
 	}
 
-	if !types.Identical(signature.Results().At(0).Type(), types.Universe.Lookup("error").Type()) {
+	errorType := types.Universe.Lookup("error").Type()
+	if !types.Identical(signature.Results().At(0).Type(), errorType) {
 		return false
 	}
 
@@ -1270,12 +1277,10 @@ func staticParsesItself(targetType types.Type) bool {
 func textUnmarshalerType() *types.Interface {
 	errorType := types.Universe.Lookup("error").Type()
 
-	signature := types.NewSignatureType(
-		nil, nil, nil,
-		types.NewTuple(types.NewParam(token.NoPos, nil, "text", types.NewSlice(types.Typ[types.Byte]))),
-		types.NewTuple(types.NewParam(token.NoPos, nil, "", errorType)),
-		false,
-	)
+	byteSlice := types.NewSlice(types.Typ[types.Byte])
+	textParams := types.NewTuple(types.NewParam(token.NoPos, nil, "text", byteSlice))
+	errorResults := types.NewTuple(types.NewParam(token.NoPos, nil, "", errorType))
+	signature := types.NewSignatureType(nil, nil, nil, textParams, errorResults, false)
 
 	return types.NewInterfaceType(
 		[]*types.Func{types.NewFunc(token.NoPos, nil, "UnmarshalText", signature)},

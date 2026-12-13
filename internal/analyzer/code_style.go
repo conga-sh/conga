@@ -11,7 +11,7 @@ import (
 )
 
 // checkCodeStyle enforces repository layout conventions on production struct
-// literals (Rule 1) and test Run/RunContext Acts (Rule 3). The check is opt-in
+// literals and on Run/RunContext calls in Test... functions. The check is opt-in
 // via -code-style and skips generated files and _examples/ packages.
 func checkCodeStyle(pass *analysis.Pass) {
 	if !isFlagEnabled(pass, "code-style") {

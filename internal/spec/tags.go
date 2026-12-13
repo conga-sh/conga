@@ -666,10 +666,9 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		return nil, err
 	}
 
-	helpText, referenced, err := interpolateHelp(
-		structField.Tag.Get("help"),
-		helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), envVars),
-	)
+	helpValues := helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), envVars)
+
+	helpText, referenced, err := interpolateHelp(structField.Tag.Get("help"), helpValues)
 	if err != nil {
 		return nil, err
 	}
@@ -1179,10 +1178,9 @@ func parseArgSpec(structField reflect.StructField, argHandle any, classification
 		return nil, err
 	}
 
-	helpText, referenced, err := interpolateHelp(
-		structField.Tag.Get("help"),
-		helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), nil),
-	)
+	helpValues := helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), nil)
+
+	helpText, referenced, err := interpolateHelp(structField.Tag.Get("help"), helpValues)
 	if err != nil {
 		return nil, err
 	}

@@ -50,7 +50,9 @@ func Distance(source, target string) int {
 func SuggestFor(input string, candidates []string) string {
 	input = strings.ToLower(input)
 
-	return suggest(input, candidates, threshold(utf8.RuneCountInString(input)))
+	limit := threshold(utf8.RuneCountInString(input))
+
+	return suggest(input, candidates, limit)
 }
 
 // threshold returns the largest edit distance SuggestFor accepts for an input
