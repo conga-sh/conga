@@ -440,7 +440,7 @@ func (w *walker) trackRootConfigFileArity(node *commandNode, fieldObject types.O
 // evidence skips the check entirely, and packages anchoring more than one
 // conga.New root skip it as well: builder-option evidence is aggregated
 // package-wide, so it cannot be attributed to a specific root without
-// risking a diagnostic on an innocent sibling — the analyzer may only miss
+// risking a diagnostic on an innocent sibling; the analyzer may only miss
 // diagnostics, never invent them. The runtime schema guard stays per-root
 // and remains the source of truth for multi-root packages.
 func (w *walker) checkCascadingArity() {
@@ -671,7 +671,7 @@ func (w *walker) checkExclusiveAndOverlap(node *commandNode, fieldObject types.O
 // Ambiguous rune evidence suppresses the check instead of inventing it, and
 // packages anchoring more than one conga.New root skip it entirely: the rune
 // evidence is aggregated package-wide, so it cannot be attributed to a
-// specific root without risking a diagnostic on an innocent sibling — the
+// specific root without risking a diagnostic on an innocent sibling; the
 // analyzer may only miss diagnostics, never invent them. The runtime schema
 // guard stays per-root and remains the source of truth for multi-root packages.
 func (w *walker) checkBuiltinShortConflict(node *commandNode, fieldObject types.Object, tag reflect.StructTag, flagName string) {

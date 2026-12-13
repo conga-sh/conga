@@ -2,7 +2,7 @@
 // short guards for multi-anchor packages: package-wide HelpShortFlag and
 // VersionShortFlag evidence from one anchor must not produce a diagnostic on
 // an innocent sibling root. The analyzer skips both guards entirely for
-// packages anchoring more than one conga.New root — it may only miss
+// packages anchoring more than one conga.New root; it may only miss
 // diagnostics, never invent them.
 package shortsinnocent
 

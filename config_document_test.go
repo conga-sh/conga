@@ -2005,9 +2005,8 @@ type documentTypedCLI struct {
 	Addr conga.OptionalFlag[netip.Addr] `name:"addr"`
 }
 
-// 5.14.2.3 (S3) sends a document's empty string to the field's parser, which
-// decides; 5.14.2.0 D5 means a document holds text only, so these are the last
-// document rows.
+// An empty string in a ConfigDocument reaches the field's parser, which
+// decides; documents hold text only, so these are the last document rows.
 func TestConfigDocument_EmptyStringFollowsTheFieldParser(t *testing.T) {
 	t.Parallel()
 
@@ -2027,7 +2026,7 @@ func TestConfigDocument_EmptyStringFollowsTheFieldParser(t *testing.T) {
 func TestConfigDocument_TextOfZeroValueBindsIt(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (P1): the zero netip.Addr renders "", and its parser accepts "",
+	// The zero netip.Addr renders "", and its parser accepts "",
 	// so the zero value binds from the document tier.
 	cli := &documentTypedCLI{doc: documentWith(func(document *conga.ConfigDocument) {
 		document.From("taskrc").Text("addr", netip.Addr{})
@@ -2046,7 +2045,7 @@ func TestConfigDocument_TextOfZeroValueBindsIt(t *testing.T) {
 func TestConfigDocument_ListOfNilOnMapFlagIsRejected(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S7): List("labels", nil) writes an empty list, and the list
+	// List("labels", nil) writes an empty list, and the list
 	// form for a map contributes nothing.
 	cli := &documentMapCLI{doc: documentWith(func(document *conga.ConfigDocument) {
 		document.From("taskrc").List("headers", nil)
@@ -2065,7 +2064,7 @@ func TestConfigDocument_ListOfNilOnMapFlagIsRejected(t *testing.T) {
 func TestConfigDocument_EmptyStructuredKeysAreRejected(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (P5): the empty key is named in the key frame with its own note.
+	// The empty key is named in the key frame with its own note.
 	testCases := []struct {
 		name  string
 		build func(document *conga.ConfigDocument)
@@ -2093,7 +2092,7 @@ func TestConfigDocument_EmptyStructuredKeysAreRejected(t *testing.T) {
 	}
 }
 
-// An empty map write — a nil map, an empty map, or a bare Section — writes
+// An empty map write (a nil map, an empty map, or a bare Section) writes
 // nothing, so it binds nothing and is not an error.
 func TestConfigDocument_EmptyMapAndSectionWriteNothing(t *testing.T) {
 	t.Parallel()

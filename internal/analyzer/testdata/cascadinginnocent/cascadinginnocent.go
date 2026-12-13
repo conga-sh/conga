@@ -2,7 +2,7 @@
 // cascading⟹multi guard for multi-anchor packages: package-wide Cascading()
 // evidence from one anchor must not produce a diagnostic on an innocent
 // sibling root. The analyzer skips the guard entirely for packages anchoring
-// more than one conga.New root — it may only miss diagnostics, never invent
+// more than one conga.New root; it may only miss diagnostics, never invent
 // them.
 package cascadinginnocent
 

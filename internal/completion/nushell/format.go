@@ -100,9 +100,9 @@ func escapeDoubleQuoted(value string) string {
 }
 
 // clampedDescription applies the nushell description normalization: the
-// sanitizer turns tabs, newlines, and carriage returns into spaces first —
-// flattening multi-line descriptions into one line (unlike fish's and
-// elvish's first-line cut) — and the flattened text is then trimmed and
+// sanitizer turns tabs, newlines, and carriage returns into spaces first
+// (flattening multi-line descriptions into one line, unlike fish's and
+// elvish's first-line cut), and the flattened text is then trimmed and
 // clamped to the configured maximum length with a "..." suffix (hard cut
 // when the limit is 3 or fewer runes).
 func clampedDescription(description string) string {

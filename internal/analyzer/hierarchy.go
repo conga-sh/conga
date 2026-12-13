@@ -153,7 +153,7 @@ type walker struct {
 	configFileFieldObject types.Object
 	configFileNode        *commandNode
 	// featureEnvBindings records the environment variables the root Features
-	// container binds — the combined map variable and per-feature fields —
+	// container binds (the combined map variable and per-feature fields)
 	// with owner descriptions, for the env collision check. The state is
 	// reset per walked root.
 	featureEnvBindings []envBinding

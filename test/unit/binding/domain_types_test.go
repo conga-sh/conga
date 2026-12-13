@@ -217,9 +217,8 @@ func TestEmptyPathConfig(t *testing.T) {
 func TestEmptyPathConfigEmptyStringReachesTheParser(t *testing.T) {
 	t.Parallel()
 
-	// 5.14.2.3 (S3) reverses the config tier's "an empty string is absent"
-	// rule: "" reaches the File and Dir parsers and fails with their empty
-	// path error.
+	// Empty config strings reach the File and Dir parsers (rather than being
+	// treated as absent) and fail with their empty-path error.
 	keys := []string{"file", "dir"}
 
 	for _, key := range keys {

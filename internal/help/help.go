@@ -102,7 +102,7 @@ func RenderCompletionFooter(cmdChain []*spec.Command, useFlag bool, detect func(
 // screen: one aligned row per feature toggle, in declaration order, carrying
 // the feature's help text followed by its declared stage, integer levels,
 // default, and bound environment variables. GA and deprecated features are
-// omitted — they are no longer experimental — and the section renders nothing
+// omitted (they are no longer experimental), and the section renders nothing
 // when no feature remains. Width carries the wrap width (zero resolves through
 // termwidth). It is the feature-enabled implementation behind
 // Options.FeaturesSection.
@@ -244,10 +244,9 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 
 	writeDeprecationBanners(&builder, cmdChain, rootName)
 
-	// 1. Description
 	builder.WriteString(formatHelpDescription(leaf, width))
 
-	// 2. Per-shell completion body: the enable instructions read as the
+	// Per-shell completion body: the enable instructions read as the
 	// screen's documentation and precede usage (docker/cobra style).
 	if leaf.IsCompletionCmd && leaf.Shell != "" && opts.CompletionInstructions != nil {
 		binaryName := invokedName(cmdChain)
@@ -258,27 +257,25 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 	}
 
 	builderx.WriteStrings(&builder,
-		Synopsis(cmdChain), // 3. Usage
+		Synopsis(cmdChain),
 		"\n",
-		formatExamples(leaf.Examples), // 4. Examples
-		formatSubcommands(leaf.Subcommands, width), // 5. Subcommands
+		formatExamples(leaf.Examples),
+		formatSubcommands(leaf.Subcommands, width),
 	)
 
-	// 6. Positional Arguments
 	// The per-shell completion screen omits Arguments: the shell is already
 	// supplied, so restating the <shell> placeholder adds noise.
 	if (!leaf.IsCompletionCmd || leaf.Shell == "") && !leaf.IsCompletionFlag {
 		builder.WriteString(formatArgs(leaf, width))
 	}
 
-	// 7. Completion-specific footer: supported shells list and enable hints,
+	// Completion-specific footer: supported shells list and enable hints,
 	// dynamically generated for the caller's current shell. Only rendered on
 	// the generic screen; the per-shell body handled it above.
 	if leaf.IsCompletionCmd && leaf.Shell == "" && opts.CompletionFooter != nil {
 		builder.WriteString(opts.CompletionFooter(cmdChain, leaf.IsCompletionFlag, width))
 	}
 
-	// 8. Flags
 	// The built-in --why flag is offered on every command (like --help); the
 	// built-in --version flag is root-only: version information describes the
 	// whole application, so subcommand help screens omit it.
@@ -298,7 +295,6 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 		width,
 	))
 
-	// 8.5 Features (root screen only)
 	// The automatic Features section renders the root command's feature
 	// toggles with their stage, levels, and defaults; it lists every visible
 	// feature by name, so the synthesized feature-gates flag suppresses its
@@ -307,10 +303,8 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 		builder.WriteString(opts.FeaturesSection(cmdChain[0], width))
 	}
 
-	// 9. Global Flags (inherited from ancestor commands)
 	builder.WriteString(formatGlobalFlags(cmdChain, width))
 
-	// 10. Global help footer
 	if footer := strings.TrimSpace(cmdChain[0].HelpFooter); footer != "" {
 		builderx.WriteStrings(&builder, "\n", footer)
 	}
@@ -499,7 +493,7 @@ func formatUsageFlag(flagSpec *spec.Flag) string {
 }
 
 // resolveWidth normalizes a configured wrap width: zero (or negative) follows
-// the termwidth resolution — a COLUMNS override when set, else the default.
+// the termwidth resolution: a COLUMNS override when set, else the default.
 func resolveWidth(width int) int {
 	if width > 0 {
 		return width
@@ -635,8 +629,8 @@ func wrapLine(line string, width int) []string {
 // balanced bracketed group (e.g. "[env: NAME]", "[default: true]") whole so its
 // interior space never becomes a break point and the closing bracket is never
 // orphaned onto its own line. A line whose brackets do not balance or whose
-// nesting turns negative — author prose carrying a stray "[" or a "]" before
-// its "[" — wraps on plain whitespace, as does a bracketless line.
+// nesting turns negative (author prose carrying a stray "[" or a "]" before
+// its "[") wraps on plain whitespace, as does a bracketless line.
 func splitWrapAtoms(line string) []string {
 	words := strings.Fields(line)
 	if len(words) == 0 {
@@ -1034,8 +1028,8 @@ func appendBuiltinFallback(entries []tableEntry, shadowed bool, offered bool, en
 // isEngineBuiltinFlag reports whether a flag row is one of the shared engine
 // built-in definitions (--help/--version) rather than a user-declared flag
 // that merely carries the same name or alias. Only engine rows are excluded
-// from usage synopses and Global Flags sections: a user shadow — sanctioned
-// after DisableHelpFlag/DisableVersionFlag — is a regular flag and stays
+// from usage synopses and Global Flags sections: a user shadow (sanctioned
+// after DisableHelpFlag/DisableVersionFlag) is a regular flag and stays
 // visible.
 func isEngineBuiltinFlag(flagSpec *spec.Flag) bool {
 	return flagSpec == spec.BuiltinHelpFlag || flagSpec == spec.BuiltinVersionFlag
@@ -1141,8 +1135,8 @@ func formatFlags(flags []*spec.Flag, hasHelpInfo bool, hasVersionInfo bool, hasC
 	builtinEntries := slices.Concat(whyEntries, completionEntries, helpEntries, versionEntries)
 
 	// Built-in --why/--completion/--help/--version (or user-declared shadows
-	// of them) close the unsectioned Flags section — regardless of declaration
-	// order — so they never inherit a user section's heading. When every flag
+	// of them) close the unsectioned Flags section (regardless of declaration
+	// order) so they never inherit a user section's heading. When every flag
 	// carries a section, they close the screen under a trailing "Flags"
 	// heading of their own.
 	if len(builtinEntries) > 0 {

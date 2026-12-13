@@ -76,7 +76,7 @@ type FeatureField struct {
 
 // ListedInHelp reports whether the feature toggle is rendered in the root help
 // screen's Features section: undeclared, alpha, and beta stages are listed,
-// while GA and deprecated features — no longer experimental — are omitted.
+// while GA and deprecated features (no longer experimental) are omitted.
 func (f *FeatureField) ListedInHelp() bool {
 	return f.Stage != FeatureStageGA && f.Stage != FeatureStageDeprecated
 }
@@ -629,7 +629,7 @@ func (b *schemaBuilder) installFeatureFlag(structField reflect.StructField, fiel
 
 	// The combined map variable binds only explicit env names: Features never
 	// derive environment variables from any prefix, so a container without an
-	// env tag is excluded from the environment tier entirely — identical to
+	// env tag is excluded from the environment tier entirely, identical to
 	// declaring env:"-".
 	envVars, envExcluded := ParseFeatureContainerEnv(structField.Tag)
 
@@ -908,7 +908,7 @@ func validateFeatureReferences(root *Command) error {
 // involving feature bindings: two feature fields resolving to the same
 // variable, or a feature variable that a flag in the command tree also
 // binds. It runs through the ValidateFeatureReferences hook, so the walk
-// stays unreferenced — and dead-code eliminated — for applications that
+// stays unreferenced (and dead-code eliminated) for applications that
 // never enable features. Flag-to-flag collisions are a separate, pre-existing
 // gap and are deliberately not reported here.
 func validateFeatureEnvUniqueness(root *Command) error {

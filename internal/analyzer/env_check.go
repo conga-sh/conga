@@ -75,9 +75,9 @@ func (w *walker) recordFeatureEnvBindings(node *commandNode, fieldObject types.O
 }
 
 // recordFlagEnvOwners resolves a flag field's environment variable names the
-// way the runtime schema builder does — explicit env tag names, else a name
-// derived from the command's env prefix (config-file flags derive
-// <PREFIX>CONFIG) — and records them for the env collision checks. Derived
+// way the runtime schema builder does (explicit env tag names, else a name
+// derived from the command's env prefix; config-file flags derive
+// <PREFIX>CONFIG), and records them for the env collision checks. Derived
 // names are skipped when the effective prefix is unknown, so the checks may
 // only miss collisions, never invent them. The root ConfigFile flag's
 // variables are also kept as the config env check's reserved set.

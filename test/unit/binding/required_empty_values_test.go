@@ -1146,9 +1146,7 @@ type bootstrapArgCLI struct {
 }
 
 func TestRequiredEmptyValue_Env(t *testing.T) {
-	// An empty env variable is skipped; the required flag has no value.
-	// 5.14.2.5 flips this: NAME= on a required flag fails `empty value`, not
-	// `flag --name is required`, once empty env variables become values.
+	// An empty env variable is skipped, so the required flag has no value.
 	type cli struct {
 		noopRunner
 

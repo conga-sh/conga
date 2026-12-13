@@ -60,9 +60,9 @@ func Snippet(name string, aliases []string, _ string) string {
 
 // quoteElvishWord quotes a word for use as an elvish map key or command word
 // unless it consists only of characters that are literal in an elvish
-// bareword (elvish metacharacters — whitespace, quotes, escapes, expansions,
+// bareword (elvish metacharacters such as whitespace, quotes, escapes, expansions,
 // brackets, grouping, separators, redirection, globbing, and comment
-// markers — force quoting).
+// markers force quoting).
 func quoteElvishWord(word string) string {
 	return wire.QuoteIfUnsafe(word, " \t\n\v\"'\\`$[](){};|&<>*?#", wire.QuoteElvish)
 }

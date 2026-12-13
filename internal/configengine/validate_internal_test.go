@@ -202,7 +202,7 @@ func TestValidateCommandConfig_EmptyMapSectionStoresEmptyMap(t *testing.T) {
 
 	err := validateMap(map[string]any{"tags": map[string]any{}}, cmd, dest, "app.toml")
 
-	// 5.14.2.3 (S7) makes an empty map fail: it contributes nothing.
+	// An empty map fails because it contributes nothing.
 	assert.EqualError(t, err, "empty value for flag --tags")
 	assert.Equal(t, []string{`config key "tags" in config file "app.toml"`}, errlines.Origins(err))
 	assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
@@ -1328,7 +1328,7 @@ func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
 }
 
 // A hand-built spec without a target type skips the text-value check: the nil
-// guard in spec.FlagValueType returns no type, so no value fails S19 and
+// guard in spec.FlagValueType returns no type, so no value fails type checks and
 // nothing panics.
 func TestValidateCommandConfig_NilTargetTypeSkipsTheTextCheck(t *testing.T) {
 	t.Parallel()

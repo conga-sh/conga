@@ -44,8 +44,8 @@ const (
 // explicitly disabled. The noprefix directive is implied when the word being
 // completed is empty: candidates are complete word replacements and zsh must
 // not auto-insert into the buffer (compstate[insert]=""). The usage string
-// folds into the message stream — deduplicated against the engine's own
-// messages — so ActiveHelp hints and usage lines share the single
+// folds into the message stream (deduplicated against the engine's own
+// messages) so ActiveHelp hints and usage lines share the single
 // _message -r channel. Candidate records are grouped by tag (first
 // appearance, untagged candidates last) so the snippet emits exactly one
 // _describe call per tag. toComplete only drives the noprefix rule and is
@@ -205,7 +205,8 @@ func candidateRecord(candidate wire.Candidate, directives wire.Directives, color
 //   - inside '"': '"', '\', '$', and '`' are backslash-escaped, and so is '!'
 //     when banghist is on. Under nobanghist a backslash before '!' would stay
 //     in the word, so '!' is written bare.
-//   - inside '\”: every character is literal; '\” is written as `'\”`.
+//   - inside single quotes ('): every character is literal; an embedded '
+//     closes the quote, emits \', and reopens it.
 func insertionValue(value string, quote byte, banghist bool, complete bool) string {
 	switch quote {
 	case '"':

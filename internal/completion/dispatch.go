@@ -30,7 +30,7 @@ type EnvLookup = bash.EnvLookup
 
 // Session is one completion invocation's driver: Patch derives the shell's
 // presentation inputs and Format consumes them, so concurrent completions never
-// share state. Unknown identifiers — and the empty auto-detect form — render in
+// share state. Unknown identifiers (and the empty auto-detect form) render in
 // the export framing.
 type Session struct {
 	driver    *shellDriver
@@ -85,8 +85,8 @@ func (s *Session) Format(toComplete string, result predict.Result) string {
 
 // Snippet renders the registration snippet for shellName ("" auto-detects the
 // caller's shell). Only the protocol shells have registration snippets; any
-// other identifier — including the export framing, which is a machine-
-// readable entry-point target without a script — is rejected.
+// other identifier (including the export framing, which is a machine-
+// readable entry-point target without a script) is rejected.
 func Snippet(opts DriverOptions, shellName string) (string, error) {
 	driver := findDriver(normalizeShell(shellName))
 	if driver == nil {
@@ -115,7 +115,7 @@ type driverSession interface {
 
 // shellDriver is one entry of the shell driver registry: the shell's
 // identifier metadata plus its framing, snippet, and per-invocation session
-// hooks. It is the single source of truth for shell definitions — dispatch
+// hooks. It is the single source of truth for shell definitions: dispatch
 // routing (NewSession, Snippet), SupportedShells, ParseShell,
 // ShellDescriptions, and exec-path detection all read from the same table.
 type shellDriver struct {

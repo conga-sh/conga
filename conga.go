@@ -326,7 +326,7 @@ func (a *App[T]) RegisterDecoder(extension string, decoder ConfigDecoder) *App[T
 // [App.RunContext] to return a schema error.
 //
 // Common third-party tags (json, yaml, validate, db, and others listed in the
-// package documentation) are permitted out of the box; register any others your
+// package documentation) are permitted by default; register any others your
 // structs carry (for example bson or a custom annotation):
 //
 //	type ServerCLI struct {
@@ -1102,7 +1102,6 @@ func (a *appCore) runContext(ctx context.Context) error {
 		panic("conga: nil Context")
 	}
 
-	// 1. Load Dotenv if enabled
 	if a.dotenvLoader != nil {
 		if err := a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...); err != nil {
 			return err
@@ -1253,7 +1252,7 @@ func (a *appCore) completeForShellWithEnv(targetShell string, args []string, loo
 	a.initDefaults()
 
 	// Completion shares the normal run's environment view: .env files load
-	// before resolution so env-sourced values — including feature gates — are
+	// before resolution so env-sourced values (including feature gates) are
 	// visible to candidate generation. Failures are tolerated: completion is
 	// an observation, and the real run surfaces the error through the regular
 	// pipeline (matching the tolerated bootstrap failures below).
@@ -2012,21 +2011,19 @@ func (a *appCore) handleBuiltinFlags(session *Session, request builtinRequest) (
 		return handled, err
 	}
 
-	// 3. Standard --help
 	if request.hasHelp {
 		fmt.Fprintln(a.stdout, session.Help())
 
 		return true, nil
 	}
 
-	// 4. Standard --version
 	if request.hasVersion {
 		a.renderVersionBuiltin()
 
 		return true, nil
 	}
 
-	// 5. Completion script generation (e.g. app --completion zsh)
+	// Completion script generation (e.g. app --completion zsh)
 	if !request.hasWhy && request.hasCompletion && request.completionValue != "" && a.renderCompletionScript != nil {
 		return a.renderCompletionScript(a, cmdChain, request.completionValue)
 	}
@@ -2037,12 +2034,12 @@ func (a *appCore) handleBuiltinFlags(session *Session, request builtinRequest) (
 func (a *appCore) handleCompletionBuiltin(session *Session, request builtinRequest) (bool, error) {
 	cmdChain := session.cmdChain
 
-	// 1. Completion flag + --help (e.g. app --completion zsh --help or app --completion --help)
+	// Completion flag + --help (e.g. app --completion zsh --help or app --completion --help)
 	if request.hasCompletion && request.hasHelp && a.completionHelp != nil {
 		return a.completionHelp(a, cmdChain, request.completionValue, true)
 	}
 
-	// 2. Bare completion flag (e.g. app --completion)
+	// Bare completion flag (e.g. app --completion)
 	if request.hasCompletion && request.completionValue == "" && a.completionHelp != nil {
 		return a.completionHelp(a, cmdChain, "", false)
 	}

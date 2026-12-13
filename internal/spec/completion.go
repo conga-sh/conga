@@ -677,8 +677,8 @@ func (w *astCompletionWalker) markFlagConsumed(flag *Flag, hasAttached bool, att
 }
 
 // consumeUnregisteredShorthand handles a short-flag token before cluster
-// parsing when it is an unregistered shorthand — including a negative number
-// that is not a registered shorthand — and reports whether the token was
+// parsing when it is an unregistered shorthand (including a negative number
+// that is not a registered shorthand) and reports whether the token was
 // consumed. The runtime parser binds an unregistered shorthand to RawArgs when
 // the declared positionals are full and reports an unknown flag otherwise; a
 // negative number binds as a positional when raw fallback is not available.

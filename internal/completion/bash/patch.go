@@ -31,7 +31,7 @@ type EnvLookup func(key string) (string, bool)
 // Session carries one bash completion invocation's presentation state: the
 // inputs Patch derives from the bash-native environment and Format consumes
 // when framing candidates. A fresh Session per invocation keeps concurrent
-// completions independent — this package holds no per-invocation mutable state.
+// completions independent; this package holds no per-invocation mutable state.
 type Session struct {
 	environmentLookup EnvLookup
 	// active reports whether Patch consumed a COMP_LINE in this session;

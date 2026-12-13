@@ -444,9 +444,9 @@ func (kind collectionKind) wantFor(input collectionInput, separator collectionSe
 	return collectionWant{message: fmt.Sprintf("empty item in %q for flag --value", input.text)}
 }
 
-// skipped reports whether the source skips the empty whole value today: the
-// environment variable (until 5.14.2.5) for every kind. A config string for a
-// list reaches the collection check (5.14.2.3, S3) and fails.
+// skipped reports whether the source skips the empty whole value: the
+// environment variable for every kind. A config string for a list reaches the
+// collection check and fails.
 func (kind collectionKind) skipped(source collectionSource, input collectionInput) bool {
 	if input.text != "" || source.args != nil {
 		return false
@@ -783,8 +783,8 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 		})
 	}
 
-	// An empty string for a list reaches the collection check (5.14.2.3, S3)
-	// and fails, so it binds nothing and the flag stays unset.
+	// An empty string for a list reaches the collection check and fails, so it
+	// binds nothing and the flag stays unset.
 	t.Run("list string empty is an error", func(t *testing.T) {
 		t.Parallel()
 
@@ -846,8 +846,8 @@ func TestCollectionEmptyValue_ConfigListString(t *testing.T) {
 		})
 	}
 
-	// An empty string for a list reaches the collection check (5.14.2.3, S3)
-	// and fails in every format.
+	// An empty string for a list reaches the collection check and fails in
+	// every format.
 	emptyRows := []struct {
 		file     string
 		content  string
@@ -1194,7 +1194,7 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 	t.Run("config null for a map flag fails", func(t *testing.T) {
 		t.Parallel()
 
-		// 5.14.2.3 (S4, H2) makes a null fail "empty value for flag --labels".
+		// A null map fails with "empty value for flag --labels".
 		for name, content := range map[string]string{"c.json": `{"labels": null}`, "c.yaml": "labels:\n"} {
 			path := writeConfigFixture(t, name, []byte(content))
 			cli := new(collectionCLI)

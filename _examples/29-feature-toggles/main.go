@@ -13,9 +13,9 @@ import (
 // subcommands behind named features. Each gate here hides a capability that is
 // experimental or is a legacy escape hatch: an experimental HTTP/3 listener,
 // the experimental admin API, and a plaintext escape hatch retired by strict
-// TLS. Every feature is carried by one key=value map surface — the
+// TLS. Every feature is carried by one key=value map surface (the
 // --feature-gates flag, the API_FEATURES environment variable, or the
-// features configuration section — with field defaults as the base. Inactive
+// features configuration section) with field defaults as the base. Inactive
 // members are hidden from --help, --why, and shell completion, and invoking
 // them is a usage error (exit 2).
 type CLI struct {
@@ -72,7 +72,7 @@ func (a *AdminCmd) Run(ctx context.Context, session *conga.Session) error {
 // experiments declares the application's feature toggles. Each field is one
 // feature: the field name becomes the feature name and a bool field is an
 // on/off toggle. The default tag seeds the base value, and the stage tag
-// annotates the maturity rendered in the help screen's Features section — the
+// annotates the maturity rendered in the help screen's Features section; the
 // staged set is all-or-nothing, so every field declares one.
 type experiments struct {
 	HTTP3     bool `help:"Experimental HTTP/3 (QUIC) listener" stage:"alpha"`

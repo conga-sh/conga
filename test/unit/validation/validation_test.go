@@ -19,8 +19,6 @@ import (
 	"github.com/conga-sh/conga/network"
 )
 
-// --- Custom Type Definitions and Type Aliases ---
-
 // Type definition for int with TextUnmarshaler.
 type CustomPort int
 
@@ -127,8 +125,6 @@ func (r *Ratio) UnmarshalText(text []byte) error {
 // Type aliases.
 type AliasInt = int
 type AliasString = string
-
-// --- Test CLI Structs ---
 
 type RangeNumericCLI struct {
 	Count      conga.OptionalFlag[int]     `range:"1..10"`
@@ -242,8 +238,6 @@ type PositionalSliceCLI struct {
 }
 
 func (p *PositionalSliceCLI) Run(ctx context.Context, session *conga.Session) error { return nil }
-
-// --- Tests ---
 
 func TestNumericRangeValidation(t *testing.T) {
 	t.Parallel()

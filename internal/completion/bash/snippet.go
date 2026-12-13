@@ -21,10 +21,10 @@ var (
 // splits the cursor-truncated COMP_LINE with xargs (the appended-quote retry
 // chain closes unclosed quotes mid-word and keeps the input non-empty so
 // xargs always runs, preserving the trailing empty word), and feeds the
-// resolved words — excluding the program name — to the binary's __complete
+// resolved words (excluding the program name) to the binary's __complete
 // entry point. The invocation target is "${cmd}", the first word of the
-// truncated line — the command the user actually typed (local ./path, PATH
-// lookup, alias, etc.) — so the callback always re-invokes the exact
+// truncated line (the command the user actually typed: local ./path, PATH
+// lookup, alias, etc.), so the callback always re-invokes the exact
 // binary rather than a generation-time name. The D/M/C lines parse back
 // into COMPREPLY without echoing
 // anything: bash has no message widget, so M lines are dropped, and the

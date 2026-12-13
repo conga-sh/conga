@@ -93,7 +93,7 @@ type DrainLeafCmd struct {
 func (d *DrainLeafCmd) Run(ctx context.Context, session *conga.Session) error {
 	d.runExecuted = true
 
-	// 1. Read Root and ancestor values by walking the selected Command fields
+	// Read Root and ancestor values by walking the selected Command fields
 	// from the root down to the active leaf.
 	if root := session.Root[MultiLevelRoot](); root != nil {
 		d.capturedRootVerbose = root.Verbose.Get()
@@ -108,7 +108,7 @@ func (d *DrainLeafCmd) Run(ctx context.Context, session *conga.Session) error {
 		d.capturedNodePool = node.Pool.Get()
 	}
 
-	// 2. Read Own values
+	// Read Own values
 	d.capturedSelfNodeID = d.NodeID.Get()
 	d.capturedSelfForce = d.Force.Get()
 
@@ -143,7 +143,7 @@ func TestMultiLevelCommandHierarchy(t *testing.T) {
 
 	root := cli
 
-	// 1. Verify Selection State
+	// Verify Selection State
 	assert.True(t, root.Cluster.IsSelected())
 	cluster := root.Cluster.Get()
 	assert.True(t, cluster.Node.IsSelected())
@@ -151,7 +151,7 @@ func TestMultiLevelCommandHierarchy(t *testing.T) {
 	assert.True(t, node.Drain.IsSelected())
 	drain := node.Drain.Get()
 
-	// 2. Verify Lifecycle Hooks
+	// Verify Lifecycle Hooks
 	assert.True(t, root.rootPreRunCalled)
 	assert.True(t, cluster.clusterPreRunCalled)
 	assert.True(t, node.nodePreRunCalled)
@@ -159,7 +159,7 @@ func TestMultiLevelCommandHierarchy(t *testing.T) {
 	assert.True(t, root.rootPostRunCalled)
 	assert.True(t, root.rootFinallyCalled)
 
-	// 3. Verify Flag Values Resolved on Structs
+	// Verify Flag Values Resolved on Structs
 	assert.True(t, root.Verbose.Get())
 	assert.Equal(t, "production", root.Env.Get())
 	assert.Equal(t, "eu-central-1", cluster.Region.Get())
@@ -169,7 +169,7 @@ func TestMultiLevelCommandHierarchy(t *testing.T) {
 	assert.Equal(t, "node-99", drain.NodeID.Get())
 	assert.True(t, drain.Force.Get())
 
-	// 4. Verify Context Propagation values captured in Drain.Run(ctx)
+	// Verify Context Propagation values captured in Drain.Run(ctx)
 	assert.True(t, drain.capturedRootVerbose)
 	assert.Equal(t, "production", drain.capturedRootEnv)
 	assert.Equal(t, "eu-central-1", drain.capturedClusterRegion)

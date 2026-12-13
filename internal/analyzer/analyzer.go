@@ -188,7 +188,7 @@ func (o *appOptions) absorbEnvPrefixCall(pass *analysis.Pass, call *ast.CallExpr
 // ConfigPaths/ConfigCascading are detected per call and reported at the
 // argument that completes the conflict: evidence never leaks across distinct
 // apps in one package. Conflicts spanning multiple ConfigOptions calls on a
-// single app are intentionally missed here — the analyzer may only miss
+// single app are intentionally missed here: the analyzer may only miss
 // diagnostics, never invent them, and the runtime foldConfigOptions guard
 // remains the source of truth for that case.
 func (o *appOptions) absorbConfigCall(pass *analysis.Pass, call *ast.CallExpr) {
@@ -350,8 +350,8 @@ func isTestFile(fileSet *token.FileSet, file *ast.File) bool {
 }
 
 // discoverAnchors finds every conga.New call in the analyzed package's
-// non-test files — both the explicit conga.New[T] and the inferred
-// conga.New(root) forms — deduplicating repeated instantiations of the same
+// non-test files (both the explicit conga.New[T] and the inferred
+// conga.New(root) forms), deduplicating repeated instantiations of the same
 // root type.
 func discoverAnchors(pass *analysis.Pass) []*anchor {
 	var anchors []*anchor

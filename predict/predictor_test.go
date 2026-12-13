@@ -104,7 +104,7 @@ func TestKeyValue(t *testing.T) {
 	assert.Equal(t, "team=", resultDeduplicatedKeys.Items[0].Value)
 	assert.Equal(t, "tier=", resultDeduplicatedKeys.Items[1].Value)
 
-	// 8. Act - Value deduplication when key is repeated
+	// Value deduplication when key is repeated
 	resDeduplicatedValues := pred.Invoke(predict.Context{
 		ParentParts: []string{"owner=alice"},
 		ToComplete:  "owner=",
@@ -113,7 +113,7 @@ func TestKeyValue(t *testing.T) {
 	assert.Equal(t, "owner=bob", resDeduplicatedValues.Items[0].Value)
 	assert.Equal(t, "owner=carol", resDeduplicatedValues.Items[1].Value)
 
-	// 9. Act - Multi-flag deduplication from FlagMultiValues
+	// Multi-flag deduplication from FlagMultiValues
 	resMultiFlagKeys := pred.Invoke(predict.Context{
 		FlagMultiValues: map[string][]string{
 			"labels": {"owner=alice", "team=core"},
@@ -556,10 +556,9 @@ func TestCombinators(t *testing.T) {
 		assert.Equal(t, "PostgreSQL", resLower.Items[0].Value)
 		assert.Equal(t, "postgres-dev", resLower.Items[1].Value)
 
-		// 4. Act - uppercase matches case-sensitively
+		// Uppercase matches case-sensitively
 		resUpper := pred.FilterText("Post").Invoke(predict.Context{})
 
-		// 5. Assert
 		assert.Equal(t, 1, len(resUpper.Items))
 		assert.Equal(t, "PostgreSQL", resUpper.Items[0].Value)
 	})

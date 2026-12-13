@@ -1300,8 +1300,6 @@ func TestSessionError_BuilderReuse(t *testing.T) {
 	assert.Equal(t, "", members[1].Hint())
 }
 
-// --- Value-receiver lifecycle hook schema-build tests ---
-
 type valueReceiverRunnerCmd struct{}
 
 func (v valueReceiverRunnerCmd) Run(_ context.Context, _ *conga.Session) error { return nil }

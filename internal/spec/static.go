@@ -593,7 +593,7 @@ func blankFieldEnvPrefixError() error {
 // argument, or features container. The tag opts the field out of the automatic
 // [enum: ...] help hint; its only accepted value is "-", the field must
 // declare enum values to suppress (the features container always carries the
-// declared feature names), and the help tag must not reference {{enum}} —
+// declared feature names), and the help tag must not reference {{enum}}:
 // inlining the values and hiding them are contradictory requests. The runtime
 // schema build and the static analyzer share it as the single source of truth.
 func validateEnumHintTag(tag reflect.StructTag, role string) error {
@@ -628,7 +628,7 @@ func validateEnumHintTag(tag reflect.StructTag, role string) error {
 // configuration settings travel as a typed ConfigSettings struct on the root
 // command, never as struct tags, but a source-declared "~"-prefixed tag
 // could collide with the reserved vocabulary, so it is rejected
-// unconditionally — app.AllowTags never widens the reserved namespace.
+// unconditionally; app.AllowTags never widens the reserved namespace.
 func validateReservedPseudoTagKeys(keys []string) error {
 	for _, key := range keys {
 		if strings.HasPrefix(key, "~") {

@@ -1494,7 +1494,7 @@ func TestFormat_BoolDefaultHint(t *testing.T) {
 
 // TestFormat_DefaultReferenceDropsValueSlotDefault verifies that referencing
 // {{default}} in the help text removes the default from the flag's value slot,
-// so the default is stated once — in the help column.
+// so the default is stated once, in the help column.
 func TestFormat_DefaultReferenceDropsValueSlotDefault(t *testing.T) {
 	t.Parallel()
 
