@@ -83,7 +83,15 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"port": "abc"}`)
 
-		err := originApp("").Args([]string{"--config-file", path, "--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Args([]string{
+				"--config-file", path,
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
@@ -93,7 +101,14 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"port": "abc"}`)
 
-		err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp(path).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -102,9 +117,16 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"port": "abc"}`)
 
-		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
+		app := conga.New[originCLI]().
+			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(path)).
-			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -114,9 +136,16 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 		goodPath := writeConfigFile(t, `{"port": 1}`)
 		badPath := writeConfigFile(t, `{"port": "abc"}`)
 
-		err := conga.New[originCLI]().RegisterDecoder(".json", json.Decode).
+		app := conga.New[originCLI]().
+			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(badPath, goodPath), conga.ConfigCascading()).
-			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + badPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -128,7 +157,15 @@ func TestErrorOrigins_ConfigFileMatrix_Sequential(t *testing.T) {
 
 		t.Setenv("TOOL_CONFIG", path)
 
-		err := originApp("").EnvPrefix("TOOL_").Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			EnvPrefix("TOOL_").
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -144,8 +181,16 @@ func TestErrorOrigins_ConfigFileMatrix_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(path, []byte(`{"port": "abc"}`), 0o600))
 
-		err := conga.New[originCLI]().Name("tool").RegisterDecoder(".json", json.Decode).
-			Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := conga.New[originCLI]().
+			Name("tool").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -155,7 +200,14 @@ func TestErrorOrigins_ConfigFileMatrix_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile("tool.json", []byte(`{"port": "abc"}`), 0o600))
 
-		err := originApp("tool.json").Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("tool.json").
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "port" in config file "tool.json", line 1, column 10`}, errlines.Origins(err))
 	})
@@ -166,7 +218,14 @@ func TestErrorOrigins_MapEntryFromConfigFile(t *testing.T) {
 
 	path := writeConfigFile(t, `{"limits": {"a": "x"}}`)
 
-	err := originApp(path).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+	app := originApp(path).
+		Args([]string{
+			"--retries", "1",
+			"--token", "x",
+			"5",
+		})
+
+	err := app.RunContext(t.Context())
 
 	assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
 	assert.Equal(t, []string{`config key "limits" in config file "` + path + `", line 1, column 18`}, errlines.Origins(err))
@@ -178,7 +237,13 @@ func TestErrorOrigins_Defaults(t *testing.T) {
 	t.Run("a static default that does not parse", func(t *testing.T) {
 		t.Parallel()
 
-		err := originApp("").Args([]string{"--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Args([]string{
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "abc" for flag --retries`, err.Error())
 		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
@@ -187,7 +252,13 @@ func TestErrorOrigins_Defaults(t *testing.T) {
 	t.Run("an environment-dependent default", func(t *testing.T) {
 		t.Parallel()
 
-		err := originApp("").Args([]string{"--retries", "1", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Args([]string{
+				"--retries", "1",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `file "/nonexistent/token" does not exist for flag --token`, err.Error())
 		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
@@ -196,7 +267,13 @@ func TestErrorOrigins_Defaults(t *testing.T) {
 	t.Run("a positional argument default", func(t *testing.T) {
 		t.Parallel()
 
-		err := originApp("").Args([]string{"--retries", "1", "--token", tokenFile(t)}).RunContext(t.Context())
+		app := originApp("").
+			Args([]string{
+				"--retries", "1",
+				"--token", tokenFile(t),
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, "invalid integer value \"abc\" for argument [count]", err.Error())
 		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
@@ -236,7 +313,9 @@ func TestErrorOrigins_Documents(t *testing.T) {
 
 			cli := &documentBasicCLI{doc: documentWith(testCase.build)}
 
-			err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
+			app := bootstrapApp(cli).Name("app").Args([]string{})
+
+			err := app.RunContext(t.Context())
 
 			assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
 			assert.Equal(t, testCase.origins, errlines.Origins(err))
@@ -248,7 +327,9 @@ func TestErrorOrigins_Documents(t *testing.T) {
 
 		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("profile dev").String("prot", "1") })}
 
-		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
+		app := bootstrapApp(cli).Name("app").Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Equal(t, []string{"set by profile dev"}, errlines.Origins(err))
@@ -262,7 +343,9 @@ func TestErrorOrigins_Documents(t *testing.T) {
 			document.From("profiles.yaml").Scope("dev").String("prot", "1")
 		})}
 
-		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
+		app := bootstrapApp(cli).Name("app").Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{"set by profiles.yaml › dev"}, errlines.Origins(err))
 	})
@@ -272,7 +355,9 @@ func TestErrorOrigins_Documents(t *testing.T) {
 
 		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("").String("prot", "1") })}
 
-		err := bootstrapApp(cli).Name("app").Args([]string{}).RunContext(t.Context())
+		app := bootstrapApp(cli).Name("app").Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Zero(t, errlines.Origins(err))
 	})
@@ -285,7 +370,9 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"prot": 1}`)
 
-		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
+		app := originApp(path).Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Equal(t, []string{`config file "` + path + `", line 1, column 2`}, errlines.Origins(err))
@@ -296,7 +383,9 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{not json`)
 
-		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
+		app := originApp(path).Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Contains(t, err.Error(), `cannot parse config file "`+path+`"`)
 		assert.Zero(t, errlines.Origins(err))
@@ -306,7 +395,9 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		t.Parallel()
 		missingPath := filepath.Join(t.TempDir(), "missing.json")
 
-		err := originApp(missingPath).Args([]string{"5"}).RunContext(t.Context())
+		app := originApp(missingPath).Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Contains(t, err.Error(), `config file "`+missingPath+`" does not exist`)
 		assert.Zero(t, errlines.Origins(err))
@@ -318,7 +409,9 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 
-		err := originApp(path).Args([]string{"5"}).RunContext(t.Context())
+		app := originApp(path).Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Contains(t, err.Error(), "unsupported config file format")
 		assert.Zero(t, errlines.Origins(err))
@@ -335,7 +428,12 @@ func TestErrorOrigins_WholeFileErrors_Sequential(t *testing.T) {
 		assert.NoError(t, os.WriteFile(filepath.Join(directory, "tool", "config.json"), []byte(`{}`), 0o600))
 		assert.NoError(t, os.WriteFile(filepath.Join(directory, "tool", "tool.json"), []byte(`{}`), 0o600))
 
-		err := conga.New[originCLI]().Name("tool").RegisterDecoder(".json", json.Decode).Args([]string{"5"}).RunContext(t.Context())
+		app := conga.New[originCLI]().
+			Name("tool").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Contains(t, err.Error(), "multiple conflicting config files found")
 		assert.Zero(t, errlines.Origins(err))
@@ -349,8 +447,13 @@ func TestErrorOrigins_Features(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"experiments": {"level": "9"}}`)
 
-		err := conga.New[originFeatureCLI]().EnableFeatures().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
+		app := conga.New[originFeatureCLI]().
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid value "9" for feature "level"`, err.Error())
 		assert.Equal(t, []string{`config key "experiments.level" in config file "` + path + `", line 1, column 27`}, errlines.Origins(err))
@@ -359,7 +462,10 @@ func TestErrorOrigins_Features(t *testing.T) {
 
 	t.Run("a feature value 01 reads the integer note", func(t *testing.T) {
 		t.Parallel()
-		err := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"}).RunContext(t.Context())
+
+		app := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "01" for feature "level"`, err.Error())
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
@@ -368,7 +474,10 @@ func TestErrorOrigins_Features(t *testing.T) {
 
 	t.Run("an unknown feature suggestion is quoted", func(t *testing.T) {
 		t.Parallel()
-		err := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "levle=1"}).RunContext(t.Context()) //nolint:misspell // intentionally misspelled feature name
+
+		app := conga.New[originFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "levle=1"}) //nolint:misspell // intentionally misspelled feature name
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `unknown feature "levle"`, err.Error()) //nolint:misspell // intentionally misspelled feature name
 		assert.Equal(t, `did you mean "level"?`, errlines.Hint(err))
@@ -382,8 +491,13 @@ func TestErrorOrigins_Features_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_FEATURES=level=9\n"), 0o600))
 
-		err := conga.New[originFeatureCLI]().EnableFeatures().Dotenv(envPath).SetenvFunc(t.Setenv).
-			Args([]string{}).RunContext(t.Context())
+		app := conga.New[originFeatureCLI]().
+			EnableFeatures().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid value "9" for feature "level"`, err.Error())
 		assert.Equal(t, []string{`environment variable TOOL_FEATURES in .env file "` + envPath + `"`}, errlines.Origins(err))
@@ -394,8 +508,13 @@ func TestErrorOrigins_Features_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_FEATURES=levle=1\n"), 0o600)) //nolint:misspell // intentionally misspelled feature name
 
-		err := conga.New[originFeatureCLI]().EnableFeatures().Dotenv(envPath).SetenvFunc(t.Setenv).
-			Args([]string{}).RunContext(t.Context())
+		app := conga.New[originFeatureCLI]().
+			EnableFeatures().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `unknown feature "levle"`, err.Error()) //nolint:misspell // intentionally misspelled feature name
 		assert.Equal(t, []string{`environment variable TOOL_FEATURES in .env file "` + envPath + `"`}, errlines.Origins(err))
@@ -409,7 +528,16 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_PORT=abc\n"), 0o600))
 
-		err := originApp("").Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`environment variable TOOL_PORT in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
@@ -422,7 +550,16 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 		assert.NoError(t, os.WriteFile(first, []byte("TOOL_PORT=1\n"), 0o600))
 		assert.NoError(t, os.WriteFile(second, []byte("TOOL_PORT=abc\n"), 0o600))
 
-		err := originApp("").Dotenv(first, second).SetenvFunc(t.Setenv).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Dotenv(first, second).
+			SetenvFunc(t.Setenv).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`environment variable TOOL_PORT in .env file "` + second + `"`}, errlines.Origins(err))
 	})
@@ -434,7 +571,16 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		t.Setenv("TOOL_PORT", "abc")
 
-		err := originApp("").Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{"environment variable TOOL_PORT"}, errlines.Origins(err))
 	})
@@ -444,7 +590,16 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_LIMITS=a=x\n"), 0o600))
 
-		err := originApp("").Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--retries", "1", "--token", "x", "5"}).RunContext(t.Context())
+		app := originApp("").
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{
+				"--retries", "1",
+				"--token", "x",
+				"5",
+			})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`environment variable TOOL_LIMITS in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
@@ -454,7 +609,12 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(".env", []byte("TOOL_RETRY=abc\n"), 0o600))
 
-		err := conga.New[originBootstrapCLI]().Name("app").SetenvFunc(t.Setenv).Args([]string{}).RunContext(t.Context())
+		app := conga.New[originBootstrapCLI]().
+			Name("app").
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid integer value "abc" for flag --retry`, err.Error())
 		assert.Equal(t, []string{`environment variable TOOL_RETRY in .env file ".env"`}, errlines.Origins(err))
@@ -465,7 +625,12 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_TO_FILE=out.txt\n"), 0o600))
 
-		err := conga.New[outputGroupCLI]().Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--to-url", "https://example.com"}).RunContext(t.Context())
+		app := conga.New[outputGroupCLI]().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{"--to-url", "https://example.com"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`--to-file: environment variable TOOL_TO_FILE in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
@@ -477,8 +642,11 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(broken, []byte("='unterminated\n"), 0o600))
 
-		missingErr := originApp("").Dotenv(missing).SetenvFunc(t.Setenv).Args([]string{"5"}).RunContext(t.Context())
-		brokenErr := originApp("").Dotenv(broken).SetenvFunc(t.Setenv).Args([]string{"5"}).RunContext(t.Context())
+		missingApp := originApp("").Dotenv(missing).SetenvFunc(t.Setenv).Args([]string{"5"})
+		brokenApp := originApp("").Dotenv(broken).SetenvFunc(t.Setenv).Args([]string{"5"})
+
+		missingErr := missingApp.RunContext(t.Context())
+		brokenErr := brokenApp.RunContext(t.Context())
 
 		assert.Contains(t, missingErr.Error(), `.env file "`+missing+`" does not exist`)
 		assert.Zero(t, errlines.Origins(missingErr))
@@ -500,8 +668,12 @@ func TestErrorOrigins_PostBindConstraints(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"size": 11}`)
 
-		err := conga.New[rangeCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
+		app := conga.New[rangeCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, "value 11 is out of range [1..10] for flag --size", err.Error())
 		assert.Equal(t, []string{`config key "size" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
@@ -521,7 +693,12 @@ func TestErrorOrigins_PostBindConstraints_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_SIZE=11\n"), 0o600))
 
-		err := conga.New[rangeCLI]().Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{}).RunContext(t.Context())
+		app := conga.New[rangeCLI]().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`environment variable TOOL_SIZE in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
@@ -541,8 +718,12 @@ func TestErrorOrigins_SelfValidator(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing.txt")
 		path := writeConfigFile(t, `{"input": "`+missing+`"}`)
 
-		err := conga.New[existingCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
+		app := conga.New[existingCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "input" in config file "` + path + `", line 1, column 11`}, errlines.Origins(err))
 	})
@@ -562,7 +743,12 @@ func TestErrorOrigins_SelfValidator_Sequential(t *testing.T) {
 
 		assert.NoError(t, os.WriteFile(envPath, []byte("TOOL_INPUT="+missing+"\n"), 0o600))
 
-		err := conga.New[existingCLI]().Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{}).RunContext(t.Context())
+		app := conga.New[existingCLI]().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`environment variable TOOL_INPUT in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
@@ -571,7 +757,14 @@ func TestErrorOrigins_SelfValidator_Sequential(t *testing.T) {
 func TestErrorOrigins_PositionalArgumentCommandLineNamesNoOrigin(t *testing.T) {
 	t.Parallel()
 
-	err := originApp("").Args([]string{"--retries", "1", "--token", tokenFile(t), "abc"}).RunContext(t.Context())
+	app := originApp("").
+		Args([]string{
+			"--retries", "1",
+			"--token", tokenFile(t),
+			"abc",
+		})
+
+	err := app.RunContext(t.Context())
 
 	assert.Equal(t, `invalid integer value "abc" for argument [count]`, err.Error())
 	assert.Zero(t, errlines.Origins(err))
@@ -580,7 +773,9 @@ func TestErrorOrigins_PositionalArgumentCommandLineNamesNoOrigin(t *testing.T) {
 func TestErrorOutput_CompletionBadShellKeepsTheNote(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[outputSubcommandCLI]().EnableCompletion().Args([]string{"completion", "bogus"}).RunContext(t.Context())
+	app := conga.New[outputSubcommandCLI]().EnableCompletion().Args([]string{"completion", "bogus"})
+
+	err := app.RunContext(t.Context())
 
 	usage := assertUsageError(t, err)
 
@@ -618,9 +813,12 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		path := writeConfigFile(t, `{"labels": {"env": 1}}`)
 
-		err := conga.New[mapGroupCLI]().RegisterDecoder(".json", json.Decode).
+		app := conga.New[mapGroupCLI]().
+			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{"--target", "prod"}).RunContext(t.Context())
+			Args([]string{"--target", "prod"})
+
+		err := app.RunContext(t.Context())
 
 		assertUsageError(t, err)
 		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + path + `", line 1, column 20`}, errlines.Origins(err))
@@ -633,8 +831,9 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 		document.From("profiles.yaml").Scope("dev").Map("labels", map[string]string{"env": "1"})
 
 		cli := &mapDocumentGroupCLI{doc: &document}
+		app := bootstrapApp(cli).Args([]string{"--target", "prod"})
 
-		err := bootstrapApp(cli).Args([]string{"--target", "prod"}).RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
 		assertUsageError(t, err)
 		assert.Equal(t, []string{`--labels: config key "labels" set by profiles.yaml › dev`}, errlines.Origins(err))
@@ -654,9 +853,12 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 			Target conga.OptionalFlag[string]         `name:"target" xor:"target"`
 		}
 
-		err := conga.New[cascadingMapGroupCLI]().RegisterDecoder(".json", json.Decode).
+		app := conga.New[cascadingMapGroupCLI]().
+			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigPaths(first, second), conga.ConfigCascading()).
-			Args([]string{"--target", "prod"}).RunContext(t.Context())
+			Args([]string{"--target", "prod"})
+
+		err := app.RunContext(t.Context())
 
 		assertUsageError(t, err)
 		assert.Equal(t, []string{`--labels: config key "labels"`}, errlines.Origins(err))
@@ -673,8 +875,12 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		path := writeConfigFile(t, `{"limits": {"cpu": "2"}}`)
 
-		err := conga.New[wholeMapCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{}).RunContext(t.Context())
+		app := conga.New[wholeMapCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `map policy rejected for flag --limits`, err.Error())
 		assert.Equal(t, []string{`config key "limits" in config file "` + path + `", line 1, column 20`}, errlines.Origins(err))
@@ -696,8 +902,9 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 		document.From("profile dev").Map("files", map[string]string{"main": missing})
 
 		cli := &fileMapCLI{doc: &document}
+		app := bootstrapApp(cli).Args([]string{})
 
-		err := bootstrapApp(cli).Args([]string{}).RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, []string{`config key "files" set by profile dev`}, errlines.Origins(err))
 	})
@@ -713,8 +920,12 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		path := writeConfigFile(t, `{"limits": {"cpu": "2"}}`)
 
-		err := conga.New[wholeMapCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--limits", "mem=3"}).RunContext(t.Context())
+		app := conga.New[wholeMapCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--limits", "mem=3"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `map policy rejected for flag --limits`, err.Error())
 		assertUsageError(t, err)
@@ -1079,8 +1290,12 @@ func TestErrorOrigins_MapEntryNamedStringKeys(t *testing.T) {
 
 		path := writeConfigFile(t, configJSON("plain"))
 
-		err := conga.New[mapEntryNamedKeyCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--plain", "a=1"}).RunContext(t.Context())
+		app := conga.New[mapEntryNamedKeyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--plain", "a=1"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `score 999 must be between 0 and 100 for flag --plain entry "b"`, err.Error())
 		assert.Equal(t, []string{`config key "plain" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
@@ -1092,8 +1307,12 @@ func TestErrorOrigins_MapEntryNamedStringKeys(t *testing.T) {
 
 		path := writeConfigFile(t, configJSON("shown"))
 
-		err := conga.New[mapEntryNamedKeyCLI]().RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(path)).Args([]string{"--shown", "a=1"}).RunContext(t.Context())
+		app := conga.New[mapEntryNamedKeyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--shown", "a=1"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `score 999 must be between 0 and 100 for flag --shown entry "b"`, err.Error())
 		assert.Equal(t, []string{`config key "shown" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
@@ -1116,9 +1335,12 @@ func TestErrorOrigins_MapEntryCascadingConfig(t *testing.T) {
 	first := writeConfigFile(t, `{"scores": {"a": "1"}}`)
 	second := writeConfigFile(t, `{"scores": {"b": "999"}}`)
 
-	err := conga.New[cascadingMapEntryCLI]().RegisterDecoder(".json", json.Decode).
+	app := conga.New[cascadingMapEntryCLI]().
+		RegisterDecoder(".json", json.Decode).
 		ConfigOptions(conga.ConfigPaths(first, second), conga.ConfigCascading()).
-		Args([]string{}).RunContext(t.Context())
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
 	assert.Equal(t, []string{`config key "scores" in config file "` + second + `", line 1, column 18`}, errlines.Origins(err))
@@ -1136,7 +1358,9 @@ type mapEntryDefaultCLI struct {
 func TestErrorOrigins_MapEntryFromDefault(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[mapEntryDefaultCLI]().Args([]string{"--scores", "a=1"}).RunContext(t.Context())
+	app := conga.New[mapEntryDefaultCLI]().Args([]string{"--scores", "a=1"})
+
+	err := app.RunContext(t.Context())
 
 	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
 	assert.Equal(t, []string{"default value"}, errlines.Origins(err))

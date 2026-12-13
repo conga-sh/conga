@@ -2340,7 +2340,11 @@ func (a *appCore) envTargetsError(cmd *spec.Command, envKey string, err error) e
 	dotenvFile := a.dotenvOrigins[envKey]
 
 	if cmd.ConfigFileFlag != nil {
-		return &conversionError{flag: cmd.ConfigFileFlag, origin: envValueOrigin(envKey, dotenvFile), cause: err}
+		return &conversionError{
+			flag:   cmd.ConfigFileFlag,
+			origin: envValueOrigin(envKey, dotenvFile),
+			cause:  err,
+		}
 	}
 
 	failure := &inputError{msg: err.Error() + " for environment variable " + envKey, cause: err}
@@ -2357,9 +2361,13 @@ func (a *appCore) envTargetsError(cmd *spec.Command, envKey string, err error) e
 func (a *appCore) installCompletionHooks() {
 	a.inferPredictor = spec.InferPredictorFromType
 	a.featurePredictor = func(name string, values map[string][]string, descriptions map[string]string) *spec.PredictorSpec {
-		return &spec.PredictorSpec{Kind: spec.PredictorKindPredictable, Name: name, Build: func() predict.Predictor {
-			return predict.KeyValueDescribed(values, descriptions)
-		}}
+		return &spec.PredictorSpec{
+			Kind: spec.PredictorKindPredictable,
+			Name: name,
+			Build: func() predict.Predictor {
+				return predict.KeyValueDescribed(values, descriptions)
+			},
+		}
 	}
 	a.defaultPredictors = (*appCore).initDefaultPredictors
 	a.mountCompletion = (*appCore).mountCompletionSubcommand
@@ -2709,7 +2717,12 @@ func flagConfigTargets(cmd *spec.Command, flagValues map[*spec.Flag][]string) ([
 
 	targets, err := configFileTargets(cmd.ConfigFileFlag, values)
 	if err != nil {
-		return nil, &conversionError{flag: cmd.ConfigFileFlag, value: strings.Join(values, ","), origin: fromCommandLine, cause: err}
+		return nil, &conversionError{
+			flag:   cmd.ConfigFileFlag,
+			value:  strings.Join(values, ","),
+			origin: fromCommandLine,
+			cause:  err,
+		}
 	}
 
 	return targets, nil

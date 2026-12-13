@@ -345,7 +345,9 @@ func TestValidationErrorSymlinkRender(t *testing.T) {
 func TestSchemaErrorFileTagExclusionExistingExecutable(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[FileTagExclusionCLI]().RunContext(t.Context())
+	app := conga.New[FileTagExclusionCLI]()
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct FileTagExclusionCLI field Input: tag "existing" cannot be combined with tag "executable"`, err.Error())
@@ -354,7 +356,9 @@ func TestSchemaErrorFileTagExclusionExistingExecutable(t *testing.T) {
 func TestSchemaErrorFileTagExclusionSymlinkStdout(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[FileStdioExclusionCLI]().RunContext(t.Context())
+	app := conga.New[FileStdioExclusionCLI]()
+
+	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct FileStdioExclusionCLI field Output: tag "stdout" cannot be combined with tag "symlink"`, err.Error())
@@ -1541,9 +1545,9 @@ func TestHookErrorsPassThrough(t *testing.T) {
 
 			hookErr := &hookPassThroughError{message: stage + " failed"}
 
-			err := conga.New[hookFailureCLI]().
-				Args([]string{}).
-				RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: stage, err: hookErr}))
+			app := conga.New[hookFailureCLI]().Args([]string{})
+
+			err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: stage, err: hookErr}))
 
 			assert.True(t, err == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
 			assert.IsError(t, err, hookErr)
@@ -1562,9 +1566,9 @@ func TestHookErrorsPassThrough(t *testing.T) {
 			seen       error
 		)
 
-		err := conga.New[hookFailureCLI]().
-			Args([]string{}).
-			RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: "Run", err: hookErr, finallyErr: finallyErr, finallySeen: &seen}))
+		app := conga.New[hookFailureCLI]().Args([]string{})
+
+		err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: "Run", err: hookErr, finallyErr: finallyErr, finallySeen: &seen}))
 
 		assert.True(t, errors.Is(err, hookErr))
 		assert.False(t, errors.Is(err, finallyErr))
@@ -1580,7 +1584,9 @@ func TestHookErrorsPassThrough(t *testing.T) {
 	t.Run("the standard library error from Run is not a usage error", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[failingCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[failingCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.IsError(t, err, fs.ErrPermission)
 		assert.Equal(t, fs.ErrPermission.Error(), err.Error())
@@ -1603,7 +1609,9 @@ func TestDomainTypeErrorsAreRootErrors(t *testing.T) {
 func TestUsageError_NotReturnedForSchemaOrPlainErrors(t *testing.T) {
 	t.Parallel()
 
-	schemaErr := conga.New[classificationNoRunnerCLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[classificationNoRunnerCLI]().Args([]string{})
+
+	schemaErr := app.RunContext(t.Context())
 	assert.True(t, spec.IsSchemaError(schemaErr))
 	assertNotUsageError(t, schemaErr)
 

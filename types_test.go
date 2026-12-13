@@ -1931,7 +1931,9 @@ func TestByteSizeTagSchemaErrors(t *testing.T) {
 	t.Run("units", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[invalidByteSizeUnitsCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[invalidByteSizeUnitsCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct invalidByteSizeUnitsCLI field Memory: tag "units": unknown units value "hex" (want "binary", "decimal", or "both")`, err.Error())
@@ -1940,7 +1942,9 @@ func TestByteSizeTagSchemaErrors(t *testing.T) {
 	t.Run("display", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[invalidByteSizeDisplayCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[invalidByteSizeDisplayCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct invalidByteSizeDisplayCLI field Memory: tag "display": unknown display value "hex" (want "binary", "decimal", or "input")`, err.Error())
@@ -2050,7 +2054,9 @@ func TestByteSize_UnknownUnitHintFollowsUnitsTag(t *testing.T) {
 	t.Run("binary field lists binary units", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "10G"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "10G"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `unknown byte size unit "G" in "10G" for flag --binary`, err.Error())
@@ -2060,7 +2066,9 @@ func TestByteSize_UnknownUnitHintFollowsUnitsTag(t *testing.T) {
 	t.Run("decimal field lists decimal units", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "10G"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "10G"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `unknown byte size unit "G" in "10G" for flag --decimal`, err.Error())
@@ -2074,7 +2082,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("binary field names the binary ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "10000PiB"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "10000PiB"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "10000PiB" is out of range for flag --binary`, err.Error())
@@ -2084,7 +2094,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("decimal field names the decimal ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "10000PB"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "10000PB"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "10000PB" is out of range for flag --decimal`, err.Error())
@@ -2094,7 +2106,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("unitless count past int64 on a decimal field names the decimal ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "9223372036854775808"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--decimal", "9223372036854775808"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --decimal`, err.Error())
@@ -2104,7 +2118,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("unitless count past int64 on a binary field names the binary ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "9223372036854775808"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--binary", "9223372036854775808"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --binary`, err.Error())
@@ -2114,7 +2130,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("units both field names the binary ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--both", "10000PB"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--both", "10000PB"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "10000PB" is out of range for flag --both`, err.Error())
@@ -2124,7 +2142,9 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 	t.Run("field without a units tag names the binary ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--plain", "9223372036854775808"}).Run()
+		app := conga.New[byteSizeUnitsHintCLI]().Args([]string{"--plain", "9223372036854775808"})
+
+		err := app.Run()
 
 		assertUsageError(t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --plain`, err.Error())

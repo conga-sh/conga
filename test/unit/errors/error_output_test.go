@@ -308,7 +308,9 @@ func TestErrorOutput_UsageBlockFollowsTheLines(t *testing.T) {
 func TestUsageError_GroupConflictWithCommandLineAndEnvironmentMembers(t *testing.T) {
 	t.Setenv("TOOL_TO_FILE", "out.txt")
 
-	err := conga.New[outputGroupCLI]().Args([]string{"--to-url", "https://example.com"}).RunContext(t.Context())
+	app := conga.New[outputGroupCLI]().Args([]string{"--to-url", "https://example.com"})
+
+	err := app.RunContext(t.Context())
 
 	usage := assertUsageError(t, err)
 
@@ -322,7 +324,10 @@ func TestErrorOutput_LineOneOnly(t *testing.T) {
 
 	t.Run("a constraint violation", func(t *testing.T) {
 		t.Parallel()
-		err := conga.New[outputCLI]().Args([]string{"--level", "mid"}).RunContext(t.Context())
+
+		app := conga.New[outputCLI]().Args([]string{"--level", "mid"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid value "mid" for flag --level`, err.Error())
 		assert.Equal(t, "accepted values: low, high", errlines.Note(err))
@@ -334,7 +339,9 @@ func TestErrorOutput_LineOneOnly_Sequential(t *testing.T) {
 	t.Run("a value that did not convert", func(t *testing.T) {
 		t.Setenv("TOOL_TIMEOUT", "30")
 
-		err := conga.New[outputCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `invalid duration "30" for flag --timeout`, err.Error())
 		assert.Equal(t, []string{"environment variable TOOL_TIMEOUT"}, errlines.Origins(err))
@@ -504,7 +511,9 @@ func TestUsageError_Pieces(t *testing.T) {
 	t.Run("an unknown command suggestion is the hint", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputSubcommandCLI]().Args([]string{"deplo"}).RunContext(t.Context())
+		app := conga.New[outputSubcommandCLI]().Args([]string{"deplo"})
+
+		err := app.RunContext(t.Context())
 
 		usage := assertUsageError(t, err)
 
@@ -516,7 +525,9 @@ func TestUsageError_Pieces(t *testing.T) {
 	t.Run("an unknown flag suggestion is the hint", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().Args([]string{"--timeot", "1s"}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{"--timeot", "1s"})
+
+		err := app.RunContext(t.Context())
 
 		usage := assertUsageError(t, err)
 
@@ -527,7 +538,9 @@ func TestUsageError_Pieces(t *testing.T) {
 	t.Run("a conversion error's pieces equal Error's", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().Args([]string{"--limit", "5XB"}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{"--limit", "5XB"})
+
+		err := app.RunContext(t.Context())
 
 		usage := assertUsageError(t, err)
 
@@ -544,7 +557,9 @@ func TestUsageError_Pieces(t *testing.T) {
 			Size conga.OptionalFlag[notedNumber] `name:"size"`
 		}
 
-		err := conga.New[notedCLI]().Args([]string{"--size", "3"}).RunContext(t.Context())
+		app := conga.New[notedCLI]().Args([]string{"--size", "3"})
+
+		err := app.RunContext(t.Context())
 
 		usage := assertUsageError(t, err)
 
@@ -561,7 +576,9 @@ func TestUsageError_Pieces(t *testing.T) {
 			return session.UsageErrorf("--limit: %w", &devError{message: "rejected", origins: []string{"the manifest"}, note: "detail", hint: "act"})
 		}}
 
-		err := bootstrapApp(cli).Args([]string{}).RunContext(t.Context())
+		app := bootstrapApp(cli).Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		usage := assertUsageError(t, err)
 
@@ -858,7 +875,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("a prepare error is returned directly as *UsageError", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().Args([]string{"--nope"}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{"--nope"})
+
+		err := app.RunContext(t.Context())
 
 		_, isUsage := err.(*conga.UsageError) //nolint:errorlint // the concrete type Run returns is the property under test
 
@@ -871,7 +890,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		missing := filepath.Join(t.TempDir(), "missing.env")
 
-		err := conga.New[outputCLI]().Dotenv(missing).Args([]string{}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Dotenv(missing).Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
@@ -880,11 +901,12 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("a completion invocation failure is returned directly", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().
+		app := conga.New[outputCLI]().
 			EnableCompletion().
 			Stdout(failingWriter{}).
-			Args([]string{"__complete", "bash", ""}).
-			RunContext(t.Context())
+			Args([]string{"__complete", "bash", ""})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.True(t, strings.HasPrefix(err.Error(), "internal completion failure: "))
@@ -893,7 +915,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("success is an untyped nil", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.True(t, err == nil)
 	})
@@ -901,7 +925,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("the exit code works directly", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[outputCLI]().Args([]string{"--level", "mid"}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{"--level", "mid"})
+
+		err := app.RunContext(t.Context())
 
 		assert.Equal(t, 2, conga.New[outputCLI]().ExitCode(err))
 
@@ -934,7 +960,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("a nested run returns the inner error unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		inner := conga.New[outputCLI]().Args([]string{"--level", "mid"}).RunContext(t.Context())
+		app := conga.New[outputCLI]().Args([]string{"--level", "mid"})
+
+		inner := app.RunContext(t.Context())
 
 		_, err := failWith(t, inner)
 
@@ -961,8 +989,9 @@ func TestError_RunAndFinallySeeTheSameError(t *testing.T) {
 
 	hookErr := errors.New("run failed")
 	cli := &finallyCLI{runErr: hookErr}
+	app := conga.New(cli).Args([]string{})
 
-	err := conga.New(cli).Args([]string{}).RunContext(t.Context())
+	err := app.RunContext(t.Context())
 
 	assert.True(t, err == hookErr)      //nolint:errorlint // identity, not errors.Is, is the property under test
 	assert.True(t, cli.received == err) //nolint:errorlint // Run and Finally must observe the same value
@@ -973,7 +1002,9 @@ func TestError_RunAndFinallySeeTheSameError(t *testing.T) {
 func TestDiagnosticOf_FormattingAndRender(t *testing.T) {
 	t.Setenv("TOOL_TIMEOUT", "30")
 
-	err := conga.New[outputCLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[outputCLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 	resolved := conga.DiagnosticOf(err)
 
 	line := `invalid duration "30" for flag --timeout`
@@ -1239,9 +1270,9 @@ func (*outerNestedRunCLI) Finally(_ context.Context, _ *conga.Session, _ error) 
 func TestError_NestedJoinFlattens(t *testing.T) {
 	t.Parallel()
 
-	innerErr := conga.New[innerJoinCLI]().
-		Args([]string{}).
-		RunContext(t.Context())
+	app := conga.New[innerJoinCLI]().Args([]string{})
+
+	innerErr := app.RunContext(t.Context())
 
 	t.Run("errors.Join with a nested run's join", func(t *testing.T) {
 		t.Parallel()
@@ -1338,7 +1369,9 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 		}
 
 		for name, validate := range wrappers {
-			err := bootstrapApp(&devValidateCLI{validate: validate}).Args([]string{}).RunContext(t.Context())
+			app := bootstrapApp(&devValidateCLI{validate: validate}).Args([]string{})
+
+			err := app.RunContext(t.Context())
 			usage := assertUsageError(t, err)
 
 			hinter, ok := errors.AsType[conga.Hinter](err)
@@ -1348,7 +1381,9 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 			assert.Equal(t, "run login", conga.DiagnosticOf(err).Hint(), name)
 		}
 
-		err := bootstrapApp(&devValidateCLI{validate: wrappers["UsageErrorf"]}).Args([]string{}).RunContext(t.Context())
+		app := bootstrapApp(&devValidateCLI{validate: wrappers["UsageErrorf"]}).Args([]string{})
+
+		err := app.RunContext(t.Context())
 		result := exitOutputFor(t, err)
 
 		assert.Equal(t, "app: error: not logged in: \n  hint: run login\n\nUsage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
@@ -1563,7 +1598,9 @@ func TestDiagnosticOf_Shapes(t *testing.T) {
 func TestDiagnosticOf_Shapes_Sequential(t *testing.T) {
 	t.Setenv("TOOL_TIMEOUT", "30")
 
-	congaErr := conga.New[outputCLI]().Args([]string{}).RunContext(t.Context())
+	app := conga.New[outputCLI]().Args([]string{})
+
+	congaErr := app.RunContext(t.Context())
 	line := diagnosticShapeLine
 	timeoutOrigin := []string{"environment variable TOOL_TIMEOUT"}
 	timeoutNote := "accepted units: ns, us (or µs), ms, s, m, h"
@@ -1684,18 +1721,22 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"size": 4}`)
 
-		err := conga.New[causeHintedCLI]().
+		app := conga.New[causeHintedCLI]().
 			RegisterDecoder(".json", jsondecoder.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{}).
-			RunContext(t.Context())
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: config key \"size\" in config file \""+path+"\", line 1, column 10\n  hint: pick another\n", "", "pick another")
 	})
 
 	t.Run("a SelfValidator hint from a default", func(t *testing.T) {
 		t.Parallel()
-		err := conga.New[causeHintedCLI]().Args([]string{}).RunContext(t.Context())
+
+		app := conga.New[causeHintedCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: default value\n  hint: pick another\n", "", "pick another")
 	})
@@ -1704,18 +1745,22 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{"limit": "5XB"}`)
 
-		err := conga.New[causeLimitCLI]().
+		app := conga.New[causeLimitCLI]().
 			RegisterDecoder(".json", jsondecoder.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{}).
-			RunContext(t.Context())
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: config key \"limit\" in config file \""+path+"\", line 1, column 11\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})
 
 	t.Run("a ByteSize note from a default", func(t *testing.T) {
 		t.Parallel()
-		err := conga.New[causeLimitCLI]().Args([]string{}).RunContext(t.Context())
+
+		app := conga.New[causeLimitCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: default value\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})
@@ -1725,11 +1770,12 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "app.hcl")
 		assert.NoError(t, os.WriteFile(path, []byte("server \"web\" {}\n"), 0o600))
 
-		err := conga.New[causeHintedCLI]().
+		app := conga.New[causeHintedCLI]().
 			RegisterDecoder(".hcl", hcldecoder.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{}).
-			RunContext(t.Context())
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: cannot parse config file \""+path+"\": line 1, column 1: block \"server\" has labels [\"web\"]\n  note: labeled blocks are not supported\n", "labeled blocks are not supported", "")
 	})
@@ -1739,11 +1785,12 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "app.hcl")
 		assert.NoError(t, os.WriteFile(path, []byte("timeout = \n"), 0o600))
 
-		err := conga.New[causeHintedCLI]().
+		app := conga.New[causeHintedCLI]().
 			RegisterDecoder(".hcl", hcldecoder.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{}).
-			RunContext(t.Context())
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 
@@ -1767,7 +1814,9 @@ func TestErrorOutput_CausePiecesShowThrough_Sequential(t *testing.T) {
 	t.Run("a SelfValidator hint from the environment", func(t *testing.T) {
 		t.Setenv("TOOL_SIZE", "4")
 
-		err := conga.New[causeHintedCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[causeHintedCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: environment variable TOOL_SIZE\n  hint: pick another\n", "", "pick another")
 	})
@@ -1775,7 +1824,9 @@ func TestErrorOutput_CausePiecesShowThrough_Sequential(t *testing.T) {
 	t.Run("a ByteSize note from the environment", func(t *testing.T) {
 		t.Setenv("TOOL_LIMIT", "5XB")
 
-		err := conga.New[causeLimitCLI]().Args([]string{}).RunContext(t.Context())
+		app := conga.New[causeLimitCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
 
 		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: environment variable TOOL_LIMIT\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})

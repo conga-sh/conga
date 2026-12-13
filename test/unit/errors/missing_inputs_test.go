@@ -149,8 +149,9 @@ func TestMissingInputs_DefaultedRequiredArgsAreSatisfied(t *testing.T) {
 		t.Parallel()
 
 		cli := new(missingDefaultedArgsCLI)
+		app := conga.New(cli).Args(nil)
 
-		err := conga.New(cli).Args(nil).RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
 		assert.Equal(t, "world", cli.Name.Get())
@@ -161,8 +162,9 @@ func TestMissingInputs_DefaultedRequiredArgsAreSatisfied(t *testing.T) {
 		t.Parallel()
 
 		cli := new(missingDefaultedSliceCLI)
+		app := conga.New(cli).Args(nil)
 
-		err := conga.New(cli).Args(nil).RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
 		assert.Equal(t, "world", cli.Name.Get())
@@ -195,7 +197,9 @@ func TestMissingInputs_ValueAndGroupErrorsComeFirst(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[missingPriorityCLI]().Args(testCase.args).RunContext(t.Context())
+			app := conga.New[missingPriorityCLI]().Args(testCase.args)
+
+			err := app.RunContext(t.Context())
 
 			assertUsageError(t, err)
 			assert.Equal(t, testCase.expected, err.Error())
@@ -224,11 +228,11 @@ func TestMissingInputs_NoStdinIsReadWhileFlagsAreMissing(t *testing.T) {
 	t.Parallel()
 
 	reader := new(countingReader)
-
-	err := conga.New[missingStdinCLI]().
+	app := conga.New[missingStdinCLI]().
 		Stdin(reader).
-		Args([]string{"-"}).
-		RunContext(t.Context())
+		Args([]string{"-"})
+
+	err := app.RunContext(t.Context())
 
 	assertUsageError(t, err)
 	assert.Equal(t, "flag --host is required", err.Error())
@@ -240,11 +244,12 @@ func TestMissingInputs_WhySkipsMissingInputs(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err := conga.New[missingEverythingCLI]().
+	app := conga.New[missingEverythingCLI]().
 		EnableWhy().
 		Stdout(&buffer).
-		Args([]string{"--why"}).
-		RunContext(t.Context())
+		Args([]string{"--why"})
+
+	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
 	assert.Contains(t, buffer.String(), "--host")
@@ -291,10 +296,11 @@ func TestMissingInputs_FlagValueNamesTheTypedFlagAndPlaceholder(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[missingValueCLI]().
+			app := conga.New[missingValueCLI]().
 				RegisterDecoder(".json", json.Decode).
-				Args(testCase.args).
-				RunContext(t.Context())
+				Args(testCase.args)
+
+			err := app.RunContext(t.Context())
 
 			usage := assertUsageError(t, err)
 			assert.Equal(t, testCase.expected, err.Error())
@@ -330,7 +336,9 @@ func TestMissingInputs_ValuelessFlagsNameTheTypedFlag(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[typedSubjectCLI]().Args(testCase.args).RunContext(t.Context())
+			app := conga.New[typedSubjectCLI]().Args(testCase.args)
+
+			err := app.RunContext(t.Context())
 
 			usage := assertUsageError(t, err)
 			assert.Equal(t, testCase.expected, err.Error())
@@ -352,10 +360,11 @@ func TestMissingInputs_HelpStillShowsFormattedDefaults(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err := conga.New[missingHelpCLI]().
+	app := conga.New[missingHelpCLI]().
 		Stdout(&buffer).
-		Args([]string{"--help"}).
-		RunContext(t.Context())
+		Args([]string{"--help"})
+
+	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
 	assert.Contains(t, buffer.String(), "--port=8080")
@@ -385,7 +394,9 @@ func TestMissingInputs_OperandAfterTerminatorNeverSuggestsACommand(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[branchCLI]().Args(testCase.args).RunContext(t.Context())
+			app := conga.New[branchCLI]().Args(testCase.args)
+
+			err := app.RunContext(t.Context())
 
 			usage := assertUsageError(t, err)
 			assert.Equal(t, testCase.expected, err.Error())
@@ -435,7 +446,9 @@ func TestMissingInputs_SingleMissingFlagIsABareUsageError(t *testing.T) {
 		Host conga.RequiredFlag[string] `name:"host"`
 	}
 
-	err := conga.New[oneFlagCLI]().Args(nil).RunContext(t.Context())
+	app := conga.New[oneFlagCLI]().Args(nil)
+
+	err := app.RunContext(t.Context())
 
 	assert.Equal(t, "*conga.UsageError", fmt.Sprintf("%T", err))
 	assert.Equal(t, "flag --host is required", err.Error())

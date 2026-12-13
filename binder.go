@@ -123,7 +123,11 @@ func (b *bindingState) recordOrigin(flagSpec *spec.Flag, origin valueOrigin) {
 // decodeContext composes the per-value context for one field's coercion: the
 // field's declared tags plus the run's engine-configured standard streams.
 func (b *bindingState) decodeContext(tags spec.FieldTags) coerce.DecodeContext {
-	return coerce.DecodeContext{Tags: tags, Stdin: b.Stdin, Stdout: b.Stdout}
+	return coerce.DecodeContext{
+		Tags:   tags,
+		Stdin:  b.Stdin,
+		Stdout: b.Stdout,
+	}
 }
 
 // flagTokens carries the per-flag values and typed spellings parsed from the
@@ -721,7 +725,11 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 // claimFlag claims stdin for a flag's values from source. A slice flag's values
 // are its items, already split.
 func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source ValueSource) error {
-	owner := stdinOwner{name: "--" + flagSpec.Name, targetType: flagSpec.TargetType, tags: flagSpec.FieldTags}
+	owner := stdinOwner{
+		name:       "--" + flagSpec.Name,
+		targetType: flagSpec.TargetType,
+		tags:       flagSpec.FieldTags,
+	}
 
 	return c.claim(owner, values, source)
 }
@@ -729,7 +737,11 @@ func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source Valu
 // claimArg claims stdin for a positional argument's values from source. A
 // slice argument's values are its items, already split.
 func (c *stdinClaim) claimArg(arg *spec.Arg, values []string, source ValueSource) error {
-	owner := stdinOwner{name: valueSubject(nil, arg), targetType: arg.TargetType, tags: arg.FieldTags}
+	owner := stdinOwner{
+		name:       valueSubject(nil, arg),
+		targetType: arg.TargetType,
+		tags:       arg.FieldTags,
+	}
 
 	return c.claim(owner, values, source)
 }
@@ -912,7 +924,11 @@ func (fold stringMapFold) tier(tier mapTierInput) error {
 	}
 
 	dotenvFile := tier.envOrigin()
-	origin := valueOrigin{source: tier.source, name: tier.name, dotenv: dotenvFile}
+	origin := valueOrigin{
+		source: tier.source,
+		name:   tier.name,
+		dotenv: dotenvFile,
+	}
 
 	return fold.values(tier.values, origin, configdata.Value{Origin: dotenvFile})
 }
@@ -930,7 +946,12 @@ func (fold stringMapFold) values(rawValues []string, origin valueOrigin, recorde
 	if err != nil {
 		result.hasValues = true
 
-		return &conversionError{flag: flagSpec, value: strings.Join(rawValues, flagSpec.Sep), origin: origin, cause: err}
+		return &conversionError{
+			flag:   flagSpec,
+			value:  strings.Join(rawValues, flagSpec.Sep),
+			origin: origin,
+			cause:  err,
+		}
 	}
 
 	for _, entry := range entries {
@@ -1035,7 +1056,11 @@ func (fold typedMapFold) tier(tier mapTierInput) error {
 	}
 
 	dotenvFile := tier.envOrigin()
-	origin := valueOrigin{source: tier.source, name: tier.name, dotenv: dotenvFile}
+	origin := valueOrigin{
+		source: tier.source,
+		name:   tier.name,
+		dotenv: dotenvFile,
+	}
 
 	return fold.values(tier.values, origin, configdata.Value{Origin: dotenvFile})
 }
@@ -1052,7 +1077,12 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 
 	entries, err := coerce.MapEntries(rawValues, flagSpec.Sep)
 	if err != nil {
-		return &conversionError{flag: flagSpec, value: strings.Join(rawValues, flagSpec.Sep), origin: origin, cause: err}
+		return &conversionError{
+			flag:   flagSpec,
+			value:  strings.Join(rawValues, flagSpec.Sep),
+			origin: origin,
+			cause:  err,
+		}
 	}
 
 	decoder := fold.binding.mapEntryDecoder()
@@ -1060,7 +1090,12 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 	for _, entry := range entries {
 		key, value, err := decoder.decode(entry.Key, entry.Value)
 		if err != nil {
-			return &conversionError{flag: flagSpec, value: strings.Join(rawValues, flagSpec.Sep), origin: origin, cause: err}
+			return &conversionError{
+				flag:   flagSpec,
+				value:  strings.Join(rawValues, flagSpec.Sep),
+				origin: origin,
+				cause:  err,
+			}
 		}
 
 		fold.merged.SetMapIndex(key, value)
@@ -1091,7 +1126,12 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 
 		key, value, err := decoder.decode(trimmedKey, trimmedValue)
 		if err != nil {
-			return &conversionError{flag: flagSpec, value: keyText + "=" + entry.Raw, origin: configValueOrigin(configKey, entry), cause: err}
+			return &conversionError{
+				flag:   flagSpec,
+				value:  keyText + "=" + entry.Raw,
+				origin: configValueOrigin(configKey, entry),
+				cause:  err,
+			}
 		}
 
 		fold.merged.SetMapIndex(key, value)
@@ -1128,12 +1168,24 @@ type mapEntryDecoder struct {
 func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value, reflect.Value, error) {
 	key, err := decoder.scalar(keyText, decoder.mapType.Key())
 	if err != nil {
-		return reflect.Value{}, reflect.Value{}, &mapEntryError{key: keyText, kind: mapEntryErrorKey, cause: err}
+		entryErr := &mapEntryError{
+			key:   keyText,
+			kind:  mapEntryErrorKey,
+			cause: err,
+		}
+
+		return reflect.Value{}, reflect.Value{}, entryErr
 	}
 
 	value, err := decoder.scalar(valueText, decoder.mapType.Elem())
 	if err != nil {
-		return reflect.Value{}, reflect.Value{}, &mapEntryError{key: keyText, kind: mapEntryErrorValue, cause: err}
+		entryErr := &mapEntryError{
+			key:   keyText,
+			kind:  mapEntryErrorValue,
+			cause: err,
+		}
+
+		return reflect.Value{}, reflect.Value{}, entryErr
 	}
 
 	return key, value, nil
@@ -1256,8 +1308,18 @@ func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, m
 
 	tiers := make([]mapTierInput, 0, 5)
 	tiers = append(tiers,
-		mapTierInput{has: flagSpec.Default != "", values: []string{flagSpec.Default}, source: SourceDefault, name: flagSpec.Default},
-		mapTierInput{has: hasConfig, entries: configEntries, source: SourceConfig, name: configKey},
+		mapTierInput{
+			has:    flagSpec.Default != "",
+			values: []string{flagSpec.Default},
+			source: SourceDefault,
+			name:   flagSpec.Default,
+		},
+		mapTierInput{
+			has:     hasConfig,
+			entries: configEntries,
+			source:  SourceConfig,
+			name:    configKey,
+		},
 	)
 
 	if featureEnv != nil {
@@ -1265,8 +1327,18 @@ func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, m
 	}
 
 	tiers = append(tiers,
-		mapTierInput{has: hasEnv, values: []string{envValue}, source: SourceEnv, name: envName},
-		mapTierInput{has: len(cliValues) > 0, values: cliValues, source: SourceCLI, name: "--" + flagSpec.Name},
+		mapTierInput{
+			has:    hasEnv,
+			values: []string{envValue},
+			source: SourceEnv,
+			name:   envName,
+		},
+		mapTierInput{
+			has:    len(cliValues) > 0,
+			values: cliValues,
+			source: SourceCLI,
+			name:   "--" + flagSpec.Name,
+		},
 	)
 
 	return tiers, configEntries, envName
@@ -1400,7 +1472,13 @@ func (check valueCheck) conversion(value string, err error) error {
 		}
 	}
 
-	return &conversionError{flag: check.flag, arg: check.arg, value: value, origin: check.origin, cause: err}
+	return &conversionError{
+		flag:   check.flag,
+		arg:    check.arg,
+		value:  value,
+		origin: check.origin,
+		cause:  err,
+	}
 }
 
 // tags returns the enum and range tags of the flag or argument being checked.
@@ -1589,7 +1667,12 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 	if len(tokens) > 0 {
 		parsedMap, err := parseMapTokens(tokens, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
 		if err != nil {
-			return &conversionError{arg: arg, value: strings.Join(tokens, " "), origin: fromCommandLine, cause: err}
+			return &conversionError{
+				arg:    arg,
+				value:  strings.Join(tokens, " "),
+				origin: fromCommandLine,
+				cause:  err,
+			}
 		}
 
 		if err := resolver.check(arg, SourceCLI).mapItems(arg.Items, parsedMap); err != nil {
@@ -1604,7 +1687,12 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 	if arg.Default != "" {
 		parsedMap, err := parseMapTokens([]string{arg.Default}, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
 		if err != nil {
-			return &conversionError{arg: arg, value: arg.Default, origin: fromDefault, cause: err}
+			return &conversionError{
+				arg:    arg,
+				value:  arg.Default,
+				origin: fromDefault,
+				cause:  err,
+			}
 		}
 
 		if err := resolver.check(arg, SourceDefault).mapItems(arg.Items, parsedMap); err != nil {
@@ -1743,7 +1831,12 @@ func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueS
 		s.mapProvenance = make(map[*spec.Flag]mapFlagProvenance)
 	}
 
-	s.mapProvenance[flag] = mapFlagProvenance{sources: sources, origins: origins, configKey: configKey, envName: envName}
+	s.mapProvenance[flag] = mapFlagProvenance{
+		sources:   sources,
+		origins:   origins,
+		configKey: configKey,
+		envName:   envName,
+	}
 }
 
 // elemImplementsSelfValidator reports whether elem or its pointer implements
@@ -1867,7 +1960,11 @@ func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagNa
 
 	hint := fmt.Sprintf("write --%s=%s to pass it as a value", flagSpec.Name, rhs)
 
-	return usageErrorFrom(cmdChain, &inputError{msg: msg, note: note, hint: hint})
+	return usageErrorFrom(cmdChain, &inputError{
+		msg:  msg,
+		note: note,
+		hint: hint,
+	})
 }
 
 func needsHintQuoting(value string) bool {
@@ -2051,7 +2148,12 @@ func bindVersionCommandJSON(versionCmd *spec.Command, flagValues map[*spec.Flag]
 
 		enabled, err := coerce.Value[bool](rawValue)
 		if err != nil {
-			return &conversionError{flag: flagSpec, value: rawValue, origin: fromCommandLine, cause: err}
+			return &conversionError{
+				flag:   flagSpec,
+				value:  rawValue,
+				origin: fromCommandLine,
+				cause:  err,
+			}
 		}
 
 		versionCommand.json = enabled
@@ -2080,7 +2182,11 @@ func handlePositionalRouting(
 		if matched.IsHelpCmd {
 			populateHelpCommandPath(matched, tokens, position+1)
 
-			return positionalRoute{command: matched, chain: append(chain, matched), helpRequested: true}, nil
+			return positionalRoute{
+				command:       matched,
+				chain:         append(chain, matched),
+				helpRequested: true,
+			}, nil
 		}
 
 		if matched.IsCompletionCmd {
@@ -2095,7 +2201,11 @@ func handlePositionalRouting(
 	if current.IsHelpCmd {
 		populateHelpCommandPath(current, tokens, position)
 
-		return positionalRoute{command: current, chain: chain, helpRequested: true}, nil
+		return positionalRoute{
+			command:       current,
+			chain:         chain,
+			helpRequested: true,
+		}, nil
 	}
 
 	if current.IsCompletionCmd {
@@ -2105,7 +2215,11 @@ func handlePositionalRouting(
 	}
 
 	if implicit := current.ImplicitCommand(); implicit != nil {
-		return positionalRoute{command: implicit, chain: append(chain, implicit), reprocess: true}, nil
+		return positionalRoute{
+			command:   implicit,
+			chain:     append(chain, implicit),
+			reprocess: true,
+		}, nil
 	}
 
 	if current.HasUserSubcommands() && len(current.Args) == 0 && current.RawArgs == nil {
@@ -2370,7 +2484,12 @@ func builtinFlagRequested(flagSpec *spec.Flag, values []string) (bool, error) {
 	for _, rawValue := range values {
 		enabled, err := coerce.Value[bool](rawValue)
 		if err != nil {
-			return false, &conversionError{flag: flagSpec, value: rawValue, origin: fromCommandLine, cause: err}
+			return false, &conversionError{
+				flag:   flagSpec,
+				value:  rawValue,
+				origin: fromCommandLine,
+				cause:  err,
+			}
 		}
 
 		requested = enabled
@@ -2597,15 +2716,25 @@ func applyFlagValue(binding flagBinding) error {
 	// Tier 1: CLI Flags
 	if values, ok := binding.cliValues[flagSpec]; ok && len(values) > 0 {
 		flagToken := "--" + flagSpec.Name
+		input := flagInput{
+			values: values,
+			origin: valueOrigin{source: SourceCLI, name: flagToken},
+			detail: flagToken,
+		}
 
-		return applyFlagCoercion(binding, flagInput{values: values, origin: valueOrigin{source: SourceCLI, name: flagToken}, detail: flagToken})
+		return applyFlagCoercion(binding, input)
 	}
 
 	// Tier 2: Environment Variables
 	if envValue, envName, ok := lookupEnv(flagSpec, binding.cmd, state); ok {
 		origin := envValueOrigin(envName, state.DotenvOrigins[envName])
+		input := flagInput{
+			values: []string{envValue},
+			origin: origin,
+			detail: envName,
+		}
 
-		return applyFlagCoercion(binding, flagInput{values: []string{envValue}, origin: origin, detail: envName})
+		return applyFlagCoercion(binding, input)
 	}
 
 	// Tier 3: Configuration Files
@@ -2613,7 +2742,11 @@ func applyFlagValue(binding flagBinding) error {
 		origin := configValueOrigin(configKey, configValue)
 		detail := cmp.Or(configValue.SourceDetail(), configKey)
 
-		input := flagInput{values: []string{configValue.Raw}, origin: origin, detail: detail}
+		input := flagInput{
+			values: []string{configValue.Raw},
+			origin: origin,
+			detail: detail,
+		}
 		if configValue.List {
 			input.values, input.separate = configValue.Items, true
 		}
@@ -2623,7 +2756,13 @@ func applyFlagValue(binding flagBinding) error {
 
 	// Tier 4: Default Values
 	if flagSpec.Default != "" {
-		return applyFlagCoercion(binding, flagInput{values: []string{flagSpec.Default}, origin: valueOrigin{source: SourceDefault, name: flagSpec.Default}, detail: flagSpec.Default})
+		input := flagInput{
+			values: []string{flagSpec.Default},
+			origin: valueOrigin{source: SourceDefault, name: flagSpec.Default},
+			detail: flagSpec.Default,
+		}
+
+		return applyFlagCoercion(binding, input)
 	}
 
 	return nil
@@ -2808,7 +2947,14 @@ func resolveFlags(cmdChain []*spec.Command, cliValues map[*spec.Flag][]string, s
 				continue
 			}
 
-			if err := applyFlagValue(flagBinding{cmd: cmd, cmdChain: cmdChain, flagSpec: flagSpec, cliValues: cliValues, state: state}); err != nil {
+			binding := flagBinding{
+				cmd:       cmd,
+				cmdChain:  cmdChain,
+				flagSpec:  flagSpec,
+				cliValues: cliValues,
+				state:     state,
+			}
+			if err := applyFlagValue(binding); err != nil {
 				return err
 			}
 		}
@@ -3667,7 +3813,11 @@ func validateCustomValueTree(ctx context.Context, value any) customValueFailure 
 		for _, keyStr := range strKeys {
 			entry := reflectedValue.MapIndex(keyMap[keyStr]).Interface()
 			if err := callSelfValidator(ctx, entry); err != nil {
-				return customValueFailure{err: err, entry: &keyStr, lookupKey: stringx.Stringify(keyMap[keyStr].Interface())}
+				return customValueFailure{
+					err:       err,
+					entry:     &keyStr,
+					lookupKey: stringx.Stringify(keyMap[keyStr].Interface()),
+				}
 			}
 		}
 
@@ -4052,7 +4202,11 @@ func parseMapTokens(rawValues []string, targetType reflect.Type, sep string, par
 		return nil, err
 	}
 
-	decoder := mapEntryDecoder{mapType: targetType, parsers: parsers, decodeContext: decodeContext}
+	decoder := mapEntryDecoder{
+		mapType:       targetType,
+		parsers:       parsers,
+		decodeContext: decodeContext,
+	}
 	merged := reflect.MakeMap(targetType)
 
 	for _, entry := range entries {

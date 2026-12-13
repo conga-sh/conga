@@ -1706,10 +1706,11 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 	run := func(t *testing.T, target string) error {
 		t.Helper()
 
-		return conga.New[CLI]().
+		app := conga.New[CLI]().
 			RegisterDecoder(".json", json.Decode).
-			Args([]string{"--config-file", target}).
-			RunContext(t.Context())
+			Args([]string{"--config-file", target})
+
+		return app.RunContext(t.Context())
 	}
 
 	t.Run("unreadable parent directory", func(t *testing.T) {

@@ -676,7 +676,9 @@ func TestCollectionEmptyValue_RepeatedFlags(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := conga.New[collectionCLI]().Args(testCase.args).Run()
+			app := conga.New[collectionCLI]().Args(testCase.args)
+
+			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
 			assertUsageError(t, err)
@@ -691,9 +693,16 @@ func TestCollectionEmptyValue_Bound(t *testing.T) {
 	t.Parallel()
 
 	cli := new(collectionCLI)
-	err := conga.New(cli).Args([]string{
-		"--semi=a,b;c", "--none= a , b ", "--blank", " a ", "--dash=a,b", "--labels=a=1, b=2", "--limits=x=1",
-	}).Run()
+	app := conga.New(cli).Args([]string{
+		"--semi=a,b;c",
+		"--none= a , b ",
+		"--blank", " a ",
+		"--dash=a,b",
+		"--labels=a=1, b=2",
+		"--limits=x=1",
+	})
+
+	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"a,b", "c"}, cli.Semi.Get())
@@ -855,14 +864,15 @@ func TestCollectionEmptyValue_ConfigListString(t *testing.T) {
 			t.Parallel()
 
 			path := writeConfigFixture(t, row.file, []byte(row.content))
-			err := conga.New[collectionCLI]().
+			app := conga.New[collectionCLI]().
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".yaml", yaml.Decode).
 				RegisterDecoder(".toml", toml.Decode).
 				RegisterDecoder(".hcl", hcl.Decode).
 				ConfigOptions(conga.ConfigExplicit(path)).
-				Args(nil).
-				Run()
+				Args(nil)
+
+			err := app.Run()
 
 			assertCollectionExit1(t, err, "empty value for flag --tags", `config key "tags" in config file "`+path+`"`+row.position)
 		})
@@ -1106,7 +1116,9 @@ func TestCollectionEmptyValue_StdinOrder(t *testing.T) {
 	t.Run("flag item", func(t *testing.T) {
 		t.Parallel()
 
-		err := conga.New[collectionCLI]().Args([]string{"--files=-,"}).Run()
+		app := conga.New[collectionCLI]().Args([]string{"--files=-,"})
+
+		err := app.Run()
 
 		assertCollectionUsage(t, err, `empty item in "-," for flag --files`)
 	})
@@ -1128,11 +1140,12 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 
 		path := writeConfigFixture(t, "c.json", []byte(`{"tags": []}`))
 		cli := new(collectionTagsDefaultCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{}, cli.Tags.Get())
@@ -1143,11 +1156,12 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 
 		path := writeConfigFixture(t, "c.json", []byte(`{"tags": ["a", ""]}`))
 		cli := new(collectionCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args(nil).
-			Run()
+			Args(nil)
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"a", ""}, cli.Tags.Get())
@@ -1158,17 +1172,20 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 
 		path := writeConfigFixture(t, "c.json", []byte(`{"labels": {"a": ""}}`))
 		cli := new(collectionCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(path)).
-			Args([]string{"--limits", "k=2"}).
-			Run()
+			Args([]string{"--limits", "k=2"})
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, map[string]string{"a": ""}, cli.Labels.Get())
 
 		cli = new(collectionCLI)
-		err = conga.New(cli).Args([]string{"--labels", "a="}).Run()
+		cliApp := conga.New(cli).Args([]string{"--labels", "a="})
+
+		err = cliApp.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, map[string]string{"a": ""}, cli.Labels.Get())
@@ -1181,12 +1198,13 @@ func TestCollectionEmptyValue_Unchanged(t *testing.T) {
 		for name, content := range map[string]string{"c.json": `{"labels": null}`, "c.yaml": "labels:\n"} {
 			path := writeConfigFixture(t, name, []byte(content))
 			cli := new(collectionCLI)
-			err := conga.New(cli).
+			app := conga.New(cli).
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".yaml", yaml.Decode).
 				ConfigOptions(conga.ConfigExplicit(path)).
-				Args(nil).
-				Run()
+				Args(nil)
+
+			err := app.Run()
 
 			assert.EqualError(t, err, "empty value for flag --labels", name)
 			assert.Equal(t, "got null", errlines.Note(err), name)
@@ -1310,7 +1328,9 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		t.Parallel()
 
 		cli := new(collectionBootstrapStdinCLI)
-		err := conga.New(cli).Stdin(strings.NewReader("")).Args(nil).Run()
+		app := conga.New(cli).Stdin(strings.NewReader("")).Args(nil)
+
+		err := app.Run()
 
 		assert.EqualError(t, err, "struct collectionBootstrapStdinCLI field Files: bootstrap fields must be scalars, slices of scalars, or maps of scalars")
 		assert.False(t, cli.bootstrapped)
@@ -1322,7 +1342,9 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 
 		var stdout bytes.Buffer
 
-		err := conga.New[collectionBootstrapSliceCLI]().Stdout(&stdout).Args([]string{"--help", ""}).Run()
+		app := conga.New[collectionBootstrapSliceCLI]().Stdout(&stdout).Args([]string{"--help", ""})
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Contains(t, stdout.String(), "Usage")
@@ -1362,7 +1384,9 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 		}
 
 		for _, testCase := range testCases {
-			err := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(testCase.args).Run()
+			app := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(testCase.args)
+
+			err := app.Run()
 
 			assertCollectionUsage(t, err, testCase.message)
 		}
@@ -1425,13 +1449,17 @@ func TestCollectionEmptyValue_Features_Sequential(t *testing.T) {
 	t.Run("environment with a flag tag", func(t *testing.T) {
 		t.Setenv("COLL_FEATURES", "http3=true,")
 
-		err := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
+		app := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil)
+
+		err := app.Run()
 
 		assertCollectionExit1(t, err, `empty item in "http3=true," for flag --feature-gates`, "environment variable COLL_FEATURES")
 
 		t.Setenv("COLL_FEATURES", "=true")
 
-		err = conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil).Run()
+		secondApp := conga.New[collectionFeaturesTaggedCLI]().EnableFeatures().Args(nil)
+
+		err = secondApp.Run()
 
 		assertCollectionExit1(t, err, `empty key in key-value pair "=true" for flag --feature-gates`, "environment variable COLL_FEATURES")
 	})
@@ -1439,7 +1467,9 @@ func TestCollectionEmptyValue_Features_Sequential(t *testing.T) {
 	t.Run("environment without a flag tag has no subject", func(t *testing.T) {
 		t.Setenv("COLL_FEATURES", "=true")
 
-		err := conga.New[collectionFeaturesPlainCLI]().EnableFeatures().Args(nil).Run()
+		app := conga.New[collectionFeaturesPlainCLI]().EnableFeatures().Args(nil)
+
+		err := app.Run()
 
 		assertCollectionExit1(t, err, `empty key in key-value pair "=true"`, "environment variable COLL_FEATURES")
 	})

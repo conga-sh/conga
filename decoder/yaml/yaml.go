@@ -357,7 +357,11 @@ func checkDuplicates(node *yaml.Node) error {
 			}
 
 			if earlier, repeated := first[name]; repeated {
-				return &duplicateKeyError{key: name, pos: nodePos(key), firstPos: nodePos(earlier)}
+				return &duplicateKeyError{
+					key:      name,
+					pos:      nodePos(key),
+					firstPos: nodePos(earlier),
+				}
 			}
 
 			first[name] = key

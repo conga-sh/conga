@@ -528,7 +528,9 @@ func TestPort_RangeTagIntegerSyntax(t *testing.T) {
 			Port conga.OptionalFlag[network.Port] `name:"port" range:"01024.."`
 		}
 
-		err := conga.New[badRangeCLI]().Args(nil).RunContext(t.Context())
+		app := conga.New[badRangeCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `struct badRangeCLI field Port: invalid value min bound "01024"`, err.Error())
@@ -676,13 +678,18 @@ func TestByteSize_IntegerSyntaxAndBasePrefix(t *testing.T) {
 			Decimal conga.OptionalFlag[conga.ByteSize] `name:"decimal" units:"decimal"`
 		}
 
-		err := conga.New[overflowCLI]().Args([]string{"--plain", "0x8000000000000000"}).RunContext(t.Context())
+		plainApp := conga.New[overflowCLI]().Args([]string{"--plain", "0x8000000000000000"})
+
+		err := plainApp.RunContext(t.Context())
+
 		assert.Error(t, err)
 		assert.Equal(t, `byte size "0x8000000000000000" is out of range for flag --plain`, err.Error())
 		assert.Equal(t, "max 9223372036854775807B (under 8EiB)", conga.DiagnosticOf(err).Note())
 		assert.IsError(t, err, strconv.ErrRange)
 
-		err = conga.New[overflowCLI]().Args([]string{"--decimal", "0x8000000000000000"}).RunContext(t.Context())
+		decimalApp := conga.New[overflowCLI]().Args([]string{"--decimal", "0x8000000000000000"})
+
+		err = decimalApp.RunContext(t.Context())
 		assert.Error(t, err)
 		assert.Equal(t, `byte size "0x8000000000000000" is out of range for flag --decimal`, err.Error())
 		assert.Equal(t, "max 9223372036854775807B (~9.22EB)", conga.DiagnosticOf(err).Note())
@@ -698,7 +705,9 @@ func TestByteSize_IntegerSyntaxAndBasePrefix(t *testing.T) {
 			Size conga.OptionalFlag[conga.ByteSize] `name:"size" range:"010MB.."`
 		}
 
-		err := conga.New[rangeCLI]().Args(nil).RunContext(t.Context())
+		app := conga.New[rangeCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
 		assert.Error(t, err)
 		assert.Equal(t, `struct rangeCLI field Size: invalid byte size min bound "010MB"`, err.Error())
 		assert.Equal(t, "a leading zero is not allowed", conga.DiagnosticOf(err).Note())

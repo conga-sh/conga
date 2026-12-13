@@ -279,7 +279,12 @@ func (r *reader) wrap(err error, object *decoder.Object, fallback decoder.Pos) e
 
 		first := slices.IndexFunc(object.Entries(), func(entry decoder.Entry) bool { return entry.Key == key })
 		if first >= 0 {
-			return &duplicateKeyError{key: key, pos: fallback, firstPos: object.Entries()[first].KeyPos, cause: syntactic}
+			return &duplicateKeyError{
+				key:      key,
+				pos:      fallback,
+				firstPos: object.Entries()[first].KeyPos,
+				cause:    syntactic,
+			}
 		}
 	}
 
@@ -288,7 +293,11 @@ func (r *reader) wrap(err error, object *decoder.Object, fallback decoder.Pos) e
 		pos = fallback
 	}
 
-	return &syntaxError{pos: pos, message: syntactic.Err.Error(), cause: syntactic}
+	return &syntaxError{
+		pos:     pos,
+		message: syntactic.Err.Error(),
+		cause:   syntactic,
+	}
 }
 
 // nextPos returns the position of the next token, found at the input offset

@@ -1114,12 +1114,22 @@ func formatFlags(flags []*spec.Flag, hasHelpInfo bool, hasVersionInfo bool, hasC
 		label: formatFlagLabel(spec.BuiltinCompletionFlag),
 		help:  spec.BuiltinCompletionFlag.Help,
 	})
+	helpFlag := &spec.Flag{
+		Name:   "help",
+		IsBool: true,
+		Short:  helpShort,
+	}
 	helpEntries = appendBuiltinFallback(helpEntries, hasHelp, hasHelpInfo, tableEntry{
-		label: formatFlagLabel(&spec.Flag{Name: "help", IsBool: true, Short: helpShort}),
+		label: formatFlagLabel(helpFlag),
 		help:  spec.DefaultHelpFlagHelp,
 	})
+	versionFlag := &spec.Flag{
+		Name:   "version",
+		IsBool: true,
+		Short:  versionShort,
+	}
 	versionEntries = appendBuiltinFallback(versionEntries, hasVersion, hasVersionInfo, tableEntry{
-		label: formatFlagLabel(&spec.Flag{Name: "version", IsBool: true, Short: versionShort}),
+		label: formatFlagLabel(versionFlag),
 		help:  spec.DefaultVersionFlagHelp,
 	})
 

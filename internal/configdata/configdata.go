@@ -40,7 +40,15 @@ type Value struct {
 // Provenance returns the origin, scope, document flag and positions that
 // attribute the value, without its content.
 func (v Value) Provenance() Value {
-	return Value{Origin: v.Origin, Scope: v.Scope, Document: v.Document, Line: v.Line, Column: v.Column, KeyLine: v.KeyLine, KeyColumn: v.KeyColumn}
+	return Value{
+		Origin:    v.Origin,
+		Scope:     v.Scope,
+		Document:  v.Document,
+		Line:      v.Line,
+		Column:    v.Column,
+		KeyLine:   v.KeyLine,
+		KeyColumn: v.KeyColumn,
+	}
 }
 
 // SourceDetail renders the origin with its optional scope for value
@@ -120,7 +128,11 @@ func (data *Data) SetScalarScoped(key, raw, origin, scope string) {
 		scope = ""
 	}
 
-	data.scalars[key] = Value{Raw: raw, Origin: origin, Scope: scope}
+	data.scalars[key] = Value{
+		Raw:    raw,
+		Origin: origin,
+		Scope:  scope,
+	}
 }
 
 // SetScalarValue records value under key, overwriting any value stored by an

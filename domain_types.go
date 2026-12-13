@@ -1147,7 +1147,11 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 			if intErr, ok := errors.AsType[*intx.Error](err); ok {
 				switch intErr.Kind {
 				case intx.KindRange:
-					return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
+					return 0, byteSizeFamilyUnset, &byteSizeError{
+						raw:     rawText,
+						decimal: units == "decimal",
+						kind:    byteSizeErrorOutOfRange,
+					}
 				case intx.KindLeadingZero:
 					return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, kind: byteSizeErrorLeadingZero}
 				case intx.KindSyntax:
@@ -1167,16 +1171,29 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 
 	wholeStr, _, _ := strings.Cut(numStr, ".")
 	if len(wholeStr) > 1 && wholeStr[0] == '0' {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, kind: byteSizeErrorLeadingZero}
+		return 0, byteSizeFamilyUnset, &byteSizeError{
+			raw:  rawText,
+			unit: unitStr,
+			kind: byteSizeErrorLeadingZero,
+		}
 	}
 
 	if unitStr == "KB" {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, kind: byteSizeErrorAmbiguousUnit}
+		return 0, byteSizeFamilyUnset, &byteSizeError{
+			raw:  rawText,
+			unit: unitStr,
+			kind: byteSizeErrorAmbiguousUnit,
+		}
 	}
 
 	multiplier, family, ok := byteSizeUnitMultiplier(unitStr)
 	if !ok {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, unit: unitStr, accepted: byteSizeAcceptedUnits(units), kind: byteSizeErrorUnknownUnit}
+		return 0, byteSizeFamilyUnset, &byteSizeError{
+			raw:      rawText,
+			unit:     unitStr,
+			accepted: byteSizeAcceptedUnits(units),
+			kind:     byteSizeErrorUnknownUnit,
+		}
 	}
 
 	if err := byteSizeCheckUnitFamily(rawText, unitStr, family, units); err != nil {
@@ -1187,7 +1204,11 @@ func byteSizeParseParts(numStr, unitStr, rawText string, tags FieldTags) (int64,
 	// scale means the byte count overflows int64.
 	scaled, exact, ok := byteSizeScaleBytes(numStr, multiplier)
 	if !ok {
-		return 0, byteSizeFamilyUnset, &byteSizeError{raw: rawText, decimal: units == "decimal", kind: byteSizeErrorOutOfRange}
+		return 0, byteSizeFamilyUnset, &byteSizeError{
+			raw:     rawText,
+			decimal: units == "decimal",
+			kind:    byteSizeErrorOutOfRange,
+		}
 	}
 
 	if !exact {
@@ -1426,11 +1447,21 @@ func byteSizeCheckUnitFamily(rawText, unit string, family byteSizeFamily, unitsT
 	switch unitsTag {
 	case "binary":
 		if family == byteSizeFamilyDecimal {
-			return &byteSizeError{raw: rawText, unit: unit, allowed: "binary", kind: byteSizeErrorUnitNotAllowed}
+			return &byteSizeError{
+				raw:     rawText,
+				unit:    unit,
+				allowed: "binary",
+				kind:    byteSizeErrorUnitNotAllowed,
+			}
 		}
 	case "decimal":
 		if family == byteSizeFamilyBinary {
-			return &byteSizeError{raw: rawText, unit: unit, allowed: "decimal", kind: byteSizeErrorUnitNotAllowed}
+			return &byteSizeError{
+				raw:     rawText,
+				unit:    unit,
+				allowed: "decimal",
+				kind:    byteSizeErrorUnitNotAllowed,
+			}
 		}
 	}
 
@@ -1443,7 +1474,11 @@ func validateByteSizeUnitsTag(value string) error {
 	case "binary", "decimal", "both":
 		return nil
 	default:
-		return &byteSizeTagError{tag: "units", value: value, want: `"binary", "decimal", or "both"`}
+		return &byteSizeTagError{
+			tag:   "units",
+			value: value,
+			want:  `"binary", "decimal", or "both"`,
+		}
 	}
 }
 
@@ -1453,6 +1488,10 @@ func validateByteSizeDisplayTag(value string) error {
 	case "binary", "decimal", "input":
 		return nil
 	default:
-		return &byteSizeTagError{tag: "display", value: value, want: `"binary", "decimal", or "input"`}
+		return &byteSizeTagError{
+			tag:   "display",
+			value: value,
+			want:  `"binary", "decimal", or "input"`,
+		}
 	}
 }

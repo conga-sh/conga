@@ -35,6 +35,7 @@ Each check reports the same mistake that the program reports at startup:
 | Config variable collisions | The schema rejection of a flag, feature, or `Features` map variable bound to the environment variable the app reads a config file path from: the root `ConfigFile` field's variable, or `<PREFIX>_CONFIG` when the app has no `ConfigFile` and registers a decoder. A non-literal `app.EnvPrefix(...)`, or a `RegisterDecoder` call the analyzer can't attribute to one `conga.New` root, suppresses the check. |
 | Throwaway root detection | Lint-only: flags `conga.New(root)` when the root pointer is never referenced outside the application builder, steering code to the engine-allocating `conga.New[T]()` form. |
 | Builder call order (opt-in) | With `-builder-order`, validates fluent builder invocations at `conga.New` construction sites against canonical ordering. |
+| Code style (opt-in) | With `-code-style`, enforces this repository's layout conventions on non-generated, non-`_examples/` code. Production struct literals inside functions with three or more keyed fields (outside table rows) go one field per line, bound to a variable before `if`-header call arguments and returns after braced values. `Test…` functions call `Run`/`RunContext` on a plain variable, with table-row closures exempt. |
 
 ## Discovery contract
 
@@ -55,6 +56,7 @@ Non-literal or computed arguments degrade conservatively, and the analyzer suppr
 |------|--------|
 | `-builder-order` | Check builder invocations against the canonical order: identity and documentation first, `Enable*`/`Disable*` toggles alphabetically, behavior configuration grouped, execution methods last. |
 | `-builder-order-spec` | Override the order with comma- or newline-separated method names, or `@path` to read one per line. Methods left out are unconstrained. Takes effect only with `-builder-order`; an unknown method name is a flag error (exit 2). |
+| `-code-style` | Enforce this repository's layout conventions on production struct literals and `Test…` execution calls. Off by default. |
 | `-fix` | Apply builder-order fixes in place; barrier calls such as `Use(...)` and other unsafe swaps are never moved. |
 | `-diff` | Preview builder-order fixes as a diff. |
 

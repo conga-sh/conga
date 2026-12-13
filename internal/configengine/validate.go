@@ -514,7 +514,11 @@ func (v *documentValidator) storeMapTokens(cmd *spec.Command, flag *spec.Flag, t
 	}
 
 	for _, pair := range pairs {
-		pairEntry := decoder.Entry{Key: pair.Key, KeyPos: entry.KeyPos, Value: decoder.String(pair.Value).At(pos)}
+		pairEntry := decoder.Entry{
+			Key:    pair.Key,
+			KeyPos: entry.KeyPos,
+			Value:  decoder.String(pair.Value).At(pos),
+		}
 
 		if err := v.storeMapEntry(cmd, flag, pairEntry, entries); err != nil {
 			return err

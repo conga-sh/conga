@@ -79,7 +79,7 @@ tasks:
     # Go's ./... wildcard skips _-prefixed directories, so example packages
     # must be listed explicitly (shell glob) or they are never analyzed.
     cmds:
-      - go tool conga-lint {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
+      - go tool conga-lint -code-style {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
 
   lint:schema:style:
     desc: Check the canonical fluent builder call order at conga.New sites (opt-in; supports --fix via --)

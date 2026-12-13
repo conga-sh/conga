@@ -27,7 +27,11 @@ func (c *GroupCensus[T]) Add(kind, group, flagName string, isCounter bool, attri
 
 	entry, ok := c.members[key]
 	if !ok {
-		entry = &groupCensusEntry[T]{firstFlag: flagName, attribution: attribution, allCounters: true}
+		entry = &groupCensusEntry[T]{
+			firstFlag:   flagName,
+			attribution: attribution,
+			allCounters: true,
+		}
 		c.members[key] = entry
 		c.order = append(c.order, key)
 	}

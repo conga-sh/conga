@@ -577,7 +577,9 @@ func (c *bootstrapFileContentSliceCLI) Run(_ context.Context, _ *conga.Session) 
 func TestBootstrapper_FileContentFieldRejected(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[bootstrapFileContentCLI]().Args([]string{}).Run()
+	app := conga.New[bootstrapFileContentCLI]().Args([]string{})
+
+	err := app.Run()
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct bootstrapFileContentCLI field Seed: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
@@ -588,7 +590,9 @@ func TestBootstrapper_FileContentFieldRejected(t *testing.T) {
 func TestBootstrapper_FileContentSliceFieldRejected(t *testing.T) {
 	t.Parallel()
 
-	err := conga.New[bootstrapFileContentSliceCLI]().Args([]string{}).Run()
+	app := conga.New[bootstrapFileContentSliceCLI]().Args([]string{})
+
+	err := app.Run()
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct bootstrapFileContentSliceCLI field Seeds: tag "bootstrap" is not supported on conga.FileContent`, err.Error())

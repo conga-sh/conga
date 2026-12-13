@@ -583,7 +583,9 @@ func TestBootstrap_Errors(t *testing.T) {
 func TestBootstrap_NestedAppUsageErrorExitsTwo(t *testing.T) {
 	t.Parallel()
 
-	nested := conga.New[noopRunner]().Args([]string{"--bogus"}).RunContext(t.Context())
+	nestedApp := conga.New[noopRunner]().Args([]string{"--bogus"})
+
+	nested := nestedApp.RunContext(t.Context())
 
 	var (
 		stderrBuffer bytes.Buffer

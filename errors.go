@@ -742,7 +742,14 @@ func (origin valueOrigin) describe() string {
 			return ""
 		}
 
-		return configdata.Value{Origin: origin.file, Document: origin.document, Line: origin.line, Column: origin.column}.KeyOriginText(origin.name)
+		value := configdata.Value{
+			Origin:   origin.file,
+			Document: origin.document,
+			Line:     origin.line,
+			Column:   origin.column,
+		}
+
+		return value.KeyOriginText(origin.name)
 	default:
 		return ""
 	}
@@ -844,13 +851,24 @@ func (b ErrorBuilder) build(message string, cause error) error {
 
 // configValueOrigin is the origin of a config value stored under key.
 func configValueOrigin(key string, value configdata.Value) valueOrigin {
-	return valueOrigin{source: SourceConfig, name: key, file: value.SourceDetail(), document: value.Document, line: value.Line, column: value.Column}
+	return valueOrigin{
+		source:   SourceConfig,
+		name:     key,
+		file:     value.SourceDetail(),
+		document: value.Document,
+		line:     value.Line,
+		column:   value.Column,
+	}
 }
 
 // envValueOrigin is the origin of an environment value read from variable name,
 // set by dotenv when a .env file did.
 func envValueOrigin(name, dotenv string) valueOrigin {
-	return valueOrigin{source: SourceEnv, name: name, dotenv: dotenv}
+	return valueOrigin{
+		source: SourceEnv,
+		name:   name,
+		dotenv: dotenv,
+	}
 }
 
 // configFileOrigins returns the "from:" text of an error about a whole config
@@ -874,7 +892,11 @@ func usageError(cmdChain []*spec.Command, msg string) *UsageError {
 // usageErrorFrom returns a [UsageError] for the command chain cmdChain whose
 // message is err's text and whose origins, note and hint are err's.
 func usageErrorFrom(cmdChain []*spec.Command, err error) *UsageError {
-	return &UsageError{msg: err.Error(), cmdChain: cmdChain, inner: err}
+	return &UsageError{
+		msg:      err.Error(),
+		cmdChain: cmdChain,
+		inner:    err,
+	}
 }
 
 // usageErrorf returns a [UsageError] with a formatted message for the command
@@ -906,7 +928,13 @@ func valueSubject(flag *spec.Flag, arg *spec.Arg) string {
 // errors from other sources, are returned unchanged.
 func commandLineError(cmdChain []*spec.Command, err error) error {
 	if conversion, ok := errors.AsType[*conversionError](err); ok && conversion.origin.source == SourceCLI {
-		return &UsageError{msg: conversion.Error(), cmdChain: cmdChain, shape: usageShapeLineOnly, cause: conversion.cause, inner: conversion}
+		return &UsageError{
+			msg:      conversion.Error(),
+			cmdChain: cmdChain,
+			shape:    usageShapeLineOnly,
+			cause:    conversion.cause,
+			inner:    conversion,
+		}
 	}
 
 	input, ok := errors.AsType[*inputError](err)
@@ -919,7 +947,13 @@ func commandLineError(cmdChain []*spec.Command, err error) error {
 		shape = usageShapeLineOnly
 	}
 
-	return &UsageError{msg: input.Error(), cmdChain: cmdChain, shape: shape, cause: input.cause, inner: input}
+	return &UsageError{
+		msg:      input.Error(),
+		cmdChain: cmdChain,
+		shape:    shape,
+		cause:    input.cause,
+		inner:    input,
+	}
 }
 
 // truncateForDisplay truncates a string for display in error messages.

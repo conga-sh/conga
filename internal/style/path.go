@@ -142,7 +142,11 @@ func (c *lsColors) suffixStyle(lowerName string) (string, bool) {
 // routing a plain extension to the extension map, where a later duplicate
 // replaces an earlier one.
 func (c *lsColors) add(suffix, style string) {
-	entry := lsColorsSuffix{suffix: suffix, style: style, order: c.suffixCount}
+	entry := lsColorsSuffix{
+		suffix: suffix,
+		style:  style,
+		order:  c.suffixCount,
+	}
 	c.suffixCount++
 
 	if !isPlainExtension(suffix) {

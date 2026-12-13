@@ -208,7 +208,13 @@ func (b ConfigBuilder) List(key string, items []string) ConfigBuilder {
 		stored = []string{}
 	}
 
-	entry := documentEntry{path: b.path(key), kind: documentEntryList, items: stored, origin: b.origin, scope: b.scope}
+	entry := documentEntry{
+		path:   b.path(key),
+		kind:   documentEntryList,
+		items:  stored,
+		origin: b.origin,
+		scope:  b.scope,
+	}
 	b.doc.record(entry)
 
 	return b
@@ -383,7 +389,16 @@ func entryObject(entry documentEntry) *decoder.Object {
 
 func marshalEntryError(entry documentEntry) error {
 	keyPath := strings.Join(entry.path, ".")
-	origin := configdata.Value{Origin: entry.origin, Scope: entry.scope, Document: true}.KeyOriginText(keyPath)
+	originValue := configdata.Value{
+		Origin:   entry.origin,
+		Scope:    entry.scope,
+		Document: true,
+	}
+	origin := originValue.KeyOriginText(keyPath)
 
-	return &inputError{origins: []string{origin}, msg: entry.marshalErr.Error(), cause: entry.marshalErr}
+	return &inputError{
+		origins: []string{origin},
+		msg:     entry.marshalErr.Error(),
+		cause:   entry.marshalErr,
+	}
 }
