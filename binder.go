@@ -1618,7 +1618,8 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
 	}
 
-	if err := resolver.check(arg, SourceCLI).slice(argConstraints(arg, integerEnumItems(arg, items)), typedSlice); err != nil {
+	constraints := argConstraints(arg, integerEnumItems(arg, items))
+	if err := resolver.check(arg, SourceCLI).slice(constraints, typedSlice); err != nil {
 		return err
 	}
 
@@ -1649,7 +1650,8 @@ func (resolver argResolver) emptySlice(arg *spec.Arg, decodeContext coerce.Decod
 		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 	}
 
-	if err := resolver.check(arg, SourceDefault).slice(argConstraints(arg, integerEnumItems(arg, items)), typedSlice); err != nil {
+	constraints := argConstraints(arg, integerEnumItems(arg, items))
+	if err := resolver.check(arg, SourceDefault).slice(constraints, typedSlice); err != nil {
 		return err
 	}
 
@@ -3132,7 +3134,9 @@ func candidateConfigKeys(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spe
 
 	if flagSpec.ConfigKey != "" {
 		if len(cmdChain) > 1 {
-			cmdPrefix := strings.Join(slicex.Map(cmdChain[1:], func(c *spec.Command) string { return c.Name }), ".")
+			names := slicex.Map(cmdChain[1:], func(c *spec.Command) string { return c.Name })
+
+			cmdPrefix := strings.Join(names, ".")
 			if !strings.HasPrefix(flagSpec.ConfigKey, cmdPrefix+".") {
 				keys = append(keys, cmdPrefix+"."+flagSpec.ConfigKey)
 			}

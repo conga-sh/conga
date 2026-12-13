@@ -83,7 +83,9 @@ func (w *walker) checkVersionJSONShadows(node *commandNode, branchNames map[stri
 
 		position := w.fieldReportPos(node, versionField)
 
-		w.reportErrorAt(position, owner.field.Pos(), spec.VersionJSONShadowError(flagOwner(node, versionField).FlagOwner, owner.FlagOwner))
+		ownerName := flagOwner(node, versionField).FlagOwner
+		shadowErr := spec.VersionJSONShadowError(ownerName, owner.FlagOwner)
+		w.reportErrorAt(position, owner.field.Pos(), shadowErr)
 	}
 }
 

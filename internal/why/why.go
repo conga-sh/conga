@@ -733,11 +733,12 @@ func renderMapSubRows(builder *strings.Builder, entries []MapEntry, widths []int
 			styledToken = entry.Key + "=" + styleText(entry.Value, ansiDarkGray, true)
 		}
 
+		padding := maxTokenWidth - utf8.RuneCountInString(token)
 		builderx.WriteStrings(builder,
 			strings.Repeat(" ", valColIndent),
 			styleText(branch, ansiDim, renderCtx.color),
 			styledToken,
-			strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(token)),
+			strings.Repeat(" ", padding),
 			strings.Repeat(" ", 3),
 			srcStyled,
 			"\n",
@@ -768,8 +769,9 @@ func renderSubRows(builder *strings.Builder, subRows []SubRow, widths []int, ren
 
 		if subRow.Source != "" {
 			_, srcStyled := renderCtx.sourceText(subRow.Source, subRow.Detail, "")
+			padding := maxTokenWidth - utf8.RuneCountInString(subRow.Value)
 			builderx.WriteStrings(builder,
-				strings.Repeat(" ", maxTokenWidth-utf8.RuneCountInString(subRow.Value)),
+				strings.Repeat(" ", padding),
 				strings.Repeat(" ", 3),
 				srcStyled,
 			)

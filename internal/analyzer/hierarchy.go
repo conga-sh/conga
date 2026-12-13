@@ -297,7 +297,9 @@ func (w *walker) checkField(node *commandNode, fieldObject types.Object, tag ref
 
 	role, known := congaWrapperRoles[w.congaWrapperName(fieldObject.Type())]
 	if !known {
-		w.reportFieldError(node, fieldObject, spec.ValidateNonContainerFieldTags(tag, spec.FieldTagKeys(w.congaFieldTagSpecs(fieldObject.Type())), w.options.validationOptionsFor(node)))
+		allowedKeys := spec.FieldTagKeys(w.congaFieldTagSpecs(fieldObject.Type()))
+		tagErr := spec.ValidateNonContainerFieldTags(tag, allowedKeys, w.options.validationOptionsFor(node))
+		w.reportFieldError(node, fieldObject, tagErr)
 
 		return nil
 	}

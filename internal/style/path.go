@@ -39,7 +39,9 @@ func ForPathExt(path string) string {
 		return builtinExtensionStyle("tar.xz")
 	}
 
-	return builtinExtensionStyle(strings.TrimPrefix(filepath.Ext(lower), "."))
+	extension := strings.TrimPrefix(filepath.Ext(lower), ".")
+
+	return builtinExtensionStyle(extension)
 }
 
 // ForDirectory returns the style for a directory: the LS_COLORS "di" entry,

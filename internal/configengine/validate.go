@@ -334,9 +334,11 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, object
 // section path, which holds flags and takes an object. The message names the
 // canonical path. The origin names the key path as the document spells it.
 func (v *documentValidator) namespaceShapeError(cmdPrefix string, path []string, entry decoder.Entry) error {
-	name := joinConfigPath(cmdPrefix, strings.Join(path, "."))
+	dotted := strings.Join(path, ".")
+	name := joinConfigPath(cmdPrefix, dotted)
+	keyPath := v.sectionKeyPath(dotted)
 
-	return v.sectionShapeError(v.sectionKeyPath(strings.Join(path, ".")), "namespace", name, entry)
+	return v.sectionShapeError(keyPath, "namespace", name, entry)
 }
 
 // store records one config value for a flag under every bindable config key.
@@ -428,7 +430,9 @@ func (v *documentValidator) listItemError(flag *spec.Flag, keyPath, subject, nou
 	case item.Kind() == decoder.KindNull:
 		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(fmt.Sprintf("item %d is null", position))
 	case shapeOf(item) != "":
-		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(fmt.Sprintf("item %d is a %s", position, shapeOf(item)))
+		note := fmt.Sprintf("item %d is a %s", position, shapeOf(item))
+
+		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(note)
 	}
 
 	if kindNoun := textValueNoun(flag, item); kindNoun != "" {
@@ -539,7 +543,9 @@ func (v *documentValidator) checkMapToken(cmd *spec.Command, flag *spec.Flag, po
 	case item.Kind() == decoder.KindNull:
 		return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is null", position))
 	case shapeOf(item) != "":
-		return v.keyValuePairError(keyPath, itemPos, subject).withNote(fmt.Sprintf("item %d is a %s", position, shapeOf(item)))
+		note := fmt.Sprintf("item %d is a %s", position, shapeOf(item))
+
+		return v.keyValuePairError(keyPath, itemPos, subject).withNote(note)
 	}
 
 	if kindNoun := scalarKindNoun(item); kindNoun != "" {

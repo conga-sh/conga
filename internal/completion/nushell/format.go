@@ -106,7 +106,9 @@ func escapeDoubleQuoted(value string) string {
 // clamped to the configured maximum length with a "..." suffix (hard cut
 // when the limit is 3 or fewer runes).
 func clampedDescription(description string) string {
-	return wire.ClampDescription(strings.TrimSpace(sanitizeField(description)), wire.DescriptionLength())
+	flattened := strings.TrimSpace(sanitizeField(description))
+
+	return wire.ClampDescription(flattened, wire.DescriptionLength())
 }
 
 func sanitizeField(s string) string {

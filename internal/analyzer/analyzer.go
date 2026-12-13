@@ -327,7 +327,11 @@ func run(pass *analysis.Pass) (any, error) {
 
 	options := collectAppOptions(pass)
 
-	walker := newWalker(pass, congaTypes, options, detectCompletionState(pass, anchors), detectFeatureState(pass, anchors), detectDecoderState(pass, anchors), len(anchors) == 1)
+	completionState := detectCompletionState(pass, anchors)
+	featureState := detectFeatureState(pass, anchors)
+	decoderState := detectDecoderState(pass, anchors)
+
+	walker := newWalker(pass, congaTypes, options, completionState, featureState, decoderState, len(anchors) == 1)
 	for _, anchor := range anchors {
 		walker.walkRoot(anchor)
 	}

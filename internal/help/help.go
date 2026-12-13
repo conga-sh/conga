@@ -250,8 +250,9 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 	// 2. Per-shell completion body: the enable instructions read as the
 	// screen's documentation and precede usage (docker/cobra style).
 	if leaf.IsCompletionCmd && leaf.Shell != "" && opts.CompletionInstructions != nil {
+		binaryName := invokedName(cmdChain)
 		builderx.WriteStrings(&builder,
-			opts.CompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName(cmdChain)),
+			opts.CompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, binaryName),
 			"\n",
 		)
 	}
@@ -284,11 +285,12 @@ func FormatWith(cmdChain []*spec.Command, opts Options) string {
 	visibleHelp := !leaf.DisableHelp
 	visibleVersion := leaf.VersionFlagVisible(len(cmdChain) == 1)
 	visibleWhy := leaf.WhyFlagVisible()
+	visibleCompletion := leaf.CompletionFlagVisible(len(cmdChain) == 1)
 	builder.WriteString(formatFlags(
 		leaf.Flags,
 		visibleHelp,
 		visibleVersion,
-		leaf.CompletionFlagVisible(len(cmdChain) == 1),
+		visibleCompletion,
 		visibleWhy,
 		cmdChain[0].WhyFormats(),
 		cmdChain[0].HelpShort,
@@ -954,7 +956,8 @@ func formatFlagHelpText(flagSpec *spec.Flag, peers []*spec.Flag) string {
 	}
 
 	if len(flagSpec.EnvVars) > 0 && !flagSpec.HelpVars.Env {
-		helpText = appendNonEmpty(helpText, fmt.Sprintf("[env: %s]", strings.Join(flagSpec.EnvVars, ", ")))
+		envList := strings.Join(flagSpec.EnvVars, ", ")
+		helpText = appendNonEmpty(helpText, fmt.Sprintf("[env: %s]", envList))
 	}
 
 	suppression := hintSuppression{
@@ -1092,12 +1095,14 @@ func formatFlags(flags []*spec.Flag, hasHelpInfo bool, hasVersionInfo bool, hasC
 		case "help":
 			hasHelp = true
 
-			helpEntries = append(helpEntries, builderEntry(withBuiltinShort(flagSpec, helpShort), flags))
+			helpSpec := withBuiltinShort(flagSpec, helpShort)
+			helpEntries = append(helpEntries, builderEntry(helpSpec, flags))
 
 		case "version":
 			hasVersion = true
 
-			versionEntries = append(versionEntries, builderEntry(withBuiltinShort(flagSpec, versionShort), flags))
+			versionSpec := withBuiltinShort(flagSpec, versionShort)
+			versionEntries = append(versionEntries, builderEntry(versionSpec, flags))
 
 		case "why":
 			hasWhy = true

@@ -108,7 +108,8 @@ func (b ConfigBuilder) Section(name string) ConfigBuilder {
 		panic("conga: ConfigBuilder.Section: section name cannot be empty")
 	}
 
-	b.section = slices.Clip(append(slices.Clip(b.section), name))
+	clipped := slices.Clip(b.section)
+	b.section = slices.Clip(append(clipped, name))
 
 	return b
 }
