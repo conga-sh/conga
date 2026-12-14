@@ -80,6 +80,15 @@ func (a *appCore) configFailureOf(err error) (configengine.Failure, bool) {
 	return a.whyHooks.failureOf(err)
 }
 
+// whyContinuesPastConfigFailure reports whether a --why report renders over
+// the memoized configuration resolution: whyReport is set and the resolution
+// failed on a configuration file. Binding then continues without
+// configuration data, the report renders, and the failure is returned after
+// it.
+func (a *appCore) whyContinuesPastConfigFailure(whyReport bool) bool {
+	return whyReport && a.configResolution != nil && a.configResolution.failure != nil
+}
+
 func (a *appCore) renderWhy(session *Session, format string) {
 	fmt.Fprintln(session.Stdout(), a.renderWhyString(session, format))
 }
@@ -145,7 +154,7 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		Rows:           rows,
 		GlobalRows:     globalRows,
 		Features:       features,
-		ConfigPaths:    why.BuildConfigPathsWithFailure(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading, failure),
+		ConfigPaths:    why.BuildConfigPaths(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading, failure),
 		ConfigDecoders: configDecoders,
 		ConfigExamples: configExamples,
 		RedactedRows:   why.HasRedactedRows(rows, globalRows),
@@ -186,37 +195,33 @@ func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]s
 }
 
 // whyFailure builds the report failure row from the memoized configuration
-// resolution, when the resolution error is a configuration file failure. The
-// status text and namedBy derive from the failure kind and branch the engine
+// resolution, when the resolution failed on a configuration file. The
+// failure kind and namedBy derive from the kind and branch the engine
 // recorded; a conflict has no single concrete file, so its Loaded stays empty.
 func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
-	if a.configResolution == nil || a.configResolution.failure == nil || !a.isConfigFailure(a.configResolution.err) {
+	if a.configResolution == nil || a.configResolution.failure == nil {
 		return nil
 	}
 
 	failure := a.configResolution.failure
 
-	status := "invalid"
+	var kind why.FailureKind
 
 	switch failure.Kind {
 	case configengine.FailureMissing:
-		status = "does not exist"
+		kind = why.FailureMissing
 	case configengine.FailureUnreadable:
-		status = "cannot be read"
+		kind = why.FailureUnreadable
 	case configengine.FailureInvalid, configengine.FailureConflict:
+		kind = why.FailureInvalid
 	}
 
 	namedBy := ""
 
 	switch failure.Branch {
 	case configengine.FailureBranchCLI:
-		name := "config-file"
-
-		if root.ConfigFileFlag != nil {
-			name = root.ConfigFileFlag.Name
-		}
-
-		namedBy = "--" + name
+		// ConfigFile is root-only, and only its flag names the CLI branch.
+		namedBy = "--" + root.ConfigFileFlag.Name
 	case configengine.FailureBranchEnv:
 		namedBy = failure.EnvKey
 	case configengine.FailureBranchExplicit:
@@ -233,7 +238,7 @@ func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
 	return &why.Failure{
 		File:    failure.Path,
 		Loaded:  loaded,
-		Status:  status,
+		Kind:    kind,
 		NamedBy: namedBy,
 	}
 }

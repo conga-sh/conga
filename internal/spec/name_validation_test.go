@@ -61,6 +61,36 @@ type invalidSubcommandNameCLI struct {
 	Child mockCmd[LeafTestCmd] `name:"de ploy"`
 }
 
+// The tag values below use Go escapes, which struct tag lookup unquotes, so
+// each one holds a real tab or control character.
+type invalidFlagNameTabCLI struct {
+	Value mockFlag[string] `name:"foo\tbar"`
+}
+
+type invalidFlagNameControlCLI struct {
+	Value mockFlag[string] `name:"foo\x01bar"`
+}
+
+type invalidFlagAliasControlCLI struct {
+	Value mockFlag[string] `aliases:"foo\x7fbar"`
+}
+
+type invalidShortTabCLI struct {
+	Value mockFlag[string] `short:"\t"`
+}
+
+type invalidShortControlCLI struct {
+	Value mockFlag[string] `short:"\x01"`
+}
+
+type invalidSubcommandNameControlCLI struct {
+	Child mockCmd[LeafTestCmd] `name:"de\x01ploy"`
+}
+
+type invalidSubcommandAliasTabCLI struct {
+	Child mockCmd[LeafTestCmd] `aliases:"de\tploy"`
+}
+
 type invalidSubcommandAliasCLI struct {
 	Child mockCmd[LeafTestCmd] `aliases:"-c"`
 }
@@ -270,6 +300,48 @@ func TestBuild_InvalidDeclaredNames(t *testing.T) {
 			name:   "subcommand alias",
 			target: func() any { return new(invalidSubcommandAliasCLI) },
 			want:   `struct invalidSubcommandAliasCLI field Child: invalid subcommand alias "-c"`,
+			note:   `a subcommand alias cannot start with "-", contain whitespace or a control character`,
+		},
+		{
+			name:   "flag name with tab",
+			target: func() any { return new(invalidFlagNameTabCLI) },
+			want:   `struct invalidFlagNameTabCLI field Value: invalid flag name "foo\tbar"`,
+			note:   flagNameNote,
+		},
+		{
+			name:   "flag name with control character",
+			target: func() any { return new(invalidFlagNameControlCLI) },
+			want:   `struct invalidFlagNameControlCLI field Value: invalid flag name "foo\x01bar"`,
+			note:   flagNameNote,
+		},
+		{
+			name:   "flag alias with control character",
+			target: func() any { return new(invalidFlagAliasControlCLI) },
+			want:   `struct invalidFlagAliasControlCLI field Value: invalid flag alias "foo\x7fbar"`,
+			note:   `a flag alias cannot start with "-", contain whitespace, a control character or "="`,
+		},
+		{
+			name:   "short tab",
+			target: func() any { return new(invalidShortTabCLI) },
+			want:   `struct invalidShortTabCLI field Value: invalid short flag "\t"`,
+			note:   shortNote,
+		},
+		{
+			name:   "short control character",
+			target: func() any { return new(invalidShortControlCLI) },
+			want:   `struct invalidShortControlCLI field Value: invalid short flag "\x01"`,
+			note:   shortNote,
+		},
+		{
+			name:   "subcommand name with control character",
+			target: func() any { return new(invalidSubcommandNameControlCLI) },
+			want:   `struct invalidSubcommandNameControlCLI field Child: invalid subcommand name "de\x01ploy"`,
+			note:   `a subcommand name cannot start with "-", contain whitespace or a control character`,
+		},
+		{
+			name:   "subcommand alias with tab",
+			target: func() any { return new(invalidSubcommandAliasTabCLI) },
+			want:   `struct invalidSubcommandAliasTabCLI field Child: invalid subcommand alias "de\tploy"`,
 			note:   `a subcommand alias cannot start with "-", contain whitespace or a control character`,
 		},
 		{

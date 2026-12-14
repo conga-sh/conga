@@ -20,6 +20,18 @@ var (
 	fixtureFeatureGentleForce []byte
 
 	// Golden --why provenance reports covering the representative report shapes.
+	//go:embed testdata/why/config_failure_cascading_partial.golden
+	goldenWhyConfigFailureCascadingPartial string
+
+	//go:embed testdata/why/config_failure_first_hit_tier.golden
+	goldenWhyConfigFailureFirstHitTier string
+
+	//go:embed testdata/why/config_failure_missing_cli.golden
+	goldenWhyConfigFailureMissingCLI string
+
+	//go:embed testdata/why/config_failure_named_partial.golden
+	goldenWhyConfigFailureNamedPartial string
+
 	//go:embed testdata/why/config_paths_loaded.golden
 	goldenWhyConfigPathsLoaded string
 

@@ -161,65 +161,38 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 // Skipped named targets, which lost to a higher-precedence named source, follow
 // the candidates in precedence order; a skipped path that is also a candidate
 // is listed once, as the candidate.
-func BuildConfigPaths(candidates, skipped, loaded []string, configProbed map[string][]string, firstHit bool) []ConfigPath {
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	return BuildConfigPathsWithFailure(candidates, skipped, loaded, configProbed, firstHit, nil)
-}
-
-// BuildConfigPathsWithFailure is BuildConfigPaths with a configuration load
-// failure to mark: the candidate the failing file belongs to (associated by
-// the loadedConfigFile rule against the expanded failing path) renders as a
-// failure row and counts as a first hit, named targets resolution did not
-// read (carried in skipped) render as skipped with their file, and a
-// failure row is appended when no candidate matches. A nil failure renders
-// exactly as BuildConfigPaths does.
-func BuildConfigPathsWithFailure(candidates, skipped, loaded []string, configProbed map[string][]string, firstHit bool, failure *Failure) []ConfigPath {
+//
+// A non-nil failure marks a configuration load failure: the candidate the
+// failing file belongs to (associated by the loadedConfigFile rule against
+// the expanded failing path) renders as a failure row and counts as a first
+// hit, named targets resolution did not read (carried in skipped) render as
+// skipped with their file, and a failure row is appended when no candidate
+// matches.
+func BuildConfigPaths(candidates, skipped, loaded []string, configProbed map[string][]string, firstHit bool, failure *Failure) []ConfigPath {
 	if len(candidates) == 0 && failure == nil {
 		return nil
 	}
 
-	paths := make([]ConfigPath, 0, len(candidates)+len(skipped))
-	tierLoaded := false
-	failureMatched := false
-
-	var expandedFailure string
+	table := configPathTable{
+		skipped:      skipped,
+		loaded:       loaded,
+		configProbed: configProbed,
+		firstHit:     firstHit,
+		failure:      failure,
+	}
 
 	if failure != nil {
-		expandedFailure = pathx.Expand(failure.File)
+		table.expandedFailure = pathx.Expand(failure.File)
 	}
+
+	paths := make([]ConfigPath, 0, len(candidates)+len(skipped))
 
 	for _, candidate := range candidates {
-		probedFiles, isTier := configProbed[candidate]
-		skippedLoaded := loadedConfigFile(candidate, skipped)
-		loadedFile := loadedConfigFile(candidate, loaded)
-
-		var row ConfigPath
-
-		row, tierLoaded, failureMatched = candidateRow(candidateRowInput{
-			candidate:       candidate,
-			probedFiles:     probedFiles,
-			isTier:          isTier,
-			loadedFile:      loadedFile,
-			skippedLoaded:   skippedLoaded,
-			expandedFailure: expandedFailure,
-			failure:         failure,
-			firstHit:        firstHit,
-			tierLoaded:      tierLoaded,
-			failureMatched:  failureMatched,
-		})
-		paths = append(paths, row)
+		paths = append(paths, table.row(candidate))
 	}
 
-	if failure != nil && !failureMatched {
-		paths = append(paths, ConfigPath{
-			Path:    expandedFailure,
-			Status:  failure.Status,
-			Loaded:  failure.Loaded,
-			NamedBy: failure.NamedBy,
-		})
+	if failure != nil && !table.failureMatched {
+		paths = append(paths, table.failureRow(table.expandedFailure))
 	}
 
 	for _, target := range skipped {
@@ -309,54 +282,70 @@ func FormatJSONReport(report *Report) string {
 	return report.FormatJSON()
 }
 
-// candidateRowInput carries everything candidateRow needs to classify one
-// candidate: its probe results, the loaded and skipped files it may resolve
-// to, the failure being marked, and the first-hit state so far.
-type candidateRowInput struct {
-	candidate       string
-	probedFiles     []string
-	isTier          bool
-	loadedFile      string
-	skippedLoaded   string
-	expandedFailure string
-	failure         *Failure
+// configPathTable classifies candidates into Config paths rows. It holds the
+// inputs BuildConfigPaths received plus the state that carries from one
+// candidate to the next: whether a search tier loaded (or failed, which
+// counts as a first hit) and whether the failure matched a candidate.
+type configPathTable struct {
+	skipped         []string
+	loaded          []string
+	configProbed    map[string][]string
 	firstHit        bool
+	failure         *Failure
+	expandedFailure string
 	tierLoaded      bool
 	failureMatched  bool
 }
 
-// candidateRow classifies one candidate into its report row, returning the
-// row plus the updated tierLoaded and failureMatched flags. A loaded
-// candidate wins first; then the candidate the failure belongs to, which
-// counts as a first hit; then, in first-hit mode, a tier after a loaded one
-// is skipped; then an unread (skipped) file under a failure; anything else
-// is absent.
-func candidateRow(input candidateRowInput) (ConfigPath, bool, bool) {
-	switch {
-	case input.loadedFile != "":
-		configPath := ConfigPath{Path: input.candidate, Status: statusLoaded}
-		if input.loadedFile != input.candidate {
-			configPath.Loaded = input.loadedFile
+// row classifies one candidate. A loaded candidate wins first; then the
+// candidate the failure belongs to, which counts as a first hit; then, in
+// first-hit mode, a tier after a loaded one is skipped; then an unread
+// (skipped) file under a failure; anything else is absent.
+func (t *configPathTable) row(candidate string) ConfigPath {
+	probedFiles, isTier := t.configProbed[candidate]
+
+	if loadedFile := loadedConfigFile(candidate, t.loaded); loadedFile != "" {
+		t.tierLoaded = t.tierLoaded || isTier
+
+		configPath := ConfigPath{Path: candidate, Status: statusLoaded}
+		if loadedFile != candidate {
+			configPath.Loaded = loadedFile
 		}
 
-		return configPath, input.tierLoaded || input.isTier, input.failureMatched
-	case input.failure != nil && loadedConfigFile(input.candidate, []string{input.expandedFailure}) != "":
-		return ConfigPath{
-			Path:    input.candidate,
-			Status:  input.failure.Status,
-			Loaded:  input.failure.Loaded,
-			NamedBy: input.failure.NamedBy,
-		}, input.tierLoaded || input.isTier, true
-	case input.firstHit && input.isTier && input.tierLoaded:
-		return ConfigPath{Path: input.candidate, Status: statusSkipped}, input.tierLoaded, input.failureMatched
-	case input.failure != nil && input.skippedLoaded != "":
-		return ConfigPath{
-			Path:   input.candidate,
-			Status: statusSkippedNamed,
-			Loaded: input.skippedLoaded,
-		}, input.tierLoaded, input.failureMatched
-	default:
-		return absentConfigPath(input.candidate, input.probedFiles), input.tierLoaded, input.failureMatched
+		return configPath
+	}
+
+	if t.failure != nil && loadedConfigFile(candidate, []string{t.expandedFailure}) != "" {
+		t.tierLoaded = t.tierLoaded || isTier
+		t.failureMatched = true
+
+		return t.failureRow(candidate)
+	}
+
+	if t.firstHit && isTier && t.tierLoaded {
+		return ConfigPath{Path: candidate, Status: statusSkipped}
+	}
+
+	if t.failure != nil {
+		if skippedFile := loadedConfigFile(candidate, t.skipped); skippedFile != "" {
+			return ConfigPath{
+				Path:   candidate,
+				Status: statusSkippedNamed,
+				Loaded: skippedFile,
+			}
+		}
+	}
+
+	return absentConfigPath(candidate, probedFiles)
+}
+
+// failureRow renders the failure at path.
+func (t *configPathTable) failureRow(path string) ConfigPath {
+	return ConfigPath{
+		Path:    path,
+		Status:  failureStatus(t.failure.Kind),
+		Loaded:  t.failure.Loaded,
+		NamedBy: t.failure.NamedBy,
 	}
 }
 
