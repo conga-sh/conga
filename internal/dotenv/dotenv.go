@@ -264,7 +264,7 @@ func (e *expander) expandSegment(inWord bool, openingLine int) (string, error) {
 	return builder.String(), nil
 }
 
-func (e *expander) expandEscape(builder *strings.Builder, inWord bool) { //nolint:funlen // one escape dispatch table for both quoting modes reads top-to-bottom
+func (e *expander) expandEscape(builder *strings.Builder, inWord bool) {
 	if e.pos+1 >= len(e.input) {
 		builder.WriteByte('\\')
 
@@ -276,53 +276,24 @@ func (e *expander) expandEscape(builder *strings.Builder, inWord bool) { //nolin
 	next := e.input[e.pos+1]
 
 	if e.doubleQuoted {
-		switch next {
-		case 'n':
-			builder.WriteByte('\n')
+		if escaped, ok := doubleQuotedEscape(next); ok {
+			builder.WriteByte(escaped)
 
 			e.pos += 2
 
 			return
-		case 'r':
-			builder.WriteByte('\r')
-
-			e.pos += 2
-
-			return
-		case 't':
-			builder.WriteByte('\t')
-
-			e.pos += 2
-
-			return
-		case '"':
-			builder.WriteByte('"')
-
-			e.pos += 2
-
-			return
-		case '\\':
-			builder.WriteByte('\\')
-
-			e.pos += 2
-
-			return
-		case '$':
-			builder.WriteByte('$')
-
-			e.pos += 2
-
-			return
-		case '}':
-			if inWord {
-				builder.WriteByte('}')
-
-				e.pos += 2
-
-				return
-			}
 		}
+	}
 
+	if next == '$' || (next == '}' && inWord) {
+		builder.WriteByte(next)
+
+		e.pos += 2
+
+		return
+	}
+
+	if e.doubleQuoted {
 		// An unknown escape stays literal.
 		builder.WriteByte('\\')
 		builder.WriteByte(next)
@@ -330,22 +301,6 @@ func (e *expander) expandEscape(builder *strings.Builder, inWord bool) { //nolin
 		if next == '\n' {
 			e.line++
 		}
-
-		e.pos += 2
-
-		return
-	}
-
-	if next == '$' {
-		builder.WriteByte('$')
-
-		e.pos += 2
-
-		return
-	}
-
-	if next == '}' && inWord {
-		builder.WriteByte('}')
 
 		e.pos += 2
 
@@ -394,7 +349,7 @@ func (e *expander) expandReference() (string, error) {
 	return value, nil
 }
 
-func (e *expander) expandBraced(startLine int) (string, error) { //nolint:cyclop,gocyclo // single-pass ${...} parser; branches share expander state
+func (e *expander) expandBraced(startLine int) (string, error) {
 	e.depth++
 	if e.depth > maxExpansionDepth {
 		return "", &syntaxError{kind: syntaxExpansionTooDeep, line: startLine}
@@ -443,25 +398,7 @@ func (e *expander) expandBraced(startLine int) (string, error) { //nolint:cyclop
 
 	value, set := e.lookup(name)
 
-	matches := set
-	if colon {
-		matches = set && value != ""
-	}
-
-	switch operator {
-	case ":-", "-":
-		if matches {
-			return value, nil
-		}
-
-		return word, nil
-	default: // ":+", "+"
-		if matches {
-			return word, nil
-		}
-
-		return "", nil
-	}
+	return applyOperator(operator, colon, value, set, word), nil
 }
 
 func (e *expander) unsupportedExpansion(start int, startLine int) error {
@@ -520,11 +457,51 @@ func (e *expander) scanBracedToken(start int) (string, bool) {
 	return "", false
 }
 
-func parse(data []byte, loadedKeys map[string]string) (map[string]string, error) { //nolint:cyclop,gocognit,gocyclo // linear line parser; nesting mirrors the .env grammar
+func doubleQuotedEscape(next byte) (byte, bool) {
+	switch next {
+	case 'n':
+		return '\n', true
+	case 'r':
+		return '\r', true
+	case 't':
+		return '\t', true
+	case '"':
+		return '"', true
+	case '\\':
+		return '\\', true
+	default:
+		return 0, false
+	}
+}
+
+func applyOperator(operator string, colon bool, value string, set bool, word string) string {
+	matches := set
+	if colon {
+		matches = set && value != ""
+	}
+
+	switch operator {
+	case ":-", "-":
+		if matches {
+			return value
+		}
+
+		return word
+	default: // ":+", "+"
+		if matches {
+			return word
+		}
+
+		return ""
+	}
+}
+
+func parse(data []byte, loadedKeys map[string]string) (map[string]string, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 
 	reader := bufio.NewReader(bytes.NewReader(data))
 	result := make(map[string]string)
+	lookup := lineLookup(result, loadedKeys)
 
 	lineNum := 0
 
@@ -550,24 +527,6 @@ func parse(data []byte, loadedKeys map[string]string) (map[string]string, error)
 			continue
 		}
 
-		lookup := func(key string) (string, bool) {
-			localValue, locallyDefined := result[key]
-
-			if _, overriddenEarlier := loadedKeys[key]; overriddenEarlier && locallyDefined {
-				return localValue, true
-			}
-
-			if hostValue, hostDefined := os.LookupEnv(key); hostDefined {
-				return hostValue, true
-			}
-
-			if locallyDefined {
-				return localValue, true
-			}
-
-			return "", false
-		}
-
 		key, value, parseErr := parseLine(trimmed, reader, &lineNum, lookup)
 		if parseErr != nil {
 			se := &syntaxError{}
@@ -588,6 +547,26 @@ func parse(data []byte, loadedKeys map[string]string) (map[string]string, error)
 	}
 
 	return result, nil
+}
+
+func lineLookup(result, loadedKeys map[string]string) func(string) (string, bool) {
+	return func(key string) (string, bool) {
+		localValue, locallyDefined := result[key]
+
+		if _, overriddenEarlier := loadedKeys[key]; overriddenEarlier && locallyDefined {
+			return localValue, true
+		}
+
+		if hostValue, hostDefined := os.LookupEnv(key); hostDefined {
+			return hostValue, true
+		}
+
+		if locallyDefined {
+			return localValue, true
+		}
+
+		return "", false
+	}
 }
 
 func loadWithOrigins(set func(key, value string) error, origins map[string]string, mustExist bool, paths ...string) error {
@@ -649,10 +628,9 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 		se := &syntaxError{}
 		if errors.As(err, &se) {
 			return &DotenvError{
-				Path:  path,
-				Line:  se.line,
-				Msg:   se.problem(),
-				Cause: nil,
+				Path: path,
+				Line: se.line,
+				Msg:  se.problem(),
 			}
 		}
 
@@ -687,13 +665,10 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 
 // parseLine parses one KEY=VALUE statement, expanding variable references
 // in unquoted and double-quoted values. Single-quoted values stay literal.
-func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(string) (string, bool)) (string, string, error) { //nolint:cyclop,gocyclo // one branch per grammar production in a single-line parser
+func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(string) (string, bool)) (string, string, error) {
 	startLine := *lineNum
 
-	// Strip the optional "export" prefix only when whitespace follows it.
-	if strings.HasPrefix(line, "export") && len(line) > len("export") && (line[len("export")] == ' ' || line[len("export")] == '\t') {
-		line = strings.TrimSpace(line[len("export"):])
-	}
+	line = stripExport(line)
 
 	keyPart, rawValPart, ok := strings.Cut(line, "=")
 	if !ok {
@@ -705,39 +680,16 @@ func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(stri
 		return "", "", &syntaxError{kind: syntaxEmptyKey}
 	}
 
-	// Validate key contains valid identifier characters.
-	for index, r := range key {
-		if index == 0 && !isKeyStart(r) {
-			return "", "", &syntaxError{
-				kind: syntaxKeyStart,
-				char: r,
-				key:  key,
-			}
-		}
-
-		if !isKeyStart(r) && (r < '0' || r > '9') && r != '.' {
-			return "", "", &syntaxError{
-				kind: syntaxKeyCharacter,
-				char: r,
-				key:  key,
-			}
-		}
+	if err := validateKey(key); err != nil {
+		return "", "", err
 	}
 
 	// The first non-whitespace byte of the value decides its kind. A '#'
 	// after whitespace starts a comment, so the value is empty.
-	valueStart := 0
-	for valueStart < len(rawValPart) && (rawValPart[valueStart] == ' ' || rawValPart[valueStart] == '\t') {
-		valueStart++
-	}
+	rawValue := strings.TrimLeft(rawValPart, " \t")
 
-	if valueStart < len(rawValPart) && rawValPart[valueStart] == '#' && valueStart > 0 {
+	if strings.HasPrefix(rawValue, "#") && len(rawValue) < len(rawValPart) {
 		return key, "", nil
-	}
-
-	rawValue := ""
-	if valueStart < len(rawValPart) {
-		rawValue = rawValPart[valueStart:]
 	}
 
 	value, err := parseValue(rawValue, reader, lineNum, lookup, startLine)
@@ -748,12 +700,44 @@ func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(stri
 	return key, value, nil
 }
 
+func stripExport(line string) string {
+	// Strip the optional "export" prefix only when whitespace follows it.
+	if strings.HasPrefix(line, "export") && len(line) > len("export") && (line[len("export")] == ' ' || line[len("export")] == '\t') {
+		return strings.TrimSpace(line[len("export"):])
+	}
+
+	return line
+}
+
+func validateKey(key string) error {
+	// Validate key contains valid identifier characters.
+	for index, r := range key {
+		if index == 0 && !isKeyStart(r) {
+			return &syntaxError{
+				kind: syntaxKeyStart,
+				char: r,
+				key:  key,
+			}
+		}
+
+		if !isKeyStart(r) && (r < '0' || r > '9') && r != '.' {
+			return &syntaxError{
+				kind: syntaxKeyCharacter,
+				char: r,
+				key:  key,
+			}
+		}
+	}
+
+	return nil
+}
+
 func isKeyStart(r rune) bool {
 	return r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
 }
 
 func isNameStart(char byte) bool {
-	return char == '_' || (char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z')
+	return isKeyStart(rune(char))
 }
 
 func isNameContinue(char byte) bool {

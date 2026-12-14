@@ -976,12 +976,7 @@ func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wa
 	assert.Error(t, err)
 	assert.Equal(t, wantMessage, err.Error())
 
-	cause := errors.Unwrap(err)
-	assert.True(t, cause != nil, "expected the validator error as cause")
-
-	if cause != nil {
-		assert.Equal(t, wantCause, cause.Error())
-	}
+	assert.EqualError(t, errors.Unwrap(err), wantCause)
 
 	if wantOrigins == nil {
 		assert.Zero(t, errlines.Origins(err))

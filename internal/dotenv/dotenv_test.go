@@ -44,6 +44,9 @@ var (
 	//go:embed testdata/hierarchy_local.env
 	fixtureHierarchyLocal []byte
 
+	//go:embed testdata/host_outranks_local.env
+	fixtureHostOutranksLocal []byte
+
 	//go:embed testdata/host_precedence.env
 	fixtureHostPrecedence []byte
 
@@ -79,6 +82,9 @@ var (
 	fixtureMultilineNoTrailingNewlineDouble []byte
 	//go:embed testdata/multiline_no_trailing_newline_single.env
 	fixtureMultilineNoTrailingNewlineSingle []byte
+
+	//go:embed testdata/operator_local_override.env
+	fixtureOperatorLocalOverride []byte
 
 	// Quoted values that never close, with and without a trailing newline.
 	//go:embed testdata/unclosed_double.env
@@ -814,14 +820,14 @@ func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
 	assert.Zero(t, present)
 
 	tests := []struct {
-		name   string
-		prefix string
-		exprs  map[string]string
+		name        string
+		prefix      string
+		expressions map[string]string
 	}{
 		{
 			name:   "unset",
 			prefix: "",
-			exprs: map[string]string{
+			expressions: map[string]string{
 				"$CONGA_TEST_FORM_V":                               "",
 				"${CONGA_TEST_FORM_V}":                             "",
 				"${CONGA_TEST_FORM_V:-word}":                       "word",
@@ -838,7 +844,7 @@ func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
 		{
 			name:   "set-empty",
 			prefix: "CONGA_TEST_FORM_V=\n",
-			exprs: map[string]string{
+			expressions: map[string]string{
 				"$CONGA_TEST_FORM_V":         "",
 				"${CONGA_TEST_FORM_V}":       "",
 				"${CONGA_TEST_FORM_V:-word}": "word",
@@ -854,7 +860,7 @@ func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
 		{
 			name:   "set",
 			prefix: "CONGA_TEST_FORM_V=val\n",
-			exprs: map[string]string{
+			expressions: map[string]string{
 				"$CONGA_TEST_FORM_V":         "val",
 				"${CONGA_TEST_FORM_V}":       "val",
 				"${CONGA_TEST_FORM_V:-word}": "val",
@@ -870,7 +876,7 @@ func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		for expr, want := range test.exprs {
+		for expr, want := range test.expressions {
 			t.Run(test.name+" "+expr, func(t *testing.T) {
 				t.Parallel()
 
@@ -970,7 +976,7 @@ func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
 	t.Run("host set-empty outranks a local value", func(t *testing.T) {
 		t.Setenv("CONGA_TEST_HOST_V", "")
 
-		result, err := dotenv.Parse([]byte("CONGA_TEST_HOST_V=localval\nOUT_COLON=${CONGA_TEST_HOST_V:-word}\nOUT_PLAIN=${CONGA_TEST_HOST_V-word}\n"))
+		result, err := dotenv.Parse(fixtureHostOutranksLocal)
 
 		assert.NoError(t, err)
 		assert.Equal(t, "word", result["OUT_COLON"])
@@ -994,7 +1000,7 @@ func TestDotenv_LoadWithOrigins_OperatorUsesLocalOverride(t *testing.T) {
 	second := filepath.Join(tmpDir, "second.env")
 
 	assert.NoError(t, os.WriteFile(first, []byte("CONGA_TEST_LOADED_V=from_first\n"), 0o600))
-	assert.NoError(t, os.WriteFile(second, []byte("CONGA_TEST_LOADED_V=\nOUT_COLON=${CONGA_TEST_LOADED_V:-fallback}\nOUT_PLAIN=${CONGA_TEST_LOADED_V-fallback}\nOUT_ALT=${CONGA_TEST_LOADED_V:+alt}\nOUT_PLUS=${CONGA_TEST_LOADED_V+alt}\n"), 0o600))
+	assert.NoError(t, os.WriteFile(second, fixtureOperatorLocalOverride, 0o600))
 
 	origins := make(map[string]string)
 
@@ -1002,10 +1008,10 @@ func TestDotenv_LoadWithOrigins_OperatorUsesLocalOverride(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, "", os.Getenv("CONGA_TEST_LOADED_V"))
-	assert.Equal(t, "fallback", os.Getenv("OUT_COLON"))
-	assert.Equal(t, "", os.Getenv("OUT_PLAIN"))
-	assert.Equal(t, "", os.Getenv("OUT_ALT"))
-	assert.Equal(t, "alt", os.Getenv("OUT_PLUS"))
+	assert.Equal(t, "fallback", os.Getenv("CONGA_TEST_OUT_COLON"))
+	assert.Equal(t, "", os.Getenv("CONGA_TEST_OUT_PLAIN"))
+	assert.Equal(t, "", os.Getenv("CONGA_TEST_OUT_ALT"))
+	assert.Equal(t, "alt", os.Getenv("CONGA_TEST_OUT_PLUS"))
 }
 
 func TestDotenv_Expansion_NestedAndEager(t *testing.T) {
