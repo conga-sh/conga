@@ -242,6 +242,8 @@ Create a config file at one of:
 |---|---|
 | `SERVER_HOST=0.0.0.0` | `--host` is `0.0.0.0`, source `env` |
 | `SERVER_HOST=` (empty) | Treated as unset: `--host` falls back to the config file or `default` |
+| `SERVER_TAGS=` (empty) on a slice flag | Treated as unset: `--tags` falls back to the config file or `default` |
+| `SERVER_TAGS=" "` (whitespace-only) or `SERVER_TAGS=a,` (empty item) | Error, exit 1: `empty value for flag --tags` or `empty item in "a," for flag --tags`, with `from: environment variable SERVER_TAGS` |
 | `PORT=9001` and `-p 9003` | The command line wins: `--port` is `9003` |
 | `PORT=abc` | Error, exit 1, naming the variable |
 | `SERVER_TRACE=true` on an `env:"-"` flag | Not read: `--trace` stays unset |

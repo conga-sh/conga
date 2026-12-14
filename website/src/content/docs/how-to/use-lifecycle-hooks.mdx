@@ -61,7 +61,7 @@ This guide builds `snap`, which copies a directory into a snapshot store. The ro
   <path class="error" d="M71 102 V204"/>
   <path class="head err" d="M71 205 L65 196 L77 196 Z"/>
   <text class="note" x="96" y="164">error</text>
-  <ellipse class="exit fail" cx="71" cy="226" rx="52" ry="21"/><text class="label" x="71" y="226">Exit 1</text>
+  <ellipse class="exit fail" cx="71" cy="226" rx="52" ry="21"/><text class="label" x="71" y="226">Error exit</text>
   <path class="error" d="M339 102 V158 H647 V103"/>
   <path class="error" d="M493 102 V158"/>
   <path class="head err" d="M647 102 L641 111 L653 111 Z"/>
@@ -75,7 +75,7 @@ This guide builds `snap`, which copies a directory into a snapshot store. The ro
   <path class="error" d="M804 85 H890 V204"/>
   <path class="head err" d="M890 205 L884 196 L896 196 Z"/>
   <text class="note" x="884" y="150" style="text-anchor: end">on error</text>
-  <ellipse class="exit fail" cx="890" cy="226" rx="52" ry="21"/><text class="label" x="890" y="226">Exit 1</text>
+  <ellipse class="exit fail" cx="890" cy="226" rx="52" ry="21"/><text class="label" x="890" y="226">Error exit</text>
 </svg>
 
 ## Acquire and release a shared resource
@@ -400,9 +400,11 @@ When `Finally` runs after <Kbd default="Ctrl+C" />, `ctx` is already canceled. I
 | `CreateCmd.PostRun` (`os.Rename` fails) | `CreateCmd.Finally`, then `CLI.Finally` | 1 |
 | A `Finally` hook | Remaining `Finally` hooks run, and later errors print as suppressed lines | 1 (or primary error's `ExitCoder` status) |
 | <Kbd default="Ctrl+C" /> under `app.Run()`, in a command that checks `ctx` | Each `Finally` whose `PreRun` succeeded, receiving an error wrapping `context.Canceled` | 130, silent |
+| `SIGTERM` or `SIGHUP` under `app.Run()`, in a command that checks `ctx` | Each `Finally` whose `PreRun` succeeded, receiving an error wrapping `context.Canceled`; repeat `SIGHUP` signals are ignored during cleanup | 143 (`SIGTERM`) or 129 (`SIGHUP`), silent |
 | A `Finally` hook passing the canceled `ctx` to I/O after <Kbd default="Ctrl+C" /> (fix with `context.WithoutCancel`) | Remaining `Finally` hooks | 130, hook's `context canceled` prints as suppressed when a stage also failed (silent 130 when prior stages succeeded) |
 | <Kbd default="Ctrl+C" /> under `app.Run()`, in a command that ignores `ctx` | Every `Finally` hook, once `Run` finishes | 130 when `Run` returns an error, 0 when `Run` returns `nil` (unless an author `ExitCoder` overrides) |
 | <Kbd default="Ctrl+C" /> under `app.RunContext` with a context that has no signal handler | None | 130, set by the shell |
+| A panic in `PreRun`, `Run`, or `PostRun` | Every `Finally` hook whose `PreRun` succeeded, receiving a non-nil `err`; any `Finally` errors print to stderr | Panic continues |
 
 The table lists plain errors. A hook may return `session.UsageError` to exit 2 with the usage block, or an `ExitCoder` to exit with its own code, when that error is the primary error. Suppressed `Finally` errors never override the exit code or print a usage block. After a caught signal under `app.Run()`, only an author `ExitCoder` overrides `128` plus the signal number, while a `session.UsageError` prints without a usage block and exits `128` plus the signal number.
 

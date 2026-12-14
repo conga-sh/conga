@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'Add custom flag types', slug: 'how-to/add-custom-flag-types' },
             { label: 'Test a command', slug: 'how-to/test-a-command' },
             { label: 'Read resolved values after Run', slug: 'how-to/read-values-after-run' },
+            { label: 'Report and handle errors', slug: 'how-to/report-and-handle-errors' },
             { label: 'Lint schemas', slug: 'how-to/lint-schemas' },
           ],
         },

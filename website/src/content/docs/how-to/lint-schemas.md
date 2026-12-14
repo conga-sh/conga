@@ -58,7 +58,7 @@ func main() {
 }
 ```
 
-```sh error={2-7} wrap
+```sh error={2,4,6} wrap
 $ go tool conga-lint ./...
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
 main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
@@ -86,7 +86,7 @@ Go's `./...` pattern skips directories that start with `_`, such as `_examples/`
 
 `-builder-order` also checks the builder calls at each `conga.New` against a canonical order. Identity calls such as `Name` come first, then the `Enable*` and `Disable*` toggles, then behavior, then execution. In this example `EnableCompletion` comes before `Name`:
 
-```sh error={2} wrap
+```sh error={2,3,5,7} wrap
 $ go tool conga-lint -builder-order ./...
 main.go:33:3: builder call order violation: Name (rank 1) called after EnableCompletion (rank 9); use -fix to reorder
 main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
@@ -137,7 +137,7 @@ type DeployCmd struct {
 
 The analyzer reports the first unknown key on each field:
 
-```sh error={2-5} wrap
+```sh error={2,4} wrap
 $ go tool conga-lint ./...
 main.go:18:2: struct DeployCmd field Replicas: unknown struct tag "bson"
 main.go:18:2: 	hint: use app.AllowTags("bson") to permit external tags
@@ -179,7 +179,7 @@ The analyzer reads the keys from string literals in the `AllowTags` call. When t
 
 `AllowTags` matches keys exactly, so a misspelled `histroy` still fails. The hint names the allowed key it was probably meant to be:
 
-```sh error={2-3} wrap
+```sh error={2} wrap
 $ go tool conga-lint ./...
 main.go:18:2: struct DeployCmd field Replicas: unknown struct tag "histroy"
 main.go:18:2: 	hint: did you mean "history"?

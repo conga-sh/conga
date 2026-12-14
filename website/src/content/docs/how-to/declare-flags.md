@@ -278,7 +278,7 @@ retry on: [502 503 504]
 headers: ["Accept: text/html, application/json" "X-Trace: 1"]
 ```
 
-CONGA converts each value to the slice's element type, so `--retry-on 50x` fails with `invalid integer value "50x" for flag --retry-on`, exit 2. An empty value or an empty item fails before conversion: `--retry-on=` gives `empty value for flag --retry-on` and `--retry-on 500,` gives `empty item in "500," for flag --retry-on`, exit 2. A string slice fails the same way, so `--tags=a,` is an error.
+CONGA converts each value to the slice's element type, so `--retry-on 50x` fails with `invalid integer value "50x" for flag --retry-on`, exit 2. An empty value or an empty item fails before conversion: `--retry-on=` gives `empty value for flag --retry-on` and `--retry-on 500,` gives `empty item in "500," for flag --retry-on`, exit 2. A `[]string` flag without `sep:"none"` fails the same way (`--header ""` with `sep:"none"` also fails `empty value for flag --header`, while `--header=a,` keeps `"a,"` because splitting is off).
 
 A list from the command line replaces a list from the environment or a config file. Here the builder also calls `EnvPrefix("FETCH")`:
 

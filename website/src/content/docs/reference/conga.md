@@ -84,6 +84,7 @@ func WithPredictor(p predict.Predictor) RegistrationOption
 
 | Interface | Method | Stage |
 |-----------|--------|-------|
+| `Bootstrapper` | `Bootstrap(ctx, b) error` | Bootstrap configuration and `.env` loading before config resolution |
 | `Validator` | `Validate(ctx, session) error` | Cross-field command validation |
 | `PreRunner` | `PreRun(ctx, session) error` | Resource initialization |
 | `Runner` | `Run(ctx, session) error` | Command body (required) |
@@ -246,7 +247,7 @@ A command struct that implements `Bootstrapper` runs `Bootstrap` after the boots
 
 The document is the highest-precedence part of the config source and overlays file values key by key, giving `CLI > environment > document > config file > default`. Each entry's origin appears in `--why`.
 
-`ConfigDocument.From(origin)` returns a `ConfigBuilder`, a value type that writes entries attributed to `origin`. `Scope` and `Section` return updated copies and leave earlier builders unchanged. Every write method returns the builder for chaining. Every value is formatted to a string or a list of strings when written.
+`ConfigDocument` holds entries in write order, and its zero value is ready to use (`var doc conga.ConfigDocument`). `ConfigDocument.From(origin)` returns a `ConfigBuilder`, a value type that writes entries attributed to `origin`. `Scope` and `Section` return updated copies and leave earlier builders unchanged. Every write method returns the builder for chaining. Every value is formatted to a string or a list of strings when written.
 
 | `ConfigDocument` method | Effect |
 |---|---|
@@ -257,10 +258,10 @@ The document is the highest-precedence part of the config source and overlays fi
 | `Scope(scope)` | Returns a builder whose writes carry the scope within the origin. `--why` attributes the value as `origin › scope`, and the Config paths table lists the origin once. An empty scope clears it, and an empty origin ignores it |
 | `Section(name)` | Writes land inside the named subcommand, namespace, map flag, or features section. Sections nest. An empty name panics |
 | `String(key, value)`, `Bool(key, value)` | Records the value as written |
-| `Int(key, value)`, `Uint(key, value)`, `Float(key, value)` | Records the number as decimal text for the built-in sized numeric types. An untyped integer literal for `Uint` or `Float` needs a typed conversion (`uint(8080)`) or, for `Float`, a decimal point (`1.0`). `Int` accepts the literal as is. |
+| `Int(key, value)`, `Uint(key, value)`, `Float(key, value)` | Records the number as decimal text for the built-in sized numeric types. `Int` accepts only the built-in signed integer types (`time.Duration` fails to compile; use `Duration`). An untyped integer literal for `Uint` or `Float` needs a typed conversion (`uint(8080)`) or, for `Float`, a decimal point (`1.0`). |
 | `Duration(key, value)` | Records the duration in the form `time.ParseDuration` reads |
 | `Text(key, value)` | Records what an `encoding.TextMarshaler` marshals to. The text must be one the flag's parser reads back. A `MarshalText` error fails the run, naming the key and the origin. A nil value panics |
 | `List(key, items)` | Records a list, each item as written. A nil or empty list records an empty list. An optional slice flag takes it, and a required slice flag or a map flag rejects it as `empty value for flag --<name>` |
-| `Map(key, entries)` | Records each entry of `entries` in sorted key order in the section `key`. A nil or empty map writes nothing |
+| `Map(key, entries)` | Records each entry of `entries` in sorted key order in the section `key`. A nil or empty map writes nothing, and an empty `key` panics |
 
 Maps merge leaf by leaf: a later write to an entry replaces only that entry, and entries written earlier survive. For a flag with a dotted config tag such as `config:"meta.labels"`, write `Section("meta").Map("labels", labels)`. Map entry keys that contain dots are never split. Writing to the zero `ConfigBuilder` panics. See [How to load domain documents](/how-to/load-domain-documents/).

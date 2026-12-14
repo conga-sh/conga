@@ -401,9 +401,16 @@ A section you leave empty or `null` (`server:` with its keys commented out, `ser
 
 ## Add a format of your own
 
-A decoder is a `decoder.Func`. It turns the file's bytes into an `Object` of keys and values, with a nested `Object` for each subcommand section. `Object.At(pos)` records where a key sits, so errors about it name the line and column. This one reads `key = value` lines:
+A decoder is a `decoder.Func`. It turns the file's bytes into an `Object` of keys and values, with a nested `Object` for each subcommand section. `Object.At(pos)` records where a key sits, so errors about it name the line and column. The [package decoder](/reference/decoders/#package-decoder) page lists every value constructor and the rules for sections, repeated keys, and positions. This decoder reads `key = value` lines:
 
 ```go title="main.go"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/conga-sh/conga/decoder"
+)
+
 func iniDecoder(data []byte) (*decoder.Object, error) {
 	object := decoder.NewObject()
 
@@ -426,8 +433,6 @@ func iniDecoder(data []byte) (*decoder.Object, error) {
 	return object, nil
 }
 ```
-
-The [package decoder](/reference/decoders/#package-decoder) page lists every value constructor and the rules for sections, repeated keys and positions.
 
 Register it like a built-in decoder, and `.ini` joins the formats listed in `--help`:
 
@@ -482,6 +487,7 @@ A problem with the file itself, or with a value it supplies, exits 1. That inclu
 | A value of the wrong type (`timeout: soon`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value outside `enum` or `range` (`theme: pink`) | Error, exit 1, with a `from:` line naming the key and the file |
 | `null` for a flag (`telemetry: null`, a bare `telemetry:`) | Error, exit 1, `invalid boolean value for flag --telemetry` with `note: got null` |
+| `null` for a slice flag (`tags: null`) | Error, exit 1, `empty value for flag --tags` with `note: got null` |
 | `null` for a whole map flag | Error, exit 1, `empty value for flag --headers` with `note: got null` |
 | An empty map or list for a map flag (`server: {headers: {}}`, `server: {headers: []}`) | Error, exit 1, `empty value for flag --headers`, with a note that the empty map or list changes nothing |
 | An empty key in a map section (`server: {headers: {"": x}}`) | Error, exit 1, `invalid string key for flag --headers` with `note: key is empty` |
@@ -517,7 +523,7 @@ These failures check the file at two times. A value that has text to parse (`tim
 ## Where to go next
 
 - [About the config cascade](/explanation/config-cascade/): search order, the XDG default, and how merging works.
-- [Package decoder](/reference/decoders/): the JSON, TOML, YAML, and HCL decoders.
+- [package decoder](/reference/decoders/): the JSON, TOML, YAML, and HCL decoders.
 - [How to load domain documents](/how-to/load-domain-documents/): files that mix configuration with application data.
 - [How to inspect value provenance](/how-to/inspect-value-provenance/): the full `--why` report.
 - [Cascading search paths example](https://github.com/conga-sh/conga/tree/main/_examples/15-cascading-searchpaths): the program used on this page.

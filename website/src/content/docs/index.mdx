@@ -49,7 +49,7 @@ import IconLinkCard from '../../components/IconLinkCard.astro';
   />
   <IconLinkCard
     title="A reliable command lifecycle"
-    description="Validation, setup, execution, and cleanup run in a fixed order, and cleanup runs even when the command fails."
+    description="Validation, setup, execution, and cleanup run in a fixed order, and cleanup runs on errors, interrupts (SIGINT, SIGTERM, SIGHUP), and panics."
     href="/explanation/lifecycle/"
     icon="clock"
   />
@@ -58,5 +58,11 @@ import IconLinkCard from '../../components/IconLinkCard.astro';
     description="Parse custom types and map containers from command-line strings."
     href="/how-to/add-custom-flag-types/"
     icon="puzzle"
+  />
+  <IconLinkCard
+    title="Structured error reporting"
+    description="Return errors as values with origin, note, and hint lines, and map command-line mistakes, exit codes, and usage blocks cleanly."
+    href="/explanation/error-reporting/"
+    icon="warning"
   />
 </CardGrid>

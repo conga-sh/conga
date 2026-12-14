@@ -277,6 +277,8 @@ convert: error: "notes.txt" is a file, but a directory was expected for flag --k
 |---|---|
 | Names a file that doesn't exist, for a `File` with `existing` | `file "missing.txt" does not exist for flag --input`, exit 2 |
 | Names a file that doesn't exist, for a `FileContent` | `file "missing.txt" does not exist for flag --header`, exit 2 |
+| Names an unreadable file (mode `000`), for a `FileContent` | `cannot read file "secret.txt" for flag --header` with `note: permission denied`, exit 2 |
+| Names a file in an unsearchable directory (mode `000`), for a `File` with `existing` | `cannot access file "locked/secret.txt" for flag --input` with `note: permission denied`, exit 2 |
 | Names a directory where a file is expected | `"kept" is a directory, but a file was expected for flag --input`, exit 2 |
 | Names a file where a directory is expected | `"notes.txt" is a file, but a directory was expected for flag --keep-dir`, exit 2 |
 | Names a directory that doesn't exist, for `Dir` with `existing` | `directory "nowhere" does not exist for flag --keep-dir`, exit 2 |
