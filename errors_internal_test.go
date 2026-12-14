@@ -595,9 +595,8 @@ func TestApp_UsageBlock_LeavesHelpOptionsUnchanged(t *testing.T) {
 		"  tool\n"+
 		"\n"+
 		"Flags:\n"+
-		"      --why               Show resolved field values and\n"+
-		"                          where they came from (values\n"+
-		"                          redacted unless tagged safe)\n"+
+		"      --why               Show resolved values and where\n"+
+		"                          they came from\n"+
 		"      --completion=SHELL  Generate shell completion\n"+
 		"                          script\n"+
 		"      --help              Show help\n"+

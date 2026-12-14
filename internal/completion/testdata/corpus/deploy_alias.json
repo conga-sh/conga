@@ -96,7 +96,7 @@
     {
       "value": "--why",
       "display": "--why",
-      "description": "Show resolved field values and where they came from (values redacted unless tagged safe)",
+      "description": "Show resolved values and where they came from",
       "tag": "longhand flags"
     },
     {

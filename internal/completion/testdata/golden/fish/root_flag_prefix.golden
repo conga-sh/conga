@@ -6,4 +6,4 @@
 --features	Comma-separated feature flags
 --help	Show help
 --version	Show version
---why	Show resolved field values and where they came from (values redacted unless t...
+--why	Show resolved values and where they came from

@@ -41,8 +41,11 @@ rm bootstrap.yaml
 exit-status 1 explicit-config-file
 stderr 'config file "bootstrap\.yaml" does not exist'
 
-# 7. Missing explicit file under --why fails fast with exit 1 (non-tolerant pipeline)
+# 7. Missing explicit file under --why renders the report (marking the file),
+#    then fails with the read error and exit 1
 exit-status 1 explicit-config-file --why
+stdout 'Value provenance for'
+stdout 'bootstrap\.yaml\s+does not exist \(named by the application\)'
 stderr 'config file "bootstrap\.yaml" does not exist'
 
 -- bootstrap.yaml --

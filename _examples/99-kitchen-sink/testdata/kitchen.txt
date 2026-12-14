@@ -140,7 +140,7 @@ exec kitchen-sink --config-file config.toml --why
 stdout '--format\s+yaml\s+config \(config\.toml\)'
 stdout '--secret-key\s+██████\s+config \(config\.toml\)'
 stdout 'config\.toml\s+loaded'
-stdout 'values are redacted'
+stdout 'values shown as ██████ are hidden by the application'
 
 exec kitchen-sink --config-file config.toml config maps --why
 stdout '--vars\s+\(3 keys\)\s+config \(config\.toml\)\s+KITCHEN_SINK_VARS\s+config\.maps\.vars'
@@ -246,7 +246,7 @@ env KITCHEN_SECRET=hunter2
 exec kitchen-sink --why
 stdout '--format\s+yaml\s+env\s+KITCHEN_SINK_FORMAT\s+format'
 stdout '--secret-key\s+██████\s+env\s+KITCHEN_SECRET\s+api_secret'
-stdout 'values are redacted'
+stdout 'values shown as ██████ are hidden by the application'
 env KITCHEN_SINK_FORMAT=
 env KITCHEN_SECRET=
 

@@ -9,4 +9,4 @@ Config paths:
   system        loaded: system/config.json
   user/whyapp   loaded: user/whyapp.json
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application

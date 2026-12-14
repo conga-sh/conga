@@ -29,8 +29,8 @@ import (
 const Redacted = "██████"
 
 // FooterHint is the point-of-use self-documentation rendered after any
-// redacted row, advertising the safe struct tag.
-const FooterHint = `values are redacted — tag fields safe:"true" to display`
+// redacted row, telling the user the application hides the value.
+const FooterHint = `values shown as ██████ are hidden by the application`
 
 // SchemaVersion is the current JSON schema version emitted by --why=json.
 const SchemaVersion = 1
@@ -57,6 +57,9 @@ const (
 	statusSkippedNamed     = "skipped"
 	statusDirectoryMissing = "directory does not exist"
 	statusNoConfigFile     = "no config file"
+	statusDoesNotExist     = "does not exist"
+	statusInvalid          = "invalid"
+	statusCannotBeRead     = "cannot be read"
 )
 
 // ANSI escape sequences for terminal styling.
@@ -185,14 +188,34 @@ type ConfigPath struct {
 	Status string
 	// Loaded is the concrete file the candidate resolved to when it differs
 	// from Path, such as a search-directory tier or a stem candidate. It is
-	// empty when Path itself loaded.
+	// empty when Path itself loaded. On a failure row it is the concrete
+	// failing file, and only failure rows emit it in JSON.
 	Loaded string
+	// NamedBy holds what named a failing candidate: the config-file flag
+	// ("--config-file", or its renamed spelling), the environment variable
+	// that named the file, or "the application" for ConfigExplicit. Empty for search
+	// tier failures and for non-failure rows. Rendered in text as a
+	// parenthetical after the status, and
+	// emitted in JSON as namedBy beside status.
+	NamedBy string
 	// ProbedFiles lists the concrete configuration file locations the
 	// resolution probed for a search-path tier that found nothing, as full
 	// paths (e.g. "<tier>/config.json", "<tier>.yaml"). One report line is
 	// rendered per entry. Empty for whole-path candidates and for tiers
 	// that loaded a file, failed, or were skipped.
 	ProbedFiles []string
+}
+
+// Failure describes a configuration file load failure for the Config paths
+// section: File is the failing file (or the tier path for a conflict, which
+// has no single concrete file), Loaded is the concrete failing file to mark
+// (empty for a conflict), Status is the text status ("does not exist",
+// "invalid", or "cannot be read"), and NamedBy holds the source that named the file.
+type Failure struct {
+	File    string
+	Loaded  string
+	Status  string
+	NamedBy string
 }
 
 // Report is the complete --why report: the invocation's command path, the
@@ -828,6 +851,10 @@ func renderPlainConfigPath(configPath ConfigPath, renderCtx renderContext) rende
 		status += ": " + configPath.Loaded
 	}
 
+	if configPath.NamedBy != "" {
+		status += " (named by " + configPath.NamedBy + ")"
+	}
+
 	item := renderedPath{
 		path:        configPath.Path,
 		status:      status,
@@ -1032,6 +1059,17 @@ func appendConfigPathJSON(buffer []byte, configPath ConfigPath) []byte {
 	buffer = append(buffer, `,"status":`...)
 	buffer = jsonwire.AppendString(buffer, normalizeStatusEnum(configPath.Status))
 
+	if configPath.NamedBy != "" {
+		buffer = append(buffer, `,"namedBy":`...)
+		buffer = jsonwire.AppendString(buffer, configPath.NamedBy)
+	}
+
+	// loaded is emitted only on failure rows, never on successful tier rows.
+	if configPath.Loaded != "" && isFailureStatus(configPath.Status) {
+		buffer = append(buffer, `,"loaded":`...)
+		buffer = jsonwire.AppendString(buffer, configPath.Loaded)
+	}
+
 	if len(configPath.ProbedFiles) > 0 {
 		buffer = append(buffer, `,"probedFiles":[`...)
 
@@ -1057,12 +1095,26 @@ func normalizeStatusEnum(status string) string {
 		return "loaded"
 	case statusSkipped, statusSkippedNamed:
 		return "skipped"
-	case statusDirectoryMissing:
+	case statusDirectoryMissing, statusDoesNotExist:
 		return "not_found"
 	case statusNoConfigFile:
 		return "no_config_file"
+	case statusCannotBeRead:
+		return "unreadable"
+	case statusInvalid:
+		return "invalid"
 	default:
 		return status
+	}
+}
+
+// isFailureStatus reports whether a config path status marks a failed load.
+func isFailureStatus(status string) bool {
+	switch status {
+	case statusDoesNotExist, statusInvalid, statusCannotBeRead:
+		return true
+	default:
+		return false
 	}
 }
 

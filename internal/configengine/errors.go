@@ -1,10 +1,77 @@
 package configengine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/conga-sh/conga/internal/errlines"
 )
+
+const (
+	// FailureMissing marks a named configuration file that does not exist.
+	FailureMissing FailureKind = "missing"
+	// FailureInvalid marks a file that was read but cannot be used: malformed
+	// content, an unknown or duplicate key, a shape error, an unsupported
+	// format.
+	FailureInvalid FailureKind = "invalid"
+	// FailureUnreadable marks a file that could not be read, including a
+	// size-limit failure.
+	FailureUnreadable FailureKind = "unreadable"
+	// FailureConflict marks multiple conflicting configuration files found for
+	// one search-path tier.
+	FailureConflict FailureKind = "conflict"
+)
+
+const (
+	// FailureBranchCLI marks paths named by the config-file flag.
+	FailureBranchCLI FailureBranch = "cli"
+	// FailureBranchEnv marks paths named by a configuration environment
+	// variable.
+	FailureBranchEnv FailureBranch = "env"
+	// FailureBranchExplicit marks the path declared by ConfigExplicit.
+	FailureBranchExplicit FailureBranch = "explicit"
+	// FailureBranchTier marks a file found through the search tier.
+	FailureBranchTier FailureBranch = "tier"
+)
+
+// FailureKind classifies a configuration file failure for provenance
+// reporting under --why.
+type FailureKind string
+
+// FailureBranch names the configuration resolution branch that produced the
+// failing file.
+type FailureBranch string
+
+// Failure is the exported record of a configuration file failure: the failing
+// file as recorded by the engine, its kind, the resolution branch that named
+// it, the environment variable that named it (environment branch only), and
+// the named targets resolution did not read: the paths verified before the
+// failure and the targets after it that were never reached.
+type Failure struct {
+	Path   string
+	Kind   FailureKind
+	Branch FailureBranch
+	EnvKey string
+	Unread []string
+}
+
+// FailureOf extracts the Failure record from err when err is a configuration
+// file failure carrying a file path. Programmatic-document validation errors
+// carry no path and report false, as do all non-configengine errors.
+func FailureOf(err error) (Failure, bool) {
+	failure, ok := errors.AsType[*configError](err)
+	if !ok || failure.path == "" {
+		return Failure{}, false
+	}
+
+	return Failure{
+		Path:   failure.path,
+		Kind:   failure.kind,
+		Branch: failure.branch,
+		EnvKey: failure.envKey,
+		Unread: failure.unread,
+	}, true
+}
 
 // configError represents a failure reading or parsing configuration files, or
 // a strict-validation failure inside one. Its Error is the first line alone.
@@ -15,6 +82,14 @@ type configError struct {
 	path  string
 	msg   string
 	cause error
+	kind  FailureKind
+	// branch and envKey record how the failing file was named, and unread
+	// the named targets resolution did not read (verified before the failure
+	// and never reached after it). They travel to FailureOf callers for
+	// --why failure reporting.
+	branch FailureBranch
+	envKey string
+	unread []string
 
 	// origin is the text of the "from:" line, or "" for none.
 	origin string
@@ -27,7 +102,7 @@ type configError struct {
 }
 
 func newKeyConfigError(origin, msg string) *configError {
-	return &configError{msg: msg, origin: origin}
+	return &configError{msg: msg, origin: origin, kind: FailureInvalid}
 }
 
 func (e *configError) Error() string {

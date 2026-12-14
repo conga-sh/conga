@@ -21,7 +21,7 @@ stdout 'Config decoders: \.hcl, \.json, \.toml, \.yaml, \.yml'
 stdout '--service-name\s+local svc\s+env \(\.env\)\s+SERVICE_NAME'
 stdout '--database-url\s+██████\s+env \(\.env\)'
 stdout '--api-key\s+██████\s+env \(\.env\.local\)'
-stdout 'values are redacted'
+stdout 'values shown as ██████ are hidden by the application'
 
 # 3. Real OS environment variables are never overwritten by .env files
 env PORT=7777

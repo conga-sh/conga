@@ -16,4 +16,4 @@ Config decoders: .json
 Config paths:
   why-config.json   loaded
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application

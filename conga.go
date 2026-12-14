@@ -914,6 +914,9 @@ type configResolution struct {
 	err          error
 	candidates   []string
 	skipped      []string
+	// failure is the configuration file failure behind err, when err is one.
+	// It drives the --why report's failure row.
+	failure *configengine.Failure
 }
 
 // configFiles is the file half of a configuration resolution: the loaded file
@@ -925,6 +928,7 @@ type configFiles struct {
 	source     ValueSource
 	candidates []string
 	skipped    []string
+	failure    *configengine.Failure
 }
 
 // appCore holds every non-generic configuration and execution field for an
@@ -1664,6 +1668,8 @@ func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
 func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
 	var configOrigins []string
 
+	configData := a.configData
+
 	if !request.versionOnly() {
 		resolution := a.resolveConfig(ctx, configRequest{
 			invocation:        invocation,
@@ -1671,16 +1677,25 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 		})
 		configOrigins = resolution.loadedPaths
 
-		if !request.toleratesFeatureErrors() {
+		if !request.toleratesConfigErrors() {
 			if err := resolution.err; err != nil {
 				return nil, err
 			}
+		}
+
+		// A --why report over a failed configuration file binds without the
+		// partial configuration data. a.configData keeps it for every other
+		// consumer (help and completion feature gating included).
+		configData = a.configData
+
+		if a.whyFailureContinuation(request, resolution.err) {
+			configData = nil
 		}
 	}
 
 	featureBindingState := &bindingState{
 		EnvPrefix:             a.envPrefix,
-		ConfigData:            a.configData,
+		ConfigData:            configData,
 		ConfigOrigins:         configOrigins,
 		DotenvOrigins:         a.dotenvOrigins,
 		TypeParsers:           a.collectTypeParsers(),
@@ -1758,7 +1773,7 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 	return &cleared
 }
 
-func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error {
+func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error { //nolint:gocyclo,cyclop // execution orchestration; steps must stay in sequence
 	resolution := a.resolveConfig(ctx, configRequest{invocation: invocation})
 	if session != nil {
 		session.candidateFiles = resolution.candidates
@@ -1767,11 +1782,21 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		session.envPrefix = a.envPrefix
 	}
 
-	if err := resolution.err; err != nil {
+	// A --why report over a failed configuration file continues binding with
+	// no configuration data (and no pruned-config rejection, which reads the
+	// partial data). The report renders, then bindInvocation returns the
+	// kept failure. A later binding failure replaces it.
+	continuation := whyReport && resolution.err != nil && a.isConfigFailure(resolution.err)
+
+	if err := resolution.err; err != nil && !continuation {
 		return err
 	}
 
-	if a.featurePreparer != nil && featureBinding != nil {
+	configData := a.configData
+
+	if continuation {
+		configData = nil
+	} else if a.featurePreparer != nil && featureBinding != nil {
 		if err := featureBinding.rejectPrunedConfig(prunedFlags, a.configData); err != nil {
 			return err
 		}
@@ -1781,7 +1806,7 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		Session:           session,
 		WantMapProvenance: a.whyHooks != nil,
 		EnvPrefix:         a.envPrefix,
-		ConfigData:        a.configData,
+		ConfigData:        configData,
 		ConfigOrigins:     resolution.loadedPaths,
 		DotenvOrigins:     a.dotenvOrigins,
 		TypeParsers:       a.collectTypeParsers(),
@@ -1928,6 +1953,13 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 
 	if request.hasWhy && a.whyHooks != nil {
 		a.whyHooks.render(session, request.whyValue)
+
+		// A report rendered over a failed configuration file returns the
+		// kept failure after rendering, so its exit code and stderr line
+		// match a run without --why.
+		if a.configResolution != nil && a.isConfigFailure(a.configResolution.err) {
+			return true, a.configResolution.err
+		}
 
 		return true, nil
 	}
@@ -2289,6 +2321,7 @@ func (a *appCore) resolveConfig(ctx context.Context, request configRequest) *con
 		loadedSource: files.source,
 		candidates:   files.candidates,
 		skipped:      files.skipped,
+		failure:      files.failure,
 		// A bootstrap failure outranks a file failure, which outranks an overlay failure.
 		err: cmp.Or(bootstrap.err, filesErr, overlayErr),
 	}
@@ -2325,6 +2358,20 @@ func (a *appCore) resolveConfigFiles(invocation parsedInvocation) (configFiles, 
 
 	if values != nil {
 		files.data = values
+	}
+
+	if err != nil {
+		if failure, ok := a.configFailureOf(err); ok {
+			files.failure = &failure
+
+			// Named targets resolution did not read (verified before the failing
+			// one and never reached after it) travel as skipped.
+			for _, unread := range failure.Unread {
+				if !slices.Contains(files.skipped, unread) {
+					files.skipped = append(files.skipped, unread)
+				}
+			}
+		}
 	}
 
 	return files, err

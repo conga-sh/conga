@@ -555,7 +555,7 @@ func TestCompletion_WhyFormats(t *testing.T) {
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
 		assert.Equal(t, []string{"--why=text", "--why=json"}, values)
-		assert.Equal(t, "Show resolved field values and where they came from (values redacted unless tagged safe)", invoked.Items[0].Description)
+		assert.Equal(t, "Show resolved values and where they came from", invoked.Items[0].Description)
 	})
 
 	t.Run("json enabled offers both formats for the attached flag", func(t *testing.T) {
