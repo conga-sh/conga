@@ -40,8 +40,7 @@ type DriverOptions struct {
 }
 
 // Generate renders the completion driver script for the specified shell and options.
-// All shells render their registration snippet natively
-// (docs/adr/003-native-completion-driver.md).
+// All shells render their registration snippet natively.
 func Generate(shell Shell, opts DriverOptions) (string, error) {
 	snippet, err := Snippet(opts, string(shell))
 	if err != nil {

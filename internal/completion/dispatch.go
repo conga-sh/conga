@@ -97,7 +97,7 @@ func Snippet(opts DriverOptions, shellName string) (string, error) {
 }
 
 // SupportedShells returns the shells of the wire protocol
-// (docs/adr/003-native-completion-driver.md). The export framing is an
+// (docs/completion-wire-protocol.md). The export framing is an
 // internal entry-point target and is not listed.
 func SupportedShells() []string {
 	return slicex.Map(shellDrivers, func(driver shellDriver) string {

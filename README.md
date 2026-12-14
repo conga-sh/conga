@@ -139,7 +139,7 @@ func (d *DeployCmd) Run(ctx context.Context, session *conga.Session) error {
 
 ## Built-ins
 
-Every CONGA application includes built-in operational flags:
+Every CONGA application includes `--help` and `--version`, and can enable `--why`:
 
 - `--help`: Prints command syntax and flag descriptions.
 - `--version`: Prints version and build information.
