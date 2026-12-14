@@ -47,6 +47,24 @@ func (c *stdioReaderCLI) Run(_ context.Context, _ *conga.Session) error {
 	return err
 }
 
+type stdioPointerReaderCLI struct {
+	Input conga.OptionalFlag[*conga.File] `stdin:"true"`
+
+	payload string
+}
+
+func (c *stdioPointerReaderCLI) Run(_ context.Context, _ *conga.Session) error {
+	reader, err := c.Input.Get().Reader()
+	if err != nil {
+		return err
+	}
+
+	data, err := io.ReadAll(reader)
+	c.payload = string(data)
+
+	return err
+}
+
 type stdioSliceCLI struct {
 	Inputs conga.OptionalFlag[[]conga.File] `name:"input" stdin:"true"`
 
@@ -194,6 +212,40 @@ func TestStdio_FileContentDashHonorsAppStdin(t *testing.T) {
 	assert.Equal(t, "content payload", cli.Payload.Get().String())
 }
 
+func TestStdio_PointerFileContentDashHonorsAppStdin(t *testing.T) {
+	t.Parallel()
+
+	cli := new(stdioPointerConsumersCLI)
+	app := conga.New(cli).
+		Stdin(strings.NewReader("content payload")).
+		Args([]string{"--data", "-"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+
+	data := cli.Data.Get()
+	assert.True(t, data != nil)
+
+	if data != nil {
+		assert.Equal(t, "content payload", data.String())
+	}
+}
+
+func TestStdio_PointerFileDashReaderHonorsAppStdin(t *testing.T) {
+	t.Parallel()
+
+	cli := new(stdioPointerReaderCLI)
+	app := conga.New(cli).
+		Stdin(strings.NewReader("stdin payload")).
+		Args([]string{"--input", "-"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "stdin payload", cli.payload)
+}
+
 func TestStdio_EnvTierHonorsStreams(t *testing.T) {
 	t.Setenv("CONGA_TEST_STDIO_TEST_INPUT", "-")
 
@@ -300,6 +352,19 @@ func (c *stdioConsumersCLI) Run(_ context.Context, _ *conga.Session) error {
 	return nil
 }
 
+type stdioPointerConsumersCLI struct {
+	Data   conga.OptionalFlag[*conga.FileContent]   `env:"CONGA_TEST_STDIO_POINTER_DATA" name:"data"`
+	Plain  conga.OptionalFlag[*conga.FileContent]   `name:"plain"`
+	In     conga.OptionalFlag[*conga.File]          `name:"in"                           stdin:"true"`
+	Source conga.OptionalFlag[*conga.File]          `name:"source"`
+	Many   conga.OptionalFlag[[]*conga.FileContent] `name:"many"`
+	Input  conga.OptionalArg[*conga.FileContent]
+}
+
+func (c *stdioPointerConsumersCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
 func TestStdio_SecondStdinConsumerRejected(t *testing.T) {
 	t.Parallel()
 
@@ -333,6 +398,44 @@ func TestStdio_SecondStdinConsumerRejected(t *testing.T) {
 	}
 }
 
+func TestStdio_PointerSecondStdinConsumerRejected(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		args        []string
+		message     string
+		note        string
+		stdinUnread bool
+	}{
+		{name: "two pointer FileContent flags", args: []string{"--data", "-", "--plain", "-"}, message: `stdin can only be read once`, note: `--data and --plain both use "-"`},
+		{name: "pointer stdin File and pointer FileContent", args: []string{"--in", "-", "--data", "-"}, message: `stdin can only be read once`, note: `--data and --in both use "-"`},
+		{name: "pointer FileContent slice with two dashes", args: []string{"--many", "-", "--many", "-"}, message: `stdin can only be read once`, note: `--many uses "-" twice`, stdinUnread: true},
+		{name: "pointer flag and positional", args: []string{"--data", "-", "-"}, message: `stdin can only be read once`, note: `--data and argument <input> both use "-"`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdin := strings.NewReader("payload")
+			app := conga.New[stdioPointerConsumersCLI]().
+				Stdin(stdin).
+				Args(testCase.args)
+
+			err := app.RunContext(t.Context())
+
+			assertUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+
+			if testCase.stdinUnread {
+				assert.Equal(t, len("payload"), stdin.Len())
+			}
+		})
+	}
+}
+
 func TestStdio_EnvStdinConsumerConflictsWithPositional(t *testing.T) {
 	t.Setenv("CONGA_TEST_STDIO_FIRST", "-")
 
@@ -361,6 +464,40 @@ func TestStdio_ConfigStdinConsumerConflictsWithPositional(t *testing.T) {
 	assertNotUsageError(t, err)
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--first and argument <input> both use "-"`, errlines.Note(err))
+}
+
+func TestStdio_PointerEnvStdinConsumerConflictsWithPositional(t *testing.T) {
+	t.Setenv("CONGA_TEST_STDIO_POINTER_DATA", "-")
+
+	app := conga.New[stdioPointerConsumersCLI]().
+		Stdin(strings.NewReader("payload")).
+		Args([]string{"-"})
+
+	err := app.RunContext(t.Context())
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `stdin can only be read once`, err.Error())
+	assert.Equal(t, `--data and argument <input> both use "-"`, errlines.Note(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
+func TestStdio_PointerConfigStdinConsumerConflictsWithPositional(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[stdioPointerConsumersCLI]().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"data": "-"}`))).
+		Stdin(strings.NewReader("payload")).
+		Args([]string{"-"})
+
+	err := app.Run()
+
+	assertNotUsageError(t, err)
+	assert.Equal(t, `stdin can only be read once`, err.Error())
+	assert.Equal(t, `--data and argument <input> both use "-"`, errlines.Note(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
 }
 
 func TestStdio_SingleStdinConsumerWithStdoutFile(t *testing.T) {
@@ -410,6 +547,39 @@ func TestStdio_RepeatedFileContentFlagRejectedBeforeReading(t *testing.T) {
 	}
 }
 
+func TestStdio_PointerRepeatedFileContentFlagRejectedBeforeReading(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		args []string
+	}{
+		{name: "stdin twice", args: []string{"--data", "-", "--data", "-"}},
+		{name: "stdin then a file", args: []string{"--data", "-", "--data", "notes.txt"}},
+		{name: "two files", args: []string{"--data", "a.txt", "--data", "b.txt"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdin := strings.NewReader("payload")
+			cli := new(stdioPointerConsumersCLI)
+			app := conga.New(cli).
+				Stdin(stdin).
+				Args(testCase.args)
+
+			err := app.RunContext(t.Context())
+
+			assertUsageError(t, err)
+			assert.Equal(t, "flag --data can only be given once", err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, conga.SourceNone, cli.Data.Source())
+			assert.Equal(t, len("payload"), stdin.Len())
+		})
+	}
+}
+
 func TestStdio_RepeatedStdinFileFlagClaimsStdinOnce(t *testing.T) {
 	t.Parallel()
 
@@ -435,4 +605,23 @@ func TestStdio_RepeatedFileFlagLastWins(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, "b.txt", cli.Source.Get().String())
+}
+
+func TestStdio_PointerRepeatedFileFlagLastWins(t *testing.T) {
+	t.Parallel()
+
+	cli := new(stdioPointerConsumersCLI)
+	app := conga.New(cli).
+		Args([]string{"--source", "a.txt", "--source", "b.txt"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+
+	source := cli.Source.Get()
+	assert.True(t, source != nil)
+
+	if source != nil {
+		assert.Equal(t, "b.txt", source.String())
+	}
 }
