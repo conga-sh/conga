@@ -47,8 +47,7 @@ func TestLocation_InvalidZone(t *testing.T) {
 
 	_, wantCause := time.LoadLocation("Mars/Crater")
 	cause := errors.Unwrap(errors.Unwrap(err))
-	assert.True(t, cause != nil)
-	assert.Equal(t, wantCause.Error(), cause.Error())
+	assert.EqualError(t, cause, wantCause.Error())
 }
 
 func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
@@ -88,8 +87,7 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 
 		_, wantCause := time.LoadLocation("Mars/Base")
 		cause := errors.Unwrap(errors.Unwrap(err))
-		assert.True(t, cause != nil)
-		assert.Equal(t, wantCause.Error(), cause.Error())
+		assert.EqualError(t, cause, wantCause.Error())
 	})
 
 	for _, blank := range []string{"", "   "} {

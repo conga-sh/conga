@@ -898,6 +898,23 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
 	})
 
+	t.Run("a dotenv parse failure exits 1 without a usage block", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "broken.env")
+
+		assert.NoError(t, os.WriteFile(path, []byte("BROKEN LINE\n"), 0o600))
+
+		app := conga.New[outputCLI]().Dotenv(path).Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", path), err.Error())
+		assertNotUsageError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+	})
+
 	t.Run("a completion invocation failure is returned directly", func(t *testing.T) {
 		t.Parallel()
 

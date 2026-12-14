@@ -226,10 +226,7 @@ func TestStdio_PointerFileContentDashHonorsAppStdin(t *testing.T) {
 
 	data := cli.Data.Get()
 	assert.True(t, data != nil)
-
-	if data != nil {
-		assert.Equal(t, "content payload", data.String())
-	}
+	assert.Equal(t, "content payload", data.String())
 }
 
 func TestStdio_PointerFileDashReaderHonorsAppStdin(t *testing.T) {
@@ -620,8 +617,5 @@ func TestStdio_PointerRepeatedFileFlagLastWins(t *testing.T) {
 
 	source := cli.Source.Get()
 	assert.True(t, source != nil)
-
-	if source != nil {
-		assert.Equal(t, "b.txt", source.String())
-	}
+	assert.Equal(t, "b.txt", source.String())
 }
