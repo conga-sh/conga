@@ -2331,8 +2331,6 @@ func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
 		{name: "uppercase no- prefix on long negatable preserves polarity", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-VERBOSE-OUTPUT"}, message: `unknown flag "--NO-VERBOSE-OUTPUT"`, hint: `did you mean "--no-verbose-output"?`},
 		{name: "uppercase no- prefix on non-negatable suppresses hint", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-OUTPUT-FORMAT"}, message: `unknown flag "--NO-OUTPUT-FORMAT"`},
 		{name: "uppercase no- prefix on literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--NO-COLR"}, message: `unknown flag "--NO-COLR"`, hint: `did you mean "--no-color"?`},
-		{name: "hidden literal no- flag shadows negatable negation", run: runSuggestionApp[suggestionShadowedByHiddenNoPrefixCLI], args: []string{"--no-forc"}, message: `unknown flag "--no-forc"`},
-		{name: "alias no- flag shadows negatable negation", run: runSuggestionApp[suggestionShadowedByAliasNoPrefixCLI], args: []string{"--no-forc"}, message: `unknown flag "--no-forc"`},
 	}
 
 	for _, test := range tests {
@@ -2344,6 +2342,45 @@ func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
 			usage := assertUsageError(t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.hint, usage.Hint())
+		})
+	}
+}
+
+// A literal "no-<name>" spelling beside a negatable "<name>" flag is
+// rejected at schema build because the negatable flag reserves it.
+func TestBinder_NoPrefixReservationRejected(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		run  func() error
+		want string
+		note string
+	}{
+		{
+			name: "hidden literal no-force",
+			run:  func() error { return runSuggestionApp[suggestionShadowedByHiddenNoPrefixCLI](nil) },
+			want: "struct suggestionShadowedByHiddenNoPrefixCLI field Force: duplicate flag --no-force",
+			note: "already declared by field HiddenNoForce",
+		},
+		{
+			name: "alias no-force",
+			run:  func() error { return runSuggestionApp[suggestionShadowedByAliasNoPrefixCLI](nil) },
+			want: "struct suggestionShadowedByAliasNoPrefixCLI field Force: duplicate flag --no-force",
+			note: "already declared by field DisableForce",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := test.run()
+
+			assert.Error(t, err)
+			assert.Equal(t, test.want, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
 }

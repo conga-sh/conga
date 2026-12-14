@@ -9,7 +9,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 
 | Tag | Optional | Required | Counter | Meaning |
 |-----|:--------:|:--------:|:-------:|---------|
-| `aliases` | ✅ | ✅ | – | Comma-separated long-name aliases. |
+| `aliases` | ✅ | ✅ | – | Comma-separated long-name aliases. Each entry is trimmed and cannot start with `-`, contain whitespace, a control character or `=`. |
 | `and` | ✅ | ✅ | ✅ | Required co-occurrence group name whose members must all be set together. Help names the other members (`[and: --password]`). |
 | `bootstrap` | ✅ | ✅ | ✅ | Bind the field before the bootstrap phase runs and expose it typed to `Bootstrap` (`bootstrap` or `bootstrap:"true"`; `bootstrap:"false"` turns it off, and any other value fails schema build). Requires a `conga.Bootstrapper`; rejected with `feature`; restricted to scalar, slice-of-scalar, and map-of-scalar types, and rejected on `conga.FileContent` (or a slice or map of it), which reads its file while parsing. |
 | `config` | ✅ | ✅ | ✅ | Config file key feeding the flag, matched exactly as written (default: a key derived from the flag name, spelled in the app's key casing, so `--api-endpoint` reads `api-endpoint`, or `api_endpoint` under `conga.ConfigKeyCase(conga.SnakeCase)`). The tag replaces the name, and aliases never match. A dotted key such as `db.host` is read from nested sections, `host` inside `db`. `config:"-"` excludes the field from config files. |
@@ -23,8 +23,8 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `hidden` | ✅ | ✅ | ✅ | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). |
 | `items` | ✅ | ✅ | – | Element count bound for slices or maps (see [Bounds syntax](#bounds-syntax)). |
 | `len` | ✅ | ✅ | – | Length bound in runes for strings, applied to each element of a slice. |
-| `name` | ✅ | ✅ | ✅ | Flag name override (default: kebab-case of field name, e.g. `MaxRetries` → `--max-retries`; see [Derived flag names](#derived-flag-names)). |
-| `negatable` | ✅ (bool) | – | – | Boolean flags only: enables `--[no-]flag` syntax (`negatable` or `negatable:"true"`; `negatable:"false"` turns it off, and any other value fails schema build). |
+| `name` | ✅ | ✅ | ✅ | Flag name override (default: kebab-case of field name, e.g. `MaxRetries` → `--max-retries`; see [Derived flag names](#derived-flag-names)). Measured as written, the name cannot start with `-`, contain whitespace, a control character or `=`. Upper case is used as written, so `name:"Verbose"` gives `--Verbose`. |
+| `negatable` | ✅ (bool) | – | – | Boolean flags only: enables `--[no-]flag` syntax (`negatable` or `negatable:"true"`; `negatable:"false"` turns it off, and any other value fails schema build). A negatable flag reserves `no-<name>` and the `no-` form of each alias, on its command and against descendant commands, so a literal `no-...` flag or alias next to it fails schema build. Set `negatable:"false"` to keep an explicit `no-...` spelling. |
 | `oneof` | ✅ | – | ✅ | Exactly-one group name: exactly one member must be supplied by CLI, environment, or configuration. `default` is rejected on members. |
 | `placeholder` | ✅ | ✅ | – | Argument placeholder displayed in syntax and help. |
 | `predictor` | ✅ | ✅ | – | Completion predictor identifier (see [Predictors](#predictors)). |
@@ -32,7 +32,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `safe` | ✅ | ✅ | ✅ | Controls value display in `--why` provenance (`true` or `false`). Boolean and counter flags default to `true`; other flags default to `false`. Values from `default` are always shown (see [the `--why` report](/reference/builtins/#the---why-report)). |
 | `section` | ✅ | ✅ | ✅ | Help-screen section title. Flags sharing a section render under their own titled section. |
 | `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). `none`, `off`, `-` and `""` disable multi-value splitting and keep string elements verbatim, including whitespace. An empty value (`--tags=`) and an empty item produced by the separator (`--tags=a,`, `--tags=a,,b`) fail with `empty value` and `empty item`, for slices of every element type and for map flags. A whitespace separator also rejects doubled and trailing separators, so with `sep:" "`, `--space="a  b"` and `--space="a b "` fail `empty item`. |
-| `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`). |
+| `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`): exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
 | `xor` | ✅ | – | ✅ | Mutually exclusive group name: at most one member may be supplied. Optional flags only. Help names the other members that aren't deprecated (`[xor: --zstd]`). |
 
 A config list binds each item as written, with no `sep` split and no trim, so `tags: ["a", ""]` keeps the empty item. A config string is split on `sep` and trimmed like a command-line value, so `tags: "a,"` and `tags: " "` fail. An empty string fails `empty value` on a slice flag (`tags: ""`) and on a map flag (`labels: ""`).
@@ -140,13 +140,13 @@ A command that declares `Command[T]` fields is a branch. It routes to its subcom
 
 | Tag | Meaning |
 |-----|---------|
-| `aliases` | Comma-separated command aliases. |
+| `aliases` | Comma-separated command aliases. Each entry is trimmed and cannot start with `-` or contain whitespace or a control character. `=` stays allowed. |
 | `deprecated` | Deprecation notice displayed in help. |
 | `envprefix` | Environment prefix for this command's flags. Replaces any inherited prefix. Appends a trailing underscore if omitted. |
 | `feature` | Feature-gate expression: the subcommand and its subtree exist only while the expression is satisfied (see [Feature toggles](#feature-toggles-congafeaturest)). An implicit subcommand rejects this tag. |
 | `hidden` | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). A hidden or deprecated implicit subcommand's operands still complete in shell completion once the command is selected, by its own flag or by typing its name. |
 | `implicit` | Route tokens that no explicit subcommand claims into this subcommand. At most one per command. See [Implicit subcommands](#implicit-subcommands). |
-| `name` | Subcommand token override (default: kebab-case field name). |
+| `name` | Subcommand token override (default: kebab-case field name). Measured as written, the name cannot start with `-` or contain whitespace or a control character; `=` stays allowed. |
 | `section` | Help-screen section title. Subcommands sharing a section render under their own titled section and are tagged as `<section> commands` in completion. |
 | `summary` | One-line synopsis displayed in parent command listings and shell completion. |
 
@@ -250,7 +250,7 @@ The design rationale is in [About subcommands and hierarchy](/explanation/subcom
 
 | Tag | Meaning |
 |-----|---------|
-| `aliases` | Comma-separated long-name aliases. |
+| `aliases` | Comma-separated long-name aliases. Each entry is trimmed and cannot start with `-`, contain whitespace, a control character or `=`. |
 | `config` | Configuration file key feeding the flag. `config:"-"` disables configuration binding. |
 | `deprecated` | Deprecation notice; suppresses flag from completion. |
 | `env` | Comma-separated environment variable names. `env:"-"` disables environment binding. |
@@ -258,11 +258,11 @@ The design rationale is in [About subcommands and hierarchy](/explanation/subcom
 | `help` | Help text (default: `Path to config file`, or `Path to config file(s)` when `multi:"true"`). |
 | `hidden` | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). |
 | `multi` | Enable multi-value arity for repeated flags and slice values (`multi` or `multi:"true"`; `multi:"false"` keeps one value, and any other value fails schema build). |
-| `name` | Flag name (default: `--config-file`). |
+| `name` | Flag name (default: `--config-file`). Measured as written, the name cannot start with `-`, contain whitespace, a control character or `=`. |
 | `placeholder` | Value placeholder in help (default: `PATH`). |
 | `section` | Help-screen section title. Flags sharing a section render under their own titled section. |
 | `sep` | Multi-value flags only: value separator for repeated flags and environment variables (default `","`). `sep:""` and `none`, `off`, `-` disable splitting. An empty or blank flag value and a blank environment variable fail `empty value` (an empty environment variable is unset), and an empty item (`a,`) fails `empty item`. Each path is trimmed. |
-| `short` | Single-rune short flag. |
+| `short` | Single-rune short flag: exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
 
 The `default` tag is rejected on `ConfigFile` flags. Declare default search paths using [`conga.ConfigPaths(...)` or `conga.ConfigExplicit(...)`](/explanation/config-cascade/).
 
@@ -301,7 +301,7 @@ Declare the container once, on the root command struct, and call `app.EnableFeat
 
 | Tag | Meaning |
 |-----|---------|
-| `flag` | Name of the synthesized CLI map flag carrying `name=value` pairs, for example `--feature-gates gentle-force=true`. Omit the tag or set `flag:"-"` to give the container no command-line flag. |
+| `flag` | Name of the synthesized CLI map flag carrying `name=value` pairs, for example `--feature-gates gentle-force=true`. The trimmed value, when it names a flag, cannot start with `-`, contain whitespace, a control character or `=`. Omitting the tag, `flag:""`, and `flag:"-"` give the container no command-line flag. |
 | `env` | Comma-separated environment variable names carrying the same `name=value` pairs. This is the combined-map variable shape, and it cannot be combined with `envprefix` or with `env` tags on feature fields. |
 | `envprefix` | Per-feature env prefix: each feature field binds `<PREFIX>_<UPPER_SNAKE(feature name)>` unless the field overrides it with its own `env` tag. This is the per-feature variable shape, and it cannot be combined with `env`. |
 | `config` | Config section name holding the `name=value` pairs. |

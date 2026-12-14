@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/conga-sh/conga/internal/levenshtein"
 )
@@ -533,8 +535,9 @@ func ValidateValueTarget(tag reflect.StructTag, target ValueTarget) error {
 // validateRoleTagRules applies the role-specific tag rules shared by schema
 // build and the static analyzer: constraint tag values for flags and
 // positional arguments, {{...}} help-variable availability for the roles that
-// substitute them, and the enumhint opt-out. The rules run regardless of
-// strict tag validation, mirroring the runtime schema build.
+// substitute them, the enumhint opt-out, and the declared flag, short, alias,
+// and subcommand name values. The rules run regardless of strict tag
+// validation, mirroring the runtime schema build.
 func validateRoleTagRules(tag reflect.StructTag, role string, opts ValidationOptions) error {
 	switch role {
 	case "flag", "positional argument":
@@ -562,6 +565,10 @@ func validateRoleTagRules(tag reflect.StructTag, role string, opts ValidationOpt
 		}
 	}
 
+	if err := validateDeclaredNames(tag, role); err != nil {
+		return err
+	}
+
 	if err := validateStrictBoolTags(tag, role); err != nil {
 		return err
 	}
@@ -578,6 +585,131 @@ func validateRoleTagRules(tag reflect.StructTag, role string, opts ValidationOpt
 	}
 
 	return nil
+}
+
+// validateDeclaredNames rejects flag, short, alias, and subcommand spellings
+// a user cannot type as declared. Name and short values are measured
+// verbatim, never trimmed; spellings the schema builder drops before
+// validation (an empty name, which falls back to the derived name, and empty
+// aliases) never reach the rules. The features role validates the trimmed
+// flag value, matching installFeatureFlag's NoCLI check, and skips "" and "-".
+func validateDeclaredNames(tag reflect.StructTag, role string) error {
+	switch role {
+	case "flag", "config file flag":
+		if value := tag.Get("name"); value != "" {
+			if err := invalidFlagNameError(value, "flag name", "a flag name"); err != nil {
+				return err
+			}
+		}
+
+		if err := validateShortFlagValue(tag); err != nil {
+			return err
+		}
+
+		for _, alias := range SplitTagList(tag, "aliases") {
+			if err := invalidFlagNameError(alias, "flag alias", "a flag alias"); err != nil {
+				return err
+			}
+		}
+	case "subcommand", "help command", "version command", "completion command":
+		if value := tag.Get("name"); value != "" {
+			if err := invalidCommandNameError(value, "subcommand name", "a subcommand name"); err != nil {
+				return err
+			}
+		}
+
+		for _, alias := range SplitTagList(tag, "aliases") {
+			if err := invalidCommandNameError(alias, "subcommand alias", "a subcommand alias"); err != nil {
+				return err
+			}
+		}
+	case "features":
+		value := strings.TrimSpace(tag.Get("flag"))
+		if value == "" || value == "-" {
+			return nil
+		}
+
+		return invalidFlagNameError(value, "flag name", "a flag name")
+	}
+
+	return nil
+}
+
+// validateShortFlagValue rejects a present short tag that is not exactly one
+// rune other than "-", "=", whitespace or a control character. Presence is
+// detected with Lookup, so a present-but-empty short fails while an absent
+// short stays allowed.
+func validateShortFlagValue(tag reflect.StructTag) error {
+	value, ok := tag.Lookup("short")
+	if !ok {
+		return nil
+	}
+
+	if utf8.RuneCountInString(value) != 1 {
+		return invalidShortFlagError(value)
+	}
+
+	short, size := utf8.DecodeRuneInString(value)
+	if short == utf8.RuneError && size == 1 {
+		return invalidShortFlagError(value)
+	}
+
+	if short == '-' || short == '=' || unicode.IsSpace(short) || unicode.IsControl(short) {
+		return invalidShortFlagError(value)
+	}
+
+	return nil
+}
+
+func invalidShortFlagError(value string) error {
+	return schemaErrorf("invalid short flag %q", value).
+		withNote(`a short flag is one character other than "-", "=", whitespace or a control character`)
+}
+
+func invalidFlagNameError(value string, subject string, noteSubject string) error {
+	if !invalidFlagName(value) {
+		return nil
+	}
+
+	return schemaErrorf("invalid %s %q", subject, value).
+		withNotef(`%s cannot start with "-", contain whitespace, a control character or "="`, noteSubject)
+}
+
+func invalidCommandNameError(value string, subject string, noteSubject string) error {
+	if !invalidCommandName(value) {
+		return nil
+	}
+
+	return schemaErrorf("invalid %s %q", subject, value).
+		withNotef(`%s cannot start with "-", contain whitespace or a control character`, noteSubject)
+}
+
+func invalidFlagName(value string) bool {
+	if strings.HasPrefix(value, "-") {
+		return true
+	}
+
+	for _, char := range value {
+		if char == '=' || unicode.IsSpace(char) || unicode.IsControl(char) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func invalidCommandName(value string) bool {
+	if strings.HasPrefix(value, "-") {
+		return true
+	}
+
+	for _, char := range value {
+		if unicode.IsSpace(char) || unicode.IsControl(char) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // blankFieldEnvPrefixError reports an envprefix tag on a blank (_) field. The

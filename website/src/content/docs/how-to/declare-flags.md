@@ -192,6 +192,8 @@ follow redirects: true
 
 `--redirects=false` also works. Without the `negatable` tag, `--no-redirects` is an unknown flag. `negatable` on a non-`bool` flag fails schema build at startup, and so does a value other than `true` or `false`, such as `negatable:"yes"`.
 
+A negatable flag reserves its `no-` form. `no-<name>` and the `no-` form of each alias cannot also be declared as a flag name or alias on the same command or a descendant, so `--no-redirects` belongs to `Redirects` alone. A negatable flag on a descendant also cannot reuse a literal `no-…` spelling declared on an ancestor. To keep an explicit flag or alias spelled `no-redirects`, set `negatable:"false"`. The flag then has no `--no-` form and reserves nothing.
+
 ## Count how often a flag is repeated
 
 `conga.Counter` is a flag container whose value is the number of times the user gives the flag. Short forms cluster, so `-vvv` counts three:
@@ -362,6 +364,10 @@ Map values decode like single flag values, so a `map[string]int` or a `map[strin
 | A map flag's value type has no parser | Startup | `struct Fetch field Form: unsupported map value type net.IPNet`, with a `hint: register a parser with app.RegisterType` line, exit 1 |
 | Two flags share a short name or alias | Startup | `struct Fetch field Timeout: duplicate short flag -o`, with a `note: already declared by field Output` line, exit 1 |
 | `negatable` is on a flag that isn't `bool` | Startup | `struct Fetch field Timeout: tag "negatable" is only valid on boolean flags, got time.Duration`, exit 1 |
+| A flag `name` starts with `-` or contains whitespace, a control character or `=` | Startup | `struct Fetch field Timeout: invalid flag name "foo bar"`, with a `note: a flag name cannot start with "-", contain whitespace, a control character or "="` line, exit 1 |
+| A flag alias starts with `-` or contains whitespace, a control character or `=` | Startup | `struct Fetch field Retries: invalid flag alias "-x"`, with a `note: a flag alias cannot start with "-", contain whitespace, a control character or "="` line, exit 1 |
+| A `short` value is not exactly one character other than `-`, `=`, whitespace or a control character (including a present-but-empty `short:""`) | Startup | `struct Fetch field Output: invalid short flag "ab"`, with a `note: a short flag is one character other than "-", "=", whitespace or a control character` line, exit 1. A present-but-empty `short:""` gives `invalid short flag ""` with the same note |
+| A literal `no-` flag or alias collides with a negatable flag's reservation | Startup | `struct Fetch field NoRedirects: duplicate flag --no-redirects`, with a `note: already declared by field Redirects as the negation of --redirects` line, exit 1. Set `negatable:"false"` to keep the explicit `no-` spelling |
 | A `Counter` has a `default` tag | Startup | `struct Fetch field Verbose: tag "default" is not supported on counter flags`, with `note: …` and `hint: …` lines, exit 1 |
 
 ## Where to go next

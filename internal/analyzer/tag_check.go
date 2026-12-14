@@ -222,7 +222,7 @@ func (w *walker) checkConfigFileField(node *commandNode, fieldObject types.Objec
 	flagName := cmp.Or(tag.Get("name"), "config-file")
 	w.trackRootConfigFileArity(node, fieldObject, fieldTags, flagName)
 
-	w.checkAndCollectFlag(node, fieldObject, tag, flagName, branchNames, branchShorts)
+	w.checkAndCollectFlag(node, fieldObject, tag, flagName, false, branchNames, branchShorts)
 	w.recordFlagEnvOwners(node, fieldObject, tag, flagName, true)
 }
 
@@ -464,6 +464,7 @@ func (w *walker) checkCascadingArity() {
 // shadow contract.
 func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) {
 	targetType := w.flagTargetType(fieldObject)
+	isBool := isBasicKind(targetType, types.Bool)
 	tagSpecs := w.congaFieldTagSpecs(targetType)
 
 	if !w.validateNodeFieldTags(node, fieldObject, tag, "flag", tagSpecs) {
@@ -477,7 +478,7 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 	// A value-type rejection skips the remaining value checks but still
 	// registers the flag, so other fields' shadowing and env checks hold.
 	if w.valueTargetRejected(node, fieldObject, tag, targetType, tagSpecs) {
-		w.checkAndCollectFlag(node, fieldObject, tag, flagName, branchNames, branchShorts)
+		w.checkAndCollectFlag(node, fieldObject, tag, flagName, isBool, branchNames, branchShorts)
 		w.recordFlagEnvOwners(node, fieldObject, tag, flagName, false)
 
 		return
@@ -535,13 +536,12 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 		}
 	}
 
-	isBool := isBasicKind(targetType, types.Bool)
 	predictorErr := spec.ValidatePredictorTag(tag, isBool, w.options.registeredNames, !w.options.registeredNamesAmbiguous)
 	w.reportFieldError(node, fieldObject, predictorErr)
 	w.checkBootstrapField(node, fieldObject, tag, targetType)
 	w.checkValidationSpecs(node, fieldObject, tag, targetType, tagSpecs)
 
-	w.checkAndCollectFlag(node, fieldObject, tag, flagName, branchNames, branchShorts)
+	w.checkAndCollectFlag(node, fieldObject, tag, flagName, isBool, branchNames, branchShorts)
 	w.recordFlagEnvOwners(node, fieldObject, tag, flagName, false)
 }
 

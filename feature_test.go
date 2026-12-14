@@ -3782,98 +3782,56 @@ type featureVisibleGatedNoPrefixForceCLI struct {
 	Force   conga.OptionalFlag[bool] `name:"force"           negatable:"true"`
 }
 
-// A hidden "no-<name>" flag shadows "--no-<name>" at runtime, so a visible
-// negatable "<name>" flag never emits a "--no-<name>" hint behind it. A visible
-// gated "no-<name>" flag takes precedence over a visible ungated negatable
-// "<name>" flag for the same reason.
-func TestFeature_ShadowedNoPrefixAndVisibleOverlap(t *testing.T) {
+// A literal "no-<name>" flag beside a negatable "<name>" flag is rejected at
+// schema build: the negatable flag reserves "no-<name>", so the spelling
+// cannot be declared by a second field in either declaration order.
+func TestFeature_NoPrefixFlagReservationRejected(t *testing.T) {
 	t.Parallel()
 
-	t.Run("hidden ungated no-force suppresses negatable force hint with gate off", func(t *testing.T) {
-		t.Parallel()
+	tests := []struct {
+		name string
+		run  func() error
+		want string
+		note string
+	}{
+		{
+			name: "hidden ungated no-force before negatable force",
+			run: func() error {
+				return conga.New[featureHiddenNoPrefixGatedForceCLI]().Name("task").EnableFeatures().Run()
+			},
+			want: "struct featureHiddenNoPrefixGatedForceCLI field Force: duplicate flag --no-force",
+			note: "already declared by field HiddenNoForce",
+		},
+		{
+			name: "hidden gated no-force before negatable force",
+			run: func() error {
+				return conga.New[featureHiddenGatedNoPrefixForceCLI]().Name("task").EnableFeatures().Run()
+			},
+			want: "struct featureHiddenGatedNoPrefixForceCLI field Force: duplicate flag --no-force",
+			note: "already declared by field HiddenNoForce",
+		},
+		{
+			name: "visible gated no-force before negatable force",
+			run: func() error {
+				return conga.New[featureVisibleGatedNoPrefixForceCLI]().Name("task").EnableFeatures().Run()
+			},
+			want: "struct featureVisibleGatedNoPrefixForceCLI field Force: duplicate flag --no-force",
+			note: "already declared by field NoForce",
+		},
+	}
 
-		app := conga.New[featureHiddenNoPrefixGatedForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--no-forc"})
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 
-		err := app.Run()
+			err := test.run()
 
-		assertUsageError(t, err)
-		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
-	t.Run("hidden ungated no-force suppresses negatable force hint with gate on", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[featureHiddenNoPrefixGatedForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--feature-gates", "gentle-force=true", "--no-forc"})
-
-		err := app.Run()
-
-		assertUsageError(t, err)
-		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
-	t.Run("hidden gated-off no-force suppresses visible ungated negatable force hint", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[featureHiddenGatedNoPrefixForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--no-forc"})
-
-		err := app.Run()
-
-		assertUsageError(t, err)
-		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-		assert.Equal(t, "", errlines.Hint(err))
-
-		// Running --no-force directly binds the hidden gated flag, not Force.
-		directApp := conga.New[featureHiddenGatedNoPrefixForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--no-force"})
-
-		directErr := directApp.Run()
-
-		assertUsageError(t, directErr)
-		assert.Equal(t, `flag --no-force requires feature "gentle-force"`, directErr.Error())
-	})
-
-	t.Run("visible gated no-force drops hint when gate is off", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[featureVisibleGatedNoPrefixForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--no-forc"})
-
-		err := app.Run()
-
-		assertUsageError(t, err)
-		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
-	t.Run("visible gated no-force keeps hint when gate is on", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[featureVisibleGatedNoPrefixForceCLI]().
-			Name("task").
-			EnableFeatures().
-			Args([]string{"--feature-gates", "gentle-force=true", "--no-forc"})
-
-		err := app.Run()
-
-		assertUsageError(t, err)
-		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-		assert.Equal(t, `did you mean "--no-force"?`, errlines.Hint(err))
-	})
+			assert.Error(t, err)
+			assert.Equal(t, test.want, err.Error())
+			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
 }
 
 type featureNoCLIGatedDescendantSub struct {
