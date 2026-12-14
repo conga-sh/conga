@@ -658,6 +658,15 @@ func (r builtinRequest) toleratesFeatureErrors() bool {
 	return r.hasHelp || r.hasVersion || r.hasCompletion
 }
 
+// toleratesConfigErrors reports whether the request is a builtin rendering
+// request whose output must survive configuration resolution errors. Unlike
+// toleratesFeatureErrors it includes --why, whose report renders (and then
+// returns the error) when a configuration file fails to load. It gates only
+// the resolution-error early return in prepareFeatures.
+func (r builtinRequest) toleratesConfigErrors() bool {
+	return r.hasHelp || r.hasVersion || r.hasCompletion || r.hasWhy
+}
+
 // versionOnly reports a request that renders solely from app metadata and never
 // consults features, flags, or configuration: a lone --version. Any other
 // builtin flag (help, why, completion) consumes the feature/config tiers, so it
@@ -1839,6 +1848,24 @@ func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueS
 		configKey: configKey,
 		envName:   envName,
 	}
+}
+
+// whyFailureContinuation reports whether a --why request that is not also a
+// --help request continues past a configuration resolution failure so the
+// report renders before the failure is returned.
+func (a *appCore) whyFailureContinuation(request builtinRequest, err error) bool {
+	if !request.hasWhy || request.hasHelp {
+		return false
+	}
+
+	return a.isConfigFailure(err)
+}
+
+// isConfigFailure reports whether err is a configuration file failure.
+func (a *appCore) isConfigFailure(err error) bool {
+	_, ok := a.configFailureOf(err)
+
+	return ok
 }
 
 // elemImplementsSelfValidator reports whether elem or its pointer implements

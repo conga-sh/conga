@@ -77,7 +77,7 @@ Config decoders: .yaml
 Config paths:
   .   loaded: server.yaml
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application
 ```
 
 The `SOURCE` column names where each value came from, and a config source names the file. The `ENV` and `CONFIG PATH` columns show where else the user could set the flag. `Config paths` lists each place the program searched and what it found. The command itself doesn't run, so `listening on …` never prints.
@@ -115,7 +115,7 @@ Config decoders: .yaml
 Config paths:
   .   loaded: server.yaml
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application
 ```
 
 Some values print without the tag:
@@ -272,11 +272,12 @@ listening on 0.0.0.0:8080
 | `--why` on a program without `EnableWhy()` | Usage error, exit 2: `unknown flag "--why"` |
 | `--why=json` without `conga.WhyOptionJSON()` | Usage error, exit 2: `flag --why does not take a value` (and the same for any attached value such as `--why=text`) |
 | `--why=xml` with `conga.WhyOptionJSON()` enabled | Usage error, exit 2: `invalid value "xml" for flag --why`, with a `note: accepted values: text, json` line |
-| `--why` while a config file holds a bad value | The same error a normal run gives, exit 1, and no report |
+| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown or duplicate key, a wrong shape, an unsupported format, or conflicting files) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
+| `--why` while a config file holds a value that fails to parse | The same error a normal run gives, exit 1, and no report |
 | `--why` without a required flag | The report, with the flag `unset`, exit 0 |
 | `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, exit 0 |
 
-A bad config value stops the report, so the user fixes the value first. The error exits 1 because the value came from the file:
+A config value that fails to parse stops the report, so the user fixes the value first. The error exits 1 because the value came from the file:
 
 ```text no-copy error={1}
 server: error: invalid integer value "eighty" for flag --port

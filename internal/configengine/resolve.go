@@ -114,16 +114,18 @@ func (r Resolver) SkippedTargets(flagTargets []string, cmd *spec.Command) []stri
 // loaded paths, the validated configuration data, and the value source; an
 // empty file set yields a source of SourceNone. With no flag targets, the
 // error [EnvTargets] returns for a malformed environment variable is returned
-// as is.
+// as is. For a configuration-file failure it returns whatever paths and data
+// resolution produced before the failure with their resolved source, and the
+// failure record is available via [FailureOf].
 func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, container.Source, error) {
-	envTargets, _, err := r.EnvTargets(cmd)
+	envTargets, envKey, err := r.EnvTargets(cmd)
 	if len(flagTargets) == 0 && err != nil {
 		return nil, nil, container.SourceNone, err
 	}
 
 	extensions := r.Registry.Extensions()
 
-	files, source, err := findConfigFiles(configTargets{
+	files, unread, source, branch, err := findConfigFiles(configTargets{
 		flag:      flagTargets,
 		env:       envTargets,
 		explicit:  r.Settings.Explicit,
@@ -133,16 +135,21 @@ func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *c
 		cascading: r.Settings.Cascading,
 	})
 	if err != nil {
-		return nil, nil, container.SourceNone, err
+		attachFailure(err, branch, envKey, unread)
+
+		return nil, nil, source, err
 	}
 
 	values := configdata.New()
 
-	for _, file := range files {
+	for index, file := range files {
 		if err := r.loadAndValidateFile(file, cmd, values); err != nil {
-			// Partial values are returned so provenance reporting can still
-			// describe the files that loaded before the failure.
-			return nil, values, container.SourceNone, err
+			// Partial values and the paths decoded before the failure are
+			// returned so provenance reporting can still describe them. The
+			// files after the failing one travel as unread on the failure.
+			attachFailure(err, branch, envKey, files[index+1:])
+
+			return files[:index], values, source, err
 		}
 	}
 
@@ -329,6 +336,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 				path:  path,
 				msg:   fmt.Sprintf("cannot read config file %q: %v", path, err),
 				cause: err,
+				kind:  FailureUnreadable,
 			}
 		}
 
@@ -338,6 +346,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 			path:  path,
 			msg:   described.Error(),
 			cause: described,
+			kind:  failureKindForPathError(err),
 		}
 	}
 
@@ -348,6 +357,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 		return &configError{
 			path: path,
 			msg:  fmt.Sprintf("unsupported config file format %q for %q", extension, path),
+			kind: FailureInvalid,
 		}
 	}
 
@@ -357,10 +367,49 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 			path:  path,
 			msg:   fmt.Sprintf("cannot parse config file %q: %v", path, err),
 			cause: err,
+			kind:  FailureInvalid,
 		}
 	}
 
-	return validateCommandConfig(object, cmd, dest, path)
+	if err := validateCommandConfig(object, cmd, dest, path); err != nil {
+		// Validation failures carry no path of their own. Attach the file so
+		// the failure can be marked in the --why report.
+		if failure, ok := errors.AsType[*configError](err); ok {
+			failure.path = path
+			failure.kind = FailureInvalid
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+// attachFailure records the resolution branch, naming environment variable,
+// and unread files on a configError so FailureOf can report them.
+func attachFailure(err error, branch FailureBranch, envKey string, unread []string) {
+	failure, ok := errors.AsType[*configError](err)
+	if !ok {
+		return
+	}
+
+	failure.branch = branch
+
+	if branch == FailureBranchEnv {
+		failure.envKey = envKey
+	}
+
+	failure.unread = unread
+}
+
+// failureKindForPathError classifies a filesystem failure on a configuration
+// file: a missing file is missing, everything else is unreadable.
+func failureKindForPathError(err error) FailureKind {
+	if errors.Is(err, os.ErrNotExist) {
+		return FailureMissing
+	}
+
+	return FailureUnreadable
 }
 
 // findConfigFiles resolves the configuration files to load and reports their
@@ -372,14 +421,20 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 // wins, or (in cascading mode) every existing file is collected in
 // precedence order (lowest to highest) for merging. Returns an empty set and
 // SourceNone when nothing resolves.
-func findConfigFiles(targets configTargets) ([]string, container.Source, error) {
+func findConfigFiles(targets configTargets) ([]string, []string, container.Source, FailureBranch, error) {
 	switch {
 	case len(targets.flag) > 0:
-		return resolveNamedConfigFiles(targets.flag, container.SourceCLI)
+		files, unread, source, err := resolveNamedConfigFiles(targets.flag, container.SourceCLI)
+
+		return files, unread, source, FailureBranchCLI, err
 	case len(targets.env) > 0:
-		return resolveNamedConfigFiles(targets.env, container.SourceEnv)
+		files, unread, source, err := resolveNamedConfigFiles(targets.env, container.SourceEnv)
+
+		return files, unread, source, FailureBranchEnv, err
 	case targets.explicit != "":
-		return resolveNamedConfigFiles([]string{targets.explicit}, container.SourceConfig)
+		files, unread, source, err := resolveNamedConfigFiles([]string{targets.explicit}, container.SourceConfig)
+
+		return files, unread, source, FailureBranchExplicit, err
 	}
 
 	var (
@@ -398,28 +453,37 @@ func findConfigFiles(targets configTargets) ([]string, container.Source, error) 
 		}
 	}
 
-	if err != nil || len(files) == 0 {
-		return nil, container.SourceNone, err
+	if err != nil {
+		return nil, nil, container.SourceConfig, FailureBranchTier, err
 	}
 
-	return files, container.SourceConfig, nil
+	if len(files) == 0 {
+		return nil, nil, container.SourceNone, FailureBranchTier, nil
+	}
+
+	return files, nil, container.SourceConfig, FailureBranchTier, nil
 }
 
 // resolveNamedConfigFiles verifies every named configuration path and returns
-// the clean paths with the given source, or the first read failure.
-func resolveNamedConfigFiles(targets []string, source container.Source) ([]string, container.Source, error) {
+// the clean paths with the given source, or the first read failure. On a
+// failure the paths verified before it and the targets never reached (expanded,
+// never statted) travel back as unread so provenance reporting can list every
+// sibling as skipped instead of guessing from the filesystem.
+func resolveNamedConfigFiles(targets []string, source container.Source) ([]string, []string, container.Source, error) {
 	resolved := make([]string, 0, len(targets))
 
-	for _, target := range targets {
+	for index, target := range targets {
 		clean, err := resolveExplicitConfigFile(target)
 		if err != nil {
-			return nil, container.SourceNone, err
+			unread := slices.Concat(resolved, slicex.Map(targets[index+1:], pathx.Expand))
+
+			return nil, unread, source, err
 		}
 
 		resolved = append(resolved, clean)
 	}
 
-	return resolved, source, nil
+	return resolved, nil, source, nil
 }
 
 // resolveExplicitConfigFile expands and verifies a single explicit config file
@@ -433,6 +497,7 @@ func resolveExplicitConfigFile(target string) (string, error) {
 			path:  target,
 			msg:   described.Error(),
 			cause: described,
+			kind:  failureKindForPathError(err),
 		}
 	}
 
@@ -554,6 +619,7 @@ func resolveMatchedConfigCandidates(matched []string, path, location string) (st
 	return "", &configError{
 		path: path,
 		msg:  fmt.Sprintf("multiple conflicting config files found %s: %s", location, strings.Join(baseNames, ", ")),
+		kind: FailureConflict,
 	}
 }
 

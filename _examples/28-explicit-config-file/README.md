@@ -18,7 +18,7 @@ WEB_CONFIG=env.yaml go run ./_examples/28-explicit-config-file
 go run ./_examples/28-explicit-config-file -c override.yaml
 rm bootstrap.yaml
 go run ./_examples/28-explicit-config-file   # fatal: bootstrap.yaml missing (exit 1)
-go run ./_examples/28-explicit-config-file --why   # also fatal (exit 1)
+go run ./_examples/28-explicit-config-file --why   # renders the report, then the read error (exit 1)
 ```
 
 The complete scenarios, fixtures included, live in
@@ -30,8 +30,10 @@ The complete scenarios, fixtures included, live in
   `--config-file` row reports its source as `config`.
 - `WEB_CONFIG` replaces it, and `--config-file` replaces both.
 - A missing explicit file is a runtime error (exit code 1), not usage exit 2.
-- `--why` shows the loaded explicit candidate. With the file missing, it stops
-  with the same read error and exit code 1.
+- `--why` shows the loaded explicit candidate. With the file missing, it
+  prints the report without flag values bound from configuration files,
+  marks the missing entry in Config paths, then stops with the same read
+  error and exit code 1.
 
 ## Test
 

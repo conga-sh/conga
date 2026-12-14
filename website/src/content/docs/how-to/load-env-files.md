@@ -100,7 +100,7 @@ Create a config file at one of:
   /home/alice/.config/multiformat-and-dotenv.yaml
   /home/alice/.config/multiformat-and-dotenv.yml
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application
 ```
 
 When either file is missing, the program skips it, so the same binary runs where the environment comes from the host alone.
@@ -148,7 +148,7 @@ Create a config file at one of:
   /home/alice/.config/multiformat-and-dotenv.yaml
   /home/alice/.config/multiformat-and-dotenv.yml
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application
 ```
 
 Expansion follows the same rule. With `DB_HOST=db.prod` on the host, `${DB_HOST}` in `.env` expands to the host value:

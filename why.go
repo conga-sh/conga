@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/conga-sh/conga/internal/configdata"
+	"github.com/conga-sh/conga/internal/configengine"
 	"github.com/conga-sh/conga/internal/envx"
 	"github.com/conga-sh/conga/internal/pathx"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -27,6 +28,10 @@ type whyHooks struct {
 	bindSession   func(session *Session)
 	jsonFormatter whyJSONFormatterFunc
 	rowType       whyRowTypeFunc
+	// failureOf extracts the configuration file failure record from a
+	// resolution error. It is a hook so the configengine failure machinery
+	// stays unreferenced in applications that never enable --why.
+	failureOf func(error) (configengine.Failure, bool)
 }
 
 // mapFlagProvenance is the per-key provenance of a merged map flag recorded
@@ -59,7 +64,20 @@ func (a *appCore) installWhyRenderer(settings whySettings) {
 		bindSession:   a.bindWhySession,
 		jsonFormatter: settings.jsonFormatter,
 		rowType:       settings.rowType,
+		failureOf:     configengine.FailureOf,
 	}
+}
+
+// configFailureOf extracts the configuration file failure record from err
+// through the opt-in why hook. Without --why hooks installed it reports no
+// failure, keeping the configengine failure machinery unlinked from
+// applications that never enable the report.
+func (a *appCore) configFailureOf(err error) (configengine.Failure, bool) {
+	if a.whyHooks == nil || a.whyHooks.failureOf == nil {
+		return configengine.Failure{}, false
+	}
+
+	return a.whyHooks.failureOf(err)
 }
 
 func (a *appCore) renderWhy(session *Session, format string) {
@@ -117,21 +135,31 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		}
 	}
 
-	var features []why.FeatureRow
+	features := whyFeatureRows(root)
 
-	if root.FeatureFields != nil && root.FeatureFlag != nil {
-		if featureTarget := featureStateOfCommand(root); featureTarget != nil {
-			sources, origins := featureTarget.mapProvenance()
-			features = why.BuildFeatureRows(why.FeatureInput{
-				Fields:  root.FeatureFields,
-				Sources: sources,
-				Origins: origins,
-				Values:  featureTarget.resolvedValues(),
-			})
-		}
+	configDecoders, configProbed, configExamples, failure := a.whyConfigPathInputs(session, root)
+
+	return why.Report{
+		CommandPath:    session.Path(),
+		Version:        session.appVersion,
+		Rows:           rows,
+		GlobalRows:     globalRows,
+		Features:       features,
+		ConfigPaths:    why.BuildConfigPathsWithFailure(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading, failure),
+		ConfigDecoders: configDecoders,
+		ConfigExamples: configExamples,
+		RedactedRows:   why.HasRedactedRows(rows, globalRows),
 	}
+}
 
+// whyConfigPathInputs gathers the configuration-paths inputs of the report:
+// the registered decoder extensions, the per-tier probe results for the
+// session's candidate files, the example locations (suppressed when a
+// configuration file failed to load, since the failing file, not a suggestion
+// for another one, is what the user needs), and the failure record itself.
+func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]string, map[string][]string, []string, *why.Failure) {
 	var configDecoders []string
+
 	if a.configRegistry != nil {
 		configDecoders = a.configRegistry.Extensions()
 	}
@@ -146,21 +174,67 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		}
 	}
 
+	failure := a.whyFailure(root)
+
 	var configExamples []string
-	if len(session.loadedFiles) == 0 {
+
+	if len(session.loadedFiles) == 0 && failure == nil {
 		configExamples = resolver.ConfigExamples(session.candidateFiles, expandedTiers, configDecoders)
 	}
 
-	return why.Report{
-		CommandPath:    session.Path(),
-		Version:        session.appVersion,
-		Rows:           rows,
-		GlobalRows:     globalRows,
-		Features:       features,
-		ConfigPaths:    why.BuildConfigPaths(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading),
-		ConfigDecoders: configDecoders,
-		ConfigExamples: configExamples,
-		RedactedRows:   why.HasRedactedRows(rows, globalRows),
+	return configDecoders, configProbed, configExamples, failure
+}
+
+// whyFailure builds the report failure row from the memoized configuration
+// resolution, when the resolution error is a configuration file failure. The
+// status text and namedBy derive from the failure kind and branch the engine
+// recorded; a conflict has no single concrete file, so its Loaded stays empty.
+func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
+	if a.configResolution == nil || a.configResolution.failure == nil || !a.isConfigFailure(a.configResolution.err) {
+		return nil
+	}
+
+	failure := a.configResolution.failure
+
+	status := "invalid"
+
+	switch failure.Kind {
+	case configengine.FailureMissing:
+		status = "does not exist"
+	case configengine.FailureUnreadable:
+		status = "cannot be read"
+	case configengine.FailureInvalid, configengine.FailureConflict:
+	}
+
+	namedBy := ""
+
+	switch failure.Branch {
+	case configengine.FailureBranchCLI:
+		name := "config-file"
+
+		if root.ConfigFileFlag != nil {
+			name = root.ConfigFileFlag.Name
+		}
+
+		namedBy = "--" + name
+	case configengine.FailureBranchEnv:
+		namedBy = failure.EnvKey
+	case configengine.FailureBranchExplicit:
+		namedBy = "the application"
+	case configengine.FailureBranchTier:
+	}
+
+	loaded := pathx.Expand(failure.Path)
+
+	if failure.Kind == configengine.FailureConflict {
+		loaded = ""
+	}
+
+	return &why.Failure{
+		File:    failure.Path,
+		Loaded:  loaded,
+		Status:  status,
+		NamedBy: namedBy,
 	}
 }
 
@@ -205,6 +279,28 @@ func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*
 
 func (a *appCore) bindWhySession(session *Session) {
 	session.whyRenderer = a.renderWhyString
+}
+
+// whyFeatureRows builds the feature-toggle rows for the root command, or nil
+// when the root declares no feature fields or no resolved feature state.
+func whyFeatureRows(root *spec.Command) []why.FeatureRow {
+	if root.FeatureFields == nil || root.FeatureFlag == nil {
+		return nil
+	}
+
+	featureTarget := featureStateOfCommand(root)
+	if featureTarget == nil {
+		return nil
+	}
+
+	sources, origins := featureTarget.mapProvenance()
+
+	return why.BuildFeatureRows(why.FeatureInput{
+		Fields:  root.FeatureFields,
+		Sources: sources,
+		Origins: origins,
+		Values:  featureTarget.resolvedValues(),
+	})
 }
 
 // whyConfigOrigin recovers the pure origin and optional scope recorded for a

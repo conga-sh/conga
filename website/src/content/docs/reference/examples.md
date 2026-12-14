@@ -927,8 +927,7 @@ Flags:
       --temp-flag=STRING             CLI only (excluded from config files and environment)
       --metadata=STRING              Arbitrary deployment metadata [env: KITCHEN_SINK_METADATA]
       --storm                        Enable storm mode [env: KITCHEN_SINK_STORM]
-      --why[=FORMAT]                 Show resolved field values and where they came from (values
-                                     redacted unless tagged safe) [enum: text, json]
+      --why[=FORMAT]                 Show resolved values and where they came from [enum: text, json]
       --help                         Show help
       --version                      Show version
 

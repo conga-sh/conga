@@ -7,7 +7,7 @@ C	--shards	--shards	Shard counts, semicolon-separated
 C	--features	--features	Comma-separated feature flags
 C	--help	--help	Show help
 C	--version	--version	Show version
-C	--why	--why	Show resolved field values and where they came from (values redacted unless t...
+C	--why	--why	Show resolved values and where they came from
 C	-v	-v	Enable verbose output
 C	-p	-p	Cloud profile
 C	-e	-e	Environment key=value pairs

@@ -4,4 +4,4 @@ Value provenance for "whyapp":
   --secrets   (1 key)   cli      -     secrets
               └─ token=██████   cli
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application

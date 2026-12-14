@@ -10,4 +10,4 @@ Global Flags:
   --port       ██████   cli      CONGA_TEST_WHYAPP_PORT       port
   --cli-only            unset    CONGA_TEST_WHYAPP_CLI_ONLY   -
 
-values are redacted — tag fields safe:"true" to display
+values shown as ██████ are hidden by the application

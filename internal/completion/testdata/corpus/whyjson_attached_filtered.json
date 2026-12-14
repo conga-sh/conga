@@ -12,5 +12,5 @@
     "nofilecomp": true,
     "nospace": false
   },
-  "usage": "Show resolved field values and where they came from (values redacted unless tagged safe)"
+  "usage": "Show resolved values and where they came from"
 }
