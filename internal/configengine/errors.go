@@ -102,7 +102,11 @@ type configError struct {
 }
 
 func newKeyConfigError(origin, msg string) *configError {
-	return &configError{msg: msg, origin: origin, kind: FailureInvalid}
+	return &configError{
+		msg:    msg,
+		origin: origin,
+		kind:   FailureInvalid,
+	}
 }
 
 func (e *configError) Error() string {
