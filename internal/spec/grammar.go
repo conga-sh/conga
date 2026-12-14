@@ -173,6 +173,28 @@ func DuplicateFlagError(declaration FlagDeclaration, firstField string) error {
 	return schemaErrorf("duplicate %s", declaration).withNotef("already declared by field %s", firstField)
 }
 
+// NegatedFlagReservationError builds the error for a flag spelling that a
+// negatable flag on the same command already reserves as the negation of one
+// of its spellings: negatedFlag is the positive spelling whose "no-" form is
+// reserved, and firstField names the negatable field. The caller adds the
+// struct and field context. The runtime schema builder and the static
+// analyzer share it as the single source of truth.
+func NegatedFlagReservationError(declaration FlagDeclaration, firstField string, negatedFlag string) error {
+	return schemaErrorf("duplicate %s", declaration).
+		withNotef("already declared by field %s as the negation of --%s", firstField, negatedFlag)
+}
+
+// AncestorNegatedFlagReservationError builds the error for a flag spelling
+// that a negatable flag on an ancestor command already reserves as the
+// negation of one of its spellings. Both sides are named by struct and field.
+// The runtime schema builder and the static analyzer share it as the single
+// source of truth.
+func AncestorNegatedFlagReservationError(descendant FlagOwner, declaration FlagDeclaration, ancestor FlagOwner, negatedFlag string) error {
+	return schemaErrorf("duplicate %s", declaration).
+		withNotef("already declared by struct %s field %s on an ancestor command as the negation of --%s", ancestor.Struct, ancestor.Field, negatedFlag).
+		ownedBy(descendant.Struct, descendant.Field)
+}
+
 // NoRunnerError builds the error for a leaf command whose struct doesn't
 // implement conga.Runner, naming the struct (Command.StructName, which names an
 // anonymous struct by the path of its declaring field). The runtime binder and

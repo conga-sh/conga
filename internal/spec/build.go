@@ -1141,16 +1141,18 @@ type deprecatedMethod interface{ Deprecated() string }
 type builtinCommandKind int
 
 type flagCollisionTracker struct {
-	seenNames  map[string]string
-	seenShorts map[rune]string
-	builtins   map[string]builtinFlagReservation
+	seenNames    map[string]string
+	seenShorts   map[rune]string
+	builtins     map[string]builtinFlagReservation
+	negatedNames map[string]negatedFlagReservation
 }
 
 func newFlagCollisionTracker() *flagCollisionTracker {
 	return &flagCollisionTracker{
-		seenNames:  make(map[string]string),
-		seenShorts: make(map[rune]string),
-		builtins:   make(map[string]builtinFlagReservation),
+		seenNames:    make(map[string]string),
+		seenShorts:   make(map[rune]string),
+		builtins:     make(map[string]builtinFlagReservation),
+		negatedNames: make(map[string]negatedFlagReservation),
 	}
 }
 
@@ -1175,6 +1177,25 @@ func (t *flagCollisionTracker) CheckAndAdd(flagSpec *Flag, fieldName string) err
 		}
 
 		t.seenShorts[flagSpec.Short] = fieldName
+	}
+
+	if CanNegate(flagSpec) {
+		for _, spelling := range append([]string{flagSpec.Name}, flagSpec.Aliases...) {
+			negatedName := "no-" + spelling
+
+			if prevField, ok := t.seenNames[negatedName]; ok {
+				return DuplicateFlagError(FlagNameDeclaration(negatedName), prevField)
+			}
+
+			if reservation, ok := t.negatedNames[negatedName]; ok {
+				return NegatedFlagReservationError(FlagNameDeclaration(negatedName), reservation.fieldName, reservation.positiveName)
+			}
+
+			t.negatedNames[negatedName] = negatedFlagReservation{
+				fieldName:    fieldName,
+				positiveName: spelling,
+			}
+		}
 	}
 
 	return nil
@@ -1202,7 +1223,19 @@ func (t *flagCollisionTracker) checkName(declaration FlagDeclaration, name strin
 		return DuplicateFlagError(declaration, prevField)
 	}
 
+	if reservation, ok := t.negatedNames[name]; ok {
+		return NegatedFlagReservationError(declaration, reservation.fieldName, reservation.positiveName)
+	}
+
 	return nil
+}
+
+// negatedFlagReservation records a "no-<spelling>" reservation a negatable
+// flag holds on its own command: fieldName declared it, as the negation of
+// positiveName.
+type negatedFlagReservation struct {
+	fieldName    string
+	positiveName string
 }
 
 // builtinFlagReservation describes how a built-in flag that reserves a name
@@ -1212,6 +1245,14 @@ func (t *flagCollisionTracker) checkName(declaration FlagDeclaration, name strin
 type builtinFlagReservation struct {
 	enabledBy string
 	hint      string
+}
+
+// ancestorNegatedFlagReservation records a "no-<spelling>" reservation a
+// negatable flag holds for its descendants: owner declared it, as the
+// negation of positiveName.
+type ancestorNegatedFlagReservation struct {
+	owner        FlagOwner
+	positiveName string
 }
 
 // validateConfigSettings enforces the app-level configuration settings against
@@ -1310,10 +1351,11 @@ func validateAncestorFlagUniqueness(root *Command) error {
 	for _, subcommand := range root.Subcommands {
 		ancestorFlags := make(map[string]FlagOwner)
 		ancestorShorts := make(map[rune]FlagOwner)
+		ancestorNegated := make(map[string]ancestorNegatedFlagReservation)
 
-		addCommandFlags(root, ancestorFlags, ancestorShorts)
+		addCommandFlags(root, ancestorFlags, ancestorShorts, ancestorNegated)
 
-		if err := checkDescendantFlags(subcommand, ancestorFlags, ancestorShorts); err != nil {
+		if err := checkDescendantFlags(subcommand, ancestorFlags, ancestorShorts, ancestorNegated); err != nil {
 			return err
 		}
 	}
@@ -1333,7 +1375,7 @@ func validateBuiltinShortPair(root *Command) error {
 	return BuiltinShortPairError(root.HelpShort)
 }
 
-func addCommandFlags(cmd *Command, names map[string]FlagOwner, shorts map[rune]FlagOwner) {
+func addCommandFlags(cmd *Command, names map[string]FlagOwner, shorts map[rune]FlagOwner, negatedNames map[string]ancestorNegatedFlagReservation) {
 	for _, flagSpec := range cmd.Flags {
 		if flagSpec.NoCLI {
 			continue
@@ -1349,10 +1391,20 @@ func addCommandFlags(cmd *Command, names map[string]FlagOwner, shorts map[rune]F
 		if flagSpec.Short != 0 {
 			shorts[flagSpec.Short] = owner
 		}
+
+		if CanNegate(flagSpec) {
+			for _, spelling := range append([]string{flagSpec.Name}, flagSpec.Aliases...) {
+				negatedNames["no-"+spelling] = ancestorNegatedFlagReservation{
+					owner:        owner,
+					positiveName: spelling,
+				}
+			}
+		}
 	}
 }
 
-func checkDescendantFlags(cmd *Command, ancestorFlags map[string]FlagOwner, ancestorShorts map[rune]FlagOwner) error {
+//nolint:gocognit,gocyclo,cyclop // descendant flag reservation checks are branchy by construction
+func checkDescendantFlags(cmd *Command, ancestorFlags map[string]FlagOwner, ancestorShorts map[rune]FlagOwner, ancestorNegated map[string]ancestorNegatedFlagReservation) error {
 	for _, flagSpec := range cmd.Flags {
 		if flagSpec.NoCLI {
 			continue
@@ -1368,9 +1420,17 @@ func checkDescendantFlags(cmd *Command, ancestorFlags map[string]FlagOwner, ance
 			return AncestorShadowError(descendant, FlagNameDeclaration(flagSpec.Name), ancestor)
 		}
 
+		if reservation, ok := ancestorNegated[flagSpec.Name]; ok {
+			return AncestorNegatedFlagReservationError(descendant, FlagNameDeclaration(flagSpec.Name), reservation.owner, reservation.positiveName)
+		}
+
 		for _, alias := range flagSpec.Aliases {
 			if ancestor, ok := ancestorFlags[alias]; ok {
 				return AncestorShadowError(descendant, FlagAliasDeclaration(alias), ancestor)
+			}
+
+			if reservation, ok := ancestorNegated[alias]; ok {
+				return AncestorNegatedFlagReservationError(descendant, FlagAliasDeclaration(alias), reservation.owner, reservation.positiveName)
 			}
 		}
 
@@ -1379,14 +1439,29 @@ func checkDescendantFlags(cmd *Command, ancestorFlags map[string]FlagOwner, ance
 				return AncestorShadowError(descendant, ShortFlagDeclaration(flagSpec.Short), ancestor)
 			}
 		}
+
+		if CanNegate(flagSpec) {
+			for _, spelling := range append([]string{flagSpec.Name}, flagSpec.Aliases...) {
+				negatedName := "no-" + spelling
+
+				if ancestor, ok := ancestorFlags[negatedName]; ok {
+					return AncestorShadowError(descendant, FlagNameDeclaration(negatedName), ancestor)
+				}
+
+				if reservation, ok := ancestorNegated[negatedName]; ok {
+					return AncestorNegatedFlagReservationError(descendant, FlagNameDeclaration(negatedName), reservation.owner, reservation.positiveName)
+				}
+			}
+		}
 	}
 
 	branchFlags := maps.Clone(ancestorFlags)
 	branchShorts := maps.Clone(ancestorShorts)
-	addCommandFlags(cmd, branchFlags, branchShorts)
+	branchNegated := maps.Clone(ancestorNegated)
+	addCommandFlags(cmd, branchFlags, branchShorts, branchNegated)
 
 	for _, subcommand := range cmd.Subcommands {
-		if err := checkDescendantFlags(subcommand, branchFlags, branchShorts); err != nil {
+		if err := checkDescendantFlags(subcommand, branchFlags, branchShorts, branchNegated); err != nil {
 			return err
 		}
 	}
