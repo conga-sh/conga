@@ -1,8 +1,9 @@
 //go:build shelltest
 
-// Package shell PTY driver: launches interactive shells inside tmux-managed
+// PTY driver: launches interactive shells inside tmux-managed
 // pseudo-terminals so completion can be exercised with real keystrokes and
 // asserted against what the user actually sees on screen.
+
 package shell
 
 import (

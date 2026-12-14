@@ -1,6 +1,5 @@
 # Completion Wire Protocol
 
-- **Status:** Accepted.
 - **Scope:** The contract between generated shell registration scripts (snippets) and the hidden completion entry point of a CONGA binary.
 - **Consumers:** `internal/completion` drivers (bash, zsh, fish, powershell, elvish, nushell, export), the generated snippets, `conga.go` dispatch, and the conformance corpus.
 
@@ -88,10 +87,8 @@ name in UPPER_SNAKE_CASE (an app named task reads `TASK_COMPLETION_*`), rooted
 at the invoked binary when no name is configured, with a leading underscore
 when the name starts with a digit (`7z` reads `_7Z_COMPLETION_*`).
 `App.EnableCompletion` accepts
-a `conga.CompletionEnvPrefix` option that overrides the derivation. The alias
-and description variables replace the former framework-named
-`CONGA_COMPLETION_*` pair; `<APP>_COMPLETION_BARE_SPACE_FLAGS` has no
-predecessor. The remaining `CONGA_*` variables below are engine and debug
+a `conga.CompletionEnvPrefix` option that overrides the derivation. The
+`CONGA_*` variables in the table are engine and debug
 surface, not per-application toggles. Sideband variables resolve from the
 process environment of the completion invocation, which describes the invoking
 shell session; they are never read from the engine's `spec.CompleteOptions`
@@ -269,5 +266,7 @@ Each driver must satisfy specific behavioral requirements across target environm
 ## 9. Conformance corpus
 
 `internal/completion/testdata/corpus/` stores JSON fixtures captured through the live stack at the `predict.Result` level. Each fixture records the input words, the shell-independent engine result (items with value/display/description/style/tag, directive bits, usage), and serves as the oracle for driver conformance tests: feeding the recorded result into a driver's formatter must yield output equivalent to the recorded items modulo the framing of §7.
+
+`internal/completion/testdata/golden/<mode>/<fixture>.golden` holds the formatted output of every corpus fixture in every framing mode (a shell, or a shell with sideband variables set, such as `bash_successive_tabs`). `TestConformance_GoldenReplay` compares the drivers' output with them byte for byte, and `task generate` regenerates them.
 
 `internal/completion/testdata/snapshots/{elvish,nushell}/` additionally stores formatter-level fixtures for the elvish and nushell framings (§7.6, §7.7). Each fixture records the wire-shaped input and the expected output; the elvish/nushell conformance tests assert byte equivalence against them, modulo the documented framing rules — the §5 rule that a trailing `=` implies nospace (a space after `=`-suffixed values is not inserted), and the §7.6 truecolor normalization (`#rrggbb`/`rgb()` tokens are normalized to the nearest indexed `colorN`, which elvish's styling parser otherwise rejects).

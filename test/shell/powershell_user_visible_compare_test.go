@@ -255,7 +255,7 @@ func TestPowerShellUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testin
 		// PowerShell's parser rejects a bare trailing comma (array operator in
 		// argument mode), so the user must backtick-escape it; the generated
 		// snippet unwraps the escape before invoking __complete
-		// (documented host-shell limitation in docs/TESTING.md).
+		// (documented host-shell limitation in the package doc).
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --features canary`,")
 
 		candidateValues := slicex.Map(result.Items, func(item shell.PowerShellItem) string { return item.CompletionText })
