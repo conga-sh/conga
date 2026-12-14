@@ -49,7 +49,8 @@ type completionHiddenImplicitRoot struct {
 }
 
 type completionDeprecatedImplicitLeaf struct {
-	File mockReqArg[string] `enum:"old-a.ts,old-b.ts"`
+	OldFlag mockFlag[string]   `name:"old-flag"`
+	File    mockReqArg[string] `enum:"old-a.ts,old-b.ts"`
 }
 
 type completionDeprecatedImplicitRoot struct {
@@ -654,18 +655,48 @@ func TestComplete_FlagSelectedImplicitNarrowsSiblingSurface(t *testing.T) {
 	assert.False(t, slices.Contains(values, "build"))
 }
 
-func TestComplete_FlagSelectedHiddenImplicitStaysSuppressed(t *testing.T) {
+func TestComplete_FlagSelectedHiddenImplicitOffersOperands(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionHiddenImplicitRoot{})
 
-	result := spec.Complete(root, []string{"--hidden-flag=value", ""}, spec.CompleteOptions{})
+	t.Run("attached value form", func(t *testing.T) {
+		t.Parallel()
 
-	values := itemValues(result.Items)
+		result := spec.Complete(root, []string{"--hidden-flag=value", ""}, spec.CompleteOptions{})
 
-	assert.False(t, slices.Contains(values, "secret-a.ts"))
-	assert.False(t, slices.Contains(values, "secret-b.ts"))
-	assert.True(t, slices.Contains(values, "build"))
+		assert.Equal(t, []string{"secret-a.ts", "secret-b.ts"}, itemValues(result.Items))
+	})
+
+	t.Run("separate value form", func(t *testing.T) {
+		t.Parallel()
+
+		result := spec.Complete(root, []string{"--hidden-flag", "value", ""}, spec.CompleteOptions{})
+
+		assert.Equal(t, []string{"secret-a.ts", "secret-b.ts"}, itemValues(result.Items))
+	})
+}
+
+func TestComplete_FlagSelectedDeprecatedImplicitOffersOperands(t *testing.T) {
+	t.Parallel()
+
+	root := buildCompletionImplicitRoot(t, &completionDeprecatedImplicitRoot{})
+
+	t.Run("attached value form", func(t *testing.T) {
+		t.Parallel()
+
+		result := spec.Complete(root, []string{"--old-flag=value", ""}, spec.CompleteOptions{})
+
+		assert.Equal(t, []string{"old-a.ts", "old-b.ts"}, itemValues(result.Items))
+	})
+
+	t.Run("separate value form", func(t *testing.T) {
+		t.Parallel()
+
+		result := spec.Complete(root, []string{"--old-flag", "value", ""}, spec.CompleteOptions{})
+
+		assert.Equal(t, []string{"old-a.ts", "old-b.ts"}, itemValues(result.Items))
+	})
 }
 
 func TestAnalyzeCompletion_BuiltinBeforeTerminatorKeepsChain(t *testing.T) {

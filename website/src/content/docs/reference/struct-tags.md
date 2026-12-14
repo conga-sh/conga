@@ -144,7 +144,7 @@ A command that declares `Command[T]` fields is a branch. It routes to its subcom
 | `deprecated` | Deprecation notice displayed in help. |
 | `envprefix` | Environment prefix for this command's flags. Replaces any inherited prefix. Appends a trailing underscore if omitted. |
 | `feature` | Feature-gate expression: the subcommand and its subtree exist only while the expression is satisfied (see [Feature toggles](#feature-toggles-congafeaturest)). An implicit subcommand rejects this tag. |
-| `hidden` | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). |
+| `hidden` | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). A hidden or deprecated implicit subcommand's operands still complete in shell completion once the command is selected, by its own flag or by typing its name. |
 | `implicit` | Route tokens that no explicit subcommand claims into this subcommand. At most one per command. See [Implicit subcommands](#implicit-subcommands). |
 | `name` | Subcommand token override (default: kebab-case field name). |
 | `section` | Help-screen section title. Subcommands sharing a section render under their own titled section and are tagged as `<section> commands` in completion. |
@@ -217,7 +217,7 @@ A parent that implements `Runner` runs itself when the invocation supplies no op
 
 #### Token order
 
-Routing reads tokens left to right. A subcommand's value-taking flag must follow the subcommand name. In `tool --env prod deploy`, `prod` is an unmatched operand and selects the implicit subcommand. Write `tool deploy --env prod`. Root flags and flags of commands already named may appear on either side of a subcommand name.
+Routing reads tokens left to right, but a subcommand's value-taking flag may appear before the subcommand name. The run and completion read it once the name selects the command, so `tool --env=prod deploy` binds `env` on `deploy`, exactly as `tool deploy --env=prod` does. The word after a flag that no command on the current path declares routes first. In `tool --env prod` with an implicit subcommand, `prod` is an unmatched operand that selects the implicit subcommand. The subcommand does not declare `--env`, so the run fails with `unknown flag "--env"`. Naming the subcommand first keeps the value off routing. `tool deploy --env prod` binds `prod` to `--env`. Root flags and flags of commands already named may appear on either side of a subcommand name.
 
 #### Built-in requests
 
