@@ -471,7 +471,7 @@ func TestBootstrapper_DotenvErrorsReturnedAsIs(t *testing.T) {
 		{
 			name:    "dotenv malformed",
 			load:    func(b *conga.Bootstrap) error { return b.Dotenv(malformed) },
-			message: fmt.Sprintf("cannot parse .env file %q: line 1: missing '=' in statement", malformed),
+			message: fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed),
 		},
 		{
 			name:    "dotenv explicit missing",

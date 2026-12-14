@@ -650,7 +650,7 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 
 		assert.Contains(t, missingErr.Error(), `.env file "`+missing+`" does not exist`)
 		assert.Zero(t, errlines.Origins(missingErr))
-		assert.Contains(t, brokenErr.Error(), `cannot parse .env file "`+broken+`"`)
+		assert.Contains(t, brokenErr.Error(), `.env file "`+broken+`", line 1: empty key name`)
 		assert.Zero(t, errlines.Origins(brokenErr))
 	})
 }

@@ -279,11 +279,11 @@ Tests that load `.env` files this way change process-wide state, so they run wit
 | A named file missing, with `Dotenv(paths...)` or `Bootstrap.DotenvExplicit` | Error, exit 1 |
 | A line without `=`, such as `PORT 8400` | Error, exit 1, naming the file and line |
 | A file over 16 MiB | Error, exit 1, naming the size and the limit |
-| An empty value, such as `PORT=` | Treated as unset: the flag falls back to config or its default |
+| An empty value, such as `PORT=` | Treated as unset, so the flag falls back to config or its default |
 | The host sets the same variable | The host value wins |
 
 ```text no-copy error={1-2} wrap
-multiformat-and-dotenv: error: cannot parse .env file "bad.env": line 1: missing '=' in statement
+multiformat-and-dotenv: error: .env file "bad.env", line 1: missing '=' in statement
 multiformat-and-dotenv: error: cannot read .env file "big.env": file size limit exceeded: file size 17000002 bytes exceeds maximum limit of 16777216 bytes
 ```
 
