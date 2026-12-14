@@ -743,8 +743,8 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 
 		// The hook dereferences, so the answer covers a pointer to the reader
 		// type at every level the walk visits (value, slice element, map key,
-		// and map element); the binder's own check compares the pointer type
-		// and would miss one without it.
+		// and map element). The binder consumes this precomputed field, so
+		// nothing in the binder re-tests the pointer type.
 		ReadsWhileParsing: opts.ReadsWhileParsing != nil && bootstrapReadsWhileParsing(kindInfo.targetType, func(targetType reflect.Type) bool {
 			return opts.ReadsWhileParsing(DerefType(targetType))
 		}),

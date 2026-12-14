@@ -1887,6 +1887,12 @@ func stdinErrorSource(first, second ValueSource) ValueSource {
 
 // readsStdin reports whether a "-" value of elemType reads standard input.
 func readsStdin(elemType reflect.Type, tags spec.FieldTags) bool {
+	elemType = spec.DerefType(elemType)
+
+	if elemType == nil {
+		return false
+	}
+
 	reader, ok := reflect.TypeAssert[stdinDashReader](reflect.New(elemType))
 
 	return ok && reader.dashReadsStdin(tags)
@@ -2530,7 +2536,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 	// A scalar flag whose type reads its input while parsing cannot be
 	// last-wins: coercing every occurrence would read every file (or stdin)
 	// and discard all but one.
-	if origin.source == SourceCLI && !flagSpec.IsSlice && len(input.values) > 1 && readsWhileParsing(flagSpec.TargetType) {
+	if origin.source == SourceCLI && !flagSpec.IsSlice && len(input.values) > 1 && flagSpec.ReadsWhileParsing {
 		return newRepeatedFlagError(binding.cmdChain, flagSpec.Name)
 	}
 
