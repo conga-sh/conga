@@ -94,13 +94,13 @@ tool: error: flags --to-file and --to-url are mutually exclusive
 
 Errors built with `session.Error().For(...)` use the same `from:` line format for flags (`--<flag>: <origin>`) and prefix positional arguments with `argument <NAME>: default value`, emitting one line per non-CLI, non-unset input in the order `For` named them.
 
-An error about a whole config file, such as an unknown key, names the file and, for YAML, JSON, or HCL, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). File discovery and loading errors (`config file "x" does not exist`, `cannot read config file "x"`, `cannot access config file "x"`, `cannot parse config file "x"`, `unsupported config file format ".ext" for "x"`, and `multiple conflicting config files found <location>: <files>`) and `.env` errors (`.env file "x" does not exist`, `cannot read .env file "x"`, `cannot access .env file "x"`, and `cannot parse .env file "x"`) name the file on line 1 and add no `from:` line.
+An error about a whole config file, such as an unknown key, names the file and, for YAML, JSON, or HCL, the line and column of the key (`from: config file "tool.yaml", line 4, column 1`), or the label of a `ConfigDocument` (`from: set by profiles.yaml › dev`). File discovery and loading errors (`config file "x" does not exist`, `cannot read config file "x"`, `cannot access config file "x"`, `cannot parse config file "x"`, `unsupported config file format ".ext" for "x"`, and `multiple conflicting config files found <location>: <files>`) and `.env` errors (`.env file "x" does not exist`, `cannot read .env file "x"`, `cannot access .env file "x"`, and `.env file "x", line N: ...`) name the file on line 1 and add no `from:` line.
 
 An error whose `Error()` returns `""` prints no lines.
 
 ### Joined errors
 
-An error with `Unwrap() []error` whose text equals its members' texts joined by newlines (the shape `errors.Join` returns) prints member by member. Each member gets its own `<app>: error:` prefix, lines, and colors; nested joins flatten, and nil members are skipped. An `fmt.Errorf` with two `%w`, a join wrapped by `fmt.Errorf`, and a member whose own text spans lines print as one error.
+An error with `Unwrap() []error` whose text equals its members' texts joined by newlines (the shape `errors.Join` returns) prints member by member. Each member gets its own `<app>: error:` prefix, lines, and colors. Nested joins flatten, and nil members are skipped. An `fmt.Errorf` with two `%w`, a join wrapped by `fmt.Errorf`, and a member whose own text spans lines print as one error.
 
 The usage block prints once, after every line, and only when the `*conga.UsageError` sets the exit code. In a join, the first member with an `ExitCode()` sets the code, so `errors.Join(usageErr, exit75Err)` exits 2 with the usage block and `errors.Join(exit75Err, usageErr)` exits 75 without one.
 

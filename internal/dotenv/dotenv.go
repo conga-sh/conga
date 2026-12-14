@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"unicode"
 
 	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/filex"
@@ -18,19 +17,27 @@ import (
 
 const maxDotenvFileSize = 16 * 1024 * 1024
 
+// maxExpansionDepth bounds nested ${...} expansions so a crafted file
+// cannot overflow the goroutine stack.
+const maxExpansionDepth = 100
+
 const (
-	syntaxMissingEquals       syntaxKind = iota // no '=' in the statement
-	syntaxEmptyKey                              // the key is blank
-	syntaxKeyStart                              // the key starts with a character that cannot start one
-	syntaxKeyCharacter                          // the key holds a character it cannot hold
-	syntaxTrailingText                          // text follows a closing quote
-	syntaxUnclosedSingleQuote                   // a single-quoted value never closes
-	syntaxUnclosedDoubleQuote                   // a double-quoted value never closes
+	syntaxMissingEquals        syntaxKind = iota // no '=' in the statement
+	syntaxEmptyKey                               // the key is blank
+	syntaxKeyStart                               // the key starts with a character that cannot start one
+	syntaxKeyCharacter                           // the key holds a character it cannot hold
+	syntaxTrailingText                           // text follows a closing quote
+	syntaxUnclosedSingleQuote                    // a single-quoted value never closes
+	syntaxUnclosedDoubleQuote                    // a double-quoted value never closes
+	syntaxUnsupportedExpansion                   // a ${...} form the grammar does not support
+	syntaxUnclosedExpansion                      // a ${...} expansion never closes
+	syntaxExpansionTooDeep                       // a ${...} expansion nests too deeply
 )
 
 // DotenvError represents an error reading or parsing a .env file.
 type DotenvError struct {
 	Path  string
+	Line  int
 	Msg   string
 	Cause error
 
@@ -41,6 +48,10 @@ type DotenvError struct {
 }
 
 func (e *DotenvError) Error() string {
+	if e.Msg != "" && e.Line > 0 && e.Path != "" {
+		return fmt.Sprintf(".env file %q, line %d: %s", e.Path, e.Line, e.Msg)
+	}
+
 	if e.Msg != "" {
 		return e.Msg
 	}
@@ -147,33 +158,371 @@ type syntaxKind uint8
 // syntaxError reports a malformed .env statement. The parser found the problem
 // itself, so it has no cause.
 type syntaxError struct {
-	kind syntaxKind
-	char rune   // the offending key character (syntaxKeyStart, syntaxKeyCharacter)
-	rest string // the text after the closing quote (syntaxTrailingText)
+	kind  syntaxKind
+	char  rune   // the offending key character (syntaxKeyStart, syntaxKeyCharacter)
+	key   string // the key being validated (syntaxKeyStart, syntaxKeyCharacter)
+	rest  string // the text after the closing quote (syntaxTrailingText)
+	token string // the unsupported expansion text (syntaxUnsupportedExpansion)
+	line  int    // the 1-based source line of the problem
 }
 
 func (e *syntaxError) Error() string {
+	if e.line > 0 {
+		return fmt.Sprintf("line %d: %s", e.line, e.problem())
+	}
+
+	return e.problem()
+}
+
+func (e *syntaxError) problem() string {
 	switch e.kind {
 	case syntaxMissingEquals:
 		return "missing '=' in statement"
 	case syntaxEmptyKey:
 		return "empty key name"
 	case syntaxKeyStart:
-		return fmt.Sprintf("invalid character %q at start of key", e.char)
+		return fmt.Sprintf("invalid character %q at start of key %q", e.char, e.key)
 	case syntaxKeyCharacter:
-		return fmt.Sprintf("invalid character %q in key", e.char)
+		return fmt.Sprintf("invalid character %q in key %q", e.char, e.key)
 	case syntaxTrailingText:
 		return "unexpected characters after closing quote: " + e.rest
 	case syntaxUnclosedSingleQuote:
 		return "unclosed single quote"
 	case syntaxUnclosedDoubleQuote:
 		return "unclosed double quote"
+	case syntaxUnsupportedExpansion:
+		return "unsupported expansion " + e.token
+	case syntaxUnclosedExpansion:
+		return "unclosed expansion"
+	case syntaxExpansionTooDeep:
+		return "expansion nested too deeply"
 	default:
 		return "malformed statement"
 	}
 }
 
-func parse(data []byte, loadedKeys map[string]string) (map[string]string, error) {
+type expander struct {
+	input        string
+	lookup       func(string) (string, bool)
+	doubleQuoted bool
+	pos          int
+	line         int
+	depth        int
+}
+
+// expandSegment expands text until the end of input or, inside a ${...}
+// word, until the matching unescaped '}' (which it consumes). openingLine
+// is the line of the expansion that opened the word, used for an unclosed
+// expansion error at the end of input.
+func (e *expander) expandSegment(inWord bool, openingLine int) (string, error) {
+	var builder strings.Builder
+
+	for e.pos < len(e.input) {
+		char := e.input[e.pos]
+
+		if inWord && char == '}' {
+			e.pos++
+
+			return builder.String(), nil
+		}
+
+		if char == '\n' {
+			builder.WriteByte(char)
+
+			e.pos++
+			e.line++
+
+			continue
+		}
+
+		if char == '\\' {
+			e.expandEscape(&builder, inWord)
+
+			continue
+		}
+
+		if char == '$' {
+			expanded, err := e.expandReference()
+			if err != nil {
+				return "", err
+			}
+
+			builder.WriteString(expanded)
+
+			continue
+		}
+
+		builder.WriteByte(char)
+
+		e.pos++
+	}
+
+	if inWord {
+		return "", &syntaxError{kind: syntaxUnclosedExpansion, line: openingLine}
+	}
+
+	return builder.String(), nil
+}
+
+func (e *expander) expandEscape(builder *strings.Builder, inWord bool) { //nolint:funlen // one escape dispatch table for both quoting modes reads top-to-bottom
+	if e.pos+1 >= len(e.input) {
+		builder.WriteByte('\\')
+
+		e.pos++
+
+		return
+	}
+
+	next := e.input[e.pos+1]
+
+	if e.doubleQuoted {
+		switch next {
+		case 'n':
+			builder.WriteByte('\n')
+
+			e.pos += 2
+
+			return
+		case 'r':
+			builder.WriteByte('\r')
+
+			e.pos += 2
+
+			return
+		case 't':
+			builder.WriteByte('\t')
+
+			e.pos += 2
+
+			return
+		case '"':
+			builder.WriteByte('"')
+
+			e.pos += 2
+
+			return
+		case '\\':
+			builder.WriteByte('\\')
+
+			e.pos += 2
+
+			return
+		case '$':
+			builder.WriteByte('$')
+
+			e.pos += 2
+
+			return
+		case '}':
+			if inWord {
+				builder.WriteByte('}')
+
+				e.pos += 2
+
+				return
+			}
+		}
+
+		// An unknown escape stays literal.
+		builder.WriteByte('\\')
+		builder.WriteByte(next)
+
+		if next == '\n' {
+			e.line++
+		}
+
+		e.pos += 2
+
+		return
+	}
+
+	if next == '$' {
+		builder.WriteByte('$')
+
+		e.pos += 2
+
+		return
+	}
+
+	if next == '}' && inWord {
+		builder.WriteByte('}')
+
+		e.pos += 2
+
+		return
+	}
+
+	// Any other backslash stays literal. The next byte is processed on its
+	// own so a following reference or newline keeps its meaning.
+	builder.WriteByte('\\')
+
+	e.pos++
+}
+
+// expandReference expands the reference starting at the current '$'. A '$'
+// that starts no reference stays literal and only the '$' is consumed.
+func (e *expander) expandReference() (string, error) {
+	startLine := e.line
+
+	if e.pos+1 >= len(e.input) {
+		e.pos++
+
+		return "$", nil
+	}
+
+	next := e.input[e.pos+1]
+
+	if next == '{' {
+		return e.expandBraced(startLine)
+	}
+
+	if !isNameStart(next) {
+		e.pos++
+
+		return "$", nil
+	}
+
+	e.pos++
+
+	nameStart := e.pos
+	for e.pos < len(e.input) && isNameContinue(e.input[e.pos]) {
+		e.pos++
+	}
+
+	value, _ := e.lookup(e.input[nameStart:e.pos])
+
+	return value, nil
+}
+
+func (e *expander) expandBraced(startLine int) (string, error) { //nolint:cyclop,gocyclo // single-pass ${...} parser; branches share expander state
+	e.depth++
+	if e.depth > maxExpansionDepth {
+		return "", &syntaxError{kind: syntaxExpansionTooDeep, line: startLine}
+	}
+
+	defer func() { e.depth-- }()
+
+	start := e.pos
+	e.pos += 2 // consume "${"
+
+	nameStart := e.pos
+	if e.pos < len(e.input) && isNameStart(e.input[e.pos]) {
+		e.pos++
+		for e.pos < len(e.input) && isNameContinue(e.input[e.pos]) {
+			e.pos++
+		}
+	}
+
+	name := e.input[nameStart:e.pos]
+
+	if e.pos >= len(e.input) {
+		return "", &syntaxError{kind: syntaxUnclosedExpansion, line: startLine}
+	}
+
+	if name != "" && e.input[e.pos] == '}' {
+		e.pos++
+
+		value, _ := e.lookup(name)
+
+		return value, nil
+	}
+
+	operator, colon, supported := bracedOperator(e.input, e.pos, name)
+	if !supported {
+		return "", e.unsupportedExpansion(start, startLine)
+	}
+
+	e.pos += len(operator)
+
+	// The word is parsed eagerly even when the branch is not taken, so a
+	// nested unsupported or unclosed expansion always fails the file.
+	word, err := e.expandSegment(true, startLine)
+	if err != nil {
+		return "", err
+	}
+
+	value, set := e.lookup(name)
+
+	matches := set
+	if colon {
+		matches = set && value != ""
+	}
+
+	switch operator {
+	case ":-", "-":
+		if matches {
+			return value, nil
+		}
+
+		return word, nil
+	default: // ":+", "+"
+		if matches {
+			return word, nil
+		}
+
+		return "", nil
+	}
+}
+
+func (e *expander) unsupportedExpansion(start int, startLine int) error {
+	token, found := e.scanBracedToken(start)
+	if !found {
+		return &syntaxError{kind: syntaxUnclosedExpansion, line: startLine}
+	}
+
+	if newline := strings.IndexByte(token, '\n'); newline >= 0 {
+		token = token[:newline] + "..."
+	}
+
+	return &syntaxError{
+		kind:  syntaxUnsupportedExpansion,
+		token: token,
+		line:  startLine,
+	}
+}
+
+// scanBracedToken returns the text from the '$' at start to its matching
+// '}', counting nested ${...} expansions and skipping escaped braces.
+func (e *expander) scanBracedToken(start int) (string, bool) {
+	depth := 1
+	index := start + 2
+
+	for index < len(e.input) {
+		char := e.input[index]
+
+		if char == '\\' && index+1 < len(e.input) && (e.doubleQuoted || e.input[index+1] == '}' || e.input[index+1] == '$') {
+			index += 2
+
+			continue
+		}
+
+		if char == '$' && index+1 < len(e.input) && e.input[index+1] == '{' {
+			depth++
+			index += 2
+
+			continue
+		}
+
+		if char == '}' {
+			depth--
+			index++
+
+			if depth == 0 {
+				return e.input[start:index], true
+			}
+
+			continue
+		}
+
+		index++
+	}
+
+	return "", false
+}
+
+func parse(data []byte, loadedKeys map[string]string) (map[string]string, error) { //nolint:cyclop,gocognit,gocyclo // linear line parser; nesting mirrors the .env grammar
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+
 	reader := bufio.NewReader(bytes.NewReader(data))
 	result := make(map[string]string)
 
@@ -201,22 +550,36 @@ func parse(data []byte, loadedKeys map[string]string) (map[string]string, error)
 			continue
 		}
 
-		expand := func(value string) string {
-			return expandValue(value, result, loadedKeys)
+		lookup := func(key string) (string, bool) {
+			localValue, locallyDefined := result[key]
+
+			if _, overriddenEarlier := loadedKeys[key]; overriddenEarlier && locallyDefined {
+				return localValue, true
+			}
+
+			if hostValue, hostDefined := os.LookupEnv(key); hostDefined {
+				return hostValue, true
+			}
+
+			if locallyDefined {
+				return localValue, true
+			}
+
+			return "", false
 		}
 
-		key, value, expanded, parseErr := parseLine(trimmed, reader, &lineNum, expand)
+		key, value, parseErr := parseLine(trimmed, reader, &lineNum, lookup)
 		if parseErr != nil {
-			return nil, fmt.Errorf("line %d: %w", lineNum, parseErr)
+			se := &syntaxError{}
+			if errors.As(parseErr, &se) && se.line == 0 {
+				se.line = lineNum
+			}
+
+			return nil, parseErr
 		}
 
 		if key != "" {
-			if expanded {
-				result[key] = value
-			} else {
-				// Expand variables: ${VAR} or $VAR
-				result[key] = expand(value)
-			}
+			result[key] = value
 		}
 
 		if errors.Is(err, io.EOF) {
@@ -283,9 +646,19 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 
 	envMap, err := parse(data, origins)
 	if err != nil {
+		se := &syntaxError{}
+		if errors.As(err, &se) {
+			return &DotenvError{
+				Path:  path,
+				Line:  se.line,
+				Msg:   se.problem(),
+				Cause: nil,
+			}
+		}
+
 		return &DotenvError{
 			Path: path,
-			Msg:  fmt.Sprintf("cannot parse .env file %q: %v", path, err),
+			Msg:  fmt.Sprintf(".env file %q: %v", path, err),
 		}
 	}
 
@@ -312,68 +685,103 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 	return nil
 }
 
-// parseLine parses one KEY=VALUE statement. It reports whether the value is
-// final: single-quoted values never expand, and double-quoted values expand
-// while they are parsed, so only unquoted values are left for the caller.
-func parseLine(line string, reader *bufio.Reader, lineNum *int, expand func(string) string) (string, string, bool, error) {
-	// Strip optional "export " prefix
-	if after, ok := strings.CutPrefix(line, "export "); ok {
-		line = strings.TrimSpace(after)
+// parseLine parses one KEY=VALUE statement, expanding variable references
+// in unquoted and double-quoted values. Single-quoted values stay literal.
+func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(string) (string, bool)) (string, string, error) { //nolint:cyclop,gocyclo // one branch per grammar production in a single-line parser
+	startLine := *lineNum
+
+	// Strip the optional "export" prefix only when whitespace follows it.
+	if strings.HasPrefix(line, "export") && len(line) > len("export") && (line[len("export")] == ' ' || line[len("export")] == '\t') {
+		line = strings.TrimSpace(line[len("export"):])
 	}
 
 	keyPart, rawValPart, ok := strings.Cut(line, "=")
 	if !ok {
-		return "", "", false, &syntaxError{kind: syntaxMissingEquals}
+		return "", "", &syntaxError{kind: syntaxMissingEquals}
 	}
 
 	key := strings.TrimSpace(keyPart)
 	if key == "" {
-		return "", "", false, &syntaxError{kind: syntaxEmptyKey}
+		return "", "", &syntaxError{kind: syntaxEmptyKey}
 	}
 
-	// Validate key contains valid identifier characters
+	// Validate key contains valid identifier characters.
 	for index, r := range key {
-		if index == 0 && !unicode.IsLetter(r) && r != '_' {
-			return "", "", false, &syntaxError{kind: syntaxKeyStart, char: r}
+		if index == 0 && !isKeyStart(r) {
+			return "", "", &syntaxError{
+				kind: syntaxKeyStart,
+				char: r,
+				key:  key,
+			}
 		}
 
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '.' {
-			return "", "", false, &syntaxError{kind: syntaxKeyCharacter, char: r}
+		if !isKeyStart(r) && (r < '0' || r > '9') && r != '.' {
+			return "", "", &syntaxError{
+				kind: syntaxKeyCharacter,
+				char: r,
+				key:  key,
+			}
 		}
 	}
 
-	rawValue := strings.TrimSpace(rawValPart)
+	// The first non-whitespace byte of the value decides its kind. A '#'
+	// after whitespace starts a comment, so the value is empty.
+	valueStart := 0
+	for valueStart < len(rawValPart) && (rawValPart[valueStart] == ' ' || rawValPart[valueStart] == '\t') {
+		valueStart++
+	}
 
-	// Parse value depending on quoting
-	value, final, err := parseValue(rawValue, reader, lineNum, expand)
+	if valueStart < len(rawValPart) && rawValPart[valueStart] == '#' && valueStart > 0 {
+		return key, "", nil
+	}
+
+	rawValue := ""
+	if valueStart < len(rawValPart) {
+		rawValue = rawValPart[valueStart:]
+	}
+
+	value, err := parseValue(rawValue, reader, lineNum, lookup, startLine)
 	if err != nil {
-		return "", "", false, err
+		return "", "", err
 	}
 
-	return key, value, final, nil
+	return key, value, nil
 }
 
-func parseValue(rawValue string, reader *bufio.Reader, lineNum *int, expand func(string) string) (string, bool, error) {
+func isKeyStart(r rune) bool {
+	return r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
+}
+
+func isNameStart(char byte) bool {
+	return char == '_' || (char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z')
+}
+
+func isNameContinue(char byte) bool {
+	return isNameStart(char) || (char >= '0' && char <= '9')
+}
+
+func parseValue(rawValue string, reader *bufio.Reader, lineNum *int, lookup func(string) (string, bool), startLine int) (string, error) {
 	if rawValue == "" {
-		return "", false, nil
+		return "", nil
 	}
 
 	firstChar := rawValue[0]
 
 	if firstChar == '\'' {
-		value, err := parseSingleQuoted(rawValue, reader, lineNum)
-
-		return value, true, err
+		return parseSingleQuoted(rawValue, reader, lineNum)
 	}
 
 	if firstChar == '"' {
-		value, err := parseDoubleQuoted(rawValue, reader, lineNum, expand)
+		raw, err := parseDoubleQuoted(rawValue, reader, lineNum)
+		if err != nil {
+			return "", err
+		}
 
-		return value, true, err
+		return expandValue(raw, lookup, true, startLine)
 	}
 
-	// Unquoted value: strip trailing inline comments
-	return parseUnquoted(rawValue), false, nil
+	// Unquoted value: strip trailing inline comments, then expand.
+	return expandValue(parseUnquoted(rawValue), lookup, false, startLine)
 }
 
 func parseSingleQuoted(rawValue string, reader *bufio.Reader, lineNum *int) (string, error) {
@@ -407,30 +815,56 @@ func parseSingleQuoted(rawValue string, reader *bufio.Reader, lineNum *int) (str
 	}
 }
 
-// parseDoubleQuoted parses a double-quoted value and expands its variable
-// references. Text is collected in pending and expanded when the value closes
-// or an escaped "$" is reached; the escaped "$" itself is written literally,
-// so it never starts a reference.
-func parseDoubleQuoted(rawValue string, reader *bufio.Reader, lineNum *int, expand func(string) string) (string, error) {
-	var builder, pending strings.Builder
+// parseDoubleQuoted scans a double-quoted value for its matching unescaped
+// closing quote and returns the raw inner text, still escaped. Continuation
+// lines are joined with a real newline. Escape decoding and variable
+// expansion happen afterwards in expandValue.
+func parseDoubleQuoted(rawValue string, reader *bufio.Reader, lineNum *int) (string, error) {
+	var builder strings.Builder
 
 	cur := rawValue[1:] // skip leading double quote
 
 	for {
 		cleanCur := strings.TrimRight(cur, "\r\n")
 
-		closed, err := processDoubleQuotedLine(cleanCur, &builder, &pending, expand)
-		if err != nil {
-			return "", err
+		escaped := false
+		closeIdx := -1
+
+		for index := range len(cleanCur) {
+			char := cleanCur[index]
+
+			if escaped {
+				escaped = false
+
+				continue
+			}
+
+			if char == '\\' {
+				escaped = true
+
+				continue
+			}
+
+			if char == '"' {
+				closeIdx = index
+
+				break
+			}
 		}
 
-		if closed {
-			builder.WriteString(expand(pending.String()))
+		if closeIdx >= 0 {
+			builder.WriteString(cleanCur[:closeIdx])
+
+			rest := strings.TrimSpace(cleanCur[closeIdx+1:])
+			if rest != "" && !strings.HasPrefix(rest, "#") {
+				return "", &syntaxError{kind: syntaxTrailingText, rest: rest}
+			}
 
 			return builder.String(), nil
 		}
 
-		pending.WriteByte('\n')
+		builder.WriteString(cleanCur)
+		builder.WriteByte('\n')
 
 		nextLine, err := reader.ReadString('\n')
 		if !readContinuation(nextLine, err) {
@@ -442,70 +876,11 @@ func parseDoubleQuoted(rawValue string, reader *bufio.Reader, lineNum *int, expa
 	}
 }
 
-func processDoubleQuotedLine(cleanCur string, builder *strings.Builder, pending *strings.Builder, expand func(string) string) (bool, error) {
-	escaped := false
-
-	for index := range len(cleanCur) {
-		char := cleanCur[index]
-
-		if escaped {
-			if char == '$' {
-				builder.WriteString(expand(pending.String()))
-				pending.Reset()
-				builder.WriteByte('$')
-			} else {
-				writeEscapedChar(char, pending)
-			}
-
-			escaped = false
-
-			continue
-		}
-
-		if char == '\\' {
-			escaped = true
-
-			continue
-		}
-
-		if char == '"' {
-			rest := strings.TrimSpace(cleanCur[index+1:])
-			if rest != "" && !strings.HasPrefix(rest, "#") {
-				return false, &syntaxError{kind: syntaxTrailingText, rest: rest}
-			}
-
-			return true, nil
-		}
-
-		pending.WriteByte(char)
-	}
-
-	return false, nil
-}
-
 // readContinuation reports whether a read of a quoted value's next line
 // returned a line to process: a full line, or the file's last line when it has
 // no trailing newline. Any other read ends the value unclosed.
 func readContinuation(line string, err error) bool {
 	return err == nil || (errors.Is(err, io.EOF) && line != "")
-}
-
-func writeEscapedChar(char byte, builder *strings.Builder) {
-	switch char {
-	case 'n':
-		builder.WriteByte('\n')
-	case 'r':
-		builder.WriteByte('\r')
-	case 't':
-		builder.WriteByte('\t')
-	case '"':
-		builder.WriteByte('"')
-	case '\\':
-		builder.WriteByte('\\')
-	default:
-		builder.WriteByte('\\')
-		builder.WriteByte(char)
-	}
 }
 
 func parseUnquoted(rawValue string) string {
@@ -521,17 +896,39 @@ func parseUnquoted(rawValue string) string {
 	return strings.TrimSpace(rawValue)
 }
 
-func expandValue(value string, localMap map[string]string, loadedKeys map[string]string) string {
-	return os.Expand(value, func(key string) string {
-		localValue, locallyDefined := localMap[key]
-		if _, overriddenEarlier := loadedKeys[key]; overriddenEarlier && locallyDefined {
-			return localValue
-		}
+// expandValue expands variable references in value. lookup reports a
+// variable's value and whether it is set at all, so set-empty differs from
+// unset. In doubleQuoted mode the double-quote escapes are decoded in the
+// same pass. In unquoted values only \$ (and \} inside a ${...} word)
+// consumes the backslash.
+func expandValue(value string, lookup func(string) (string, bool), doubleQuoted bool, startLine int) (string, error) {
+	expander := &expander{
+		input:        value,
+		lookup:       lookup,
+		doubleQuoted: doubleQuoted,
+		line:         startLine,
+	}
 
-		if hostValue, hostDefined := os.LookupEnv(key); hostDefined {
-			return hostValue
-		}
+	return expander.expandSegment(false, startLine)
+}
 
-		return localValue
-	})
+func bracedOperator(input string, pos int, name string) (string, bool, bool) {
+	if name == "" {
+		return "", false, false
+	}
+
+	rest := input[pos:]
+
+	switch {
+	case strings.HasPrefix(rest, ":-"):
+		return ":-", true, true
+	case strings.HasPrefix(rest, ":+"):
+		return ":+", true, true
+	case strings.HasPrefix(rest, "-"):
+		return "-", false, true
+	case strings.HasPrefix(rest, "+"):
+		return "+", false, true
+	default:
+		return "", false, false
+	}
 }

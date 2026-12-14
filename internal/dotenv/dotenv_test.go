@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -223,7 +224,7 @@ func TestDotenv_SyntaxErrors(t *testing.T) {
 		_, err := dotenv.Parse([]byte(raw))
 
 		assert.Error(t, err)
-		assert.Equal(t, "line 1: invalid character '1' at start of key", err.Error())
+		assert.Equal(t, "line 1: invalid character '1' at start of key \"123INVALID\"", err.Error())
 	})
 
 	t.Run("unclosed double quote", func(t *testing.T) {
@@ -258,6 +259,16 @@ func TestDotenvError_Contract(t *testing.T) {
 		err := &dotenv.DotenvError{Path: "a.env", Msg: "custom message", Cause: errors.New("cause")}
 
 		assert.Equal(t, "custom message", err.Error())
+	})
+
+	t.Run("Line renders the parse error with the file and line", func(t *testing.T) {
+		t.Parallel()
+
+		err := &dotenv.DotenvError{Path: "a.env", Line: 17, Msg: `invalid character '-' in key "DASH-KEY"`}
+
+		assert.Equal(t, `.env file "a.env", line 17: invalid character '-' in key "DASH-KEY"`, err.Error())
+		assert.Equal(t, 17, err.Line)
+		assert.Equal(t, nil, err.Unwrap())
 	})
 
 	t.Run("Path and Cause fallback format", func(t *testing.T) {
@@ -360,8 +371,7 @@ func TestDotenv_LoadWithOrigins_MissingToleratedMalformedFails(t *testing.T) {
 
 	err = dotenv.LoadWithOrigins(t.Setenv, make(map[string]string), false, malformed)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot parse .env file")
-	assert.Contains(t, err.Error(), "missing '=' in statement")
+	assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed), err.Error())
 }
 
 //nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
@@ -708,7 +718,7 @@ func TestDotenv_LoadDefaultHierarchy_MalformedFilePropagates(t *testing.T) {
 	err = dotenv.LoadWith(t.Setenv)
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot parse .env file")
+	assert.Equal(t, `.env file ".env", line 2: unclosed double quote`, err.Error())
 }
 
 func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
@@ -725,7 +735,7 @@ func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
 
 	assert.Contains(t, readErr.Error(), `.env file "`+missing+`" does not exist`)
 	assert.Zero(t, errlines.Origins(readErr))
-	assert.Contains(t, parseErr.Error(), `cannot parse .env file "`+broken+`"`)
+	assert.Equal(t, fmt.Sprintf(".env file %q, line 1: empty key name", broken), parseErr.Error())
 	assert.Zero(t, errlines.Origins(parseErr))
 }
 
@@ -792,4 +802,648 @@ func TestDotenv_ReadErrors(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", dir), err.Error())
 		assert.Equal(t, "is a directory", errlines.Note(err))
 	})
+}
+
+func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
+	t.Parallel()
+
+	// These rows rely on CONGA_TEST_FORM_V being absent from the host
+	// environment: a host value would outrank the in-file definitions below.
+	_, present := os.LookupEnv("CONGA_TEST_FORM_V")
+
+	assert.Zero(t, present)
+
+	tests := []struct {
+		name   string
+		prefix string
+		exprs  map[string]string
+	}{
+		{
+			name:   "unset",
+			prefix: "",
+			exprs: map[string]string{
+				"$CONGA_TEST_FORM_V":                               "",
+				"${CONGA_TEST_FORM_V}":                             "",
+				"${CONGA_TEST_FORM_V:-word}":                       "word",
+				"${CONGA_TEST_FORM_V-word}":                        "word",
+				"${CONGA_TEST_FORM_V:+word}":                       "",
+				"${CONGA_TEST_FORM_V+word}":                        "",
+				"${CONGA_TEST_FORM_V:-}":                           "",
+				"${CONGA_TEST_FORM_V-}":                            "",
+				"${CONGA_TEST_FORM_V:+}":                           "",
+				"${CONGA_TEST_FORM_V+}":                            "",
+				"${CONGA_TEST_FORM_V:-${CONGA_TEST_FORM_V:-deep}}": "deep",
+			},
+		},
+		{
+			name:   "set-empty",
+			prefix: "CONGA_TEST_FORM_V=\n",
+			exprs: map[string]string{
+				"$CONGA_TEST_FORM_V":         "",
+				"${CONGA_TEST_FORM_V}":       "",
+				"${CONGA_TEST_FORM_V:-word}": "word",
+				"${CONGA_TEST_FORM_V-word}":  "",
+				"${CONGA_TEST_FORM_V:+word}": "",
+				"${CONGA_TEST_FORM_V+word}":  "word",
+				"${CONGA_TEST_FORM_V:-}":     "",
+				"${CONGA_TEST_FORM_V-}":      "",
+				"${CONGA_TEST_FORM_V:+}":     "",
+				"${CONGA_TEST_FORM_V+}":      "",
+			},
+		},
+		{
+			name:   "set",
+			prefix: "CONGA_TEST_FORM_V=val\n",
+			exprs: map[string]string{
+				"$CONGA_TEST_FORM_V":         "val",
+				"${CONGA_TEST_FORM_V}":       "val",
+				"${CONGA_TEST_FORM_V:-word}": "val",
+				"${CONGA_TEST_FORM_V-word}":  "val",
+				"${CONGA_TEST_FORM_V:+word}": "word",
+				"${CONGA_TEST_FORM_V+word}":  "word",
+				"${CONGA_TEST_FORM_V:-}":     "val",
+				"${CONGA_TEST_FORM_V-}":      "val",
+				"${CONGA_TEST_FORM_V:+}":     "",
+				"${CONGA_TEST_FORM_V+}":      "",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		for expr, want := range test.exprs {
+			t.Run(test.name+" "+expr, func(t *testing.T) {
+				t.Parallel()
+
+				result, err := dotenv.Parse([]byte(test.prefix + "OUT=" + expr + "\n"))
+
+				assert.NoError(t, err)
+				assert.Equal(t, want, result["OUT"])
+			})
+		}
+	}
+}
+
+//nolint:paralleltest // subtests mutate the process environment with t.Setenv
+func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
+	states := []struct {
+		name  string
+		setup func(t *testing.T)
+		want  map[string]string
+	}{
+		{
+			name: "unset",
+			setup: func(t *testing.T) {
+				t.Helper()
+
+				_, present := os.LookupEnv("CONGA_TEST_HOST_V")
+
+				assert.Zero(t, present)
+			},
+			want: map[string]string{
+				"${CONGA_TEST_HOST_V:-word}": "word",
+				"${CONGA_TEST_HOST_V-word}":  "word",
+				"${CONGA_TEST_HOST_V:+word}": "",
+				"${CONGA_TEST_HOST_V+word}":  "",
+				"${CONGA_TEST_HOST_V:-}":     "",
+				"${CONGA_TEST_HOST_V-}":      "",
+				"${CONGA_TEST_HOST_V:+}":     "",
+				"${CONGA_TEST_HOST_V+}":      "",
+				"$CONGA_TEST_HOST_V":         "",
+				"${CONGA_TEST_HOST_V}":       "",
+			},
+		},
+		{
+			name: "set-empty",
+			setup: func(t *testing.T) {
+				t.Helper()
+
+				t.Setenv("CONGA_TEST_HOST_V", "")
+			},
+			want: map[string]string{
+				"${CONGA_TEST_HOST_V:-word}": "word",
+				"${CONGA_TEST_HOST_V-word}":  "",
+				"${CONGA_TEST_HOST_V:+word}": "",
+				"${CONGA_TEST_HOST_V+word}":  "word",
+				"${CONGA_TEST_HOST_V:-}":     "",
+				"${CONGA_TEST_HOST_V-}":      "",
+				"${CONGA_TEST_HOST_V:+}":     "",
+				"${CONGA_TEST_HOST_V+}":      "",
+				"$CONGA_TEST_HOST_V":         "",
+				"${CONGA_TEST_HOST_V}":       "",
+			},
+		},
+		{
+			name: "set",
+			setup: func(t *testing.T) {
+				t.Helper()
+
+				t.Setenv("CONGA_TEST_HOST_V", "hostval")
+			},
+			want: map[string]string{
+				"${CONGA_TEST_HOST_V:-word}": "hostval",
+				"${CONGA_TEST_HOST_V-word}":  "hostval",
+				"${CONGA_TEST_HOST_V:+word}": "word",
+				"${CONGA_TEST_HOST_V+word}":  "word",
+				"${CONGA_TEST_HOST_V:-}":     "hostval",
+				"${CONGA_TEST_HOST_V-}":      "hostval",
+				"${CONGA_TEST_HOST_V:+}":     "",
+				"${CONGA_TEST_HOST_V+}":      "",
+				"$CONGA_TEST_HOST_V":         "hostval",
+				"${CONGA_TEST_HOST_V}":       "hostval",
+			},
+		},
+	}
+
+	for _, state := range states {
+		for expr, want := range state.want {
+			t.Run(state.name+" "+expr, func(t *testing.T) {
+				state.setup(t)
+
+				result, err := dotenv.Parse([]byte("OUT=" + expr + "\n"))
+
+				assert.NoError(t, err)
+				assert.Equal(t, want, result["OUT"])
+			})
+		}
+	}
+
+	t.Run("host set-empty outranks a local value", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_HOST_V", "")
+
+		result, err := dotenv.Parse([]byte("CONGA_TEST_HOST_V=localval\nOUT_COLON=${CONGA_TEST_HOST_V:-word}\nOUT_PLAIN=${CONGA_TEST_HOST_V-word}\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "word", result["OUT_COLON"])
+		assert.Equal(t, "", result["OUT_PLAIN"])
+	})
+
+	t.Run("host value outranks a local value", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_HOST_V", "hostval")
+
+		result, err := dotenv.Parse([]byte("CONGA_TEST_HOST_V=localval\nOUT=${CONGA_TEST_HOST_V:-word}\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "hostval", result["OUT"])
+	})
+}
+
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
+func TestDotenv_LoadWithOrigins_OperatorUsesLocalOverride(t *testing.T) {
+	tmpDir := t.TempDir()
+	first := filepath.Join(tmpDir, "first.env")
+	second := filepath.Join(tmpDir, "second.env")
+
+	assert.NoError(t, os.WriteFile(first, []byte("CONGA_TEST_LOADED_V=from_first\n"), 0o600))
+	assert.NoError(t, os.WriteFile(second, []byte("CONGA_TEST_LOADED_V=\nOUT_COLON=${CONGA_TEST_LOADED_V:-fallback}\nOUT_PLAIN=${CONGA_TEST_LOADED_V-fallback}\nOUT_ALT=${CONGA_TEST_LOADED_V:+alt}\nOUT_PLUS=${CONGA_TEST_LOADED_V+alt}\n"), 0o600))
+
+	origins := make(map[string]string)
+
+	err := dotenv.LoadWithOrigins(t.Setenv, origins, true, first, second)
+
+	assert.NoError(t, err)
+	assert.Equal(t, "", os.Getenv("CONGA_TEST_LOADED_V"))
+	assert.Equal(t, "fallback", os.Getenv("OUT_COLON"))
+	assert.Equal(t, "", os.Getenv("OUT_PLAIN"))
+	assert.Equal(t, "", os.Getenv("OUT_ALT"))
+	assert.Equal(t, "alt", os.Getenv("OUT_PLUS"))
+}
+
+func TestDotenv_Expansion_NestedAndEager(t *testing.T) {
+	t.Parallel()
+
+	// The many-siblings row relies on CONGA_TEST_DEEP being absent from the host environment.
+	_, present := os.LookupEnv("CONGA_TEST_DEEP")
+
+	assert.Zero(t, present)
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+		wantErr string
+	}{
+		{
+			name:    "nested default both unset",
+			content: "OUT=${CONGA_TEST_NEST_A:-${CONGA_TEST_NEST_B:-deep}}\n",
+			want:    "deep",
+		},
+		{
+			name:    "nested default inner set",
+			content: "CONGA_TEST_NEST_B=inner\nOUT=${CONGA_TEST_NEST_A:-${CONGA_TEST_NEST_B:-deep}}\n",
+			want:    "inner",
+		},
+		{
+			name:    "nested alternate taken",
+			content: "CONGA_TEST_NEST_A=val\nOUT=${CONGA_TEST_NEST_A:+${CONGA_TEST_NEST_B:-altval}}\n",
+			want:    "altval",
+		},
+		{
+			name:    "many sibling expansions do not accumulate depth",
+			content: "OUT=" + strings.Repeat("${CONGA_TEST_DEEP:-x}", 150) + "\n",
+			want:    strings.Repeat("x", 150),
+		},
+		{
+			name:    "literal bare brace in word",
+			content: `OUT=${CONGA_TEST_NEST_A:-{a\}}` + "\n",
+			want:    "{a}",
+		},
+		{
+			name:    "escaped close brace in unquoted word",
+			content: `OUT=${CONGA_TEST_NEST_A:-a\}b}` + "\n",
+			want:    "a}b",
+		},
+		{
+			name:    "escaped close brace in double-quoted word",
+			content: `OUT="${CONGA_TEST_NEST_A:-a\}b}"` + "\n",
+			want:    "a}b",
+		},
+		{
+			name:    "double-quoted escaped backslash before the word's closing brace",
+			content: "OUT=\"${CONGA_TEST_NEST_A:-a\\\\}\"\n",
+			want:    "a\\",
+		},
+		{
+			name:    "escaped close brace outside a word stays literal",
+			content: "REGEX=\\d\\{2\\}\n",
+			want:    `\d\{2\}`,
+		},
+		{
+			name:    "eager untaken default branch fails",
+			content: "CONGA_TEST_NEST_A=val\nOUT=${CONGA_TEST_NEST_A:-${BAD:0:2}}\n",
+			wantErr: "line 2: unsupported expansion ${BAD:0:2}",
+		},
+		{
+			name:    "eager untaken alternate branch fails",
+			content: "OUT=${CONGA_TEST_NEST_A:+${BAD:0:2}}\n",
+			wantErr: "line 1: unsupported expansion ${BAD:0:2}",
+		},
+		{
+			name:    "eager unclosed nested expansion in untaken branch fails",
+			content: "CONGA_TEST_NEST_A=val\nOUT=${CONGA_TEST_NEST_A:-${CONGA_TEST_NEST_B}\n",
+			wantErr: "line 2: unclosed expansion",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := dotenv.Parse([]byte(test.content))
+
+			if test.wantErr != "" {
+				assert.Error(t, err)
+				assert.Equal(t, test.wantErr, err.Error())
+
+				return
+			}
+
+			assert.NoError(t, err)
+
+			key := "OUT"
+			if test.name == "escaped close brace outside a word stays literal" {
+				key = "REGEX"
+			}
+
+			assert.Equal(t, test.want, result[key])
+		})
+	}
+}
+
+func TestDotenv_Expansion_EscapesAndQuoting(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "single-quoted literal",
+			content: "OUT='literal $CONGA_TEST_ESC_V ${CONGA_TEST_ESC_V} \\$'\n",
+			want:    "literal $CONGA_TEST_ESC_V ${CONGA_TEST_ESC_V} \\$",
+		},
+		{
+			name:    "double-quoted expansion",
+			content: "CONGA_TEST_ESC_V=val\nOUT=\"pre $CONGA_TEST_ESC_V post\"\n",
+			want:    "pre val post",
+		},
+		{
+			name:    "double-quoted escaped dollar",
+			content: "OUT=\"cost \\$CONGA_TEST_ESC_V\"\n",
+			want:    "cost $CONGA_TEST_ESC_V",
+		},
+		{
+			name:    "double-quoted escaped dollar inside word",
+			content: "OUT=\"${CONGA_TEST_ESC_MISSING:-a\\$X}\"\n",
+			want:    "a$X",
+		},
+		{
+			name:    "unquoted escaped dollar",
+			content: "CONGA_TEST_ESC_V=val\nOUT=cost\\$CONGA_TEST_ESC_V\n",
+			want:    "cost$CONGA_TEST_ESC_V",
+		},
+		{
+			name:    "unquoted backslash path",
+			content: `OUT=\\server\share` + "\n",
+			want:    `\\server\share`,
+		},
+		{
+			name:    "unknown escape before non-ASCII stays literal",
+			content: "OUT=\"\\é\"\n",
+			want:    "\\é",
+		},
+		{
+			name:    "double-quoted escaped backslash before a reference",
+			content: "CONGA_TEST_ESC_V=val\nOUT=\"cost \\\\$CONGA_TEST_ESC_V\"\n",
+			want:    "cost \\val",
+		},
+		{
+			name:    "double-quoted escaped backslash before a reference in a word",
+			content: "CONGA_TEST_ESC_X=val\nOUT=\"${CONGA_TEST_ESC_MISSING:-a\\\\$CONGA_TEST_ESC_X}\"\n",
+			want:    "a\\val",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := dotenv.Parse([]byte(test.content))
+
+			assert.NoError(t, err)
+			assert.Equal(t, test.want, result["OUT"])
+		})
+	}
+}
+
+func TestDotenv_Expansion_RejectedForms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		wantErr string
+	}{
+		{"question colon", "OUT=${V:?m}\n", "line 1: unsupported expansion ${V:?m}"},
+		{"question", "OUT=${V?m}\n", "line 1: unsupported expansion ${V?m}"},
+		{"length", "OUT=${#V}\n", "line 1: unsupported expansion ${#V}"},
+		{"substring", "OUT=${V:0:2}\n", "line 1: unsupported expansion ${V:0:2}"},
+		{"substitution", "OUT=${V/a/b}\n", "line 1: unsupported expansion ${V/a/b}"},
+		{"empty name", "OUT=${}\n", "line 1: unsupported expansion ${}"},
+		{"bare colon", "OUT=${V:}\n", "line 1: unsupported expansion ${V:}"},
+		{"dotted name", "OUT=${A.B}\n", "line 1: unsupported expansion ${A.B}"},
+		{"unclosed name", "OUT=${V\n", "line 1: unclosed expansion"},
+		{"unclosed empty", "OUT=${\n", "line 1: unclosed expansion"},
+		{"unclosed word", "OUT=${V:-foo\n", "line 1: unclosed expansion"},
+		{
+			"multi-line token truncated before newline",
+			"OUT=\"${V:0:2\n}\"\n",
+			"line 1: unsupported expansion ${V:0:2...",
+		},
+		{
+			"multi-line double-quoted error uses the real newline line",
+			"OUT=\"first\n${V:0:2}\"\n",
+			"line 2: unsupported expansion ${V:0:2}",
+		},
+		{
+			"escaped newline does not advance the error line",
+			"OUT=\"first\\n${V:0:2}\"\n",
+			"line 1: unsupported expansion ${V:0:2}",
+		},
+		{
+			"double-quoted closed unsupported form ending in a decoded backslash",
+			"OUT=\"${V:0:2\\\\}\"\n",
+			"line 1: unsupported expansion ${V:0:2\\\\}",
+		},
+		{
+			"unquoted unsupported form ending in backslashes stays unclosed",
+			"OUT=${V:0:2\\\\}\n",
+			"line 1: unclosed expansion",
+		},
+		{
+			"deeply nested expansion",
+			"OUT=" + strings.Repeat("${CONGA_TEST_DEEP:-", 500) + strings.Repeat("}", 500) + "\n",
+			"line 1: expansion nested too deeply",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := dotenv.Parse([]byte(test.content))
+
+			assert.Error(t, err)
+			assert.Equal(t, test.wantErr, err.Error())
+		})
+	}
+}
+
+func TestDotenv_Expansion_NamesAndLookup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "lowercase name",
+			content: "conga_test_lower=val\nOUT=$conga_test_lower\n",
+			want:    "val",
+		},
+		{
+			name:    "digits in name",
+			content: "CONGA_TEST_NAME_A1=val\nOUT=${CONGA_TEST_NAME_A1}\n",
+			want:    "val",
+		},
+		{
+			name:    "bare dotted reference expands the name then literal text",
+			content: "CONGA_TEST_NAME_A=val\nOUT=$CONGA_TEST_NAME_A.B\n",
+			want:    "val.B",
+		},
+		{
+			name:    "literal dollars before a digit",
+			content: "OUT=a$$1\n",
+			want:    "a$$1",
+		},
+		{
+			name:    "second dollar starts a reference that is unset",
+			content: "OUT=a$$CONGA_TEST_NAME_B\n",
+			want:    "a$",
+		},
+		{
+			name:    "second dollar starts a reference that is set",
+			content: "CONGA_TEST_NAME_B=val\nOUT=a$$CONGA_TEST_NAME_B\n",
+			want:    "a$val",
+		},
+		{
+			name:    "dollar before a digit stays literal",
+			content: "OUT=$1\n",
+			want:    "$1",
+		},
+		{
+			name:    "trailing dollar stays literal",
+			content: "OUT=5$\n",
+			want:    "5$",
+		},
+		{
+			name:    "command substitution syntax stays literal and never runs",
+			content: "OUT=$(date)\n",
+			want:    "$(date)",
+		},
+		{
+			name:    "forward reference stays empty",
+			content: "OUT=$CONGA_TEST_NAME_LATER\nCONGA_TEST_NAME_LATER=later\n",
+			want:    "",
+		},
+		{
+			name:    "backward reference resolves",
+			content: "CONGA_TEST_NAME_LATER=later\nOUT=$CONGA_TEST_NAME_LATER\n",
+			want:    "later",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := dotenv.Parse([]byte(test.content))
+
+			assert.NoError(t, err)
+			assert.Equal(t, test.want, result["OUT"])
+		})
+	}
+}
+
+func TestDotenv_LexerRules(t *testing.T) {
+	t.Parallel()
+
+	t.Run("BOM before a comment", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("\xef\xbb\xbf# comment\nA=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["A"])
+	})
+
+	t.Run("BOM before a blank line", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("\xef\xbb\xbf\nA=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["A"])
+	})
+
+	t.Run("BOM only file", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("\xef\xbb\xbf"))
+
+		assert.NoError(t, err)
+		assert.Zero(t, len(result))
+	})
+
+	t.Run("BOM before a key", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("\xef\xbb\xbfA=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["A"])
+	})
+
+	t.Run("export with a tab", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("export\tA=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["A"])
+	})
+
+	t.Run("export with multiple spaces", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("export   A=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["A"])
+	})
+
+	t.Run("export as a key", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("export=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["export"])
+	})
+
+	t.Run("export_key is untouched", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("export_key=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["export_key"])
+		assert.Equal(t, "", result["key"])
+	})
+
+	commentTests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"hash at value start is literal", "A=#x\n", "#x"},
+		{"hash after whitespace is a comment", "A= #x\n", ""},
+		{"inline comment after value", "A=v #x\n", "v"},
+		{"hash adjacent to value is literal", "A=v#x\n", "v#x"},
+		{"hash inside double quotes", "A=\"#x\"\n", "#x"},
+		{"space before a quoted value keeps its hash", "A= \"hello # world\"\n", "hello # world"},
+		{"hash inside single quotes", "A='value # not a comment'\n", "value # not a comment"},
+	}
+
+	for _, test := range commentTests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := dotenv.Parse([]byte(test.content))
+
+			assert.NoError(t, err)
+			assert.Equal(t, test.want, result["A"])
+		})
+	}
+
+	t.Run("dotted key loads", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse([]byte("DOT.KEY=1\n"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", result["DOT.KEY"])
+	})
+
+	keyErrorTests := []struct {
+		name    string
+		content string
+		wantErr string
+	}{
+		{"digit start", "1DIGIT=v\n", "line 1: invalid character '1' at start of key \"1DIGIT\""},
+		{"dash in key", "DASH-KEY=v\n", "line 1: invalid character '-' in key \"DASH-KEY\""},
+		{"non-ASCII in key", "UNIé=v\n", "line 1: invalid character 'é' in key \"UNIé\""},
+	}
+
+	for _, test := range keyErrorTests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := dotenv.Parse([]byte(test.content))
+
+			assert.Error(t, err)
+			assert.Equal(t, test.wantErr, err.Error())
+		})
+	}
 }
