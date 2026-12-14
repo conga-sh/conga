@@ -704,8 +704,7 @@ func TestCompletion_EnvSatisfiedOneOfDoesNotSuppress(t *testing.T) {
 	})
 
 	values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
-	assert.True(t, slices.Contains(values, "--json"))
-	assert.True(t, slices.Contains(values, "--yaml"))
+	assert.Equal(t, []string{"--json", "--yaml", "--help", "--version", "--why", "--completion"}, values)
 }
 
 func TestCompletion_GroupsScopedPerCommand(t *testing.T) {
@@ -2471,4 +2470,231 @@ func TestCompletion_FlagPredictorUsageOutranksHelp(t *testing.T) {
 
 		assert.Equal(t, "Image name", invoked.Usage)
 	})
+}
+
+type deferredFlagDeployCmd struct {
+	Env   mockFlag[string] `enum:"prod,dev" short:"e"`
+	Force mockFlag[bool]   `short:"f"`
+}
+
+type deferredFlagExecCmd struct {
+	Env   mockFlag[string]   `enum:"prod,dev" short:"e"`
+	Force mockFlag[bool]     `short:"f"`
+	Cmd   mockReqArg[string] `name:"cmd"`
+	Rest  mockRawArgs
+}
+
+type deferredFlagExec0Cmd struct {
+	Env   mockFlag[string] `enum:"prod,dev" short:"e"`
+	Force mockFlag[bool]   `short:"f"`
+	Rest  mockRawArgs
+}
+
+type deferredFlagLeafCmd struct {
+	Debug   mockFlag[bool]   `short:"d"`
+	Group   mockFlag[string] `enum:"x,y"  short:"g"`
+	Verbose mockCounter      `short:"v"`
+	Port    mockFlag[string] `enum:"1,2"`
+	JSON    mockFlag[bool]   `oneof:"fmt"`
+	YAML    mockFlag[bool]   `oneof:"fmt"`
+	Raw     mockRawArgs
+}
+
+type deferredFlagNestedLeaf struct {
+	LeafFlag mockFlag[bool] `name:"leaf-flag"`
+	Other    mockFlag[bool] `name:"other"`
+}
+
+type deferredFlagParentCmd struct {
+	Child mockCmd[deferredFlagNestedLeaf] `name:"child"`
+}
+
+type deferredFlagRoot struct {
+	Deploy mockCmd[deferredFlagDeployCmd] `name:"deploy"`
+	Exec   mockCmd[deferredFlagExecCmd]   `name:"exec"`
+	Exec0  mockCmd[deferredFlagExec0Cmd]  `name:"exec0"`
+	Leaf   mockCmd[deferredFlagLeafCmd]   `name:"leaf"`
+	Parent mockCmd[deferredFlagParentCmd] `name:"parent"`
+}
+
+func completeDeferredFlag(t *testing.T, root any, words []string) []string {
+	t.Helper()
+
+	cmdSpec, err := buildSchema(root, "app", spec.Options{})
+	assert.NoError(t, err)
+
+	invoked := spec.Complete(cmdSpec, words, spec.CompleteOptions{})
+
+	return slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
+}
+
+func TestComplete_LeafFlagBeforeLeafNameCountsAsGiven(t *testing.T) {
+	t.Parallel()
+
+	builtins := []string{"--help", "--why"}
+	remainingAfterEnv := append([]string{"--force"}, builtins...)
+	remainingAfterEnv = append(remainingAfterEnv, "-f")
+	remainingAfterForce := append([]string{"--env"}, builtins...)
+	remainingAfterForce = append(remainingAfterForce, "-e")
+
+	cases := []struct {
+		name     string
+		words    []string
+		expected []string
+	}{
+		{name: "bool flag before the leaf name", words: []string{"--force", "deploy", "-"}, expected: remainingAfterForce},
+		{name: "attached value flag before the leaf name", words: []string{"--env=prod", "deploy", "-"}, expected: remainingAfterEnv},
+		{name: "separate value flag before the leaf name", words: []string{"--env", "prod", "deploy", "-"}, expected: remainingAfterEnv},
+		{name: "bool and value flags before the leaf name", words: []string{"--force", "--env", "prod", "deploy", "-"}, expected: builtins},
+		{name: "short flag before the leaf name", words: []string{"-f", "deploy", "-"}, expected: remainingAfterForce},
+		{name: "short flag with attached cluster value before the leaf name", words: []string{"-eprod", "deploy", "-"}, expected: remainingAfterEnv},
+		{name: "short flag with attached equals value before the leaf name", words: []string{"-e=prod", "deploy", "-"}, expected: remainingAfterEnv},
+		{name: "zero positional raw leaf binds its deferred flag", words: []string{"--env=prod", "exec0", "-"}, expected: remainingAfterEnv},
+		{name: "one positional raw leaf binds its deferred flag", words: []string{"--env=prod", "exec", "ls", "-"}, expected: remainingAfterEnv},
+		{name: "nested leaf flag before both names", words: []string{"--leaf-flag", "parent", "child", "-"}, expected: append([]string{"--other"}, builtins...)},
+		{
+			name:  "oneof partner before the leaf name hides its siblings",
+			words: []string{"--json", "leaf", "-"},
+			expected: []string{
+				"--debug", "--group", "--verbose", "--port",
+				"--help", "--why",
+				"-d", "-g", "-v",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, completeDeferredFlag(t, &deferredFlagRoot{}, tc.words))
+		})
+	}
+}
+
+func TestComplete_ShortClusterAttachedValue(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		toComplete string
+		expected   []string
+	}{
+		{name: "cluster ending in a value flag", toComplete: "-dg=", expected: []string{"-dg=x", "-dg=y"}},
+		{name: "cluster ending in a bool flag", toComplete: "-dd=", expected: []string{"-dd=true", "-dd=false"}},
+		{name: "earlier value flag consumed the rest of the cluster", toComplete: "-gv=", expected: []string{}},
+		{name: "cluster ending in a counter", toComplete: "-dv=", expected: []string{}},
+		{name: "cluster with an unresolved rune", toComplete: "-xg=", expected: []string{}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", tc.toComplete}))
+		})
+	}
+}
+
+func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
+	t.Parallel()
+
+	t.Run("attached form", func(t *testing.T) {
+		t.Parallel()
+
+		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--group=x", "--group="})
+
+		assert.Equal(t, []string{"--group=x", "--group=y"}, values)
+	})
+
+	t.Run("separate form", func(t *testing.T) {
+		t.Parallel()
+
+		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--group", "x", "--group", ""})
+
+		assert.Equal(t, []string{"x", "y"}, values)
+	})
+
+	t.Run("given scalar flag name stays hidden", func(t *testing.T) {
+		t.Parallel()
+
+		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--port", "1", "--"})
+
+		assert.Equal(t, []string{
+			"--debug", "--group", "--verbose", "--json", "--yaml",
+			"--help", "--why",
+		}, values)
+	})
+}
+
+type deferredChainDeployCmd struct {
+	Env     mockFlag[string] `enum:"prod,dev" short:"e"`
+	Cluster mockFlag[string] `name:"cluster"`
+}
+
+type deferredChainRoot struct {
+	Tags   mockFlag[[]string]              `name:"tags"`
+	Deploy mockCmd[deferredChainDeployCmd] `name:"deploy"`
+}
+
+// A chain flag typed between a deferred leaf flag and the subcommand name
+// binds once at the current level; replaying the deferred segment at the
+// leaf must not bind it a second time.
+func TestAnalyzeCompletion_ChainFlagAfterDeferredLeafFlagNotDuplicated(t *testing.T) {
+	t.Parallel()
+
+	var cli deferredChainRoot
+
+	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+	assert.NoError(t, err)
+
+	analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--env", "prod", "--tags", "a", "--tags", "b", "deploy", "--cluster", ""})
+
+	assert.Equal(t, []string{"a", "b"}, analysisFlagValues(t, analysis.FlagValues, "tags"))
+	assert.Equal(t, []string{"prod"}, analysisFlagValues(t, analysis.FlagValues, "env"))
+}
+
+type descendantFlagDeployCmd struct {
+	Env    mockFlag[string] `enum:"prod,dev" short:"e"`
+	Force  mockFlag[bool]   `short:"f"`
+	Switch mockFlag[string] `name:"switch"`
+}
+
+type descendantFlagExecCmd struct {
+	Env    mockFlag[string] `enum:"prod,dev" short:"e"`
+	Switch mockFlag[bool]   `name:"switch"`
+}
+
+type descendantFlagRoot struct {
+	Deploy mockCmd[descendantFlagDeployCmd] `name:"deploy"`
+	Exec   mockCmd[descendantFlagExecCmd]   `name:"exec"`
+}
+
+func TestComplete_DescendantOnlyFlagValueOffersNothing(t *testing.T) {
+	t.Parallel()
+
+	commandNames := []string{"deploy", "exec"}
+
+	cases := []struct {
+		name     string
+		words    []string
+		expected []string
+	}{
+		{name: "long flag awaiting its value", words: []string{"--env", ""}, expected: []string{}},
+		{name: "short flag awaiting its value", words: []string{"-e", ""}, expected: []string{}},
+		{name: "long flag with an attached empty value", words: []string{"--env="}, expected: []string{}},
+		{name: "short flag with an attached empty value", words: []string{"-e="}, expected: []string{}},
+		{name: "value already given", words: []string{"--env", "prod", ""}, expected: commandNames},
+		{name: "descendant bool long flag", words: []string{"--force", ""}, expected: commandNames},
+		{name: "descendant bool short flag", words: []string{"-f", ""}, expected: commandNames},
+		{name: "mixed arity flag", words: []string{"--switch", ""}, expected: commandNames},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, completeDeferredFlag(t, &descendantFlagRoot{}, tc.words))
+		})
+	}
 }
