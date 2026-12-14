@@ -38,6 +38,20 @@ const SchemaVersion = 1
 // SchemaURI is the canonical JSON schema URI for --why=json.
 const SchemaURI = "https://conga.sh/schemas/why/v1.json"
 
+// Configuration load failure kinds, each rendered with its own Config paths
+// status.
+const (
+	// FailureInvalid marks a file that was read but cannot be used, or
+	// conflicting files in one search location. It renders as "invalid".
+	FailureInvalid FailureKind = iota
+	// FailureMissing marks a named file that does not exist. It renders as
+	// "does not exist".
+	FailureMissing
+	// FailureUnreadable marks a file that could not be read, including one
+	// over the size limit. It renders as "cannot be read".
+	FailureUnreadable
+)
+
 // Table headers shared by the main table and the Global Flags section.
 const (
 	headerLabel      = "FLAG"
@@ -206,15 +220,19 @@ type ConfigPath struct {
 	ProbedFiles []string
 }
 
+// FailureKind classifies a configuration load failure for its Config paths
+// status.
+type FailureKind int
+
 // Failure describes a configuration file load failure for the Config paths
 // section: File is the failing file (or the tier path for a conflict, which
 // has no single concrete file), Loaded is the concrete failing file to mark
-// (empty for a conflict), Status is the text status ("does not exist",
-// "invalid", or "cannot be read"), and NamedBy holds the source that named the file.
+// (empty for a conflict), Kind selects the status, and NamedBy holds the
+// source that named the file.
 type Failure struct {
 	File    string
 	Loaded  string
-	Status  string
+	Kind    FailureKind
 	NamedBy string
 }
 
@@ -1115,6 +1133,20 @@ func isFailureStatus(status string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// failureStatus returns the Config paths status text for a failure kind.
+func failureStatus(kind FailureKind) string {
+	switch kind {
+	case FailureMissing:
+		return statusDoesNotExist
+	case FailureUnreadable:
+		return statusCannotBeRead
+	case FailureInvalid:
+		return statusInvalid
+	default:
+		return statusInvalid
 	}
 }
 

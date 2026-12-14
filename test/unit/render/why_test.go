@@ -3217,6 +3217,20 @@ func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiersJSON(t *testing.T) {
 	assert.Contains(t, output, `{"path":`+strconv.Quote(userDir)+`,"status":"skipped"}`)
 }
 
+// whyConfigPathsSection returns the "Config paths" block of a text report:
+// its heading line and every line up to the next blank line or the end of the
+// output, each with its newline.
+func whyConfigPathsSection(output string) string {
+	_, section, found := strings.Cut(output, "Config paths:\n")
+	if !found {
+		return ""
+	}
+
+	section, _, _ = strings.Cut(section, "\n\n")
+
+	return "Config paths:\n" + strings.TrimSuffix(section, "\n") + "\n"
+}
+
 // whyConfigPathLines renders the expected "Config paths" block for whole-path
 // candidates, padding each path to the widest one as the report does.
 func whyConfigPathLines(rows ...[2]string) string {
@@ -3442,20 +3456,6 @@ func whyJSONPaths(t *testing.T, output string) []whyJSONConfigPath {
 	assert.NoError(t, stdjson.Unmarshal([]byte(output), &document))
 
 	return document.Config.Paths
-}
-
-func whyJSONPathFor(t *testing.T, output, path string) whyJSONConfigPath {
-	t.Helper()
-
-	for _, entry := range whyJSONPaths(t, output) {
-		if entry.Path == path {
-			return entry
-		}
-	}
-
-	t.Fatalf("no config path entry for %q in %s", path, output)
-
-	return whyJSONConfigPath{}
 }
 
 // TestWhy_ConfigFailureMatrix pins a --why report over every configuration
@@ -3720,7 +3720,7 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 						rowStatus += " (named by " + source.namedBy + ")"
 					}
 
-					assert.Contains(t, outcome.output, whyConfigPathLines([2]string{named, rowStatus}))
+					assert.Equal(t, whyConfigPathLines([2]string{named, rowStatus}), whyConfigPathsSection(outcome.output))
 					assert.NotContains(t, outcome.output, "Create a config file at one of:")
 					assert.NotContains(t, outcome.output, "eu-west-1")
 				})
@@ -3731,16 +3731,12 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 					assert.Equal(t, wantErr, outcome.err.Error())
 					assert.Equal(t, 1, outcome.exit)
 
-					entry := whyJSONPathFor(t, outcome.output, named)
-					assert.Equal(t, kind.enum, entry.Status)
-					assert.Equal(t, source.namedBy, entry.NamedBy)
-
-					if kind.name == "conflict" {
-						assert.True(t, entry.Loaded == nil, "conflict row must omit loaded")
-					} else {
-						assert.True(t, entry.Loaded != nil, "failure row must carry loaded")
-						assert.Equal(t, file, *entry.Loaded)
+					want := whyJSONConfigPath{Path: named, Status: kind.enum, NamedBy: source.namedBy}
+					if kind.name != "conflict" {
+						want.Loaded = &file
 					}
+
+					assert.Equal(t, []whyJSONConfigPath{want}, whyJSONPaths(t, outcome.output))
 
 					assert.NotContains(t, outcome.output, "eu-west-1")
 				})
@@ -3767,7 +3763,7 @@ func TestWhy_ConfigFailureFeaturesApp(t *testing.T) {
 	assert.Equal(t, `config file "nope.json" does not exist`, err.Error())
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Contains(t, buffer.String(), "Features:\n")
-	assert.Contains(t, buffer.String(), whyConfigPathLines([2]string{"nope.json", "does not exist (named by --config-file)"}))
+	assert.Equal(t, whyConfigPathLines([2]string{"nope.json", "does not exist (named by --config-file)"}), whyConfigPathsSection(buffer.String()))
 }
 
 func TestWhy_ConfigFailureBootstrapDocumentAndEmptyFlagRenderNoReport(t *testing.T) {
@@ -3868,11 +3864,9 @@ func TestWhy_ConfigFailureRenamedFlag(t *testing.T) {
 	assert.Equal(t, `config file "nope.json" does not exist`, err.Error())
 	assert.Equal(t, 1, app.ExitCode(err))
 
-	entry := whyJSONPathFor(t, buffer.String(), "nope.json")
-	assert.Equal(t, "not_found", entry.Status)
-	assert.Equal(t, "--cfg", entry.NamedBy)
-	assert.True(t, entry.Loaded != nil, "failure row must carry loaded")
-	assert.Equal(t, "nope.json", *entry.Loaded)
+	loaded := "nope.json"
+	want := []whyJSONConfigPath{{Path: "nope.json", Status: "not_found", NamedBy: "--cfg", Loaded: &loaded}}
+	assert.Equal(t, want, whyJSONPaths(t, buffer.String()))
 }
 
 func TestWhy_ConfigFailureBadCLIValueWins(t *testing.T) {
@@ -3910,7 +3904,7 @@ func TestWhy_ConfigFailurePathMatching(t *testing.T) {
 		err := app.Run()
 
 		assert.Equal(t, `config file "./missing.yaml" does not exist`, err.Error())
-		assert.Contains(t, buffer.String(), whyConfigPathLines([2]string{"missing.yaml", "does not exist (named by --config-file)"}))
+		assert.Equal(t, whyConfigPathLines([2]string{"missing.yaml", "does not exist (named by --config-file)"}), whyConfigPathsSection(buffer.String()))
 	})
 
 	t.Run("tilde", func(t *testing.T) { //nolint:paralleltest // uses t.Chdir
@@ -3931,7 +3925,7 @@ func TestWhy_ConfigFailurePathMatching(t *testing.T) {
 		err = app.Run()
 
 		assert.Equal(t, `config file "~/missing.yaml" does not exist`, err.Error())
-		assert.Contains(t, buffer.String(), whyConfigPathLines([2]string{expanded, "does not exist (named by --config-file)"}))
+		assert.Equal(t, whyConfigPathLines([2]string{expanded, "does not exist (named by --config-file)"}), whyConfigPathsSection(buffer.String()))
 	})
 }
 
@@ -3945,28 +3939,6 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 	assert.NoError(t, os.WriteFile(good, []byte(`{"region": "eu-west-1"}`), 0o600))
 	assert.NoError(t, os.WriteFile(bad, []byte(`{"port":`), 0o600))
 	assert.NoError(t, os.WriteFile(also, []byte(`{"port": 9000}`), 0o600))
-
-	t.Run("two files", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFailureMultiCLI]().
-			Name("whyapp").
-			RegisterDecoder(".json", json.Decode).
-			Stdout(&buffer).
-			EnableWhy().
-			Args([]string{"--config-file", good, "--config-file", bad, "--why"})
-
-		err := app.Run()
-
-		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", bad), err.Error())
-		assert.Equal(t, 1, app.ExitCode(err))
-		assert.Contains(t, buffer.String(), whyConfigPathLines(
-			[2]string{good, "loaded"},
-			[2]string{bad, "invalid (named by --config-file)"},
-		))
-	})
 
 	t.Run("missing middle target renders siblings skipped", func(t *testing.T) {
 		t.Parallel()
@@ -3987,17 +3959,12 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 
-		entries := map[string]whyJSONConfigPath{}
-		for _, entry := range whyJSONPaths(t, buffer.String()) {
-			entries[entry.Path] = entry
+		want := []whyJSONConfigPath{
+			{Path: good, Status: "skipped"},
+			{Path: missing, Status: "not_found", NamedBy: "--config-file", Loaded: &missing},
+			{Path: also, Status: "skipped"},
 		}
-
-		assert.Equal(t, "skipped", entries[good].Status)
-		assert.Equal(t, "not_found", entries[missing].Status)
-		assert.Equal(t, "--config-file", entries[missing].NamedBy)
-		assert.Equal(t, "skipped", entries[also].Status)
-		assert.NotContains(t, buffer.String(), "no_config_file")
-		assert.NotContains(t, buffer.String(), "directory does not exist")
+		assert.Equal(t, want, whyJSONPaths(t, buffer.String()))
 	})
 
 	t.Run("missing middle target text renders siblings skipped", func(t *testing.T) {
@@ -4018,11 +3985,11 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 
 		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
-		assert.Contains(t, buffer.String(), whyConfigPathLines(
+		assert.Equal(t, whyConfigPathLines(
 			[2]string{good, "skipped"},
 			[2]string{missing, "does not exist (named by --config-file)"},
 			[2]string{also, "skipped"},
-		))
+		), whyConfigPathsSection(buffer.String()))
 		assert.NotContains(t, buffer.String(), "directory does not exist")
 		assert.NotContains(t, buffer.String(), "no config file")
 	})
@@ -4042,103 +4009,12 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 		err := app.Run()
 
 		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", bad), err.Error())
-		assert.Contains(t, buffer.String(), whyConfigPathLines(
+		assert.Equal(t, whyConfigPathLines(
 			[2]string{good, "loaded"},
 			[2]string{bad, "invalid (named by --config-file)"},
 			[2]string{also, "skipped"},
-		))
+		), whyConfigPathsSection(buffer.String()))
 	})
-}
-
-func TestWhy_ConfigFailureCascadingPartial(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	// ConfigPaths lists the highest-precedence tier first; cascading loads
-	// lowest to highest, so the lower tier loads before the upper fails.
-	upper := filepath.Join(dir, "upper")
-	lower := filepath.Join(dir, "lower")
-
-	assert.NoError(t, os.MkdirAll(upper, 0o700))
-	assert.NoError(t, os.MkdirAll(lower, 0o700))
-
-	lowerFile := filepath.Join(lower, "config.json")
-	upperFile := filepath.Join(upper, "config.json")
-
-	assert.NoError(t, os.WriteFile(lowerFile, []byte(`{}`), 0o600))
-	assert.NoError(t, os.WriteFile(upperFile, []byte(`{"nope": 1}`), 0o600))
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whyFailureMultiCLI]().
-		Name("whyapp").
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigPaths(upper, lower), conga.ConfigCascading()).
-		Stdout(&buffer).
-		EnableWhy().
-		Args([]string{"--why"})
-
-	err := app.Run()
-
-	assert.Equal(t, `unknown key "nope" in command "whyapp"`, err.Error())
-	assert.Equal(t, 1, app.ExitCode(err))
-
-	output := buffer.String()
-
-	assert.Contains(t, output, whyConfigPathLines(
-		[2]string{upper, "invalid: " + upperFile},
-		[2]string{lower, "loaded: " + lowerFile},
-	))
-
-	// The engine-set --config-file row keeps the files decoded before the
-	// failure and their source rather than reading unset.
-	configFileLine := ""
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--config-file") {
-			configFileLine = line
-		}
-	}
-
-	assert.True(t, configFileLine != "", "report must contain the --config-file row")
-	assert.Contains(t, configFileLine, lowerFile)
-	assert.Contains(t, configFileLine, "config")
-	assert.NotContains(t, output, "Create a config file at one of:")
-}
-
-func TestWhy_ConfigFailureFirstHitTier(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	first := filepath.Join(dir, "first")
-	second := filepath.Join(dir, "second")
-
-	assert.NoError(t, os.MkdirAll(first, 0o700))
-	assert.NoError(t, os.MkdirAll(second, 0o700))
-
-	firstFile := filepath.Join(first, "config.json")
-	assert.NoError(t, os.WriteFile(firstFile, []byte(`{bad`), 0o600))
-	assert.NoError(t, os.WriteFile(filepath.Join(second, "config.json"), []byte(`{}`), 0o600))
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whyFailureCLI]().
-		Name("whyapp").
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigPaths(first, second)).
-		Stdout(&buffer).
-		EnableWhy().
-		Args([]string{"--why"})
-
-	err := app.Run()
-
-	assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 2: invalid character 'b' at start of value", firstFile), err.Error())
-	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Contains(t, buffer.String(), whyConfigPathLines(
-		[2]string{first, "invalid: " + firstFile},
-		[2]string{second, "skipped (an earlier location loaded)"},
-	))
-	assert.NotContains(t, buffer.String(), "Create a config file at one of:")
 }
 
 func TestWhy_ConfigFailureSuccessfulReportUnchanged(t *testing.T) {
@@ -4158,8 +4034,196 @@ func TestWhy_ConfigFailureSuccessfulReportUnchanged(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	entry := whyJSONPathFor(t, buffer.String(), configPath)
-	assert.Equal(t, "loaded", entry.Status)
-	assert.True(t, entry.Loaded == nil, "successful tier rows must not carry loaded")
-	assert.NotContains(t, buffer.String(), `,"loaded":`)
+	assert.Equal(t, []whyJSONConfigPath{{Path: configPath, Status: "loaded"}}, whyJSONPaths(t, buffer.String()))
+}
+
+// The golden failure reports run in a temporary working directory with
+// relative paths, so the table widths match on every machine.
+
+func TestWhy_ConfigFailureMissingCLIReport(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFailureCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--config-file", "nope.json", "--why"})
+
+	err := app.Run()
+
+	assert.Equal(t, `config file "nope.json" does not exist`, err.Error())
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, goldenWhyConfigFailureMissingCLI, buffer.String())
+}
+
+func TestWhy_ConfigFailureNamedPartialReport(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("good.json", []byte(`{"region": "eu-west-1"}`), 0o600))
+	assert.NoError(t, os.WriteFile("bad.json", []byte(`{"port":`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFailureMultiCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--config-file", "good.json", "--config-file", "bad.json", "--why"})
+
+	err := app.Run()
+
+	assert.Equal(t, `cannot parse config file "bad.json": line 1, column 9: unexpected EOF`, err.Error())
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, goldenWhyConfigFailureNamedPartial, buffer.String())
+}
+
+// ConfigPaths lists the highest-precedence tier first; cascading loads lowest
+// to highest, so the lower tier loads before the upper one fails. The
+// engine-set --config-file row keeps the file decoded before the failure and
+// its source.
+func TestWhy_ConfigFailureCascadingPartialReport(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.MkdirAll("upper", 0o700))
+	assert.NoError(t, os.MkdirAll("lower", 0o700))
+	assert.NoError(t, os.WriteFile(filepath.Join("lower", "config.json"), []byte(`{}`), 0o600))
+	assert.NoError(t, os.WriteFile(filepath.Join("upper", "config.json"), []byte(`{"nope": 1}`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFailureMultiCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths("upper", "lower"), conga.ConfigCascading()).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--why"})
+
+	err := app.Run()
+
+	assert.Equal(t, `unknown key "nope" in command "whyapp"`, err.Error())
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, goldenWhyConfigFailureCascadingPartial, buffer.String())
+}
+
+// In first-hit mode a failing tier counts as the hit, so later tiers read
+// skipped.
+func TestWhy_ConfigFailureFirstHitTierReport(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.MkdirAll("first", 0o700))
+	assert.NoError(t, os.MkdirAll("second", 0o700))
+	assert.NoError(t, os.WriteFile(filepath.Join("first", "config.json"), []byte(`{bad`), 0o600))
+	assert.NoError(t, os.WriteFile(filepath.Join("second", "config.json"), []byte(`{}`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFailureCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths("first", "second")).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--why"})
+
+	err := app.Run()
+
+	assert.Equal(t, `cannot parse config file "first/config.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, goldenWhyConfigFailureFirstHitTier, buffer.String())
+}
+
+// A search tier that loads a file other than its own path records the file
+// internally, but only failure rows emit "loaded" in JSON.
+func TestWhy_JSONSuccessfulTierRowsOmitLoaded(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.MkdirAll("tier", 0o700))
+	assert.NoError(t, os.WriteFile(filepath.Join("tier", "config.json"), []byte(`{}`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFailureCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths("tier")).
+		Stdout(&buffer).
+		EnableWhy(conga.WhyOptionJSON()).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	var report struct {
+		Config struct {
+			Paths []map[string]any `json:"paths"`
+		} `json:"config"`
+	}
+
+	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &report))
+	assert.Equal(t, []map[string]any{{"path": "tier", "status": "loaded"}}, report.Config.Paths)
+}
+
+type whyValueFailureCLI struct {
+	Config conga.ConfigFile        `help:"Config path"`
+	Port   conga.OptionalFlag[int] `help:"Listen port" range:"1..100" safe:"true"`
+}
+
+// A config value that fails to convert or breaks a bound is a binding
+// failure, not a config-file failure: --why gives the normal error, exit 1,
+// and no report.
+func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		message string
+		origin  string
+	}{
+		{
+			name:    "parse failure",
+			content: `{"port": "abc"}`,
+			message: `invalid integer value "abc" for flag --port`,
+			origin:  `config key "port" in config file "%s", line 1, column 10`,
+		},
+		{
+			name:    "range bound",
+			content: `{"port": 500}`,
+			message: `value 500 is out of range [1..100] for flag --port`,
+			origin:  `config key "port" in config file "%s", line 1, column 10`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			configPath := writeConfigFile(t, test.content)
+
+			var buffer bytes.Buffer
+
+			app := conga.New[whyValueFailureCLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&buffer).
+				EnableWhy().
+				Args([]string{"--config-file", configPath, "--why"})
+
+			err := app.Run()
+
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(test.origin, configPath)}, conga.DiagnosticOf(err).Origins())
+			assert.Equal(t, 1, app.ExitCode(err))
+
+			_, isUsage := errors.AsType[*conga.UsageError](err)
+			assert.False(t, isUsage)
+			assert.Equal(t, "", buffer.String())
+		})
+	}
 }

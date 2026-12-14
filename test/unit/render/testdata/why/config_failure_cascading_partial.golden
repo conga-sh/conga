@@ -1,0 +1,12 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE               SOURCE    ENV   CONFIG PATH
+  --config-file   lower/config.json   config    -     -
+  --port          8080                default   -     port
+  --region                            unset     -     region
+
+Config decoders: .json
+
+Config paths:
+  upper   invalid: upper/config.json
+  lower   loaded: lower/config.json

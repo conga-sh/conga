@@ -32,7 +32,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `safe` | ✅ | ✅ | ✅ | Controls value display in `--why` provenance (`true` or `false`). Boolean and counter flags default to `true`; other flags default to `false`. Values from `default` are always shown (see [the `--why` report](/reference/builtins/#the---why-report)). |
 | `section` | ✅ | ✅ | ✅ | Help-screen section title. Flags sharing a section render under their own titled section. |
 | `sep` | ✅ (slices) | ✅ (slices) | – | Slice separator (default `","`). `none`, `off`, `-` and `""` disable multi-value splitting and keep string elements verbatim, including whitespace. An empty value (`--tags=`) and an empty item produced by the separator (`--tags=a,`, `--tags=a,,b`) fail with `empty value` and `empty item`, for slices of every element type and for map flags. A whitespace separator also rejects doubled and trailing separators, so with `sep:" "`, `--space="a  b"` and `--space="a b "` fail `empty item`. |
-| `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`): exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
+| `short` | ✅ | ✅ | ✅ | Single-rune short flag (e.g. `short:"n"`). The value is exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
 | `xor` | ✅ | – | ✅ | Mutually exclusive group name: at most one member may be supplied. Optional flags only. Help names the other members that aren't deprecated (`[xor: --zstd]`). |
 
 A config list binds each item as written, with no `sep` split and no trim, so `tags: ["a", ""]` keeps the empty item. A config string is split on `sep` and trimmed like a command-line value, so `tags: "a,"` and `tags: " "` fail. An empty string fails `empty value` on a slice flag (`tags: ""`) and on a map flag (`labels: ""`).
@@ -146,7 +146,7 @@ A command that declares `Command[T]` fields is a branch. It routes to its subcom
 | `feature` | Feature-gate expression: the subcommand and its subtree exist only while the expression is satisfied (see [Feature toggles](#feature-toggles-congafeaturest)). An implicit subcommand rejects this tag. |
 | `hidden` | Suppress from help and completion (`hidden` or `hidden:"true"`; `hidden:"false"` keeps it shown, and any other value fails schema build). A hidden or deprecated implicit subcommand's operands still complete in shell completion once the command is selected, by its own flag or by typing its name. |
 | `implicit` | Route tokens that no explicit subcommand claims into this subcommand. At most one per command. See [Implicit subcommands](#implicit-subcommands). |
-| `name` | Subcommand token override (default: kebab-case field name). Measured as written, the name cannot start with `-` or contain whitespace or a control character; `=` stays allowed. |
+| `name` | Subcommand token override (default: kebab-case field name). Measured as written, the name cannot start with `-` or contain whitespace or a control character. `=` stays allowed. |
 | `section` | Help-screen section title. Subcommands sharing a section render under their own titled section and are tagged as `<section> commands` in completion. |
 | `summary` | One-line synopsis displayed in parent command listings and shell completion. |
 
@@ -262,7 +262,7 @@ The design rationale is in [About subcommands and hierarchy](/explanation/subcom
 | `placeholder` | Value placeholder in help (default: `PATH`). |
 | `section` | Help-screen section title. Flags sharing a section render under their own titled section. |
 | `sep` | Multi-value flags only: value separator for repeated flags and environment variables (default `","`). `sep:""` and `none`, `off`, `-` disable splitting. An empty or blank flag value and a blank environment variable fail `empty value` (an empty environment variable is unset), and an empty item (`a,`) fails `empty item`. Each path is trimmed. |
-| `short` | Single-rune short flag: exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
+| `short` | Single-rune short flag. The value is exactly one rune other than `-`, `=`, whitespace or a control character, measured as written. A present-but-empty `short:""` fails. An absent `short` tag stays allowed. |
 
 The `default` tag is rejected on `ConfigFile` flags. Declare default search paths using [`conga.ConfigPaths(...)` or `conga.ConfigExplicit(...)`](/explanation/config-cascade/).
 

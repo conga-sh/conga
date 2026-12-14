@@ -1668,7 +1668,7 @@ func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
 func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
 	var configOrigins []string
 
-	configData := a.configData
+	continuation := false
 
 	if !request.versionOnly() {
 		resolution := a.resolveConfig(ctx, configRequest{
@@ -1683,14 +1683,16 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 			}
 		}
 
-		// A --why report over a failed configuration file binds without the
-		// partial configuration data. a.configData keeps it for every other
-		// consumer (help and completion feature gating included).
-		configData = a.configData
+		continuation = a.whyContinuesPastConfigFailure(request.hasWhy && !request.hasHelp)
+	}
 
-		if a.whyFailureContinuation(request, resolution.err) {
-			configData = nil
-		}
+	// A --why report over a failed configuration file binds without the
+	// partial configuration data. a.configData keeps it for every other
+	// consumer (help and completion feature gating included).
+	configData := a.configData
+
+	if continuation {
+		configData = nil
 	}
 
 	featureBindingState := &bindingState{
@@ -1773,7 +1775,7 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 	return &cleared
 }
 
-func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error { //nolint:gocyclo,cyclop // execution orchestration; steps must stay in sequence
+func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error {
 	resolution := a.resolveConfig(ctx, configRequest{invocation: invocation})
 	if session != nil {
 		session.candidateFiles = resolution.candidates
@@ -1786,7 +1788,7 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 	// no configuration data (and no pruned-config rejection, which reads the
 	// partial data). The report renders, then bindInvocation returns the
 	// kept failure. A later binding failure replaces it.
-	continuation := whyReport && resolution.err != nil && a.isConfigFailure(resolution.err)
+	continuation := a.whyContinuesPastConfigFailure(whyReport)
 
 	if err := resolution.err; err != nil && !continuation {
 		return err
@@ -1796,10 +1798,8 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 
 	if continuation {
 		configData = nil
-	} else if a.featurePreparer != nil && featureBinding != nil {
-		if err := featureBinding.rejectPrunedConfig(prunedFlags, a.configData); err != nil {
-			return err
-		}
+	} else if err := a.rejectPrunedFeatureConfig(featureBinding, prunedFlags); err != nil {
+		return err
 	}
 
 	state := &bindingState{
@@ -1849,6 +1849,16 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 	// Missing inputs come last, so an invalid or conflicting flag value
 	// fails before a missing input.
 	return missingInputsError(invocation.cmdChain, invocation.posTokens)
+}
+
+// rejectPrunedFeatureConfig rejects configuration keys for flags a disabled
+// feature pruned, when the app gates flags behind features.
+func (a *appCore) rejectPrunedFeatureConfig(featureBinding featureState, prunedFlags []prunedFlag) error {
+	if a.featurePreparer == nil || featureBinding == nil {
+		return nil
+	}
+
+	return featureBinding.rejectPrunedConfig(prunedFlags, a.configData)
 }
 
 func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
@@ -1957,7 +1967,7 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		// A report rendered over a failed configuration file returns the
 		// kept failure after rendering, so its exit code and stderr line
 		// match a run without --why.
-		if a.configResolution != nil && a.isConfigFailure(a.configResolution.err) {
+		if a.configResolution != nil && a.configResolution.failure != nil {
 			return true, a.configResolution.err
 		}
 
@@ -2321,7 +2331,9 @@ func (a *appCore) resolveConfig(ctx context.Context, request configRequest) *con
 		loadedSource: files.source,
 		candidates:   files.candidates,
 		skipped:      files.skipped,
-		failure:      files.failure,
+		// The failure is kept only when it is the error returned, so a
+		// non-nil failure means the resolution failed on a config file.
+		failure: cond.If(bootstrap.err == nil, files.failure, nil),
 		// A bootstrap failure outranks a file failure, which outranks an overlay failure.
 		err: cmp.Or(bootstrap.err, filesErr, overlayErr),
 	}

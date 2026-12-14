@@ -277,7 +277,7 @@ listening on 0.0.0.0:8080
 | `--why` without a required flag | The report, with the flag `unset`, exit 0 |
 | `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, exit 0 |
 
-A config value that fails to parse stops the report, so the user fixes the value first. The error exits 1 because the value came from the file:
+A config value that fails to parse stops the report. The error exits 1 because the value came from the file:
 
 ```text no-copy error={1}
 server: error: invalid integer value "eighty" for flag --port

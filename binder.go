@@ -1850,24 +1850,6 @@ func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueS
 	}
 }
 
-// whyFailureContinuation reports whether a --why request that is not also a
-// --help request continues past a configuration resolution failure so the
-// report renders before the failure is returned.
-func (a *appCore) whyFailureContinuation(request builtinRequest, err error) bool {
-	if !request.hasWhy || request.hasHelp {
-		return false
-	}
-
-	return a.isConfigFailure(err)
-}
-
-// isConfigFailure reports whether err is a configuration file failure.
-func (a *appCore) isConfigFailure(err error) bool {
-	_, ok := a.configFailureOf(err)
-
-	return ok
-}
-
 // elemImplementsSelfValidator reports whether elem or its pointer implements
 // SelfValidator, mirroring callSelfValidator's value and pointer forms.
 func elemImplementsSelfValidator(elem reflect.Type) bool {

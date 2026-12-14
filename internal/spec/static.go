@@ -597,7 +597,7 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 	switch role {
 	case "flag", "config file flag":
 		if value := tag.Get("name"); value != "" {
-			if err := invalidFlagNameError(value, "flag name", "a flag name"); err != nil {
+			if err := validateFlagNameValue(value, "flag name"); err != nil {
 				return err
 			}
 		}
@@ -607,19 +607,19 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 		}
 
 		for _, alias := range SplitTagList(tag, "aliases") {
-			if err := invalidFlagNameError(alias, "flag alias", "a flag alias"); err != nil {
+			if err := validateFlagNameValue(alias, "flag alias"); err != nil {
 				return err
 			}
 		}
 	case "subcommand", "help command", "version command", "completion command":
 		if value := tag.Get("name"); value != "" {
-			if err := invalidCommandNameError(value, "subcommand name", "a subcommand name"); err != nil {
+			if err := validateCommandNameValue(value, "subcommand name"); err != nil {
 				return err
 			}
 		}
 
 		for _, alias := range SplitTagList(tag, "aliases") {
-			if err := invalidCommandNameError(alias, "subcommand alias", "a subcommand alias"); err != nil {
+			if err := validateCommandNameValue(alias, "subcommand alias"); err != nil {
 				return err
 			}
 		}
@@ -629,7 +629,7 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 			return nil
 		}
 
-		return invalidFlagNameError(value, "flag name", "a flag name")
+		return validateFlagNameValue(value, "flag name")
 	}
 
 	return nil
@@ -666,45 +666,40 @@ func invalidShortFlagError(value string) error {
 		withNote(`a short flag is one character other than "-", "=", whitespace or a control character`)
 }
 
-func invalidFlagNameError(value string, subject string, noteSubject string) error {
-	if !invalidFlagName(value) {
+// validateFlagNameValue rejects a flag name or alias, described by subject
+// ("flag name", "flag alias"), that starts with "-" or contains whitespace, a
+// control character or "=".
+func validateFlagNameValue(value, subject string) error {
+	if !hasUnusableNameRune(value, true) {
 		return nil
 	}
 
 	return schemaErrorf("invalid %s %q", subject, value).
-		withNotef(`%s cannot start with "-", contain whitespace, a control character or "="`, noteSubject)
+		withNotef(`a %s cannot start with "-", contain whitespace, a control character or "="`, subject)
 }
 
-func invalidCommandNameError(value string, subject string, noteSubject string) error {
-	if !invalidCommandName(value) {
+// validateCommandNameValue rejects a subcommand name or alias, described by
+// subject ("subcommand name", "subcommand alias"), that starts with "-" or
+// contains whitespace or a control character. "=" stays allowed, since a
+// command token is never split on it.
+func validateCommandNameValue(value, subject string) error {
+	if !hasUnusableNameRune(value, false) {
 		return nil
 	}
 
 	return schemaErrorf("invalid %s %q", subject, value).
-		withNotef(`%s cannot start with "-", contain whitespace or a control character`, noteSubject)
+		withNotef(`a %s cannot start with "-", contain whitespace or a control character`, subject)
 }
 
-func invalidFlagName(value string) bool {
+// hasUnusableNameRune reports whether value starts with "-" or contains
+// whitespace, a control character, or (when rejectEquals is set) "=".
+func hasUnusableNameRune(value string, rejectEquals bool) bool {
 	if strings.HasPrefix(value, "-") {
 		return true
 	}
 
 	for _, char := range value {
-		if char == '=' || unicode.IsSpace(char) || unicode.IsControl(char) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func invalidCommandName(value string) bool {
-	if strings.HasPrefix(value, "-") {
-		return true
-	}
-
-	for _, char := range value {
-		if unicode.IsSpace(char) || unicode.IsControl(char) {
+		if (rejectEquals && char == '=') || unicode.IsSpace(char) || unicode.IsControl(char) {
 			return true
 		}
 	}
