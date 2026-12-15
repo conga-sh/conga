@@ -4,7 +4,7 @@ Value provenance for "whyapp":
   --config-file   (2 files)   config   -     -
                   ├─ sys.json
                   └─ local.json
-  --tags          (3 keys)    config   -     tags
+  --tags          (3 keys)             -     tags
                   ├─ region=eu-west-1   config (sys.json)
                   ├─ shared=local       config (local.json)
                   └─ team=core          config (local.json)

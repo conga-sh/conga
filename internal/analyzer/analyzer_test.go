@@ -14,7 +14,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
@@ -38,6 +38,30 @@ func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+	}, related)
+}
+
+func TestAnalyzer_BootstrapConfigReportsNoteAsRelatedLine(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./bootstrapconfig")
+
+	assert.Equal(t, 1, len(results))
+
+	var related []string
+
+	for _, diagnostic := range results[0].Diagnostics {
+		if diagnostic.Message != `struct BootstrapConfig field Dir: tag "bootstrap" cannot be combined with tag "config"` {
+			continue
+		}
+
+		for _, information := range diagnostic.Related {
+			related = append(related, information.Message)
+		}
+	}
+
+	assert.Equal(t, []string{
+		"note: bootstrap fields are read before config files load",
 	}, related)
 }
 

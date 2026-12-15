@@ -5,7 +5,7 @@ Value provenance for "whyapp":
   --token             ██████            env                        CONGA_TEST_WHY_TOKEN    token
   --shown             visible-value     cli                        -                       shown
   --region            ██████            config (why-config.json)   -                       region
-  --headers           (2 keys)          cli                        -                       headers
+  --headers           (2 keys)                                     -                       headers
                       ├─ a=2   cli
                       └─ z=1   cli
   --secret (hidden)                     unset                      -                       secret

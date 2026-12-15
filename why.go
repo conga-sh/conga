@@ -131,7 +131,7 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 				continue
 			}
 
-			if flagSpec == cmd.FeatureFlag && flagSpec.Hidden {
+			if flagSpec == cmd.FeatureFlag {
 				continue
 			}
 
@@ -154,6 +154,7 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		Rows:           rows,
 		GlobalRows:     globalRows,
 		Features:       features,
+		FeatureFlag:    root.FeatureFlag,
 		ConfigPaths:    why.BuildConfigPaths(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading, failure),
 		ConfigDecoders: configDecoders,
 		ConfigExamples: configExamples,

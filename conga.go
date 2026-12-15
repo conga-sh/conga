@@ -1309,38 +1309,21 @@ func (a *appCore) completeForShellWithEnv(targetShell string, args []string, loo
 		rawTokens:  analysis.RawArgs,
 	}
 
-	var configData *configdata.Data
-
 	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
 	// every Bootstrapper, then restore container snapshots before candidate
 	// generation. Errors are tolerated because the real run surfaces them.
-	bootstrapResult := a.runBootstrap(context.Background(), configRequest{
+	bootResult := a.runBootstrap(context.Background(), configRequest{
 		invocation:        invocation,
 		envLookup:         lookup,
 		tolerateBootstrap: true,
 	})
-	if bootstrapResult.restore != nil {
-		bootstrapResult.restore()
-	}
-
-	if bootstrapResult.configSet {
-		configData = a.loadConfigDataForCompletion(invocation)
-		if configData == nil {
-			configData = configdata.New()
-		}
-
-		if bootstrapResult.err != nil {
-			configData = nil
-		} else if _, err := overlayBootstrapDocument(bootstrapResult, cmd, configData); err != nil {
-			configData = nil
-		}
+	if bootResult.restore != nil {
+		bootResult.restore()
 	}
 
 	if a.featurePreparer != nil {
 		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
-			if !bootstrapResult.configSet {
-				configData = a.loadConfigDataForCompletion(invocation)
-			}
+			configData := a.configDataForCompletion(invocation, bootResult, cmd)
 
 			featureBinding.pruneForCompletion(cmd, analysis.FlagValues, &bindingState{
 				EnvPrefix:             a.envPrefix,
@@ -1385,8 +1368,34 @@ func (a *appCore) completeCompLineForShell(targetShell string, compLine string, 
 	return a.completeForShellWithEnv(targetShell, words, lookup)
 }
 
+// configDataForCompletion loads the configuration data used to prune gated
+// candidates during completion. When the bootstrap phase supplied a document,
+// it is overlaid onto the file-based tier; a bootstrap or overlay failure
+// discards the data entirely.
+func (a *appCore) configDataForCompletion(invocation parsedInvocation, bootResult bootstrapResult, cmd *spec.Command) *configdata.Data {
+	configData := a.loadConfigDataForCompletion(invocation)
+
+	if !bootResult.configSet {
+		return configData
+	}
+
+	if configData == nil {
+		configData = configdata.New()
+	}
+
+	if bootResult.err != nil {
+		return nil
+	}
+
+	if _, err := overlayBootstrapDocument(bootResult, cmd, configData); err != nil {
+		return nil
+	}
+
+	return configData
+}
+
 // loadConfigDataForCompletion resolves the file-based configuration tier for
-// feature pruning when no bootstrap document is supplied.
+// feature pruning during completion.
 func (a *appCore) loadConfigDataForCompletion(invocation parsedInvocation) *configdata.Data {
 	if a.configEngine == nil {
 		return nil

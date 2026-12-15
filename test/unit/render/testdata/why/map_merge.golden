@@ -1,20 +1,21 @@
 Value provenance for "whyapp":
 
-  FLAG              VALUE                    SOURCE   ENV                             CONFIG PATH
-  --feature-gates   alpha=true, beta=false   cli      CONGA_TEST_WHY_MERGE_FEATURES   experiments
-  --headers         (3 keys)                 cli      -                               headers
-                    ├─ region=eu-west-1   config (why-merge.json)
-                    ├─ shared=cli         cli
-                    └─ team=core          cli
-  --secrets         (2 keys)                 cli      -                               secrets
-                    ├─ clikey=██████   cli
-                    └─ token=██████    config (why-merge.json)
+  FLAG        VALUE      SOURCE   ENV   CONFIG PATH
+  --headers   (3 keys)            -     headers
+              ├─ region=eu-west-1   config (why-merge.json)
+              ├─ shared=cli         cli
+              └─ team=core          cli
+  --secrets   (2 keys)            -     secrets
+              ├─ clikey=██████   cli
+              └─ token=██████    config (why-merge.json)
 
 Features:
 
   FEATURE   VALUE   SOURCE
   alpha     true    config (why-merge.json)
   beta      false   cli
+
+Set with --feature-gates key=value, CONGA_TEST_WHY_MERGE_FEATURES, or the "experiments" config section.
 
 Config decoders: .json
 

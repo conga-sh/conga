@@ -419,6 +419,13 @@ func BootstrapFeatureConflictError() error {
 	return schemaError(`tag "bootstrap" cannot be combined with tag "feature"`).withNote("the bootstrap phase runs before feature gates are resolved")
 }
 
+// BootstrapConfigConflictError builds the schema error for a bootstrap field
+// that also declares a config tag other than config:"-". Bootstrap fields are
+// read before config files load, so a config key on one would never be read.
+func BootstrapConfigConflictError() error {
+	return schemaError(`tag "bootstrap" cannot be combined with tag "config"`).withNote("bootstrap fields are read before config files load")
+}
+
 // BootstrapFieldTypeError builds the schema error for a bootstrap field whose
 // type is not a pure scalar value. Restricting bootstrap fields to scalar,
 // slice, and map shapes keeps the second coercion cheap and free of I/O.
@@ -573,6 +580,10 @@ func validateRoleTagRules(tag reflect.StructTag, role string, opts ValidationOpt
 		return err
 	}
 
+	if err := validateBootstrapConfigTag(tag, role); err != nil {
+		return err
+	}
+
 	switch role {
 	case "flag", "positional argument", "features":
 		if err := validateEnumHintTag(tag, role); err != nil {
@@ -581,6 +592,19 @@ func validateRoleTagRules(tag reflect.StructTag, role string, opts ValidationOpt
 	case "blank field":
 		if _, ok := tag.Lookup("envprefix"); ok {
 			return blankFieldEnvPrefixError()
+		}
+	}
+
+	return nil
+}
+
+// validateBootstrapConfigTag rejects a config tag other than config:"-" on a
+// bootstrap flag: bootstrap fields are read before config files load, so a
+// config key on one would never be read.
+func validateBootstrapConfigTag(tag reflect.StructTag, role string) error {
+	if role == "flag" && BootstrapTagged(tag) {
+		if configValue, present := tag.Lookup("config"); present && configValue != "-" {
+			return BootstrapConfigConflictError()
 		}
 	}
 

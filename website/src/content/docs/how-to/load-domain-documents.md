@@ -43,7 +43,7 @@ type CLI struct {
 }
 ```
 
-CONGA binds the tagged fields from the command line, the environment, and their defaults, then calls `Bootstrap`. After it returns, CONGA binds every field again, now with the document's settings in place. CONGA leaves unexported fields alone, so `pipelines` can hold the application data for `Run`. [Bootstrap fields](/reference/struct-tags/#bootstrap-fields) lists which types and fields the tag accepts.
+CONGA binds the tagged fields from the command line, the environment, and their defaults, then calls `Bootstrap`. After it returns, CONGA binds every field again, now with the document's settings in place for fields that have a config key. Tagged fields have no config key, so the document adds nothing for them. They keep their command-line, environment, and `default` values, and a `SetConfig` key naming one is rejected. CONGA leaves unexported fields alone, so `pipelines` can hold the application data for `Run`. [Bootstrap fields](/reference/struct-tags/#bootstrap-fields) lists which types and fields the tag accepts.
 
 ## Map the document to Go types
 
@@ -176,7 +176,7 @@ func (c *CLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
 	}
 ```
 
-`Changed` reports whether the command line, the environment, or a config file set `-f`, so a file the user names must still exist. A pipeline can't be selected without the file, so the check also requires `--pipeline` to be unset. A `Bootstrap` that returns before `SetConfig` contributes no settings, and every flag keeps its default. In a directory without `pipeline.yaml`:
+`Changed` reports whether the command line or the environment set `-f` (a bootstrap field has no config key, so no config file or document sets it). A file the user names must still exist. A pipeline can't be selected without the file, so the check also requires `--pipeline` to be unset. A `Bootstrap` that returns before `SetConfig` contributes no settings, and every flag keeps its default. In a directory without `pipeline.yaml`:
 
 ```sh error={4,6}
 $ bootstrapper
@@ -208,8 +208,8 @@ $ bootstrapper --pipeline deploy --why
 Value provenance for "bootstrapper":
 
   FLAG            VALUE           SOURCE                                     ENV                CONFIG PATH
-  --file          pipeline.yaml   default                                    FLOW_FILE          file
-  --pipeline      deploy          cli                                        FLOW_PIPELINE      pipeline
+  --file          pipeline.yaml   default                                    FLOW_FILE          -
+  --pipeline      deploy          cli                                        FLOW_PIPELINE      -
   --parallelism   1               config (pipeline.yaml › pipeline deploy)   FLOW_PARALLELISM   parallelism
   --log-level     debug           config (pipeline.yaml › pipeline deploy)   FLOW_LOG_LEVEL     log-level
 
@@ -251,6 +251,7 @@ Any error that `Bootstrap` returns comes back as is ([Errors and exit codes](/re
 | `--pipeline` names a pipeline the file lacks | The error `Bootstrap` returned, exit 1 |
 | The file is not valid YAML | The error `Bootstrap` returned, exit 1 |
 | A write names a key that matches no flag, or a `config:"-"` field | Error, exit 1, with a `hint:` line for typos |
+| A write names a bootstrap field (`file`, `pipeline`) | Error, exit 1, `key "<key>" can't be set in a config file`, with `note: it is read before config files load` and a `hint:` line naming the flag and its environment variables |
 | A value outside `enum` or `range` (`log_level: loud`) | Error, exit 1, naming the key |
 | A write gives a typed flag `""` (`String("parallelism", "")`) | Error, exit 1, the parser's message (`invalid integer value "" for flag --parallelism`) |
 | `List("tags", nil)` on a required slice flag | Error, exit 1, `empty value for flag --tags` |

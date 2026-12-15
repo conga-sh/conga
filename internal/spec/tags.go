@@ -701,6 +701,14 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		return nil, err
 	}
 
+	configKey := structField.Tag.Get("config")
+	if bootstrap {
+		// Bootstrap fields are read before config files load, so they carry
+		// no config key. The conflict check guarantees no other config tag
+		// reaches here.
+		configKey = "-"
+	}
+
 	return &Flag{
 		Name:        name,
 		Short:       shortRune,
@@ -708,7 +716,7 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		Default:     structField.Tag.Get("default"),
 		EnvVars:     envVars,
 		EnvExcluded: envExcluded,
-		ConfigKey:   structField.Tag.Get("config"),
+		ConfigKey:   configKey,
 		XorGroup:    structField.Tag.Get("xor"),
 		AndGroup:    structField.Tag.Get("and"),
 		OneOfGroup:  structField.Tag.Get("oneof"),

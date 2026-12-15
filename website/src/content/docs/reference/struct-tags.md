@@ -12,7 +12,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `aliases` | ✅ | ✅ | – | Comma-separated long-name aliases. Each entry is trimmed and cannot start with `-`, contain whitespace, a control character or `=`. |
 | `and` | ✅ | ✅ | ✅ | Required co-occurrence group name whose members must all be set together. Help names the other members (`[and: --password]`). |
 | `bootstrap` | ✅ | ✅ | ✅ | Bind the field before the bootstrap phase runs and expose it typed to `Bootstrap` (`bootstrap` or `bootstrap:"true"`; `bootstrap:"false"` turns it off, and any other value fails schema build). Requires a `conga.Bootstrapper`; rejected with `feature`; restricted to scalar, slice-of-scalar, and map-of-scalar types, and rejected on `conga.FileContent` (or a slice or map of it), which reads its file while parsing. |
-| `config` | ✅ | ✅ | ✅ | Config file key feeding the flag, matched exactly as written (default: a key derived from the flag name, spelled in the app's key casing, so `--api-endpoint` reads `api-endpoint`, or `api_endpoint` under `conga.ConfigKeyCase(conga.SnakeCase)`). The tag replaces the name, and aliases never match. A dotted key such as `db.host` is read from nested sections, `host` inside `db`. `config:"-"` excludes the field from config files. |
+| `config` | ✅ | ✅ | ✅ | Config file key feeding the flag, matched exactly as written (default: a key derived from the flag name, spelled in the app's key casing, so `--api-endpoint` reads `api-endpoint`, or `api_endpoint` under `conga.ConfigKeyCase(conga.SnakeCase)`). The tag replaces the name, and aliases never match. A dotted key such as `db.host` is read from nested sections, `host` inside `db`. `config:"-"` excludes the field from config files. A `config` tag other than `config:"-"` cannot be combined with `bootstrap`. Schema build fails with a `*spec.SchemaError`, `tag "bootstrap" cannot be combined with tag "config"`, with the note `bootstrap fields are read before config files load`. |
 | `default` | ✅ | – | – | Default value when no other source provides one. Coerced with the same parser as CLI input. Rejected on required flags and `oneof` members. |
 | `deprecated` | ✅ | – | ✅ | Deprecation notice; suppresses flag from completion. |
 | `enum` | ✅ | ✅ | – | Comma-separated allowed values, checked against the coerced value, rendered in help as `[enum: …]`. Not allowed on path fields (`conga.File`, `conga.Dir`, `conga.FileContent`, types implementing `predict.FileFilterable`, `DirFilterable`, or `PathFilterable`, and `file`, `dir`, `exec`, or `symlink` predictor tags). |
@@ -83,7 +83,7 @@ Positional arguments bind to command-line input. They belong to leaf commands. A
 
 ## Bootstrap fields
 
-`bootstrap` is an opt-in bridge for [`conga.Bootstrapper`](/how-to/load-domain-documents/). The field is bound in the bootstrap pass before `Bootstrap` runs, using `CLI > environment > default` precedence, and is bound again during the normal pass, which adds the config source:
+`bootstrap` is an opt-in bridge for [`conga.Bootstrapper`](/how-to/load-domain-documents/). The field is bound in the bootstrap pass before `Bootstrap` runs, using `CLI > environment > default` precedence, and is bound again during the normal pass with the same sources. A bootstrap flag has no config key (`config:"-"` semantics) and takes its value from the command line, the environment (including app-level `.env`), and its `default` tag only, so `--why` shows `-` in its `CONFIG PATH` column and omits `configPath` in JSON. A `config` tag other than `config:"-"` on the field fails schema build, and a key naming the field in a config file or a `Bootstrap.SetConfig` document fails with exit 1 (`key "<key>" can't be set in a config file`, with the note `it is read before config files load`):
 
 ```go
 type CLI struct {
@@ -98,6 +98,7 @@ Constraints:
 
 - The root command, or an ancestor command, must implement `conga.Bootstrapper`, or schema build rejects the tag.
 - `bootstrap` cannot be combined with `feature`, because the bootstrap phase runs before feature gates resolve.
+- `bootstrap` cannot be combined with a `config` tag other than `config:"-"`, because bootstrap fields are read before config files load. A config file or `SetConfig` key naming a bootstrap flag is an error (exit 1).
 - Allowed types are bool, string, signed/unsigned integers, floats, `time.Duration`, and slices or maps of those. Structs, pointers, and interfaces are rejected so the extra coercion stays cheap.
 - Bootstrap errors are fatal for normal runs and `--why`. Completion tolerates them. `--help` runs the hook only when features are enabled, and a lone `--version` skips it. A tolerated failure restores the field to its pre-bootstrap state, and `Bootstrap` sees it unset.
 

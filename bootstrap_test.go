@@ -13,6 +13,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -585,6 +586,315 @@ func TestBootstrapper_FileContentFieldRejected(t *testing.T) {
 	assert.Equal(t, `struct bootstrapFileContentCLI field Seed: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
 	assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
 	assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+}
+
+type bootstrapConfigNoEnvCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev"`
+}
+
+type bootstrapConfigOneEnvCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
+}
+
+type bootstrapConfigMultiEnvCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE,APP_PROFILE"`
+}
+
+type bootstrapConfigEnvDashCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"-"`
+}
+
+type bootstrapConfigExplicitDashCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" config:"-" default:"dev" env:"PROBE_PROFILE"`
+}
+
+func TestBootstrapper_BootstrapConfigKeyRejected(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		run     func(t *testing.T) (int, error)
+		message string
+		hint    string
+		origins []string
+	}{
+		{
+			name: "no env surface",
+			run: func(t *testing.T) (int, error) {
+				t.Helper()
+
+				cli := &bootstrapConfigNoEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+					document.From("probe").String("profile", "prod")
+				})}
+				app := bootstrapApp(cli).Name("app").Args([]string{})
+				err := app.Run()
+
+				return app.ExitCode(err), err
+			},
+			message: `key "profile" can't be set in a config file`,
+			hint:    "use --profile",
+			origins: []string{"set by probe"},
+		},
+		{
+			name: "one env var",
+			run: func(t *testing.T) (int, error) {
+				t.Helper()
+
+				cli := &bootstrapConfigOneEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+					document.From("profiles.yaml").Scope("dev").String("profile", "prod")
+				})}
+				app := bootstrapApp(cli).Name("app").Args([]string{})
+				err := app.Run()
+
+				return app.ExitCode(err), err
+			},
+			message: `key "profile" can't be set in a config file`,
+			hint:    "use --profile or PROBE_PROFILE",
+			origins: []string{"set by profiles.yaml › dev"},
+		},
+		{
+			name: "several env vars",
+			run: func(t *testing.T) (int, error) {
+				t.Helper()
+
+				cli := &bootstrapConfigMultiEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+					document.From("probe").String("profile", "prod")
+				})}
+				app := bootstrapApp(cli).Name("app").Args([]string{})
+				err := app.Run()
+
+				return app.ExitCode(err), err
+			},
+			message: `key "profile" can't be set in a config file`,
+			hint:    "use --profile or PROBE_PROFILE or APP_PROFILE",
+			origins: []string{"set by probe"},
+		},
+		{
+			name: "env excluded",
+			run: func(t *testing.T) (int, error) {
+				t.Helper()
+
+				cli := &bootstrapConfigEnvDashCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+					document.From("probe").String("profile", "prod")
+				})}
+				app := bootstrapApp(cli).Name("app").Args([]string{})
+				err := app.Run()
+
+				return app.ExitCode(err), err
+			},
+			message: `key "profile" can't be set in a config file`,
+			hint:    "use --profile",
+			origins: []string{"set by probe"},
+		},
+		{
+			name: "explicit config dash still reports bootstrap",
+			run: func(t *testing.T) (int, error) {
+				t.Helper()
+
+				cli := &bootstrapConfigExplicitDashCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+					document.From("probe").String("profile", "prod")
+				})}
+				app := bootstrapApp(cli).Name("app").Args([]string{})
+				err := app.Run()
+
+				return app.ExitCode(err), err
+			},
+			message: `key "profile" can't be set in a config file`,
+			hint:    "use --profile or PROBE_PROFILE",
+			origins: []string{"set by probe"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			exitCode, err := test.run(t)
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, exitCode)
+			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, "it is read before config files load", errlines.Note(err))
+			assert.Equal(t, test.hint, errlines.Hint(err))
+			assert.Equal(t, test.origins, errlines.Origins(err))
+		})
+	}
+}
+
+type bootstrapConfigSubcommand struct {
+	noopRunner
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
+}
+
+type bootstrapConfigSubcommandCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Deploy conga.Command[bootstrapConfigSubcommand]
+}
+
+func TestBootstrapper_BootstrapConfigKeyRejectedOnSubcommand(t *testing.T) {
+	t.Parallel()
+
+	cli := &bootstrapConfigSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("probe").Section("deploy").String("profile", "prod")
+	})}
+
+	app := bootstrapApp(cli).Name("app").Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `key "deploy.profile" can't be set in a config file`, err.Error())
+	assert.Equal(t, "it is read before config files load", errlines.Note(err))
+	assert.Equal(t, "use --profile or PROBE_PROFILE", errlines.Hint(err))
+	assert.Equal(t, []string{"set by probe"}, errlines.Origins(err))
+}
+
+func TestBootstrapper_BootstrapConfigFileKeyRejected(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("probe.json", []byte(`{"profile": "prod"}`), 0o600))
+
+	cli := &bootstrapConfigOneEnvCLI{}
+
+	app := bootstrapApp(cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit("probe.json")).
+		Args([]string{})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
+	assert.Equal(t, "it is read before config files load", errlines.Note(err))
+	assert.Equal(t, "use --profile or PROBE_PROFILE", errlines.Hint(err))
+	assert.Equal(t, []string{`config file "probe.json", line 1, column 2`}, errlines.Origins(err))
+}
+
+func TestBootstrapper_BootstrapNearMissKeySuggestsNothing(t *testing.T) {
+	t.Parallel()
+
+	cli := &bootstrapConfigOneEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("probe").String("profil", "prod")
+	})}
+
+	app := bootstrapApp(cli).Name("app").Args([]string{})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assertNotUsageError(t, err)
+	assert.Equal(t, `unknown key "profil" in command "app"`, err.Error())
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+type bootstrapFlagNamedSubcommand struct {
+	noopRunner
+}
+
+type bootstrapFlagNamedSubcommandCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	DeployFlag conga.OptionalFlag[string] `bootstrap:"true" name:"deploy"`
+	Deploy     conga.Command[bootstrapFlagNamedSubcommand]
+}
+
+func TestBootstrapper_BootstrapFlagNamedLikeSubcommandAllowed(t *testing.T) {
+	t.Parallel()
+
+	cli := &bootstrapFlagNamedSubcommandCLI{}
+
+	app := bootstrapApp(cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		Args([]string{"deploy"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+}
+
+type bootstrapBindingCLI struct {
+	noopRunner
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
+
+	observed string
+}
+
+func (c *bootstrapBindingCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.observed = c.Profile.Get()
+
+	return nil
+}
+
+func TestBootstrapper_BootstrapBindingCLIUnchanged(t *testing.T) {
+	t.Parallel()
+
+	cli := &bootstrapBindingCLI{}
+
+	app := bootstrapApp(cli).Args([]string{"--profile", "cli-value"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, "cli-value", cli.observed)
+	assert.Equal(t, "cli-value", cli.Profile.Get())
+	assert.Equal(t, conga.SourceCLI, cli.Profile.Source())
+}
+
+func TestBootstrapper_BootstrapBindingDefaultUnchanged(t *testing.T) {
+	t.Parallel()
+
+	cli := &bootstrapBindingCLI{}
+
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, "dev", cli.observed)
+	assert.Equal(t, "dev", cli.Profile.Get())
+	assert.Equal(t, conga.SourceDefault, cli.Profile.Source())
+}
+
+func TestBootstrapper_BootstrapBindingEnvUnchanged(t *testing.T) {
+	t.Setenv("PROBE_PROFILE", "env-value")
+
+	cli := &bootstrapBindingCLI{}
+
+	app := bootstrapApp(cli).Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, "env-value", cli.observed)
+	assert.Equal(t, "env-value", cli.Profile.Get())
+	assert.Equal(t, conga.SourceEnv, cli.Profile.Source())
 }
 
 func TestBootstrapper_FileContentSliceFieldRejected(t *testing.T) {

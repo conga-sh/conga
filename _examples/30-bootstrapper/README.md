@@ -5,7 +5,10 @@ named by `--pipeline`, but CONGA normally resolves configuration before it binds
 flags. The `-f` value is therefore unavailable when file resolution starts. A
 `conga.Bootstrapper` breaks that cycle: CONGA binds only the fields tagged
 `bootstrap:"true"`, runs `Bootstrap`, then performs the normal binding pass with
-the configuration tier available.
+the configuration tier available for fields that have a config key. Bootstrap
+fields have no config key, so they keep their command-line, environment, and
+`default` values in both passes, and a config file or `SetConfig` key naming
+one is an error.
 
 `Bootstrap` uses that early access to read the pipeline files. Their top-level
 `parallelism`, `log_level`, and `env` keys become a `conga.ConfigDocument`
@@ -21,8 +24,9 @@ are bound twice on a normal run:
 
 - Bootstrap pass: `CLI > environment > default`. Configuration files are not
   resolved yet, so a value supplied by a config file is unavailable here.
-- Normal pass: `CLI > environment > config > default`. Every field, tagged or
-  not, is bound before `Run`.
+- Normal pass: `CLI > environment > config > default` for fields with a config
+  key, and `CLI > environment > default` again for the tagged fields, which
+  have no config key. Every field is bound before `Run`.
 
 Tag only the fields needed to locate or select the external document. Keep the
 hook deterministic and limited to bounded local I/O: it also runs for `--why`
@@ -55,7 +59,9 @@ The complete scenarios, fixtures included, live in
 
 - `-f/--file` and `--pipeline` are visible inside `Bootstrap` through the
   bootstrap pass and again in `Run` through the normal pass; environment
-  fallbacks and defaults resolve in both.
+  fallbacks and defaults resolve in both. They have no config key, so `--why`
+  shows `-` for their config path and neither a config file nor `SetConfig`
+  can set them.
 - The file's top-level config keys bind with `● config pipeline.yaml`
   provenance; they outrank `default` tags and lose to `FLOW_*` environment
   variables and CLI flags.

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/spec"
 )
 
 func TestRenderFeatureRows_AlignedColumns(t *testing.T) {
@@ -41,7 +43,7 @@ func TestRenderRows_MapEntriesWidenValueColumn(t *testing.T) {
 	output := renderRows(rows, newRenderContext(Report{}))
 
 	assert.Equal(t, "\n  FLAG        VALUE     SOURCE   ENV   CONFIG PATH\n"+
-		"  --secrets   (1 key)   cli      -     secrets\n"+
+		"  --secrets   (1 key)            -     secrets\n"+
 		"              └─ token=██████   cli\n", output)
 }
 
@@ -275,7 +277,7 @@ func TestReport_FormatJSON(t *testing.T) {
 
 	jsonOutput := report.FormatJSON()
 
-	expected := `{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"cloudctl deploy worker","redacted":true,"flags":[{"name":"port","value":"8080","source":"cli","env":"PORT","configPath":"server.port"},{"name":"headers","source":"config","detail":"app.yaml","configPath":"headers","entries":[{"key":"timeout","value":"30s","source":"config","detail":"app.yaml"}]}],"globalFlags":[{"name":"verbose","value":"true","source":"default"}],"features":[{"name":"streaming","value":"true","source":"env","detail":"FEATURE_STREAMING"}],"config":{"decoders":[".json",".yaml"],"paths":[{"path":"/etc/app.yaml","status":"loaded"},{"path":"~/.config/app","status":"no_config_file","probedFiles":["~/.config/app/config.json"]}],"examples":["~/.config/app/config.json"]}}`
+	expected := `{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"cloudctl deploy worker","redacted":true,"flags":[{"name":"port","value":"8080","source":"cli","env":"PORT","configPath":"server.port"},{"name":"headers","configPath":"headers","entries":[{"key":"timeout","value":"30s","source":"config","detail":"app.yaml"}]}],"globalFlags":[{"name":"verbose","value":"true","source":"default"}],"features":[{"name":"streaming","value":"true","source":"env","detail":"FEATURE_STREAMING"}],"config":{"decoders":[".json",".yaml"],"paths":[{"path":"/etc/app.yaml","status":"loaded"},{"path":"~/.config/app","status":"no_config_file","probedFiles":["~/.config/app/config.json"]}],"examples":["~/.config/app/config.json"]}}`
 
 	assert.Equal(t, expected, jsonOutput)
 }
@@ -353,7 +355,7 @@ func TestReport_FormatJSON_StructuredTypesAndRedaction(t *testing.T) {
 
 	jsonOutput := report.FormatJSON()
 
-	expected := `{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"flowctl","version":"1.0.0","timestamp":"2026-10-18T00:00:00Z","workingDirectory":"/workspace/flow","redacted":true,"flags":[{"name":"file","type":"string[]","value":["/workspace/flow/pipeline.yaml","/workspace/flow/pipeline.local.yaml"],"source":"cli","env":"FLOWCTL_FILE"},{"name":"parallelism","type":"int","value":2,"source":"config","detail":"/workspace/flow/pipeline.local.yaml","env":"FLOWCTL_PARALLELISM","configPath":"parallelism"},{"name":"log-level","type":"string","value":"debug","source":"config","detail":"/workspace/flow/pipeline.local.yaml","env":"FLOWCTL_LOG_LEVEL","configPath":"log-level"},{"name":"env","type":"map","redacted":true,"source":"config","env":"FLOWCTL_ENV","configPath":"env","entries":[{"key":"DEPLOY_REGION","redacted":true,"value":null,"source":"config","detail":"/workspace/flow/pipeline.local.yaml"},{"key":"FLOW_ENV","value":"ci","source":"config","detail":"/workspace/flow/pipeline.local.yaml"}]}],"config":{"decoders":[],"paths":[{"path":"/workspace/flow/pipeline.yaml","status":"loaded"},{"path":"/workspace/flow/pipeline.local.yaml","status":"loaded"}]}}`
+	expected := `{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"flowctl","version":"1.0.0","timestamp":"2026-10-18T00:00:00Z","workingDirectory":"/workspace/flow","redacted":true,"flags":[{"name":"file","type":"string[]","value":["/workspace/flow/pipeline.yaml","/workspace/flow/pipeline.local.yaml"],"source":"cli","env":"FLOWCTL_FILE"},{"name":"parallelism","type":"int","value":2,"source":"config","detail":"/workspace/flow/pipeline.local.yaml","env":"FLOWCTL_PARALLELISM","configPath":"parallelism"},{"name":"log-level","type":"string","value":"debug","source":"config","detail":"/workspace/flow/pipeline.local.yaml","env":"FLOWCTL_LOG_LEVEL","configPath":"log-level"},{"name":"env","type":"map","redacted":true,"env":"FLOWCTL_ENV","configPath":"env","entries":[{"key":"DEPLOY_REGION","redacted":true,"value":null,"source":"config","detail":"/workspace/flow/pipeline.local.yaml"},{"key":"FLOW_ENV","value":"ci","source":"config","detail":"/workspace/flow/pipeline.local.yaml"}]}],"config":{"decoders":[],"paths":[{"path":"/workspace/flow/pipeline.yaml","status":"loaded"},{"path":"/workspace/flow/pipeline.local.yaml","status":"loaded"}]}}`
 
 	assert.Equal(t, expected, jsonOutput)
 }
@@ -421,6 +423,161 @@ func TestReport_FormatJSON_JoinsOriginAndScopeInDetail(t *testing.T) {
 
 	assert.Contains(t, output, `"detail":"pipeline.yaml › jobs/deploy"`)
 	assert.Equal(t, 3, strings.Count(output, `"detail":"pipeline.yaml › jobs/deploy"`))
+}
+
+func TestRenderFeatureRows_EnvColumn(t *testing.T) {
+	t.Parallel()
+
+	rows := []FeatureRow{
+		{Name: "alpha", Value: "true", Source: "env", Env: "APP_ALPHA"},
+		{Name: "beta", Value: "false", Source: "unset", Env: "-"},
+	}
+
+	output := renderFeatureRows(rows, newRenderContext(Report{}))
+
+	assert.Equal(t, "\n"+
+		"  FEATURE   VALUE   SOURCE   ENV\n"+
+		"  alpha     true    env      APP_ALPHA\n"+
+		"  beta      false   unset    -\n", output)
+}
+
+func TestReport_FeatureSurfaceFooterCombinations(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		flag *spec.Flag
+		want string
+	}{
+		{name: "flag only", flag: &spec.Flag{Name: "feature-gates", ConfigKey: "-"}, want: "Set with --feature-gates key=value."},
+		{name: "env only", flag: &spec.Flag{Name: "features", NoCLI: true, EnvVars: []string{"A", "B"}, ConfigKey: "-"}, want: "Set with A, B."},
+		{name: "config only", flag: &spec.Flag{Name: "features", NoCLI: true, ConfigKey: "features"}, want: `Set with the "features" config section.`},
+		{name: "flag and env", flag: &spec.Flag{Name: "feature-gates", EnvVars: []string{"A"}, ConfigKey: "-"}, want: "Set with --feature-gates key=value or A."},
+		{name: "flag and config", flag: &spec.Flag{Name: "feature-gates", ConfigKey: "experiments"}, want: `Set with --feature-gates key=value or the "experiments" config section.`},
+		{name: "all three", flag: &spec.Flag{Name: "feature-gates", EnvVars: []string{"A", "B"}, ConfigKey: "features"}, want: `Set with --feature-gates key=value, A, B, or the "features" config section.`},
+		{name: "none", flag: &spec.Flag{Name: "features", NoCLI: true, ConfigKey: "-"}, want: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			report := Report{
+				Features:    []FeatureRow{{Name: "alpha", Value: "true", Source: "cli"}},
+				FeatureFlag: test.flag,
+			}
+
+			output := report.Format()
+
+			if test.want == "" {
+				assert.NotContains(t, output, "Set with")
+			} else {
+				assert.Contains(t, output, "\n\n"+test.want)
+				assert.True(t, strings.HasSuffix(output, test.want))
+			}
+		})
+	}
+}
+
+func TestReport_FeatureSurfaceJSONOmissionsAndPlacement(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		flag *spec.Flag
+		want string
+	}{
+		{name: "flag only", flag: &spec.Flag{Name: "feature-gates", ConfigKey: "-"}, want: `{"flag":"feature-gates"}`},
+		{name: "env only", flag: &spec.Flag{Name: "features", NoCLI: true, EnvVars: []string{"A", "B"}, ConfigKey: "-"}, want: `{"env":"A, B"}`},
+		{name: "config only", flag: &spec.Flag{Name: "features", NoCLI: true, ConfigKey: "features"}, want: `{"configSection":"features"}`},
+		{name: "all three", flag: &spec.Flag{Name: "feature-gates", EnvVars: []string{"A", "B"}, ConfigKey: "features"}, want: `{"flag":"feature-gates","env":"A, B","configSection":"features"}`},
+		{name: "none", flag: &spec.Flag{Name: "features", NoCLI: true, ConfigKey: "-"}, want: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			report := Report{
+				Features:    []FeatureRow{{Name: "alpha", Value: "true", Source: "cli"}},
+				FeatureFlag: test.flag,
+			}
+
+			output := report.FormatJSON()
+
+			if test.want == "" {
+				assert.NotContains(t, output, "featureSurface")
+			} else {
+				assert.Contains(t, output, `"featureSurface":`+test.want)
+
+				featuresIndex := strings.Index(output, `"features":`)
+				surfaceIndex := strings.Index(output, `"featureSurface":`)
+				configIndex := strings.Index(output, `,"config":{`)
+
+				assert.True(t, featuresIndex >= 0 && featuresIndex < surfaceIndex && surfaceIndex < configIndex)
+			}
+		})
+	}
+}
+
+func TestReport_NoFeatureFlagNoFooterOrSurface(t *testing.T) {
+	t.Parallel()
+
+	report := Report{
+		Features: []FeatureRow{{Name: "alpha", Value: "true", Source: "env", Env: "APP_ALPHA"}},
+	}
+
+	assert.NotContains(t, report.Format(), "Set with")
+	assert.NotContains(t, report.FormatJSON(), "featureSurface")
+	assert.Contains(t, report.Format(), "APP_ALPHA")
+}
+
+func TestReport_FormatJSON_FeatureEnvLastAfterDetail(t *testing.T) {
+	t.Parallel()
+
+	report := Report{
+		CommandPath: "app",
+		Features: []FeatureRow{
+			{Name: "alpha", Value: "true", Source: "env", Detail: "WHY_ALPHA", Env: "WHY_ALPHA"},
+			{Name: "beta", Value: "false", Source: "unset", Env: "-"},
+		},
+	}
+
+	output := report.FormatJSON()
+
+	assert.Contains(t, output, `"features":[{"name":"alpha","value":"true","source":"env","detail":"WHY_ALPHA","env":"WHY_ALPHA"},{"name":"beta","value":"false","source":"unset"}]`)
+	assert.Equal(t, 1, strings.Count(output, `"env":"WHY_ALPHA"`))
+}
+
+func TestReport_FormatJSON_MapRowOmitsSourceAndDetail(t *testing.T) {
+	t.Parallel()
+
+	report := Report{
+		CommandPath: "app",
+		Rows: []Row{
+			{
+				Name:       "headers",
+				Label:      "--headers",
+				Source:     "config",
+				Detail:     "app.yaml",
+				Scope:      "dev",
+				ConfigPath: "headers",
+				Entries:    []MapEntry{{Key: "region", Value: "eu", Source: "config", Detail: "app.yaml"}},
+			},
+			{
+				Name:       "labels",
+				Label:      "--labels",
+				Type:       "map",
+				Source:     "unset",
+				ConfigPath: "labels",
+			},
+		},
+	}
+
+	output := report.FormatJSON()
+
+	assert.Contains(t, output, `"flags":[{"name":"headers","configPath":"headers","entries":[{"key":"region","value":"eu","source":"config","detail":"app.yaml"}]},{"name":"labels","type":"map","value":null,"source":"unset","configPath":"labels"}]`)
+	assert.NotContains(t, output, `"name":"headers","source"`)
 }
 
 type pointerReceiverText struct {
