@@ -34,10 +34,12 @@
 // to a Float value when they have a fraction. HCL keeps a number's value but
 // not its spelling, so a whole number outside both 64-bit integer ranges is rejected whether it
 // was written in full or with an exponent (1e30), as is a number that
-// overflows float64. A number or a boolean for a field that takes one text
-// value (a string, or a type that binds one text value) is an error, because
-// CONGA cannot tell name = 1.10 from name = 1.1: both arrive as the float
-// 1.1. Quote such values, name = "1.10".
+// overflows float64. A boolean for a field whose type has its own parser
+// (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// written. A number for such a field is an error with the note "but this
+// setting takes a string", because name = 1.10 and name = 1.1 both arrive as
+// the float 1.1. Quote such values, name = "1.10".
+// A plain string field rejects every typed value.
 //
 // # Errors
 //

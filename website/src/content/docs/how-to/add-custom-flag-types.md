@@ -90,6 +90,30 @@ $ relay --ports 80
 relay: error: invalid port range "80", expected START-END for flag --ports
 ```
 
+:::caution
+A TOML or HCL file gives a type with a numeric kind (`uint32`, say) the decoded number, so its parser sees the decimal text. In TOML, `mode = 0o644` reaches `UnmarshalText` as `"420"` and `0x0f` as `"15"`. In HCL, `mode = 0644` reaches it as `"644"`, because HCL has no octal literal and cannot parse `0x0f` or `0o644`. A parser that reads octal binds `"420"` as 0420 and fails `0o755` naming `"493"`.
+
+Give a type whose written spelling matters, such as an octal file mode, a string kind. TOML and HCL users must then quote the value, and the parser receives it as written:
+
+```go
+type Mode string
+
+func (m *Mode) UnmarshalText(text []byte) error {
+	if _, err := strconv.ParseUint(string(text), 8, 32); err != nil {
+		return fmt.Errorf("invalid file mode %q, expected octal digits", text)
+	}
+
+	*m = Mode(text)
+
+	return nil
+}
+```
+
+With this type, `mode = "0644"` binds `0644` in TOML and HCL, and an unquoted `mode = 0644` in HCL or `mode = 0o644` in TOML fails with `note: got an integer, but this setting takes a string` and `hint: quote the value`.
+
+A numeric kind that takes hex or `0o` input can parse with base 0 (`strconv.ParseUint(s, 0, 32)`). Base 0 reads HCL `0644`, which arrives as `"644"`, as decimal 644, so it binds 0o1204.
+:::
+
 ## Declare custom field tags with `TagSpecProvider`
 
 Tags let one type serve fields with different rules, each declared next to its field. A route name and a tenant ID can both be of type `Slug`, each with its own `pattern`. The built-in `conga.File` declares `existing` and `glob` the same way.
@@ -290,6 +314,8 @@ A slice or map type that implements `UnmarshalText`, such as `net.IP`, is one va
 | A misspelled custom tag, a tag value its `Validate` rejects, or a custom tag on a field of another type | Startup, on every run | `struct Relay field Route: tag "pattern": …` for a tag value its `Validate` rejects, or `unknown struct tag "patern"` with a `hint:` line, exit 1 |
 | A field of a type with no parser, unmarshaler, or built-in support | Startup, on every run | `struct Relay field Allow: unsupported type net.IPNet`, with a `hint: register a parser with app.RegisterType` line, exit 1 |
 | A `TypeParser` for a slice or map type | `RegisterType`, on every run | Panic: `conga: RegisterType does not accept map type map[string]main.PortRange; maps bind entry by entry, so register the key or value type instead` |
+
+YAML scalars, JSON numbers, and booleans in every typed format reach a non-numeric custom type's parser, tags, and `Validate` method as written, so the type decides whether the value is valid. TOML and HCL numbers and TOML datetimes are rejected before the parser runs (`note: got an integer, but this setting takes a string`, `hint: quote the value`), because those decoders normalize their spelling. See [Value types](/reference/decoders/#value-types).
 
 ## Where to go next
 

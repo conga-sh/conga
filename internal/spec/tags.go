@@ -1291,7 +1291,8 @@ func integerEnumDecimal(value string, elemType reflect.Type) (string, error) {
 
 // hasRegisteredParser reports whether the app registered a parser for the
 // value type of a flag: a slice's element type, a map's value type, and the
-// target type otherwise.
+// target type otherwise. A pointer is looked through, so a field of *R, []*R or
+// map[K]*R reads as registered when R (or *R) is.
 func hasRegisteredParser(info flagKindInfo, opts *Options) bool {
 	if opts == nil || opts.HasTypeParser == nil || info.targetType == nil {
 		return false
@@ -1302,7 +1303,7 @@ func hasRegisteredParser(info flagKindInfo, opts *Options) bool {
 		valueType = valueType.Elem()
 	}
 
-	return opts.HasTypeParser(valueType)
+	return opts.HasTypeParser(DerefType(valueType))
 }
 
 // decodesAsBuiltinInteger reports whether the binder decodes elemType through

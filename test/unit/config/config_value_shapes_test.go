@@ -2,7 +2,9 @@ package config_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/netip"
 	"net/url"
@@ -14,6 +16,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
@@ -1158,6 +1161,11 @@ type textKindCLI struct {
 	Hosts      conga.OptionalFlag[[]network.Host]
 	Labels     conga.OptionalFlag[map[string]string]
 	Limits     conga.OptionalFlag[map[string]int]
+	Mime       conga.OptionalFlag[network.MIMEType]
+	Method     conga.OptionalFlag[network.HTTPMethod]
+	MapMethods conga.OptionalFlag[map[string]network.HTTPMethod] `name:"map-methods"`
+	Big        conga.OptionalFlag[*big.Int]
+	Ratio      conga.OptionalFlag[*big.Float]
 }
 
 // runTextKind writes content as a config file named name and runs the app. It
@@ -1184,9 +1192,10 @@ func runTextKind(t *testing.T, name, content string) (*conga.App[textKindCLI], *
 }
 
 // TestConfigValueShapes_NumberForTextFieldFails covers the typed-scalar error messages:
-// a number, boolean or date from JSON, TOML or HCL for a text field, a text
-// list item or a text map value fails with the CLI's frame, the kind on the
-// note, and the hint only where quoting fixes the value.
+// a number, boolean or date for a plain string field, and a decoder-interpreted
+// TOML or HCL number or date for a field whose type has its own parser, fail
+// at load time with the CLI's frame, the kind on the note, and a hint to quote
+// the value. A type with its own parser adds what the setting takes.
 func TestConfigValueShapes_NumberForTextFieldFails(t *testing.T) {
 	t.Parallel()
 
@@ -1214,33 +1223,32 @@ func TestConfigValueShapes_NumberForTextFieldFails(t *testing.T) {
 		{"json number for map entry", "shop.json", `{"labels": {"a": 1}}`, `invalid string value for flag --labels`, `entry "a" is a number`, quoteValue, "labels", ", line 1, column 18"},
 		{"toml float for slice scalar", "shop.toml", "tags = 1.10\n", `invalid string value for flag --tags`, "got a float", quoteValue, "tags", ""},
 		{"toml integer for slice item", "shop.toml", "tags = [\"a\", 5]\n", `invalid string value for flag --tags`, "item 2 is an integer", quoteValue, "tags", ""},
-		{"toml integer for host slice item", "shop.toml", "hosts = [\"a\", 5]\n", `invalid host value for flag --hosts`, "item 2 is an integer", quoteValue, "hosts", ""},
+		{"toml integer for host slice item", "shop.toml", "hosts = [\"a\", 5]\n", `invalid host value for flag --hosts`, "item 2 is an integer, but this setting takes strings", quoteValue, "hosts", ""},
 		{"toml float for map scalar", "shop.toml", "labels = 1.10\n", `invalid key-value pair for flag --labels`, "got a float", "", "labels", ""},
 		{"toml float for map list item", "shop.toml", "labels = [1.10]\n", `invalid key-value pair for flag --labels`, "item 1 is a float", "", "labels", ""},
 		{"toml boolean for map entry", "shop.toml", "labels = {a = true}\n", `invalid string value for flag --labels`, `entry "a" is a boolean`, quoteValue, "labels", ""},
-		{"toml integer for named string", "shop.toml", "host-name = 5\n", `invalid host value for flag --host-name`, "got an integer", quoteValue, "host-name", ""},
-		{"toml integer for signal", "shop.toml", "signal = 15\n", `invalid signal value for flag --signal`, "got an integer", quoteValue, "signal", ""},
+		{"toml integer for named string", "shop.toml", "host-name = 5\n", `invalid host value for flag --host-name`, "got an integer, but this setting takes a string", quoteValue, "host-name", ""},
+		{"toml integer for signal", "shop.toml", "signal = 15\n", `invalid signal value for flag --signal`, "got an integer, but this setting takes a string", quoteValue, "signal", ""},
 		{"toml date for string", "shop.toml", "name = 2026-01-02\n", `invalid string value for flag --name`, "got a date or time", quoteValue, "name", ""},
-		{"toml integer for net IP", "shop.toml", "ip = 5\n", `invalid IP value for flag --ip`, "got an integer", "", "ip", ""},
-		{"toml integer for netip addr", "shop.toml", "address = 5\n", `invalid addr value for flag --address`, "got an integer", "", "address", ""},
-		{"toml integer for url pointer", "shop.toml", "link = 5\n", `invalid URL value for flag --link`, "got an integer", "", "link", ""},
-		{"toml integer for file", "shop.toml", "file = 5\n", `invalid file value for flag --file`, "got an integer", "", "file", ""},
-		{"toml integer for dir", "shop.toml", "dir = 5\n", `invalid dir value for flag --dir`, "got an integer", "", "dir", ""},
-		{"toml integer for file content", "shop.toml", "content = 5\n", `invalid file content value for flag --content`, "got an integer", "", "content", ""},
-		{"toml integer for file content pointer", "shop.toml", "ptr-content = 5\n", `invalid file content value for flag --ptr-content`, "got an integer", "", "ptr-content", ""},
-		{"toml integer for file content slice", "shop.toml", "slice-files = 5\n", `invalid file content value for flag --slice-files`, "got an integer", "", "slice-files", ""},
-		{"toml integer for file content pointers", "shop.toml", "ptr-files = 5\n", `invalid file content value for flag --ptr-files`, "got an integer", "", "ptr-files", ""},
-		{"toml integer for file content map entry", "shop.toml", "map-files = {a = 5}\n", `invalid file content value for flag --map-files`, `entry "a" is an integer`, "", "map-files", ""},
-		{"toml integer for self-parsing array", "shop.toml", "array = 5\n", `invalid parsing array value for flag --array`, "got an integer", "", "array", ""},
-		{"toml offset datetime for time", "shop.toml", "when = 2026-01-02T03:04:05Z\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
-		{"toml space datetime for time pointer", "shop.toml", "moment = 2026-01-02 03:04:05z\n", `invalid time value for flag --moment`, "", quoteTime, "moment", ""},
-		{"toml local date for time", "shop.toml", "when = 2026-01-02\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
-		{"toml local datetime for time", "shop.toml", "when = 2026-01-02T03:04:05\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
-		{"toml local time for time", "shop.toml", "when = 03:04:05\n", `invalid time value for flag --when`, "", quoteTime, "when", ""},
-		{"toml integer for time", "shop.toml", "when = 5\n", `invalid time value for flag --when`, "got an integer", quoteTime, "when", ""},
-		{"toml datetime for time slice item", "shop.toml", "whens = [2026-01-02T03:04:05Z]\n", `invalid time value for flag --whens`, "item 1 is a date or time", quoteTime, "whens", ""},
-		{"toml datetime for time map entry", "shop.toml", "whenm = {a = 2026-01-02T03:04:05Z}\n", `invalid time value for flag --whenm`, `entry "a" is a date or time`, quoteTime, "whenm", ""},
-		{"json number for time pointer", "shop.json", `{"moment": 5}`, `invalid time value for flag --moment`, "got a number", quoteTime, "moment", ", line 1, column 12"},
+		{"toml integer for net IP", "shop.toml", "ip = 5\n", `invalid IP value for flag --ip`, "got an integer, but this setting takes a string", quoteValue, "ip", ""},
+		{"toml integer for netip addr", "shop.toml", "address = 5\n", `invalid addr value for flag --address`, "got an integer, but this setting takes a string", quoteValue, "address", ""},
+		{"toml integer for url pointer", "shop.toml", "link = 5\n", `invalid URL value for flag --link`, "got an integer, but this setting takes a string", quoteValue, "link", ""},
+		{"toml integer for file", "shop.toml", "file = 5\n", `invalid file value for flag --file`, "got an integer, but this setting takes a string", quoteValue, "file", ""},
+		{"toml integer for dir", "shop.toml", "dir = 5\n", `invalid dir value for flag --dir`, "got an integer, but this setting takes a string", quoteValue, "dir", ""},
+		{"toml integer for file content", "shop.toml", "content = 5\n", `invalid file content value for flag --content`, "got an integer, but this setting takes a string", quoteValue, "content", ""},
+		{"toml integer for file content pointer", "shop.toml", "ptr-content = 5\n", `invalid file content value for flag --ptr-content`, "got an integer, but this setting takes a string", quoteValue, "ptr-content", ""},
+		{"toml integer for file content slice", "shop.toml", "slice-files = 5\n", `invalid file content value for flag --slice-files`, "got an integer, but this setting takes a string", quoteValue, "slice-files", ""},
+		{"toml integer for file content pointers", "shop.toml", "ptr-files = 5\n", `invalid file content value for flag --ptr-files`, "got an integer, but this setting takes a string", quoteValue, "ptr-files", ""},
+		{"toml integer for file content map entry", "shop.toml", "map-files = {a = 5}\n", `invalid file content value for flag --map-files`, `entry "a" is an integer, but this setting takes a string`, quoteValue, "map-files", ""},
+		{"toml integer for self-parsing array", "shop.toml", "array = 5\n", `invalid parsing array value for flag --array`, "got an integer, but this setting takes a string", quoteValue, "array", ""},
+		{"toml offset datetime for time", "shop.toml", "when = 2026-01-02T03:04:05Z\n", `invalid time value for flag --when`, "got a date or time, but this setting takes a string", quoteTime, "when", ""},
+		{"toml space datetime for time pointer", "shop.toml", "moment = 2026-01-02 03:04:05z\n", `invalid time value for flag --moment`, "got a date or time, but this setting takes a string", quoteTime, "moment", ""},
+		{"toml local date for time", "shop.toml", "when = 2026-01-02\n", `invalid time value for flag --when`, "got a date or time, but this setting takes a string", quoteTime, "when", ""},
+		{"toml local datetime for time", "shop.toml", "when = 2026-01-02T03:04:05\n", `invalid time value for flag --when`, "got a date or time, but this setting takes a string", quoteTime, "when", ""},
+		{"toml local time for time", "shop.toml", "when = 03:04:05\n", `invalid time value for flag --when`, "got a date or time, but this setting takes a string", quoteTime, "when", ""},
+		{"toml integer for time", "shop.toml", "when = 5\n", `invalid time value for flag --when`, "got an integer, but this setting takes a string", quoteTime, "when", ""},
+		{"toml datetime for time slice item", "shop.toml", "whens = [2026-01-02T03:04:05Z]\n", `invalid time value for flag --whens`, "item 1 is a date or time, but this setting takes strings", quoteTime, "whens", ""},
+		{"toml datetime for time map entry", "shop.toml", "whenm = {a = 2026-01-02T03:04:05Z}\n", `invalid time value for flag --whenm`, `entry "a" is a date or time, but this setting takes a string`, quoteTime, "whenm", ""},
 	}
 
 	for _, testCase := range testCases {
@@ -1275,8 +1283,7 @@ func TestConfigValueShapes_YAMLNumbersBindAsText(t *testing.T) {
 	assert.Equal(t, time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC), cli.When.Get())
 }
 
-// registeredText is a registered non-numeric type (struct kind), so an
-// unquoted number for it fails without a hint.
+// registeredText is a registered non-numeric type (struct kind).
 type registeredText struct {
 	value string
 }
@@ -1285,29 +1292,347 @@ func parseRegisteredText(text string) (registeredText, error) {
 	return registeredText{value: text}, nil
 }
 
-func TestConfigValueShapes_NumberForRegisteredStructTypeFails(t *testing.T) {
-	t.Parallel()
+// registeredCode is a registered string-kind type without UnmarshalText.
+type registeredCode string
 
-	cfgPath := writeConfigFixture(t, "shop.toml", []byte("custom = 5\n"))
-	app := conga.New[registeredTextCLI]().
+func parseRegisteredCode(text string) (registeredCode, error) {
+	return registeredCode(text), nil
+}
+
+func runRegistered(t *testing.T, name, content string) (*registeredTextCLI, *conga.App[registeredTextCLI], string, error) {
+	t.Helper()
+
+	cfgPath := writeConfigFixture(t, name, []byte(content))
+	cli := new(registeredTextCLI)
+	app := conga.New(cli).
 		Name("shop").
 		RegisterType(parseRegisteredText).
+		RegisterType(parseRegisteredCode).
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".hcl", hcl.Decode).
 		RegisterDecoder(".toml", toml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
 		Args([]string{})
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
-	assert.Equal(t, `invalid registered text value for flag --custom`, err.Error())
-	assert.Equal(t, "got an integer", errlines.Note(err))
-	assert.Equal(t, "", errlines.Hint(err))
+	return cli, app, cfgPath, err
+}
+
+func TestConfigValueShapes_NumberForRegisteredStructTypeFails(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+		message string
+		note    string
+		key     string
+		line    string
+	}{
+		{"toml custom", "shop.toml", "custom = 5\n", `invalid registered text value for flag --custom`, "got an integer, but this setting takes a string", "custom", ""},
+		{"hcl custom", "shop.hcl", "custom = 5\n", `invalid registered text value for flag --custom`, "got an integer, but this setting takes a string", "custom", ", line 1, column 10"},
+		{"toml pointer custom", "shop.toml", "ptr-custom = 5\n", `invalid registered text value for flag --ptr-custom`, "got an integer, but this setting takes a string", "ptr-custom", ""},
+		{"toml pointer custom list item", "shop.toml", "ptr-customs = [5]\n", `invalid registered text value for flag --ptr-customs`, "item 1 is an integer, but this setting takes strings", "ptr-customs", ""},
+		{"toml pointer registered string kind", "shop.toml", "ptr-code = 5\n", `invalid registered code value for flag --ptr-code`, "got an integer, but this setting takes a string", "ptr-code", ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, app, cfgPath, err := runRegistered(t, testCase.file, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "quote the value", errlines.Hint(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
+}
+
+func TestConfigValueShapes_NumberBindsForRegisteredTypes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("json number reaches the registered parser as written", func(t *testing.T) {
+		t.Parallel()
+
+		cli, _, _, err := runRegistered(t, "shop.json", `{"custom": 1.10, "ptr-custom": 5, "ptr-customs": [5], "ptr-code": 7}`)
+
+		assert.NoError(t, err)
+		assert.Equal(t, registeredText{value: "1.10"}, cli.Custom.Get())
+		assert.Equal(t, registeredText{value: "5"}, *cli.PtrCustom.Get())
+		assert.Equal(t, []*registeredText{{value: "5"}}, cli.PtrCustoms.Get())
+		assert.Equal(t, registeredCode("7"), *cli.PtrCode.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Custom.Source())
+	})
+
+	t.Run("json integer reaches the parser", func(t *testing.T) {
+		t.Parallel()
+
+		cli, _, _, err := runRegistered(t, "shop.json", `{"custom": 5}`)
+
+		assert.NoError(t, err)
+		assert.Equal(t, registeredText{value: "5"}, cli.Custom.Get())
+	})
+
+	t.Run("toml boolean reaches the parser", func(t *testing.T) {
+		t.Parallel()
+
+		cli, _, _, err := runRegistered(t, "shop.toml", "custom = true\n")
+
+		assert.NoError(t, err)
+		assert.Equal(t, registeredText{value: "true"}, cli.Custom.Get())
+	})
 }
 
 type registeredTextCLI struct {
 	noopRunner
 
-	Custom conga.OptionalFlag[registeredText] `name:"custom"`
+	Custom     conga.OptionalFlag[registeredText]    `name:"custom"`
+	PtrCustom  conga.OptionalFlag[*registeredText]   `name:"ptr-custom"`
+	PtrCustoms conga.OptionalFlag[[]*registeredText] `name:"ptr-customs"`
+	PtrCode    conga.OptionalFlag[*registeredCode]   `name:"ptr-code"`
+}
+
+// trustedTagCLI holds fields whose own parser, tag or Validate decides a
+// trusted scalar, apart from textKindCLI so the required field does not fail
+// its other rows.
+type trustedTagCLI struct {
+	noopRunner
+
+	Signal conga.RequiredFlag[system.Signal]
+	Loose  conga.OptionalFlag[looseText] `enum:"a,b"`
+	Even   conga.OptionalFlag[evenText]
+}
+
+// looseText is a self-parsing string kind that accepts any text, so its enum
+// tag decides.
+type looseText string
+
+func (l *looseText) UnmarshalText(text []byte) error {
+	*l = looseText(text)
+
+	return nil
+}
+
+// evenText is a self-parsing string kind whose Validate accepts only text of
+// even length.
+type evenText string
+
+func (e *evenText) UnmarshalText(text []byte) error {
+	*e = evenText(text)
+
+	return nil
+}
+
+func (e *evenText) Validate(_ context.Context) error {
+	if len(*e)%2 != 0 {
+		return errors.New("length must be even")
+	}
+
+	return nil
+}
+
+func runTrustedTag(t *testing.T, args []string, name, content string) (*conga.App[trustedTagCLI], *trustedTagCLI, string, error) {
+	t.Helper()
+
+	cfgPath := writeConfigFixture(t, name, []byte(content))
+	cli := new(trustedTagCLI)
+	app := conga.New(cli).
+		Name("shop").
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".hcl", hcl.Decode).
+		RegisterDecoder(".toml", toml.Decode).
+		ConfigOptions(conga.ConfigExplicit(cfgPath)).
+		Args(args)
+
+	err := app.Run()
+
+	return app, cli, cfgPath, err
+}
+
+func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("binds", func(t *testing.T) {
+		t.Parallel()
+
+		_, cli, _, err := runTextKind(t, "shop.json", `{"signal": 15, "big": 5, "ratio": 1.10, "file": 5, "dir": 6, "hosts": ["a", 5]}`)
+
+		assert.NoError(t, err)
+		assert.Equal(t, system.Signal("15"), cli.Signal.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Signal.Source())
+		assert.Equal(t, "5", cli.Big.Get().String())
+		assert.Equal(t, conga.SourceConfig, cli.Big.Source())
+		assert.Equal(t, "1.1", cli.Ratio.Get().Text('g', -1))
+		assert.Equal(t, conga.SourceConfig, cli.Ratio.Source())
+		assert.Equal(t, "5", cli.File.Get().String())
+		assert.Equal(t, conga.SourceConfig, cli.File.Source())
+		assert.Equal(t, "6", cli.Dir.Get().String())
+		assert.Equal(t, conga.SourceConfig, cli.Dir.Source())
+		assert.Equal(t, []network.Host{"a", "5"}, cli.Hosts.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Hosts.Source())
+	})
+
+	testCases := []struct {
+		name    string
+		file    string
+		content string
+		message string
+		note    string
+		key     string
+		line    string
+	}{
+		{"json mime", "shop.json", `{"mime": 5}`, `invalid MIME type "5" for flag --mime`, "expected format type/subtype, e.g. application/json", "mime", ", line 1, column 10"},
+		{"json method", "shop.json", `{"method": true}`, `unrecognized HTTP method "true" for flag --method`, "", "method", ", line 1, column 12"},
+		{"toml method", "shop.toml", "method = true\n", `unrecognized HTTP method "true" for flag --method`, "", "method", ""},
+		{"hcl method", "shop.hcl", "method = true\n", `unrecognized HTTP method "true" for flag --method`, "", "method", ", line 1, column 10"},
+		{"json url", "shop.json", `{"link": 5}`, `invalid URL "5" for flag --link`, "missing scheme, e.g. https://", "link", ", line 1, column 10"},
+		{"json time", "shop.json", `{"moment": 5}`, `invalid time "5" for flag --moment`, "expected RFC 3339, e.g. 2006-01-02T15:04:05Z", "moment", ", line 1, column 12"},
+		{"json file content", "shop.json", `{"content": 5}`, `file "5" does not exist for flag --content`, "", "content", ", line 1, column 13"},
+		{"json net IP", "shop.json", `{"ip": 5}`, `invalid IP address: 5 for flag --ip`, "", "ip", ", line 1, column 8"},
+		{"json netip addr", "shop.json", `{"address": 5}`, `ParseAddr("5"): unable to parse IP for flag --address`, "", "address", ", line 1, column 13"},
+		{"json map entry", "shop.json", `{"map-methods": {"a": true}}`, `value for key "a": unrecognized HTTP method "true" for flag --map-methods`, "", "map-methods", ", line 1, column 23"},
+		{"json map file entry", "shop.json", `{"map-files": {"a": 5}}`, `value for key "a": file "5" does not exist for flag --map-files`, "", "map-files", ", line 1, column 21"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _, cfgPath, err := runTextKind(t, testCase.file, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+
+			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			assert.Equal(t, []string{want}, errlines.Origins(err))
+		})
+	}
+
+	t.Run("a lower tier value the command line overrides never fails", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"mime": 5}`))
+		cli := new(textKindCLI)
+		err := conga.New(cli).
+			Name("shop").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"--mime=text/plain"}).
+			Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, network.MIMEType("text/plain"), cli.Mime.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Mime.Source())
+	})
+
+	t.Run("required flag binds a json number", func(t *testing.T) {
+		t.Parallel()
+
+		_, cli, _, err := runTrustedTag(t, nil, "shop.json", `{"signal": 15}`)
+
+		assert.NoError(t, err)
+		assert.Equal(t, system.Signal("15"), cli.Signal.Get())
+	})
+
+	tagCases := []struct {
+		name    string
+		file    string
+		content string
+		args    []string
+		message string
+		note    string
+		key     string
+		line    string
+	}{
+		{"enum json number", "shop.json", `{"signal": 15, "loose": 5}`, nil, `invalid value "5" for flag --loose`, "accepted values: a, b", "loose", ", line 1, column 25"},
+		{"enum toml boolean", "shop.toml", "loose = true\n", []string{"--signal=15"}, `invalid value "true" for flag --loose`, "accepted values: a, b", "loose", ""},
+		{"validate json number", "shop.json", `{"signal": 15, "even": 123}`, nil, "length must be even for flag --even", "", "even", ", line 1, column 24"},
+		{"validate hcl boolean", "shop.hcl", "even = false\n", []string{"--signal=15"}, "length must be even for flag --even", "", "even", ", line 1, column 8"},
+	}
+
+	for _, testCase := range tagCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _, cfgPath, err := runTrustedTag(t, testCase.args, testCase.file, testCase.content)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+
+			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			assert.Equal(t, []string{want}, errlines.Origins(err))
+		})
+	}
+}
+
+func TestConfigValueShapes_CustomDecoderNumberReachesTheTypesParser(t *testing.T) {
+	t.Parallel()
+
+	run := func(t *testing.T, value decoder.Value) (*conga.App[textKindCLI], *textKindCLI, string, error) {
+		t.Helper()
+
+		cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+		cli := new(textKindCLI)
+		app := conga.New(cli).
+			Name("shop").
+			RegisterDecoder(".conf", customDecode(func() *decoder.Object {
+				object := decoder.NewObject()
+				object.Set("host-name").Value(value)
+
+				return object
+			})).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		return app, cli, cfgPath, err
+	}
+
+	t.Run("number keeps its spelling", func(t *testing.T) {
+		t.Parallel()
+
+		_, cli, _, err := run(t, decoder.Number("1.10"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, network.Host("1.10"), cli.HostName.Get())
+	})
+
+	testCases := []struct {
+		name  string
+		value decoder.Value
+		note  string
+	}{
+		{"float", decoder.Float(1.10), "got a float, but this setting takes a string"},
+		{"int", decoder.Int(5), "got an integer, but this setting takes a string"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name+" is rejected at load time", func(t *testing.T) {
+			t.Parallel()
+
+			app, _, cfgPath, err := run(t, testCase.value)
+
+			assertNotUsageError(t, err)
+			assert.Equal(t, `invalid host value for flag --host-name`, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "quote the value", errlines.Hint(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, []string{`config key "host-name" in config file "` + cfgPath + `"`}, errlines.Origins(err))
+		})
+	}
 }
 
 // numericKindCLI holds one flag per numeric value type that accepts a

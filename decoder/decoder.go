@@ -38,8 +38,11 @@ import (
 // The kinds of a value. A scalar's text is what CONGA coerces into a flag. The
 // kind tells which syntax the source used, such as a number, a bool or a
 // date, as opposed to a string. CONGA rejects a null where a value is
-// expected, and a bool, number or time kind for a field that takes one text
-// value, instead of reading any of them as text.
+// expected. For a plain string field it rejects every bool, number and time
+// kind. For another text field that has its own parser, a [KindBool] or
+// [KindNumber] value reaches the parser as written, and CONGA rejects
+// [KindInt], [KindUint], [KindFloat] and [KindTime], whose spelling a decoder
+// may have normalized.
 const (
 	// KindNull is an explicit null. CONGA rejects it where a value is
 	// expected; it binds nothing.

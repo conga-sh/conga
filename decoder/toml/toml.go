@@ -26,13 +26,14 @@
 //
 // # Typed values
 //
-// TOML values keep their types. A number, a boolean or a date-time for a
-// field that takes one text value (a string, or a type that binds one text
-// value) is an error: TOML hands CONGA the value's type and not its spelling,
-// so name = 1.10 and name = 1.1 both arrive as the float 1.1. Quote such
-// values, name = "1.10". A time.Time field rejects a date-time the same way
-// and takes a quoted RFC 3339 time. A number or boolean field keeps taking a
-// typed value (port = 8080).
+// TOML values keep their types. A boolean for a field whose type has its own
+// parser (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// written (method = true). A number or a date-time for such a field is an
+// error with the note "but this setting takes a string". TOML hands CONGA only
+// the value's type, so name = 1.10 and name = 1.1 both arrive as the float 1.1.
+// Quote such values, name = "1.10". A time.Time field takes a quoted RFC 3339
+// time. A plain string field rejects every typed value. A number or boolean
+// field keeps taking a typed value (port = 8080).
 //
 // # Positions
 //

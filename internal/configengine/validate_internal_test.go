@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -1530,4 +1532,182 @@ func TestStoreMapEntries_FeaturesSubject(t *testing.T) {
 
 	assert.EqualError(t, err, `empty item in "http3=true," for section "features"`)
 	assert.Equal(t, []string{`config key "features" in config file "app.conf", line 1, column 11`}, errlines.Origins(err))
+}
+
+// plainName is a named string with no parser of its own.
+type plainName string
+
+// parsingName is a self-parsing string kind.
+type parsingName string
+
+func (p *parsingName) UnmarshalText(text []byte) error {
+	*p = parsingName(text)
+
+	return nil
+}
+
+// parsingRecord is a self-parsing struct.
+type parsingRecord struct{ text string }
+
+func (p *parsingRecord) UnmarshalText(text []byte) error {
+	p.text = string(text)
+
+	return nil
+}
+
+// parsingLevel is a self-parsing numeric kind.
+type parsingLevel int
+
+func (p *parsingLevel) UnmarshalText(text []byte) error {
+	*p = parsingLevel(len(text))
+
+	return nil
+}
+
+func ownParserFlag(targetType reflect.Type, registered bool, shape string) *spec.Flag {
+	return &spec.Flag{
+		Name:             "x",
+		TargetType:       targetType,
+		RegisteredParser: registered,
+		IsSlice:          shape == "slice",
+		IsMap:            shape == "map",
+	}
+}
+
+func TestHasOwnParser(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		targetType reflect.Type
+		registered bool
+		shape      string
+		want       bool
+	}{
+		{"string", reflect.TypeFor[string](), false, "", false},
+		{"named string", reflect.TypeFor[plainName](), false, "", false},
+		{"pointer to named string", reflect.TypeFor[*plainName](), false, "", false},
+		{"self-parsing string kind", reflect.TypeFor[parsingName](), false, "", true},
+		{"self-parsing struct", reflect.TypeFor[parsingRecord](), false, "", true},
+		{"time.Time", reflect.TypeFor[time.Time](), false, "", true},
+		{"url.URL", reflect.TypeFor[url.URL](), false, "", true},
+		{"pointer to url.URL", reflect.TypeFor[*url.URL](), false, "", true},
+		{"registered string kind", reflect.TypeFor[plainName](), true, "", true},
+		{"registered pointer to string kind", reflect.TypeFor[*plainName](), true, "", true},
+		{"registered list of pointers", reflect.TypeFor[[]*plainName](), true, "slice", true},
+		{"registered map of pointers", reflect.TypeFor[map[string]*plainName](), true, "map", true},
+		{"self-parsing numeric kind", reflect.TypeFor[parsingLevel](), false, "", true},
+		{"slice of self-parsing string kind", reflect.TypeFor[[]parsingName](), false, "slice", true},
+		{"slice of strings", reflect.TypeFor[[]string](), false, "slice", false},
+		{"map of self-parsing structs", reflect.TypeFor[map[string]parsingRecord](), false, "map", true},
+		{"map of strings", reflect.TypeFor[map[string]string](), false, "map", false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			flag := ownParserFlag(testCase.targetType, testCase.registered, testCase.shape)
+
+			assert.Equal(t, testCase.want, hasOwnParser(flag))
+		})
+	}
+
+	assert.False(t, hasOwnParser(&spec.Flag{Name: "x"}))
+}
+
+func TestTextValueNoun(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]decoder.Value{
+		"string": decoder.String("5"),
+		"bool":   decoder.Bool(true),
+		"number": decoder.Number("1.10"),
+		"int":    decoder.Int(5),
+		"uint":   decoder.Uint(uint64(5)),
+		"float":  decoder.Float(1.5),
+		"time":   decoder.Time("2026-01-02"),
+		"null":   decoder.Null(),
+	}
+
+	// plain rejects every typed scalar with the bare kind noun.
+	plain := map[string]string{
+		"string": "", "bool": "a boolean", "number": "a number", "int": "an integer",
+		"uint": "an integer", "float": "a float", "time": "a date or time", "null": "",
+	}
+	// own passes the trusted kinds and adds what the setting takes to the rest.
+	own := map[string]string{
+		"string": "", "bool": "", "number": "",
+		"int": "an integer, but this setting takes a string", "uint": "an integer, but this setting takes a string",
+		"float": "a float, but this setting takes a string", "time": "a date or time, but this setting takes a string", "null": "",
+	}
+	numeric := map[string]string{
+		"string": "", "bool": "", "number": "", "int": "", "uint": "", "float": "", "time": "", "null": "",
+	}
+
+	testCases := []struct {
+		name string
+		flag *spec.Flag
+		want map[string]string
+	}{
+		{"string", ownParserFlag(reflect.TypeFor[string](), false, ""), plain},
+		{"named string", ownParserFlag(reflect.TypeFor[plainName](), false, ""), plain},
+		{"slice of strings", ownParserFlag(reflect.TypeFor[[]string](), false, "slice"), plain},
+		{"map of strings", ownParserFlag(reflect.TypeFor[map[string]string](), false, "map"), plain},
+		{"self-parsing string kind", ownParserFlag(reflect.TypeFor[parsingName](), false, ""), own},
+		{"self-parsing struct", ownParserFlag(reflect.TypeFor[parsingRecord](), false, ""), own},
+		{"time.Time", ownParserFlag(reflect.TypeFor[time.Time](), false, ""), own},
+		{"pointer to url.URL", ownParserFlag(reflect.TypeFor[*url.URL](), false, ""), own},
+		{"registered string kind", ownParserFlag(reflect.TypeFor[plainName](), true, ""), own},
+		{"registered pointer", ownParserFlag(reflect.TypeFor[*plainName](), true, ""), own},
+		{"registered list of pointers", ownParserFlag(reflect.TypeFor[[]*plainName](), true, "slice"), own},
+		{"slice of self-parsing string kind", ownParserFlag(reflect.TypeFor[[]parsingName](), false, "slice"), own},
+		{"map of self-parsing structs", ownParserFlag(reflect.TypeFor[map[string]parsingRecord](), false, "map"), own},
+		{"numeric kind", ownParserFlag(reflect.TypeFor[int](), false, ""), numeric},
+		{"self-parsing numeric kind", ownParserFlag(reflect.TypeFor[parsingLevel](), false, ""), numeric},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			for kind, value := range values {
+				assert.Equal(t, testCase.want[kind], textValueNoun(testCase.flag, value, "a string"), kind)
+			}
+		})
+	}
+
+	t.Run("takes names what the setting accepts", func(t *testing.T) {
+		t.Parallel()
+
+		flag := ownParserFlag(reflect.TypeFor[[]parsingName](), false, "slice")
+
+		assert.Equal(t, "an integer, but this setting takes strings", textValueNoun(flag, decoder.Int(5), "strings"))
+	})
+}
+
+func TestTextValueHint(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		flag *spec.Flag
+		want string
+	}{
+		{"string", ownParserFlag(reflect.TypeFor[string](), false, ""), "quote the value"},
+		{"self-parsing struct", ownParserFlag(reflect.TypeFor[parsingRecord](), false, ""), "quote the value"},
+		{"pointer to url.URL", ownParserFlag(reflect.TypeFor[*url.URL](), false, ""), "quote the value"},
+		{"time.Time", ownParserFlag(reflect.TypeFor[time.Time](), false, ""), `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`},
+		{"pointer to time.Time", ownParserFlag(reflect.TypeFor[*time.Time](), false, ""), `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`},
+		{"list of time.Time", ownParserFlag(reflect.TypeFor[[]time.Time](), false, "slice"), `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`},
+		{"reads while parsing", &spec.Flag{Name: "x", TargetType: reflect.TypeFor[parsingName](), ReadsWhileParsing: true}, "quote the value"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.want, textValueHint(testCase.flag))
+		})
+	}
 }

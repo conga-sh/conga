@@ -282,9 +282,9 @@ func TestConfigValues_HCLNumberObjectKeyRejected(t *testing.T) {
 func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 	t.Parallel()
 
-	// Every TOML datetime is rejected for a time.Time field: line 1 already
-	// names time, so the note is dropped, and the hint gives the RFC 3339
-	// quoting that fixes it.
+	// Every TOML datetime is rejected for a time.Time field with the note
+	// that names the cause, and the hint gives the RFC 3339 quoting that fixes
+	// it.
 	testCases := []struct {
 		name    string
 		content string
@@ -309,7 +309,7 @@ func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 
 			assertNotUsageError(t, err)
 			assert.Equal(t, `invalid time value for flag --when`, err.Error())
-			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "got a date or time, but this setting takes a string", errlines.Note(err))
 			assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "when" in config file`)
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -330,7 +330,7 @@ func TestConfigValues_TOMLNumberRejectedForTime(t *testing.T) {
 
 	assertNotUsageError(t, err)
 	assert.Equal(t, `invalid time value for flag --when`, err.Error())
-	assert.Equal(t, "got an integer", errlines.Note(err))
+	assert.Equal(t, "got an integer, but this setting takes a string", errlines.Note(err))
 	assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
 	assert.Equal(t, 1, app.ExitCode(err))
 }
