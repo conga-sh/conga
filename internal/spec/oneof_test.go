@@ -224,7 +224,6 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 			name:   "default on required flag",
 			target: func() any { return new(DefaultRequiredCLI) },
 			want:   `struct DefaultRequiredCLI field Format: tag "default" cannot be used on required flags`,
-			note:   `the requirement must be satisfied by CLI, environment, or configuration input`,
 		},
 		{
 			name:   "default on oneof flag",

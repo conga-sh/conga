@@ -360,19 +360,21 @@ func fallbackLocales() []string {
 	return slices.Clone(defaultLocales)
 }
 
-func scanLocales() []predict.Item {
-	locales := scanLocaleGen()
-	if len(locales) == 0 {
-		locales = scanI18nLocales()
-	}
-
-	if len(locales) == 0 {
-		locales = fallbackLocales()
-	}
-
-	uniqueLocales := slicex.Filter(slicex.Unique(locales), func(loc string) bool {
-		return loc != ""
+func validLocales(names []string) []string {
+	return slicex.Filter(slicex.Unique(names), func(loc string) bool {
+		return parseLocale(loc) == nil
 	})
+}
+
+func scanLocales() []predict.Item {
+	uniqueLocales := validLocales(scanLocaleGen())
+	if len(uniqueLocales) == 0 {
+		uniqueLocales = validLocales(scanI18nLocales())
+	}
+
+	if len(uniqueLocales) == 0 {
+		uniqueLocales = validLocales(fallbackLocales())
+	}
 
 	return slicex.Map(uniqueLocales, func(loc string) predict.Item {
 		return predict.Item{

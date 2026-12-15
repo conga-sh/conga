@@ -95,7 +95,6 @@ func TestUnmarshalText_RejectionsAreRootErrors(t *testing.T) {
 			name:    "MIME type",
 			decode:  decodeInto(new(network.MIMEType), "json"),
 			message: `invalid MIME type "json"`,
-			note:    "expected format type/subtype, e.g. application/json",
 		},
 		{
 			name:    "port out of range",

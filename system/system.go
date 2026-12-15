@@ -20,9 +20,10 @@
 //
 //	app := conga.New[CLI]().Use(system.RegisterSignal)
 //
-// Signals accept POSIX names (SIGHUP, SIGINT, TERM) or positive integer
-// literals (15, 0xf); numeric inputs share CONGA's integer syntax and reject
-// leading-zero decimals. The [RegisterUser], [RegisterGroup], and
+// Signals accept POSIX names (SIGHUP, SIGINT, TERM) or integer literals
+// (15, 0xf) between 1 and the platform's highest signal (64 on Linux);
+// numeric inputs share CONGA's integer syntax and reject leading-zero
+// decimals. The [RegisterUser], [RegisterGroup], and
 // [RegisterSignal] bindings trim input and reject empty values; failed user and
 // group lookups name the value while keeping the os/user error as the cause.
 //
@@ -221,11 +222,20 @@ func (l Locale) MarshalText() ([]byte, error) {
 	return []byte(l), nil
 }
 
-// UnmarshalText sets the locale identifier.
+// UnmarshalText sets the locale identifier after validating POSIX locale
+// syntax: C, POSIX (case-sensitive special tokens, each optionally carrying
+// [.codeset][@modifier] and no territory slot), or
+// language[_territory][.codeset][@modifier], where language is 2-3 ASCII
+// letters, territory is 2 ASCII letters or 3 digits, and codeset and
+// modifier are each one or more ASCII letters, digits, "-" or "_".
 func (l *Locale) UnmarshalText(text []byte) error {
 	raw := strings.TrimSpace(string(text))
 	if raw == "" {
 		return emptyValueError("locale")
+	}
+
+	if err := parseLocale(raw); err != nil {
+		return err
 	}
 
 	*l = Locale(raw)
@@ -277,9 +287,6 @@ func (p *PID) UnmarshalText(text []byte) error {
 		note := ""
 		if intErr, ok := errors.AsType[*intx.Error](err); ok {
 			note = intErr.Note()
-			if intErr.Kind == intx.KindSyntax {
-				note = "expected a numeric process ID"
-			}
 		}
 
 		return rejectedError{message: fmt.Sprintf("invalid PID %q", raw), note: note}
@@ -356,11 +363,11 @@ func (s Signal) String() string {
 }
 
 // Signal converts the signal string into a syscall.Signal. It is a total
-// conversion of a value already validated by UnmarshalText: an empty value
-// and unrecognized text all yield 0. Callers that must reject unknown input
-// validate it with UnmarshalText or the parser installed by RegisterSignal before
-// converting; predictor callbacks have no error channel and ignore unknown text by
-// construction.
+// conversion of a value already validated by UnmarshalText: an empty value,
+// unrecognized text, and out-of-range numbers all yield 0. Callers that must
+// reject unknown input validate it with UnmarshalText or the parser installed
+// by RegisterSignal before converting; predictor callbacks have no error
+// channel and ignore unknown text by construction.
 func (s Signal) Signal() syscall.Signal {
 	sig, _ := signals.Lookup(string(s))
 
@@ -447,8 +454,9 @@ func RegisterGroup[T any](app *conga.App[T]) {
 
 // RegisterSignal mounts syscall.Signal support onto the app builder: the parser
 // trims input, rejects empty values, accepts POSIX signal names (SIGHUP, TERM)
-// and positive integer literals (15, 0xf; rejecting leading-zero decimals), and
-// completion offers the platform's signal table. Apply with app.Use.
+// and integer literals (15, 0xf) between 1 and the platform's highest signal,
+// and completion offers the platform's signal table. Integer inputs reject
+// leading-zero decimals. Apply with app.Use.
 func RegisterSignal[T any](app *conga.App[T]) {
 	app.RegisterType(parseSignal, conga.WithPredictor(Signals()))
 }
@@ -472,7 +480,8 @@ func Groups() predict.Predictor {
 	return predict.Callback(actionGroups)
 }
 
-// Locales configures completion of system and standard internationalization locale identifiers.
+// Locales configures completion of system and standard internationalization
+// locale identifiers that [Locale.UnmarshalText] accepts.
 func Locales() predict.Predictor {
 	return predict.Callback(actionLocales)
 }
@@ -546,6 +555,153 @@ func emptyValueError(noun string) error {
 	return rejectedError{message: `invalid ` + noun + ` ""`}
 }
 
+// parseLocale validates POSIX locale syntax: C or POSIX (case-sensitive,
+// optionally carrying [.codeset][@modifier] and no territory), or
+// language[_territory][.codeset][@modifier] with language 2-3 ASCII letters,
+// territory 2 ASCII letters or 3 digits, and codeset/modifier segments of
+// one or more ASCII letters, digits, "-" or "_".
+func parseLocale(raw string) error {
+	if raw == "" {
+		return invalidLocaleError(raw)
+	}
+
+	if handled, ok := parseSpecialLocale(raw); handled {
+		if ok {
+			return nil
+		}
+
+		return invalidLocaleError(raw)
+	}
+
+	languageEnd := scanLocaleLanguage(raw)
+	if languageEnd < 2 || languageEnd > 3 {
+		return invalidLocaleError(raw)
+	}
+
+	territoryEnd, ok := scanLocaleTerritory(raw, languageEnd)
+	if !ok {
+		return invalidLocaleError(raw)
+	}
+
+	if !scanLocaleSuffix(raw[territoryEnd:]) {
+		return invalidLocaleError(raw)
+	}
+
+	return nil
+}
+
+func invalidLocaleError(raw string) error {
+	return rejectedError{message: fmt.Sprintf("invalid locale %q", raw)}
+}
+
+// parseSpecialLocale reports whether raw is a C or POSIX special token
+// (optionally carrying [.codeset][@modifier] and no territory), and whether
+// that token is valid.
+func parseSpecialLocale(raw string) (bool, bool) {
+	if raw == "C" || raw == "POSIX" {
+		return true, true
+	}
+
+	if strings.HasPrefix(raw, "C.") || strings.HasPrefix(raw, "C@") {
+		return true, scanLocaleSuffix(raw[1:])
+	}
+
+	if strings.HasPrefix(raw, "POSIX.") || strings.HasPrefix(raw, "POSIX@") {
+		return true, scanLocaleSuffix(raw[len("POSIX"):])
+	}
+
+	return false, false
+}
+
+func scanLocaleLanguage(raw string) int {
+	index := 0
+
+	for index < len(raw) && isASCIILetter(raw[index]) {
+		index++
+	}
+
+	return index
+}
+
+// scanLocaleTerritory consumes an optional _territory segment starting at
+// index, returning the index just past it. The segment is 2 ASCII letters
+// or 3 digits; a missing segment is valid and leaves index unchanged.
+func scanLocaleTerritory(raw string, index int) (int, bool) {
+	if index >= len(raw) || raw[index] != '_' {
+		return index, true
+	}
+
+	index++
+
+	start := index
+
+	for index < len(raw) && raw[index] != '.' && raw[index] != '@' {
+		index++
+	}
+
+	segment := raw[start:index]
+
+	if len(segment) == 2 && isASCIILetter(segment[0]) && isASCIILetter(segment[1]) {
+		return index, true
+	}
+
+	if len(segment) == 3 && isASCIIDigit(segment[0]) && isASCIIDigit(segment[1]) && isASCIIDigit(segment[2]) {
+		return index, true
+	}
+
+	return index, false
+}
+
+// scanLocaleSuffix validates an optional [.codeset][@modifier] chain that
+// must consume the whole suffix.
+func scanLocaleSuffix(suffix string) bool {
+	index := 0
+
+	if index < len(suffix) && suffix[index] == '.' {
+		var ok bool
+
+		index, ok = scanLocaleSegment(suffix, index+1)
+		if !ok {
+			return false
+		}
+	}
+
+	if index < len(suffix) && suffix[index] == '@' {
+		var ok bool
+
+		index, ok = scanLocaleSegment(suffix, index+1)
+		if !ok {
+			return false
+		}
+	}
+
+	return index == len(suffix)
+}
+
+// scanLocaleSegment consumes one or more codeset/modifier characters from
+// position index, stopping at a delimiter or end of input.
+func scanLocaleSegment(suffix string, index int) (int, bool) {
+	start := index
+
+	for index < len(suffix) && isLocaleSegmentChar(suffix[index]) {
+		index++
+	}
+
+	return index, index > start
+}
+
+func isASCIILetter(character byte) bool {
+	return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+}
+
+func isASCIIDigit(character byte) bool {
+	return character >= '0' && character <= '9'
+}
+
+func isLocaleSegmentChar(character byte) bool {
+	return isASCIILetter(character) || isASCIIDigit(character) || character == '-' || character == '_'
+}
+
 func looksNumeric(raw string) bool {
 	if raw != "" && (raw[0] == '+' || raw[0] == '-') {
 		raw = raw[1:]
@@ -583,13 +739,21 @@ func parseSignal(raw string) (syscall.Signal, error) {
 	}
 
 	if looksNumeric(raw) {
-		if _, err := intx.ParseInt(raw, 0); err != nil {
+		value, err := intx.ParseInt(raw, 0)
+		if err != nil {
 			note := ""
 			if intErr, ok := errors.AsType[*intx.Error](err); ok {
 				note = intErr.Note()
 			}
 
 			return 0, rejectedError{message: fmt.Sprintf("invalid signal %q", raw), note: note}
+		}
+
+		if value < 1 || value > int64(signals.Max()) {
+			return 0, rejectedError{
+				message: fmt.Sprintf("invalid signal %q", raw),
+				note:    fmt.Sprintf("must be between 1 and %d", signals.Max()),
+			}
 		}
 	}
 

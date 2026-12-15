@@ -1487,7 +1487,7 @@ func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
 		key     string
 		line    string
 	}{
-		{"json mime", "shop.json", `{"mime": 5}`, `invalid MIME type "5" for flag --mime`, "expected format type/subtype, e.g. application/json", "mime", ", line 1, column 10"},
+		{"json mime", "shop.json", `{"mime": 5}`, `invalid MIME type "5" for flag --mime`, "", "mime", ", line 1, column 10"},
 		{"json method", "shop.json", `{"method": true}`, `unrecognized HTTP method "true" for flag --method`, "", "method", ", line 1, column 12"},
 		{"toml method", "shop.toml", "method = true\n", `unrecognized HTTP method "true" for flag --method`, "", "method", ""},
 		{"hcl method", "shop.hcl", "method = true\n", `unrecognized HTTP method "true" for flag --method`, "", "method", ", line 1, column 10"},

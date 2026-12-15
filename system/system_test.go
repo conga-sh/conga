@@ -246,6 +246,41 @@ func TestLocales_Fallback(t *testing.T) {
 	}
 }
 
+func TestLocale_POSIXSyntax(t *testing.T) {
+	t.Parallel()
+
+	valid := []string{
+		"C", "POSIX", "C.UTF-8", "POSIX.UTF-8", "POSIX@latin",
+		"en", "en_US", "es_419", "de_DE.UTF-8", "en_US.ISO-8859-1",
+		"sr_RS@latin", "ca_ES.UTF-8@valencia",
+	}
+
+	for _, value := range valid {
+		var locale system.Locale
+
+		err := locale.UnmarshalText([]byte(value))
+
+		assert.NoError(t, err, "value %q", value)
+		assert.Equal(t, system.Locale(value), locale)
+	}
+
+	invalidValues := []string{
+		"5", "true", "e", "english", "en-US", "c", "posix", "C_US",
+		"en_USA", "en_US.", "en_US@", "en US",
+	}
+
+	for _, value := range invalidValues {
+		var locale system.Locale
+
+		err := locale.UnmarshalText([]byte(value))
+
+		assert.Error(t, err, "value %q", value)
+		assert.Equal(t, `invalid locale "`+value+`"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	}
+}
+
 func TestDomainTypes(t *testing.T) {
 	t.Parallel()
 

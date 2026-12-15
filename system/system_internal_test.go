@@ -39,6 +39,18 @@ func TestDefaultLocales(t *testing.T) {
 	assert.True(t, slices.Contains(locales, "POSIX"))
 }
 
+func TestScanLocales_AllOfferedParse(t *testing.T) {
+	t.Parallel()
+
+	items := scanLocales()
+
+	assert.True(t, len(items) > 0)
+
+	for _, item := range items {
+		assert.NoError(t, parseLocale(item.Value), "offered locale %q", item.Value)
+	}
+}
+
 func TestFallbackLocales_DefensiveClone(t *testing.T) {
 	t.Parallel()
 

@@ -156,6 +156,8 @@ Every domain type in `network` and `system`, as well as every standard library b
 
 `network.Port`, `network.HTTPStatus`, `system.PID`, and signal numbers (`system.Signal` and `syscall.Signal` via `system.RegisterSignal`) parse integers with the shared [integer syntax](/reference/struct-tags/#integer-syntax), accepting `0x`, `0o`, and `0b` prefixes and rejecting leading-zero decimals such as `08080` with the leading-zero note. For `network.RegisterInterface` / `RegisterNetInterface`, `system.RegisterUser`, `system.RegisterGroup`, and `timezone.RegisterLocation`, failed lookups name the trimmed value (such as `unknown user "bob"`, `unknown group "x"`, `unknown network interface "eth9"`, `unknown time zone "Mars/Base"`) while keeping the standard library error as the cause (`Unwrap`).
 
+`system.Signal` and `syscall.Signal` numbers must be in the platform signal range (1-64 on Linux). A number that parses but falls outside the range fails as `invalid signal "..."` with a `note: must be between 1 and 64` line. `system.Locale` accepts `C` or `POSIX` (case-sensitive, each optionally followed by `[.codeset][@modifier]` and never by a territory) or `language[_territory][.codeset][@modifier]`, where `language` is 2-3 ASCII letters, `territory` is 2 ASCII letters or 3 digits, and `codeset` and `modifier` are one or more ASCII letters, digits, `-`, or `_`. Anything else fails as `invalid locale "..."`.
+
 Methods that query host state (`network.Host.LookupIP`, `network.NetInterface.Interface`, `system.User.Lookup`, `system.Group.Lookup`) return a descriptive error naming the failed lookup for blank input, or the wrapped OS/network error otherwise.
 
 ## Default help text

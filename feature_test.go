@@ -1086,7 +1086,7 @@ func TestFeature_ContainerEnvAndPrefixConflict(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `tag "env" and tag "envprefix" cannot both be declared on a conga.Features container`)
-	assert.Equal(t, `env names the combined map variable; envprefix derives one variable per feature`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 }
 
 // TestFeature_FieldEnvWithContainerEnvConflict pins the one-env-surface rule:
@@ -1108,7 +1108,7 @@ func TestFeature_FieldEnvWithContainerEnvConflict(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `feature field Enabled tag "env" conflicts with the Features container's "env" tag`)
-	assert.Equal(t, `a container "env" tag binds all features through one combined map variable`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `use "envprefix" on the Features container for per-feature variables`, errlines.Hint(err))
 }
 

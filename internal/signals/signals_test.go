@@ -1,6 +1,7 @@
 package signals_test
 
 import (
+	"strconv"
 	"syscall"
 	"testing"
 
@@ -36,7 +37,6 @@ func TestLookup_KnownSignals(t *testing.T) {
 		{name: "short name lowercase", raw: "term", expected: syscall.SIGTERM},
 		{name: "numeric POSIX signal", raw: "15", expected: syscall.SIGTERM},
 		{name: "hexadecimal POSIX signal", raw: "0x9", expected: syscall.Signal(9)},
-		{name: "numeric out of table", raw: "999", expected: syscall.Signal(999)},
 	}
 
 	for _, test := range tests {
@@ -61,6 +61,7 @@ func TestLookup_UnknownSignals(t *testing.T) {
 		{name: "empty", raw: ""},
 		{name: "whitespace only", raw: "   "},
 		{name: "zero", raw: "0"},
+		{name: "out of range number", raw: "999"},
 		{name: "leading zero decimal", raw: "015"},
 		{name: "negative number", raw: "-1"},
 		{name: "unknown word", raw: "NOTASIGNAL"},
@@ -77,4 +78,32 @@ func TestLookup_UnknownSignals(t *testing.T) {
 			assert.Equal(t, syscall.Signal(0), sig)
 		})
 	}
+}
+
+func TestMax_AtLeastHighestKnown(t *testing.T) {
+	t.Parallel()
+
+	highest := 0
+
+	for _, entry := range signals.Known() {
+		if int(entry.Signal) > highest {
+			highest = int(entry.Signal)
+		}
+	}
+
+	assert.True(t, signals.Max() >= highest, "Max()=%d but highest known signal is %d", signals.Max(), highest)
+}
+
+func TestLookup_NumericBounds(t *testing.T) {
+	t.Parallel()
+
+	sig, ok := signals.Lookup(strconv.Itoa(signals.Max()))
+
+	assert.True(t, ok)
+	assert.Equal(t, syscall.Signal(signals.Max()), sig)
+
+	sig, ok = signals.Lookup(strconv.Itoa(signals.Max() + 1))
+
+	assert.False(t, ok)
+	assert.Equal(t, syscall.Signal(0), sig)
 }

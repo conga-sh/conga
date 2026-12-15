@@ -470,7 +470,7 @@ func TestStrictPredictorLinter_BuiltinGrammar(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct MalformedEmptyPatternFileCLI field File: invalid predictor syntax "file:": file filter pattern cannot be empty`, err.Error())
-		assert.Equal(t, `expected file:*.ext`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Note(err))
 	})
 
 	t.Run("malformed file filter with trailing comma errors", func(t *testing.T) {

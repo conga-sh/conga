@@ -117,7 +117,7 @@ func ValidateTrailingGrammar(grammar TrailingGrammar) error {
 		}
 
 		return schemaErrorf("raw args requires a deterministic positional prefix: positional argument %s must be a required scalar", arg.Name).
-			withHint("declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding")
+			withHint("use DashArgs for '--' forwarding")
 	}
 
 	return nil

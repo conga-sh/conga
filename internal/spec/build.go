@@ -1421,7 +1421,6 @@ func guardSubcommandMethods(target any, cmd *Command, structName string) error {
 
 	if _, ok := target.(helpFooterMethod); ok {
 		return schemaErrorf("subcommand struct %s must not implement HelpFooter()", structName).
-			withNote("help footers are global").
 			withHint("configure the footer via app.HelpFooter()")
 	}
 

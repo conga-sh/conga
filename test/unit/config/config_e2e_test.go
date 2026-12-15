@@ -3,6 +3,7 @@ package config_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/signals"
+	"github.com/conga-sh/conga/system"
 )
 
 //go:embed testdata/fixtures/subcommand_namespace.yaml
@@ -261,7 +264,7 @@ func TestConfigFile_SchemaValidation_CascadingRequiresMulti(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `the root config-file flag "config" must declare multi:"true"`, err.Error())
-	assert.Equal(t, `conga.ConfigCascading() merges multiple config files`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `add multi:"true" or drop conga.ConfigCascading() from app.ConfigOptions(...)`, errlines.Hint(err))
 }
 
@@ -1437,4 +1440,67 @@ func TestConfigTargets_Flag(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), `config file "a," does not exist`)
 	})
+}
+
+func TestConfig_SignalAndLocaleBounds(t *testing.T) {
+	t.Parallel()
+
+	type boundsCLI struct {
+		noopRunner
+
+		Sig    conga.OptionalFlag[system.Signal] `name:"sig"`
+		Locale conga.OptionalFlag[system.Locale] `name:"locale"`
+	}
+
+	runBounds := func(t *testing.T, content string) (*boundsCLI, string, error) {
+		t.Helper()
+
+		cfgPath := filepath.Join(t.TempDir(), "shop.toml")
+		assert.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+
+		cli := new(boundsCLI)
+		app := conga.New(cli).
+			Name("shop").
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		return cli, cfgPath, app.Run()
+	}
+
+	t.Run("toml signal in range binds", func(t *testing.T) {
+		t.Parallel()
+
+		cli, _, err := runBounds(t, "sig = \"15\"\n")
+
+		assert.NoError(t, err)
+		assert.Equal(t, system.Signal("15"), cli.Sig.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Sig.Source())
+	})
+
+	t.Run("toml signal out of range fails", func(t *testing.T) {
+		t.Parallel()
+
+		_, cfgPath, err := runBounds(t, "sig = \"99\"\n")
+
+		assert.Error(t, err)
+		assertNotUsageError(t, err)
+		assert.Equal(t, `invalid signal "99" for flag --sig`, err.Error())
+		assert.Equal(t, fmt.Sprintf("must be between 1 and %d", signals.Max()), errlines.Note(err))
+		assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "sig", cfgPath)}, errlines.Origins(err))
+	})
+
+	for _, value := range []string{"5", "true"} {
+		t.Run("toml invalid locale "+value, func(t *testing.T) {
+			t.Parallel()
+
+			_, cfgPath, err := runBounds(t, "locale = \""+value+"\"\n")
+
+			assert.Error(t, err)
+			assertNotUsageError(t, err)
+			assert.Equal(t, `invalid locale "`+value+`" for flag --locale`, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "locale", cfgPath)}, errlines.Origins(err))
+		})
+	}
 }
