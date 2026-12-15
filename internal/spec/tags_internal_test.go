@@ -12,6 +12,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/intx"
 )
@@ -1510,4 +1511,83 @@ func TestDurationOverflow(t *testing.T) {
 	assert.Equal(t, "max 2562047h47m16.854775807s", DurationOverflow("9999999999h").Note())
 	assert.Equal(t, "min -2562047h47m16.854775808s", DurationOverflow("-9999999999h").Note())
 	assert.Equal(t, "max "+time.Duration(math.MaxInt64).String(), DurationOverflow("9999999999h").Note())
+}
+
+// registeredStub is a string-kind type with no UnmarshalText, standing in for
+// a type the app registered a parser for.
+type registeredStub string
+
+// stubFlag is a flag container double for Build in this package.
+type stubFlag[T any] struct {
+	//nolint:unused // read reflectively by extractGenericType
+	value T
+}
+
+func (s *stubFlag[T]) stubClassification() container.Classification {
+	return container.Classification{Kind: container.KindFlag}
+}
+
+type stubClassified interface {
+	stubClassification() container.Classification
+}
+
+func classifyStub(fieldAddress any) container.Classification {
+	classified, ok := fieldAddress.(stubClassified)
+	if !ok {
+		return container.Classification{}
+	}
+
+	return classified.stubClassification()
+}
+
+type registeredPointerRoot struct {
+	Value   stubFlag[registeredStub]
+	Pointer stubFlag[*registeredStub]
+	List    stubFlag[[]*registeredStub]
+	Mapped  stubFlag[map[string]*registeredStub]
+}
+
+func TestBuild_RegisteredParserSeesThroughPointers(t *testing.T) {
+	t.Parallel()
+
+	registeredType := reflect.TypeFor[registeredStub]()
+
+	testCases := []struct {
+		name       string
+		registered func(reflect.Type) bool
+		noun       string
+		want       bool
+	}{
+		// Like the app lookup, the stub knows the registered type itself only.
+		{"registered value type", func(candidate reflect.Type) bool { return candidate == registeredType }, "registered stub", true},
+		{"nothing registered", func(reflect.Type) bool { return false }, "string", false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			options := Options{ClassifyContainer: classifyStub, HasTypeParser: testCase.registered}
+			root, err := Build(&registeredPointerRoot{}, "app", options)
+			assert.NoError(t, err)
+
+			for _, name := range []string{"value", "pointer", "list", "mapped"} {
+				flag := findFlag(root, name)
+
+				assert.True(t, flag != nil, "flag %s", name)
+				assert.Equal(t, testCase.want, flag.RegisteredParser, name)
+				assert.Equal(t, testCase.noun, FlagTypeNoun(flag), name)
+			}
+		})
+	}
+}
+
+func findFlag(command *Command, name string) *Flag {
+	for _, flag := range command.Flags {
+		if flag.Name == name {
+			return flag
+		}
+	}
+
+	return nil
 }

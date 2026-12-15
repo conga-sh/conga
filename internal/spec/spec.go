@@ -412,9 +412,9 @@ type Flag struct {
 	// otherwise. Messages use it to name the type (see FriendlyTypeName).
 	RegisteredParser bool
 	// ReadsWhileParsing reports that coercing a value of the flag's value type
-	// reads its input while parsing (conga.FileContent reads its file), so
-	// quoting a rejected value would read a file named by that value. Schema
-	// build records the answer of Options.ReadsWhileParsing, dereferenced at
+	// reads its input while parsing (conga.FileContent reads its file), so a
+	// scalar flag of the type may not repeat on the command line, because each
+	// value would be read. Schema build records the answer of Options.ReadsWhileParsing, dereferenced at
 	// every level it visits. False without the hook.
 	ReadsWhileParsing bool
 	// KeyCanonicalizer optionally canonicalizes keys during map tier merging.

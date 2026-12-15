@@ -346,8 +346,8 @@ func (v *documentValidator) namespaceShapeError(cmdPrefix string, path []string,
 // written. Both replace whatever an earlier file stored. Map flags contribute
 // structured per-key entries so cascading files merge key by key at load time.
 // A null, an empty map or list for a map flag, a list or object for a single
-// value, an object for a list, a null item, and a number, boolean or date for
-// a text field fail. cmd is the command declaring flag.
+// value, an object for a list, a null item, and a typed scalar a text field
+// rejects (see textValueNoun) fail. cmd is the command declaring flag.
 func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.Flag, entry decoder.Entry) error {
 	storageKeys := flagConfigKeys(prefix, flag)
 
@@ -372,8 +372,8 @@ func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.F
 // flagValue builds the stored value of a scalar, slice or counter flag from
 // the document's entry, checking its shape, kind and value type against the
 // flag. A null fails (an empty value for a slice, an invalid value for any
-// other flag); a list or object where one value is expected fails; a number,
-// boolean or date for a text field fails.
+// other flag); a list or object where one value is expected fails; so does a
+// typed scalar a text field rejects (see textValueNoun).
 func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (configdata.Value, error) {
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
 	value := entry.Value
@@ -407,13 +407,8 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 	case kind == decoder.KindList || kind == decoder.KindObject:
 		return configdata.Value{}, v.invalidValueError(keyPath, pos, noun, subject).withNote("got a " + shapeOf(value))
 	default:
-		if kindNoun := textValueNoun(flag, value); kindNoun != "" {
-			failure := v.invalidValueError(keyPath, pos, noun, subject)
-
-			// Line 1 already names time, so the note would restate it.
-			if kind != decoder.KindTime || spec.DerefType(spec.FlagValueType(flag)) != reflect.TypeFor[time.Time]() {
-				failure = failure.withNote("got " + kindNoun)
-			}
+		if kindNoun := textValueNoun(flag, value, "a string"); kindNoun != "" {
+			failure := v.invalidValueError(keyPath, pos, noun, subject).withNote("got " + kindNoun)
 
 			return configdata.Value{}, failure.withHint(textValueHint(flag))
 		}
@@ -423,8 +418,8 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 }
 
 // listItemError rejects one item of a slice flag's list: a null, a list or
-// object, or a number, boolean or date for a text item type. nil means the
-// item is acceptable.
+// object, or a typed scalar a text item type rejects (see textValueNoun). nil
+// means the item is acceptable.
 func (v *documentValidator) listItemError(flag *spec.Flag, keyPath, subject, noun string, position int, item decoder.Value, itemPos decoder.Pos) *configError {
 	switch {
 	case item.Kind() == decoder.KindNull:
@@ -435,7 +430,7 @@ func (v *documentValidator) listItemError(flag *spec.Flag, keyPath, subject, nou
 		return v.invalidValueError(keyPath, itemPos, noun, subject).withNote(note)
 	}
 
-	if kindNoun := textValueNoun(flag, item); kindNoun != "" {
+	if kindNoun := textValueNoun(flag, item, "strings"); kindNoun != "" {
 		return v.invalidValueError(keyPath, itemPos, noun, subject).
 			withNote(fmt.Sprintf("item %d is %s", position, kindNoun)).
 			withHint(textValueHint(flag))
@@ -570,10 +565,12 @@ func (v *documentValidator) flagValueError(keyPath string, cmd *spec.Command, fl
 // a declared feature is an unknown key naming the expected one, and the
 // entry is stored under the canonical feature name the binder reads. Names
 // that match no feature pass through for the binder to reject. A null, list
-// or object value fails, and so does a number, boolean or date for a text
-// entry type, for a feature and for any other map flag. An empty or blank
-// key fails as an invalid key for the flag, with the note that the key is
-// empty.
+// or object value fails, and so does a typed scalar the entry type rejects
+// (see textValueNoun): a plain string entry type rejects every typed scalar,
+// and an entry type with its own parser takes a [decoder.KindNumber] or
+// [decoder.KindBool] as written and rejects an integer, float or time, for a
+// feature and for any other map flag. An empty or blank key fails as an
+// invalid key for the flag, with the note that the key is empty.
 func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, entries map[string]configdata.Value) error {
 	keyPath := spec.ConfigKeyPath(flag, v.chain)
 
@@ -607,7 +604,7 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, en
 			return v.invalidValueError(keyPath, valuePos(entry), noun, subject).withNote(fmt.Sprintf("entry %q is a %s", key, shape))
 		}
 
-		if kindNoun := textValueNoun(flag, entry.Value); kindNoun != "" {
+		if kindNoun := textValueNoun(flag, entry.Value, "a string"); kindNoun != "" {
 			return v.invalidValueError(keyPath, valuePos(entry), noun, subject).
 				withNote(fmt.Sprintf("entry %q is %s", key, kindNoun)).
 				withHint(textValueHint(flag))
@@ -712,36 +709,54 @@ func featureNoun(feature *spec.FeatureField) string {
 	}
 }
 
-// textValueHint names the action that fixes a number, boolean or date written
-// for a text field: quoting any text binds on a string field, and a time.Time
-// field needs RFC 3339 text. A field whose value reads its input while
-// parsing (conga.FileContent), and every other type, gets none, because
-// quoting the value does not fix it.
+// textValueHint names the action that fixes a typed scalar rejected for a text
+// field: a time.Time field needs RFC 3339 text and every other text field takes
+// the value quoted. It is only called after textValueNoun returned a noun, which
+// requires a text field. Quoting a conga.FileContent value reads a file of that
+// name, as it does on the command line.
 func textValueHint(flag *spec.Flag) string {
-	valueType := spec.DerefType(spec.FlagValueType(flag))
-
-	switch {
-	case valueType == nil:
-		return ""
-	case valueType == reflect.TypeFor[time.Time]():
+	if spec.DerefType(spec.FlagValueType(flag)) == reflect.TypeFor[time.Time]() {
 		return `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`
-	case valueType.Kind() == reflect.String && !flag.ReadsWhileParsing:
-		return "quote the value"
-	default:
-		return ""
 	}
+
+	return "quote the value"
 }
 
-// textValueNoun names the kind of a value a text field rejects, or "" when the
-// value is acceptable: a number, boolean or date reaches a field whose value
-// type is text (string or struct kind, a self-parsing slice type, or a pointer
-// to either), while numeric and boolean fields take any kind's text.
-func textValueNoun(flag *spec.Flag, value decoder.Value) string {
+// textValueNoun names the kind of a typed scalar a text field rejects, or ""
+// when the value is acceptable. A text field is every non-numeric field. A plain
+// string (no parser of its own) rejects every typed scalar. A type with its own
+// parser (see hasOwnParser) passes KindNumber and KindBool through as written,
+// so its parser, tags and Validate decide; it rejects the decoder-interpreted
+// KindInt, KindUint, KindFloat and KindTime, whose spelling a decoder may have
+// normalized, and its noun adds what the setting takes ("but this setting
+// takes " + takes). Numeric fields take any kind's text.
+func textValueNoun(flag *spec.Flag, value decoder.Value, takes string) string {
 	if !isTextType(spec.FlagValueType(flag)) {
 		return ""
 	}
 
-	return scalarKindNoun(value)
+	noun := scalarKindNoun(value)
+	if noun == "" || !hasOwnParser(flag) {
+		return noun
+	}
+
+	if value.Kind() == decoder.KindNumber || value.Kind() == decoder.KindBool {
+		return ""
+	}
+
+	return noun + ", but this setting takes " + takes
+}
+
+// hasOwnParser reports whether a text flag's value type parses its own text.
+// That holds for a type that is not string kind (every such declarable text
+// type has a registered parser, parses itself, or is url.URL), and for a
+// string-kind type with a registered parser or its own UnmarshalText. A plain
+// string or named string has none.
+func hasOwnParser(flag *spec.Flag) bool {
+	valueType := spec.DerefType(spec.FlagValueType(flag))
+
+	return valueType != nil &&
+		(valueType.Kind() != reflect.String || flag.RegisteredParser || spec.ParsesItself(valueType))
 }
 
 // scalarKindNoun names the kind a typed format gave a scalar value: "a
@@ -764,7 +779,8 @@ func scalarKindNoun(value decoder.Value) string {
 	}
 }
 
-// isTextType reports whether a value of targetType is text: its kind, after
+// isTextType reports whether a value of targetType is text, which decides
+// whether a typed scalar is rejected (textValueNoun): its kind, after
 // unwrapping pointers, is string or struct, or it is a type that binds one
 // value whatever its kind (a self-parsing slice or array). A type with an
 // ordered numeric projection through its own range grammar (conga.ByteSize,

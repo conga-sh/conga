@@ -48,10 +48,12 @@
 // error, and a numeric flag rejects it when it coerces the text. A boolean is a
 // bool value.
 //
-// For a text field (a string or a type that binds one text value) CONGA
-// rejects a number or a boolean instead of using its text: quote the value,
-// {"name": "1.10"}, so it keeps the spelling it was written with. CONGA rejects
-// a null wherever a value is expected, instead of binding an empty value.
+// A number or a boolean for a text field whose type has its own parser
+// (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// written, as on the command line ({"signal": 15}, {"x": 1.10}). A plain string
+// field rejects a number or a boolean instead of using its text, so quote the
+// value, {"name": "1.10"}. CONGA rejects a null wherever a value is expected,
+// instead of binding an empty value.
 package json
 
 import (

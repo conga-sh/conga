@@ -56,9 +56,11 @@ The zero value of `Object` is an empty object ready to use. `Entries`, `Len`, an
 
 A nested `Object` is a section, which names a subcommand, a namespace such as `db`, or a map flag. `Object.Section(name)` returns the section under `name`, creating it on first use. A scalar becomes the text CONGA parses with the flag's type. `KindNumber` keeps the literal text it was given, `Int`, `Uint` and `Float` format their argument (`Float` uses the shortest representation at the value's own precision, so `float32(0.1)` becomes `"0.1"`), and `KindBool` is `true` or `false`.
 
-CONGA rejects `KindNull` wherever it expects a value, and for a field that takes one text value (a string, or a type that binds one text value) it rejects `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. JSON preserves a number's literal text while still tagging it `KindNumber` (and booleans as `KindBool`), so the same check applies. TOML and HCL lose the spelling, because they hand CONGA the value's type rather than its source text.
+CONGA rejects `KindNull` wherever it expects a value. For a plain string field it rejects `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. For another field that takes one text value and has its own parser (`UnmarshalText`, `App.RegisterType`, or `url.URL`), `KindNumber` and `KindBool` reach that parser as the text they carry, and CONGA rejects `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. JSON preserves a number's literal text and tags it `KindNumber`, so its numbers reach the parser as written. TOML and HCL hand CONGA only the value's type, so their numbers, and TOML's datetimes, are the interpreted kinds.
 
 ### Building an `Object`
+
+A third-party decoder gets the same rule from the constructor it picks. `decoder.Number(raw)` carries the exact source literal and `decoder.Bool` carries `true` or `false`, so both reach a non-numeric type's own parser. `decoder.Int`, `decoder.Uint`, `decoder.Float`, and `decoder.Time` format a decoded value, so CONGA rejects them for a non-numeric field. A decoder that keeps a number's spelling should return `Number`, as the JSON decoder does.
 
 A decoder constructs an `Object` using the fluent builders, attaches optional positions with `At`, and returns it:
 
@@ -99,7 +101,7 @@ app.RegisterDecoder("yaml", yaml.Decode)
 
 ## Value types
 
-JSON passes each number as the literal text written in the file (`KindNumber`) and each `true` or `false` as a `KindBool`. YAML passes every scalar as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value, so a value binds to a flag when the same text would bind on the command line. The exception is a typed value for a text field, which fails (below).
+JSON passes each number as the literal text written in the file (`KindNumber`) and each `true` or `false` as a `KindBool`. YAML passes every scalar as the text written in the file. TOML and HCL keep typed values, which CONGA turns into text. CONGA then parses that text with the flag's type, as it parses a command-line value, so a value binds to a flag when the same text would bind on the command line. The exception is a typed value for a field that takes one text value, which can fail when the file loads (below).
 
 | Value in the file | JSON | YAML | TOML | HCL |
 |---|---|---|---|---|
@@ -108,13 +110,31 @@ JSON passes each number as the literal text written in the file (`KindNumber`) a
 | Local datetime, local date, local time | `KindString` | the plain scalar's text | `KindTime`, with a `T` separator for a local datetime | `KindString` |
 | `null` | `KindNull` | `KindNull` (`~`, `null`, a bare key) | – | `KindNull` |
 
-YAML passes every scalar as text, so a number for a string flag binds as written (`name: 1.10` gives `1.10`). In JSON, TOML and HCL, a number, boolean or date for a text field (a string flag included) fails. JSON `{"name": 1.10}` reports `invalid string value for flag --name` with `note: got a number` and `hint: quote the value`, even though its literal text survives. TOML and HCL `name = 1.10` fail the same way with `note: got a float`, because they hand CONGA the value's type and not its spelling (`name = 1.10` and `name = 1.1` both arrive as the float `1.1`).
+YAML passes every scalar as text, so a number for a string flag binds as written (`name: 1.10` gives `1.10`). In JSON, TOML and HCL, a number, boolean or date for a plain string field (`string`, or a named string type with no parser of its own) fails. JSON `{"name": 1.10}` reports `invalid string value for flag --name` with `note: got a number` and `hint: quote the value`, even though its literal text survives. TOML and HCL `name = 1.10` fail the same way with `note: got a float`, because they hand CONGA only the value's type (`name = 1.10` and `name = 1.1` both arrive as the float `1.1`).
 
-Quote such values in every typed format. A type whose kind is a struct, such as `*big.Int`, takes quoted text too, so an unquoted number for it fails. A `KindNull` for a subcommand or namespace key is the empty section, which CONGA accepts and binds nothing.
+Quote such values in every typed format. A `KindNull` for a subcommand or namespace key is the empty section, which CONGA accepts and binds nothing.
+
+A non-numeric field whose type has its own parser (a type that implements `encoding.TextUnmarshaler`, a type registered with `App.RegisterType`, or `url.URL`) leaves that decision to the type. A value whose spelling CONGA keeps reaches the parser as written, and the parser, the field's tags and its `Validate` method decide whether it is valid. Those values are a JSON number (`KindNumber`) and a boolean in JSON, TOML and HCL (`KindBool`). JSON `{"signal": 15}` binds `system.Signal` `15`, `{"big": 5}` binds a `*big.Int` field, and `method = true` for a `network.HTTPMethod` field fails with the type's own message at bind time:
+
+```text no-copy
+unrecognized HTTP method "true" for flag --method
+  from: config key "method" in config file "settings.toml"
+```
+
+A TOML or HCL number and a TOML datetime are values the decoder interpreted, so CONGA rejects them for such a field when it loads the file. TOML turns `0x0f` into `15` and `1.0` into `1`, and HCL turns `0644` into `644`, so the text would differ from what the user wrote. The error says what the setting takes and hints at the quote:
+
+```text no-copy
+invalid signal value for flag --signal
+  from: config key "signal" in config file "settings.toml"
+  note: got an integer, but this setting takes a string
+  hint: quote the value
+```
+
+A numeric field (`int`, `float64`, `network.Port`, `conga.ByteSize`) keeps receiving the decoded value, so `port = 0x1F90` in TOML binds 8080.
 
 Because the text is parsed as a command-line value, a literal the command line rejects fails here too. JSON `8080.0` and `1e3`, and YAML `0755`, `02`, and `1_000` for an integer flag fail with `invalid integer value "..." for flag --port` and a `from:` line naming the config key. YAML `.inf` fails for a float flag, and an unquoted YAML date such as `2024-01-02` fails for a `time.Time` flag.
 
-In TOML a date for a `time.Time` field fails before it reaches that parser, as a text-field value: `invalid time value for flag --when` with the hint below. JSON `1e500`, a literal outside every Go numeric range, decodes without error; a numeric flag rejects it with the command line's message (`invalid integer value "1e500" for flag --port`, `value "1e500" is out of range for float64 for flag --ratio`), and a string flag rejects it as a text-field value (`invalid string value for flag --count`, `note: got a number`, `hint: quote the value`).
+In TOML a date for a `time.Time` field is a decoder-interpreted value, so it fails before it reaches that parser: `invalid time value for flag --when` with the note and hint below. JSON `1e500`, a literal outside every Go numeric range, decodes without error. A numeric flag rejects it with the command line's message (`invalid integer value "1e500" for flag --port`, `value "1e500" is out of range for float64 for flag --ratio`), and a plain string flag rejects it (`invalid string value for flag --count`, `note: got a number`, `hint: quote the value`).
 
 Quoted scalars stay strings in YAML (`"1.10"`, `"true"`), and plain scalars (other than null and `<<` merge keys) pass as their written text too. Every explicit YAML tag fails to load the file with a decoder error (exit 1). This covers core tags such as `!!int 07` and `!!null`, local tags such as `!secret`, and the bare `!` tag (`! 5`, `!`):
 
@@ -123,11 +143,12 @@ tool: error: cannot parse config file "tool.yaml": line 1, column 11: YAML tag "
   note: values are read as written, without resolving tags
 ```
 
-Every TOML datetime is a `KindTime`, and CONGA rejects it for every field that takes one text value, a string flag included, as well as for a `time.Time` field. Write the value as a quoted RFC 3339 time:
+Every TOML datetime is a `KindTime`, and CONGA rejects it for every field that takes one text value, a string flag included. Write the value as a quoted RFC 3339 time:
 
 ```text no-copy
 invalid time value for flag --when
   from: config key "when" in config file "settings.toml"
+  note: got a date or time, but this setting takes a string
   hint: quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"
 ```
 
