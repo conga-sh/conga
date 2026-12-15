@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os/user"
+	"runtime"
 	"syscall"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/signals"
 	"github.com/conga-sh/conga/system"
 )
 
@@ -246,7 +249,7 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 		err := pid.UnmarshalText([]byte("abc"))
 
 		assert.Equal(t, `invalid PID "abc"`, err.Error())
-		assert.Equal(t, "expected a numeric process ID", errlines.Note(err))
+		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Equal(t, nil, errors.Unwrap(err))
 	})
@@ -491,17 +494,62 @@ func TestSignal_IntegerSyntax(t *testing.T) {
 		assert.Equal(t, syscall.Signal(9), regCLI.Sig.Get())
 	})
 
-	t.Run("zero negative and unknown name keep unknown or invalid signal", func(t *testing.T) {
+	t.Run("zero negative and out of range numbers fail with range note", func(t *testing.T) {
 		t.Parallel()
 
-		for _, input := range []string{"0", "-9", "SIGFOO"} {
+		wantNote := fmt.Sprintf("must be between 1 and %d", signals.Max())
+
+		for _, input := range []string{"0", "-9", "65", "99", "1000", "0x41"} {
 			var sig system.Signal
 
 			err := sig.UnmarshalText([]byte(input))
 
 			assert.Error(t, err)
-			assert.Equal(t, `unknown or invalid signal "`+input+`"`, err.Error())
-			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, `invalid signal "`+input+`"`, err.Error())
+			assert.Equal(t, wantNote, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		}
+	})
+
+	t.Run("unknown name keeps unknown or invalid signal", func(t *testing.T) {
+		t.Parallel()
+
+		var sig system.Signal
+
+		err := sig.UnmarshalText([]byte("SIGFOO"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `unknown or invalid signal "SIGFOO"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+	})
+
+	t.Run("in range numbers bind", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"1", "15", "0xf"} {
+			var sig system.Signal
+
+			err := sig.UnmarshalText([]byte(input))
+
+			assert.NoError(t, err)
+			assert.Equal(t, system.Signal(input), sig)
+		}
+
+		if runtime.GOOS == "linux" {
+			var sig system.Signal
+
+			err := sig.UnmarshalText([]byte("64"))
+
+			assert.NoError(t, err)
+			assert.Equal(t, system.Signal("64"), sig)
+			assert.Equal(t, syscall.Signal(64), sig.Signal())
+		}
+	})
+
+	t.Run("out of range numbers convert to zero signal", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, syscall.Signal(0), system.Signal("99").Signal())
+		assert.Equal(t, syscall.Signal(0), system.Signal("0").Signal())
 	})
 }

@@ -24,15 +24,21 @@ func Known() []Entry {
 	return slices.Clone(platformSignals)
 }
 
+// Max returns the highest valid signal number on the current platform.
+func Max() int {
+	return maxSignal
+}
+
 // Lookup parses a signal by name (e.g. "SIGTERM", "TERM", "hup") or numeric
 // string ("15"), reporting whether the input references a known signal.
+// Numeric inputs are accepted only in the range 1..Max().
 func Lookup(raw string) (syscall.Signal, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return 0, false
 	}
 
-	if num, err := intx.ParseInt(raw, 0); err == nil && num > 0 {
+	if num, err := intx.ParseInt(raw, 0); err == nil && num >= 1 && num <= maxSignal {
 		return syscall.Signal(num), true
 	}
 

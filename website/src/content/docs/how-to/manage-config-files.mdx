@@ -139,7 +139,7 @@ cascading-searchpaths: error: conga.ConfigExplicit() names a single configuratio
 
 ## Merge files from every place
 
-Add `ConfigCascading()` to load every file found and merge them key by key, higher places winning. The `ConfigFile` flag must then accept several files, with `multi:"true"` as in the struct above, or the program fails at startup. Line 1 is `the root config-file flag "config-file" must declare multi:"true"`, with a `note: conga.ConfigCascading() merges multiple config files` line and a `hint: add multi:"true" or drop conga.ConfigCascading() from app.ConfigOptions(...)` line:
+Add `ConfigCascading()` to load every file found and merge them key by key, higher places winning. The `ConfigFile` flag must then accept several files, with `multi:"true"` as in the struct above, or the program fails at startup. Line 1 is `the root config-file flag "config-file" must declare multi:"true"`, with a `hint: add multi:"true" or drop conga.ConfigCascading() from app.ConfigOptions(...)` line:
 
 ```go title="main.go" ins={3}
 ConfigOptions(

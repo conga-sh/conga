@@ -111,7 +111,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 
 	const (
 		fileMessage = `struct CLI field Env: tag "enum" cannot be combined with predictor:"file"`
-		fileNote    = `predictor:"file:<patterns>" filters completion candidates`
+		fileHint    = `drop tag "enum" and use predictor:"file:<patterns>" to filter completion candidates`
 	)
 
 	testCases := []struct {
@@ -131,8 +131,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: fileMessage,
-			note:     fileNote,
-			hint:     "",
+			hint:     fileHint,
 		},
 		{
 			name: "file with patterns",
@@ -144,8 +143,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: fileMessage,
-			note:     fileNote,
-			hint:     "",
+			hint:     fileHint,
 		},
 		{
 			name: "file with surrounding spaces",
@@ -157,8 +155,7 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 				return &CLI{}
 			},
 			expected: fileMessage,
-			note:     fileNote,
-			hint:     "",
+			hint:     fileHint,
 		},
 		{
 			name: "dir",
@@ -247,7 +244,7 @@ func TestBuild_EnumWithMalformedFilePredictorReportsSyntax(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct CLI field Env: invalid predictor syntax "file:": file filter pattern cannot be empty`, err.Error())
-	assert.Equal(t, `expected file:*.ext`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 }
 
 func TestBuild_EnumWithNonPathPredictorBuilds(t *testing.T) {

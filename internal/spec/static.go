@@ -215,8 +215,7 @@ func FeaturesAlreadyDeclaredError(firstFlagName string) error {
 // surfaces would compete over the same keys. The runtime schema builder and
 // the static analyzer share it as the single source of truth.
 func FeatureEnvModeConflictError() error {
-	return schemaError(`tag "env" and tag "envprefix" cannot both be declared on a conga.Features container`).
-		withNote("env names the combined map variable; envprefix derives one variable per feature")
+	return schemaError(`tag "env" and tag "envprefix" cannot both be declared on a conga.Features container`)
 }
 
 // FeatureFieldEnvWithContainerEnvError builds the schema error for a feature
@@ -226,7 +225,6 @@ func FeatureEnvModeConflictError() error {
 // analyzer share it as the single source of truth.
 func FeatureFieldEnvWithContainerEnvError(fieldName string) error {
 	return schemaErrorf("feature field %s tag \"env\" conflicts with the Features container's \"env\" tag", fieldName).
-		withNote("a container \"env\" tag binds all features through one combined map variable").
 		withHint("use \"envprefix\" on the Features container for per-feature variables")
 }
 
@@ -306,8 +304,7 @@ func GroupTagOnRequiredFlagError(tag string) error {
 // input, making the requirement meaningless. The runtime schema builder and
 // the static analyzer share it as the single source of truth.
 func DefaultOnRequiredFlagError() error {
-	return schemaError(`tag "default" cannot be used on required flags`).
-		withNote("the requirement must be satisfied by CLI, environment, or configuration input")
+	return schemaError(`tag "default" cannot be used on required flags`)
 }
 
 // DefaultOnOneOfFlagError builds the schema error for a default tag on a
@@ -388,7 +385,6 @@ func ConfigExplicitConflictError() error {
 // messages a single source of truth.
 func CascadingRequiresMultiError(flagName string) error {
 	return schemaErrorf(`the root config-file flag %q must declare multi:"true"`, flagName).
-		withNote("conga.ConfigCascading() merges multiple config files").
 		withHint(`add multi:"true" or drop conga.ConfigCascading() from app.ConfigOptions(...)`)
 }
 
@@ -915,7 +911,7 @@ func enumOnPathTypeError(tag reflect.StructTag, pathSubject string) error {
 func enumWithPathPredictorError(predictorName string) error {
 	err := schemaErrorf(`tag "enum" cannot be combined with predictor:%q`, predictorName)
 	if predictorName == "file" {
-		return err.withNote(`predictor:"file:<patterns>" filters completion candidates`)
+		return err.withHint(`drop tag "enum" and use predictor:"file:<patterns>" to filter completion candidates`)
 	}
 
 	return err

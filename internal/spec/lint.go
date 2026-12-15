@@ -271,7 +271,7 @@ func parseBuiltinEnginePredictor(value string) (*PredictorSpec, bool, error) {
 func parseFileFilterPredictor(value string) (*PredictorSpec, error) {
 	patternStr := value[len("file:"):]
 	if patternStr == "" {
-		return nil, schemaErrorf("invalid predictor syntax %q: file filter pattern cannot be empty", value).withNote("expected file:*.ext")
+		return nil, schemaErrorf("invalid predictor syntax %q: file filter pattern cannot be empty", value)
 	}
 
 	if strings.HasPrefix(patternStr, ",") || strings.HasSuffix(patternStr, ",") || strings.Contains(patternStr, ",,") {

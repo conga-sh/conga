@@ -315,7 +315,7 @@ func (m *MIMEType) UnmarshalText(text []byte) error {
 
 	topType, subtype, found := strings.Cut(raw, "/")
 	if !found || strings.TrimSpace(topType) == "" || strings.TrimSpace(subtype) == "" {
-		return rejectedError{message: fmt.Sprintf("invalid MIME type %q", raw), note: "expected format type/subtype, e.g. application/json"}
+		return rejectedError{message: fmt.Sprintf("invalid MIME type %q", raw)}
 	}
 
 	*m = MIMEType(raw)

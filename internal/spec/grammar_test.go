@@ -207,7 +207,7 @@ func TestValidateTrailingGrammar(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `raw args requires a deterministic positional prefix: positional argument <target> must be a required scalar`, err.Error())
-		assert.Equal(t, `declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding`, errlines.Hint(err))
+		assert.Equal(t, `use DashArgs for '--' forwarding`, errlines.Hint(err))
 	})
 
 	t.Run("slice argument errors", func(t *testing.T) {
@@ -220,7 +220,7 @@ func TestValidateTrailingGrammar(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `raw args requires a deterministic positional prefix: positional argument <targets> must be a required scalar`, err.Error())
-		assert.Equal(t, `declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding`, errlines.Hint(err))
+		assert.Equal(t, `use DashArgs for '--' forwarding`, errlines.Hint(err))
 	})
 
 	t.Run("map argument errors", func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestValidateTrailingGrammar(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `raw args requires a deterministic positional prefix: positional argument <labels> must be a required scalar`, err.Error())
-		assert.Equal(t, `declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding`, errlines.Hint(err))
+		assert.Equal(t, `use DashArgs for '--' forwarding`, errlines.Hint(err))
 	})
 }
 
@@ -361,7 +361,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct rawWithOptionalArgCLI field Raw: raw args requires a deterministic positional prefix: positional argument <target> must be a required scalar`, err.Error())
-		assert.Equal(t, `declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding`, errlines.Hint(err))
+		assert.Equal(t, `use DashArgs for '--' forwarding`, errlines.Hint(err))
 	})
 
 	t.Run("slice positional before raw args errors", func(t *testing.T) {
@@ -374,7 +374,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct rawWithSliceArgCLI field Raw: raw args requires a deterministic positional prefix: positional argument <targets> must be a required scalar`, err.Error())
-		assert.Equal(t, `declare only required scalar positional arguments before RawArgs, or use DashArgs for '--' forwarding`, errlines.Hint(err))
+		assert.Equal(t, `use DashArgs for '--' forwarding`, errlines.Hint(err))
 	})
 
 	t.Run("dash args with subcommands builds", func(t *testing.T) {

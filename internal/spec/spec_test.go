@@ -1674,7 +1674,7 @@ func TestSubcommand_MethodRejection_HelpFooter(t *testing.T) {
 
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `subcommand struct helpFooterMethodCmd must not implement HelpFooter()`, err.Error())
-	assert.Equal(t, `help footers are global`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `configure the footer via app.HelpFooter()`, errlines.Hint(err))
 }
 
@@ -1957,7 +1957,7 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct (root) field Features: tag "env" and tag "envprefix" cannot both be declared on a conga.Features container`, err.Error())
-		assert.Equal(t, `env names the combined map variable; envprefix derives one variable per feature`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
 
@@ -1974,7 +1974,7 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct (root) field Features: feature field Enabled tag "env" conflicts with the Features container's "env" tag`, err.Error())
-		assert.Equal(t, `a container "env" tag binds all features through one combined map variable`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `use "envprefix" on the Features container for per-feature variables`, errlines.Hint(err))
 	})
 

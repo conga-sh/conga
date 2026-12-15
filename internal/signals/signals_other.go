@@ -8,6 +8,8 @@ import (
 	"github.com/conga-sh/conga/internal/style"
 )
 
+const maxSignal = 15
+
 //nolint:gochecknoglobals // static platform signal table compiled into .rodata
 var platformSignals = []Entry{
 	{Name: "SIGHUP", ShortName: "HUP", Signal: syscall.SIGHUP, Description: "Hangup detected on controlling terminal", Style: style.Yellow},
