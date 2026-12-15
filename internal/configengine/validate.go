@@ -213,6 +213,10 @@ func (v *documentValidator) commandEntry(prefix string, entry decoder.Entry, cmd
 	}
 
 	if flag := findFlag(cmd, prefix, []string{key}, v.keyCase); flag != nil {
+		if flag.Bootstrap {
+			return v.bootstrapKeyError(entry, flag)
+		}
+
 		if flag.ConfigKey == "-" {
 			return v.excludedKeyError(entry, cmd.Name)
 		}
@@ -255,6 +259,10 @@ func (v *documentValidator) nestedSection(prefix string, entry decoder.Entry, cm
 	section := []string{key}
 
 	if flag != nil && (flag.IsMap || !hasFlagUnder(cmd, prefix, section)) {
+		if flag.Bootstrap {
+			return v.bootstrapKeyError(entry, flag)
+		}
+
 		if flag.ConfigKey == "-" {
 			return v.excludedKeyError(entry, cmd.Name)
 		}
@@ -662,6 +670,17 @@ func (v *documentValidator) namespaceSection(cmdPrefix string, section []string,
 
 	return v.keyErrorf(entry.KeyPos, "unknown section %q in namespace %q", entry.Key, displayNamespace).
 		withHint(suggestionHint(cmd, cmdPrefix, section, entry.Key, v.keyCase))
+}
+
+// bootstrapKeyError rejects a configuration entry addressed at a bootstrap
+// flag, which is read before config files load. The hint names the flag and
+// each environment variable that can set it instead.
+func (v *documentValidator) bootstrapKeyError(entry decoder.Entry, flag *spec.Flag) error {
+	surfaces := append([]string{"--" + flag.Name}, flag.EnvVars...)
+
+	return v.keyErrorf(entry.KeyPos, "key %q can't be set in a config file", spec.ConfigKeyPath(flag, v.chain)).
+		withNote("it is read before config files load").
+		withHint("use " + strings.Join(surfaces, " or "))
 }
 
 // excludedKeyError rejects a configuration entry addressed at a

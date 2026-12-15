@@ -54,6 +54,85 @@ func TestBuild_BootstrapRejectsFeatureTag(t *testing.T) {
 	assert.Equal(t, `the bootstrap phase runs before feature gates are resolved`, errlines.Note(err))
 }
 
+func TestBuild_BootstrapRejectsConfigTag(t *testing.T) {
+	t.Parallel()
+
+	type configCLI struct {
+		Dir mockFlag[string] `bootstrap:"true" config:"dir"`
+	}
+
+	_, err := buildSchema(&configCLI{}, "app", spec.Options{
+		HasBootstrapper: true,
+	})
+
+	assert.Error(t, err)
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct configCLI field Dir: tag "bootstrap" cannot be combined with tag "config"`, err.Error())
+	assert.Equal(t, "bootstrap fields are read before config files load", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestBuild_BootstrapRejectsEmptyConfigTag(t *testing.T) {
+	t.Parallel()
+
+	type emptyConfigCLI struct {
+		Dir mockFlag[string] `bootstrap:"true" config:""`
+	}
+
+	_, err := buildSchema(&emptyConfigCLI{}, "app", spec.Options{
+		HasBootstrapper: true,
+	})
+
+	assert.Error(t, err)
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, `struct emptyConfigCLI field Dir: tag "bootstrap" cannot be combined with tag "config"`, err.Error())
+	assert.Equal(t, "bootstrap fields are read before config files load", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestBuild_BootstrapAllowsConfigDashTag(t *testing.T) {
+	t.Parallel()
+
+	type dashConfigCLI struct {
+		Dir mockFlag[string] `bootstrap:"true" config:"-"`
+	}
+
+	cmd, err := buildSchema(&dashConfigCLI{}, "app", spec.Options{
+		HasBootstrapper: true,
+	})
+
+	assert.NoError(t, err)
+	assert.True(t, cmd.Flags[0].Bootstrap)
+	assert.Equal(t, "-", cmd.Flags[0].ConfigKey)
+}
+
+func TestBuild_BootstrapFalseAllowsConfigTag(t *testing.T) {
+	t.Parallel()
+
+	type offConfigCLI struct {
+		Dir mockFlag[string] `bootstrap:"false" config:"dir"`
+	}
+
+	cmd, err := buildSchema(&offConfigCLI{}, "app", spec.Options{
+		HasBootstrapper: true,
+	})
+
+	assert.NoError(t, err)
+	assert.False(t, cmd.Flags[0].Bootstrap)
+	assert.Equal(t, "dir", cmd.Flags[0].ConfigKey)
+}
+
+func TestBuild_BootstrapFieldHasNoConfigKey(t *testing.T) {
+	t.Parallel()
+
+	cmd, err := buildSchema(&bootstrapSchemaCLI{}, "app", spec.Options{
+		HasBootstrapper: true,
+	})
+
+	assert.NoError(t, err)
+	assert.Equal(t, "-", cmd.Flags[0].ConfigKey)
+}
+
 func TestBuild_BootstrapRejectsStructType(t *testing.T) {
 	t.Parallel()
 

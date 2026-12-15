@@ -376,7 +376,7 @@ Value provenance for "cascading-searchpaths server":
 
   FLAG        VALUE      SOURCE                 ENV   CONFIG PATH
   --port      9000       config (server.yaml)   -     server.port
-  --headers   (2 keys)   config (server.yaml)   -     server.headers
+  --headers   (2 keys)                          -     server.headers
               ├─ Cache-Control=no-store   config (server.yaml)
               └─ X-Team=payments          config (server.yaml)
 
@@ -482,6 +482,7 @@ A problem with the file itself, or with a value it supplies, exits 1. That inclu
 | An unknown key (`them: dark`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key in another spelling (`api_endpoint:` for `--api-endpoint`) | Error, exit 1, with a `from:` line naming the file and a `hint:` line |
 | A key for a `config:"-"` field | Error, exit 1 |
+| A key naming a `bootstrap` field | Error, exit 1, `key "<key>" can't be set in a config file`, with `note: it is read before config files load` and a `hint:` line naming the flag and its environment variables (for example `use --profile or PROBE_PROFILE`) |
 | A list or a map for a single value (`theme: [dark, light]`), or a map for a list | Error, exit 1, `invalid string value for flag --theme` with `note: got a list` or `note: got a map`, and a `from:` line naming the key and the file, even for a subcommand that is not run (`--help` still works) |
 | A list or a single value for a subcommand section (`deploy: fast`) | Error, exit 1, with a `from:` line naming the key and the file |
 | A value of the wrong type (`timeout: soon`) | Error, exit 1, with a `from:` line naming the key and the file |

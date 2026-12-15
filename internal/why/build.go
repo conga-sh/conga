@@ -141,12 +141,18 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 			keySource = container.SourceDefault
 		}
 
+		env := "-"
+		if len(feature.EnvVars) > 0 {
+			env = strings.Join(feature.EnvVars, ", ")
+		}
+
 		rows = append(rows, FeatureRow{
 			Name:   feature.Name,
 			Value:  input.Values[fieldName],
 			Source: sourceWord(keySource),
 			Detail: input.Origins[fieldName].Origin,
 			Scope:  input.Origins[fieldName].Scope,
+			Env:    env,
 		})
 	}
 
@@ -429,6 +435,12 @@ func buildMapRow(flagSpec *spec.Flag, value any, sources map[string]container.So
 	}
 
 	row.Entries = entries
+
+	if len(entries) > 0 {
+		row.Source = ""
+		row.Detail = ""
+		row.Scope = ""
+	}
 
 	return row
 }

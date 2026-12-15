@@ -2269,6 +2269,86 @@ func TestFeature_Completion_FieldEnvUnprunesGates(t *testing.T) {
 	assert.Contains(t, active, "--force-all")
 }
 
+type completionSetConfigNoFeaturesCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Port conga.OptionalFlag[int] `default:"8080"`
+}
+
+// TestFeature_Completion_SetConfigWithoutFeaturesLoadsNoConfig pins that
+// completion loads no config file when there is no feature binding to prune:
+// the counting decoder never runs even though the Bootstrapper supplied a
+// document.
+func TestFeature_Completion_SetConfigWithoutFeaturesLoadsNoConfig(t *testing.T) {
+	t.Parallel()
+
+	configPath := filepath.Join(t.TempDir(), "probe.json")
+	assert.NoError(t, os.WriteFile(configPath, []byte(`{"port": 9000}`), 0o600))
+
+	var loads atomic.Int64
+
+	decode := func(data []byte) (*decoder.Object, error) {
+		loads.Add(1)
+
+		return json.Decode(data)
+	}
+
+	cli := &completionSetConfigNoFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("embedded").Int("port", 7000)
+	})}
+
+	app := bootstrapApp(cli).
+		Name("task").
+		EnableCompletion().
+		RegisterDecoder(".json", decode).
+		ConfigOptions(conga.ConfigExplicit(configPath))
+
+	_, formatted := app.CompleteForShell("bash", []string{"--"})
+
+	assert.Contains(t, formatted, "--port")
+	assert.Equal(t, int64(0), loads.Load())
+}
+
+type completionSetConfigFeatureCLI struct {
+	noopRunner
+	documentBootstrapper
+
+	Features conga.Features[fieldEnvExperiments] `config:"experiments" flag:"feature-gates"`
+
+	ForceAll conga.OptionalFlag[bool] `feature:"gentle-force" help:"Forces all dependent tasks"`
+}
+
+func TestFeature_Completion_SetConfigEnablesFeature(t *testing.T) {
+	t.Parallel()
+
+	cli := &completionSetConfigFeatureCLI{doc: documentWith(func(document *conga.ConfigDocument) {
+		document.From("embedded").Section("experiments").Bool("gentle-force", true)
+	})}
+
+	app := bootstrapApp(cli).
+		Name("task").
+		EnableCompletion().
+		EnableFeatures()
+
+	_, formatted := app.CompleteForShell("bash", []string{"--"})
+
+	assert.Contains(t, formatted, "--force-all")
+	assert.Contains(t, formatted, "--feature-gates")
+
+	disabled := &completionSetConfigFeatureCLI{}
+
+	disabledApp := bootstrapApp(disabled).
+		Name("task").
+		EnableCompletion().
+		EnableFeatures()
+
+	_, disabledFormatted := disabledApp.CompleteForShell("bash", []string{"--"})
+
+	assert.Contains(t, disabledFormatted, "--feature-gates")
+	assert.NotContains(t, disabledFormatted, "--force-all")
+}
+
 // TestFeature_Completion_FieldEnvCLIBeatsEnv pins completion precedence: a
 // feature key supplied on the command line keeps its value when the matching
 // per-feature environment variable is also set.

@@ -143,7 +143,7 @@ stdout 'config\.toml\s+loaded'
 stdout 'values shown as ██████ are hidden by the application'
 
 exec kitchen-sink --config-file config.toml config maps --why
-stdout '--vars\s+\(3 keys\)\s+config \(config\.toml\)\s+KITCHEN_SINK_VARS\s+config\.maps\.vars'
+stdout '--vars\s+\(3 keys\)\s+KITCHEN_SINK_VARS\s+config\.maps\.vars'
 stdout 'APP_ENV=██████'
 stdout 'config \(config\.toml\)'
 stdout 'version=2\.1'
@@ -174,7 +174,9 @@ stdout '\[env: KITCHEN_SINK_STRICT\]'
 
 env KITCHEN_SINK_STRICT=false
 exec kitchen-sink feature-state --why
-stdout 'strict-tls\s+false\s+env'
+stdout 'strict-tls\s+false\s+env\s+KITCHEN_SINK_STRICT'
+stdout 'metrics\s+true\s+default\s+-'
+stdout 'Set with --feature-gates key=value or the "features" config section\.'
 env KITCHEN_SINK_STRICT=
 
 env KITCHEN_SINK_FEATURE_METRICS=false
@@ -268,6 +270,8 @@ env KITCHEN_SINK_CONFIG=
 exec kitchen-sink --why=json
 stdout '"schemaVersion":1'
 stdout '"name":"http3"'
+stdout '"featureSurface":\{"flag":"feature-gates","configSection":"features"\}'
+! stdout '"name":"feature-gates"'
 
 exit-status 2 kitchen-sink --why=xml
 stderr 'invalid value "xml" for flag --why'

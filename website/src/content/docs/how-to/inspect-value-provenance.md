@@ -68,7 +68,7 @@ Value provenance for "server":
   --host     ██████     config (server.yaml)   SERVER_HOST     host
   --port     ██████     cli                    SERVER_PORT     port
   --token    ██████     env                    SERVER_TOKEN    token
-  --labels   (2 keys)   config (server.yaml)   SERVER_LABELS   labels
+  --labels   (2 keys)                          SERVER_LABELS   labels
              ├─ region=██████   config (server.yaml)
              └─ team=██████     config (server.yaml)
 
@@ -106,7 +106,7 @@ Value provenance for "server":
   --host     0.0.0.0    config (server.yaml)   SERVER_HOST     host
   --port     9003       cli                    SERVER_PORT     port
   --token    ██████     env                    SERVER_TOKEN    token
-  --labels   (2 keys)   config (server.yaml)   SERVER_LABELS   labels
+  --labels   (2 keys)                          SERVER_LABELS   labels
              ├─ region=eu-west-1   config (server.yaml)
              └─ team=payments      config (server.yaml)
 
@@ -138,7 +138,7 @@ Value provenance for "server":
   --host     0.0.0.0    config (server.yaml)   SERVER_HOST     host
   --port     8080       default                SERVER_PORT     port
   --token               unset                  SERVER_TOKEN    token
-  --labels   (3 keys)   cli                    SERVER_LABELS   labels
+  --labels   (3 keys)                          SERVER_LABELS   labels
              ├─ region=eu-west-1   config (server.yaml)
              ├─ team=core          env
              └─ tier=gold          cli
@@ -149,7 +149,7 @@ Config paths:
   .   loaded: server.yaml
 ```
 
-`team=core` from the environment replaced `team=payments` from the file, and `region` kept its value from the file. The flag row shows the highest source that contributed a key.
+`team=core` from the environment replaced `team=payments` from the file, and `region` kept its value from the file. The map flag row carries no source of its own. Each entry row shows the source that set that key.
 
 ## Offer the report as JSON
 
@@ -193,8 +193,6 @@ $ SERVER_TOKEN=hunter2 server --why=json --port 9003 | jq '.flags'
   {
     "name": "labels",
     "type": "map",
-    "source": "config",
-    "detail": "server.yaml",
     "env": "SERVER_LABELS",
     "configPath": "labels",
     "entries": [
@@ -251,7 +249,7 @@ Value provenance for "server":
   --host     0.0.0.0    config (server.yaml)   SERVER_HOST     host
   --port     8080       default                SERVER_PORT     port
   --token               unset                  SERVER_TOKEN    token
-  --labels   (2 keys)   config (server.yaml)   SERVER_LABELS   labels
+  --labels   (2 keys)                          SERVER_LABELS   labels
              ├─ region=eu-west-1   config (server.yaml)
              └─ team=payments      config (server.yaml)
   --debug    true       cli                    SERVER_DEBUG    debug
@@ -272,7 +270,7 @@ listening on 0.0.0.0:8080
 | `--why` on a program without `EnableWhy()` | Usage error, exit 2: `unknown flag "--why"` |
 | `--why=json` without `conga.WhyOptionJSON()` | Usage error, exit 2: `flag --why does not take a value` (and the same for any attached value such as `--why=text`) |
 | `--why=xml` with `conga.WhyOptionJSON()` enabled | Usage error, exit 2: `invalid value "xml" for flag --why`, with a `note: accepted values: text, json` line |
-| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown or duplicate key, a wrong shape, an unsupported format, or conflicting files) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
+| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown or duplicate key, a key naming a bootstrap field, a wrong shape, an unsupported format, or conflicting files) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
 | `--why` while a config file holds a value that fails to parse | The same error a normal run gives, exit 1, and no report |
 | `--why` without a required flag | The report, with the flag `unset`, exit 0 |
 | `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, exit 0 |

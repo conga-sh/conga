@@ -515,8 +515,8 @@ func TestWhy_NoCLIFeaturesExcludedFromFlagTable(t *testing.T) {
 }
 
 // TestWhy_FieldEnvNoDetail pins that a per-feature env variable renders the
-// same provenance row as a combined-map env key: source "env" with no detail,
-// so the variable name never appears in the report.
+// provenance row as source "env" with no detail, and names the variable in
+// the ENV column.
 func TestWhy_FieldEnvNoDetail(t *testing.T) {
 	var buffer bytes.Buffer
 
@@ -542,8 +542,9 @@ func TestWhy_FieldEnvNoDetail(t *testing.T) {
 
 	for line := range strings.SplitSeq(featuresTable, "\n") {
 		if strings.Contains(line, "gentle-force") {
-			assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "env"))
-			assert.NotContains(t, line, "CONGA_TEST_TASK_X_")
+			assert.Contains(t, line, "env")
+			assert.Contains(t, line, "CONGA_TEST_TASK_X_GENTLE_FORCE")
+			assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE"))
 		}
 	}
 }
@@ -584,7 +585,249 @@ func TestWhy_FieldEnvOverridesConfigClearsConfigDetail(t *testing.T) {
 	assert.Contains(t, featuresTable, "env")
 	assert.NotContains(t, featuresTable, "config")
 	assert.NotContains(t, featuresTable, configPath)
-	assert.NotContains(t, featuresTable, "CONGA_TEST_TASK_X_")
+	assert.Contains(t, featuresTable, "CONGA_TEST_TASK_X_GENTLE_FORCE")
+}
+
+type whyBootstrapConfigCLI struct {
+	noopRunner
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"CONGA_TEST_WHY_BOOTSTRAP_PROFILE" safe:"true"`
+	Port    conga.OptionalFlag[int]    `default:"8080"   safe:"true"`
+}
+
+func (c *whyBootstrapConfigCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error { return nil }
+
+func TestWhy_BootstrapConfigPathDash(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyBootstrapConfigCLI]().
+		Name("whyapp").
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--why"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	var profileLine string
+
+	for line := range strings.SplitSeq(buffer.String(), "\n") {
+		if strings.Contains(line, "--profile") {
+			profileLine = line
+		}
+	}
+
+	assert.Contains(t, profileLine, "dev")
+	assert.Contains(t, profileLine, "default")
+	assert.True(t, strings.HasSuffix(strings.TrimSpace(profileLine), "-"))
+	assert.Contains(t, buffer.String(), "--port")
+}
+
+func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyBootstrapConfigCLI]().
+		Name("whyapp").
+		Stdout(&buffer).
+		EnableWhy(conga.WhyOptionJSON()).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	var raw map[string]any
+
+	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
+
+	flags, ok := raw["flags"].([]any)
+	assert.True(t, ok)
+
+	var profile map[string]any
+
+	for _, flagRaw := range flags {
+		flagMap, mapOk := flagRaw.(map[string]any)
+		if mapOk && flagMap["name"] == "profile" {
+			profile = flagMap
+		}
+	}
+
+	assert.True(t, profile != nil)
+	assert.Equal(t, "dev", profile["value"])
+	assert.Equal(t, "default", profile["source"])
+
+	_, hasConfigPath := profile["configPath"]
+	assert.False(t, hasConfigPath)
+}
+
+func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("probe.json", []byte(`{"profile": "prod"}`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyBootstrapConfigCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit("probe.json")).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{"--why"})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	_, isUsage := errors.AsType[*conga.UsageError](err)
+	assert.False(t, isUsage)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
+	assert.Equal(t, "it is read before config files load", errlines.Note(err))
+	assert.Equal(t, "use --profile or CONGA_TEST_WHY_BOOTSTRAP_PROFILE", errlines.Hint(err))
+	assert.Equal(t, []string{`config file "probe.json", line 1, column 2`}, errlines.Origins(err))
+
+	output := buffer.String()
+	assert.Contains(t, output, "Value provenance")
+	assert.Contains(t, output, "--profile")
+	assert.Contains(t, output, "probe.json")
+	assert.Contains(t, output, "invalid")
+}
+
+func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("probe.json", []byte(`{"profile": "prod"}`), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyBootstrapConfigCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit("probe.json")).
+		Stdout(&buffer).
+		EnableWhy(conga.WhyOptionJSON()).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	_, isUsage := errors.AsType[*conga.UsageError](err)
+	assert.False(t, isUsage)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
+
+	var raw map[string]any
+
+	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
+
+	configSection, ok := raw["config"].(map[string]any)
+	assert.True(t, ok)
+
+	paths, ok := configSection["paths"].([]any)
+	assert.True(t, ok)
+	assert.True(t, len(paths) > 0)
+
+	pathRow, ok := paths[0].(map[string]any)
+	assert.True(t, ok)
+	assert.Equal(t, "probe.json", pathRow["path"])
+	assert.Equal(t, "invalid", pathRow["status"])
+
+	flags, ok := raw["flags"].([]any)
+	assert.True(t, ok)
+	assert.True(t, len(flags) > 0)
+}
+
+type whyFeatureEnvTagFeatures struct {
+	Alpha bool `env:"WHY_ALPHA_ENV"`
+	Beta  bool `env:"-"`
+	Gamma bool
+}
+
+type whyFeatureEnvTagCLI struct {
+	noopRunner
+
+	Features conga.Features[whyFeatureEnvTagFeatures] `config:"experiments" flag:"feature-gates"`
+}
+
+func TestWhy_FeatureFieldEnvTagsEnvColumnAndSurface(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFeatureEnvTagCLI]().
+		Name("whyapp").
+		Stdout(&buffer).
+		EnableFeatures().
+		EnableWhy().
+		Args([]string{"--why"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	output := buffer.String()
+	assert.Contains(t, output, "ENV")
+	assert.Contains(t, output, "WHY_ALPHA_ENV")
+	assert.Contains(t, output, `Set with --feature-gates key=value or the "experiments" config section.`)
+
+	var betaLine string
+
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.Contains(line, "beta") {
+			betaLine = line
+		}
+	}
+
+	assert.True(t, strings.HasSuffix(strings.TrimSpace(betaLine), "-"))
+}
+
+func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whyFeatureEnvTagCLI]().
+		Name("whyapp").
+		Stdout(&buffer).
+		EnableFeatures().
+		EnableWhy(conga.WhyOptionJSON()).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	var raw map[string]any
+
+	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
+
+	features, ok := raw["features"].([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 3, len(features))
+
+	for _, featureRaw := range features {
+		feature, featureOk := featureRaw.(map[string]any)
+		assert.True(t, featureOk)
+
+		_, hasEnv := feature["env"]
+
+		if feature["name"] == "alpha" {
+			assert.True(t, hasEnv)
+			assert.Equal(t, "WHY_ALPHA_ENV", feature["env"])
+		} else {
+			assert.False(t, hasEnv)
+		}
+	}
+
+	assert.Equal(t, map[string]any{
+		"flag":          "feature-gates",
+		"configSection": "experiments",
+	}, jsonValue[map[string]any](t, raw["featureSurface"]))
 }
 
 func TestWhy_UnsetRows(t *testing.T) {
@@ -2981,17 +3224,32 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 	flags, ok := raw["flags"].([]any)
 	assert.True(t, ok)
 
-	var featureFlag map[string]any
-
 	for _, flagRaw := range flags {
 		flagMap, mapOk := flagRaw.(map[string]any)
-		if mapOk && flagMap["name"] == "feature-gates" {
-			featureFlag = flagMap
+		if mapOk {
+			assert.NotEqual(t, "feature-gates", flagMap["name"])
 		}
 	}
 
-	assert.True(t, featureFlag != nil)
-	assert.Equal(t, map[string]any{"alpha": "true"}, jsonValue[map[string]any](t, featureFlag["value"]))
+	// The gated value still resolves through the Features table, and the
+	// declared surfaces surface as featureSurface.
+	features, featuresOk := raw["features"].([]any)
+	assert.True(t, featuresOk)
+	assert.True(t, len(features) > 0)
+
+	alpha, alphaOk := features[0].(map[string]any)
+	assert.True(t, alphaOk)
+	assert.Equal(t, "alpha", alpha["name"])
+	assert.Equal(t, "true", alpha["value"])
+
+	_, hasEnv := alpha["env"]
+	assert.False(t, hasEnv)
+
+	assert.Equal(t, map[string]any{
+		"flag":          "feature-gates",
+		"env":           "CONGA_TEST_WHY_MERGE_FEATURES",
+		"configSection": "experiments",
+	}, jsonValue[map[string]any](t, raw["featureSurface"]))
 }
 
 type whyVersionMetaCLI struct {
@@ -3100,15 +3358,21 @@ func TestBuiltinWhy_FeatureFlagRowReportsConfigOrigin(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	var featureFlagLine string
+	output := buffer.String()
 
-	for line := range strings.SplitSeq(buffer.String(), "\n") {
-		if strings.Contains(line, "--feature-gates") {
-			featureFlagLine = line
+	// The flag row is gone; the config origin surfaces through the Features
+	// table and the Set with footer.
+	var alphaLine string
+
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.Contains(line, "alpha") {
+			alphaLine = line
 		}
 	}
 
-	assert.Contains(t, featureFlagLine, "config (pipeline.yaml)")
+	assert.Contains(t, alphaLine, "config (pipeline.yaml)")
+	assert.Contains(t, output, `Set with --feature-gates key=value or the "experiments" config section.`)
+	assert.NotContains(t, output, "\n  --feature-gates")
 }
 
 func TestBuiltinWhy_JSONPointerReceiverTextMarshaler(t *testing.T) {

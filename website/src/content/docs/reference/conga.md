@@ -122,7 +122,7 @@ func (s *Session) Error() ErrorBuilder
 exact root command struct type, or `Root` panics. Enclosing command structs are reached
 by walking the selected `Command[T]` fields (`root.Cluster.Get()`).
 
-`Why` and `WhyJSON` render the same value-provenance report as the built-in `--why` flag. They return an empty string when Why is not enabled, and `WhyJSON` also requires `app.EnableWhy(conga.WhyOptionJSON())`.
+`Why` and `WhyJSON` render the same value-provenance report as the built-in `--why` flag. They return an empty string when Why is not enabled, and `WhyJSON` also requires `app.EnableWhy(conga.WhyOptionJSON())`. In that report, the synthesized `--feature-gates` flag has no flag row (JSON carries a `featureSurface` object instead, and each feature reports its `env` when it declares variables), a map row with entries carries no `source` or `detail` of its own, and a bootstrap flag shows `-` as its config path. See [The `--why` report](/reference/builtins/#the---why-report).
 
 The App snapshots standard streams at the start of execution for the active session.
 
@@ -234,7 +234,7 @@ func (b ConfigBuilder) List(key string, items []string) ConfigBuilder
 func (b ConfigBuilder) Map(key string, entries map[string]string) ConfigBuilder
 ```
 
-A command struct that implements `Bootstrapper` runs `Bootstrap` after the bootstrap pass, which binds the fields tagged `bootstrap:"true"` from the command line, environment, and defaults. The normal binding pass then binds every field, the tagged ones included, with config added. An error returned from `Bootstrap` comes back as is ([Errors and exit codes](/reference/errors/)). It exits 1, or with the code of an `ExitCoder`.
+A command struct that implements `Bootstrapper` runs `Bootstrap` after the bootstrap pass, which binds the fields tagged `bootstrap:"true"` from the command line, environment, and defaults. The normal binding pass then binds every field, the tagged ones included. A bootstrap-tagged flag has no config key, so it still takes only the command line, environment, and defaults there, while untagged fields also read config. A `config` tag other than `config:"-"` on a bootstrap field fails schema build. An error returned from `Bootstrap` comes back as is ([Errors and exit codes](/reference/errors/)). It exits 1, or with the code of an `ExitCoder`.
 
 | `Bootstrap` method | Effect |
 |---|---|
@@ -243,9 +243,9 @@ A command struct that implements `Bootstrapper` runs `Bootstrap` after the boots
 | `LookupEnv(key)` | The environment this invocation sees, like `os.LookupEnv`, including variables loaded by earlier `Dotenv` calls |
 | `Dotenv(paths...)` | Loads each existing `.env` file through `App.SetenvFunc`, skipping missing ones. With no paths, loads `.env` then `.env.local`. Never overwrites a variable already in the process environment |
 | `DotenvExplicit(paths...)` | Like `Dotenv`, but a missing file is an error |
-| `SetConfig(doc)` | Supplies the run's config document. A later call replaces an earlier one, and nil leaves the document inactive |
+| `SetConfig(doc)` | Supplies the run's config document. A later call replaces an earlier one, and nil leaves the document inactive. A key naming a bootstrap field is rejected (exit 1, `key "<key>" can't be set in a config file`), because bootstrap fields are read before config files load |
 
-The document is the highest-precedence part of the config source and overlays file values key by key, giving `CLI > environment > document > config file > default`. Each entry's origin appears in `--why`.
+The document is the highest-precedence part of the config source and overlays file values key by key, giving `CLI > environment > document > config file > default` for fields with a config key. Each entry's origin appears in `--why`.
 
 `ConfigDocument` holds entries in write order, and its zero value is ready to use (`var doc conga.ConfigDocument`). `ConfigDocument.From(origin)` returns a `ConfigBuilder`, a value type that writes entries attributed to `origin`. `Scope` and `Section` return updated copies and leave earlier builders unchanged. Every write method returns the builder for chaining. Every value is formatted to a string or a list of strings when written.
 

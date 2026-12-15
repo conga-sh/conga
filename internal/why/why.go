@@ -21,6 +21,7 @@ import (
 	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/jsonwire"
+	"github.com/conga-sh/conga/internal/spec"
 )
 
 // Redacted is the fixed-width placeholder shown for every value whose field is
@@ -106,17 +107,18 @@ type Row struct {
 	// "(2 files)" or "(3 values)".
 	Value string
 	// Source is the bare source-tier word ("cli", "env", "config", "default",
-	// "unset"). For a merged map flag this is the highest contributing tier.
-	// Not rendered for a row carrying per-key entries: the sub-rows state each
-	// key's tier.
+	// "unset"). A map row with entries carries none of Source, Detail or
+	// Scope. The sub-rows state each key's tier.
 	Source string
 	// Detail optionally annotates the source with the concrete origin, e.g.
 	// the configuration file that supplied the value. Rendered in parentheses
 	// after the source word; empty renders the bare word. Detail is always the
-	// pure origin; Scope carries any region within it.
+	// pure origin; Scope carries any region within it. A map row with entries
+	// carries none of Source, Detail or Scope.
 	Detail string
 	// Scope optionally names a region within Detail. Rendered after Detail
-	// inside the same parentheses; empty renders Detail alone.
+	// inside the same parentheses; empty renders Detail alone. A map row with
+	// entries carries none of Source, Detail or Scope.
 	Scope string
 	// Env lists the environment variables that can set the flag, or "-" when
 	// none apply.
@@ -182,6 +184,9 @@ type FeatureRow struct {
 	// Scope optionally names a region within Detail. Rendered after Detail
 	// inside the same parentheses; empty renders Detail alone.
 	Scope string
+	// Env lists the environment variables that can set the feature, joined
+	// ", ", or "-" when none apply.
+	Env string
 }
 
 // ConfigPath is one candidate configuration file path probed during config
@@ -251,7 +256,11 @@ type Report struct {
 	GlobalRows       []Row
 	// Features lists the declared feature toggles of the root command with
 	// their resolved value and source tier.
-	Features    []FeatureRow
+	Features []FeatureRow
+	// FeatureFlag is the root command's synthesized feature flag, from which
+	// the feature surface model (flag, env, config section) is derived. Nil
+	// for hand-built reports. A nil flag renders no footer and no featureSurface.
+	FeatureFlag *spec.Flag
 	ConfigPaths []ConfigPath
 	// ConfigDecoders lists the registered configuration decoder extensions
 	// (e.g. ".json", ".toml") that drove the configuration file probes;
@@ -270,8 +279,9 @@ type Report struct {
 // Format renders the report as plain text following internal/help table
 // conventions: a titled line, the aligned flag/value/source/env/config-path
 // table for the active command, an inherited "Global Flags" table when
-// ancestors contribute flags, the map-entry and sub-row trees, and the
-// redaction footer hint.
+// ancestors contribute flags, the map-entry and sub-row trees, the features
+// table with its "Set with ..." surface footer, and the redaction footer
+// hint.
 func (r Report) Format() string {
 	renderCtx := newRenderContext(r)
 
@@ -302,6 +312,10 @@ func (r Report) Format() string {
 			"\n",
 			renderFeatureRows(r.Features, renderCtx),
 		)
+
+		if footer := r.featureSurface().footer(); footer != "" {
+			builderx.WriteStrings(&builder, "\n", footer, "\n")
+		}
 	}
 
 	if len(r.ConfigPaths) > 0 {
@@ -384,9 +398,47 @@ func (r Report) FormatJSON() string {
 		buffer = append(buffer, ']')
 	}
 
+	if surface := r.featureSurface(); surface.present() {
+		buffer = appendFeatureSurfaceJSON(buffer, surface)
+	}
+
 	buffer = appendConfigJSON(buffer, r)
 
 	return string(buffer)
+}
+
+// featureSurface is the model of the surfaces that can set feature toggles,
+// derived from the root command's synthesized feature flag.
+type featureSurface struct {
+	flag          string
+	env           string
+	configSection string
+}
+
+func (s featureSurface) present() bool {
+	return s.flag != "" || s.env != "" || s.configSection != ""
+}
+
+func (s featureSurface) footer() string {
+	var clauses []string
+
+	if s.flag != "" {
+		clauses = append(clauses, "--"+s.flag+" key=value")
+	}
+
+	if s.env != "" {
+		clauses = append(clauses, s.env)
+	}
+
+	if s.configSection != "" {
+		clauses = append(clauses, `the "`+s.configSection+`" config section`)
+	}
+
+	if len(clauses) == 0 {
+		return ""
+	}
+
+	return "Set with " + joinSurfaceClauses(clauses) + "."
 }
 
 // originShortener maps displayed provenance origins to concise forms. A
@@ -481,10 +533,9 @@ func (rc renderContext) rowCells(row Row) ([]string, []string) {
 		}
 
 		value := "(" + strconv.Itoa(count) + " " + keyLabel + ")"
-		srcPlain, srcStyled := rc.sourceText(row.Source, row.Detail, row.Scope)
 
-		return []string{lbl, value, srcPlain, row.Env, row.ConfigPath},
-			[]string{styledLbl, value, srcStyled, row.Env, row.ConfigPath}
+		return []string{lbl, value, "", row.Env, row.ConfigPath},
+			[]string{styledLbl, value, "", row.Env, row.ConfigPath}
 	} else if len(row.SubRows) > 0 {
 		value := subRowValue(row)
 		srcPlain, srcStyled := rc.sourceText(row.Source, row.Detail, row.Scope)
@@ -517,6 +568,76 @@ type renderedPath struct {
 	status      string
 	bullet      string
 	probedFiles []string
+}
+
+func (r Report) featureSurface() featureSurface {
+	return featureSurfaceOf(r.FeatureFlag)
+}
+
+func featureSurfaceOf(flag *spec.Flag) featureSurface {
+	if flag == nil {
+		return featureSurface{}
+	}
+
+	surface := featureSurface{}
+
+	if !flag.NoCLI && flag.Name != "" {
+		surface.flag = flag.Name
+	}
+
+	if len(flag.EnvVars) > 0 {
+		surface.env = strings.Join(flag.EnvVars, ", ")
+	}
+
+	if flag.ConfigKey != "" && flag.ConfigKey != "-" {
+		surface.configSection = flag.ConfigKey
+	}
+
+	return surface
+}
+
+func joinSurfaceClauses(clauses []string) string {
+	switch len(clauses) {
+	case 1:
+		return clauses[0]
+	case 2:
+		return clauses[0] + " or " + clauses[1]
+	default:
+		return strings.Join(clauses[:len(clauses)-1], ", ") + ", or " + clauses[len(clauses)-1]
+	}
+}
+
+func appendFeatureSurfaceJSON(buffer []byte, surface featureSurface) []byte {
+	buffer = append(buffer, `,"featureSurface":{`...)
+
+	wrote := false
+
+	emit := func(field, value string) {
+		if wrote {
+			buffer = append(buffer, ',')
+		}
+
+		wrote = true
+
+		buffer = append(buffer, '"')
+		buffer = append(buffer, field...)
+		buffer = append(buffer, `":`...)
+		buffer = jsonwire.AppendString(buffer, value)
+	}
+
+	if surface.flag != "" {
+		emit("flag", surface.flag)
+	}
+
+	if surface.env != "" {
+		emit("env", surface.env)
+	}
+
+	if surface.configSection != "" {
+		emit("configSection", surface.configSection)
+	}
+
+	return append(buffer, '}')
 }
 
 func formatDetail(detail, scope string) string {
@@ -823,9 +944,22 @@ func renderSubRows(builder *strings.Builder, subRows []SubRow, widths []int, ren
 }
 
 // renderFeatureRows lays out the aligned feature-name · value · source table
-// beneath a header row.
+// beneath a header row, with an ENV column when any feature declares env vars.
 func renderFeatureRows(rows []FeatureRow, renderCtx renderContext) string {
+	hasEnv := false
+
+	for _, row := range rows {
+		if row.Env != "" && row.Env != "-" {
+			hasEnv = true
+
+			break
+		}
+	}
+
 	header := []string{"FEATURE", headerValue, headerSource}
+	if hasEnv {
+		header = append(header, headerEnv)
+	}
 
 	grid := make([][]string, 0, len(rows)+1)
 	grid = append(grid, header)
@@ -839,9 +973,19 @@ func renderFeatureRows(rows []FeatureRow, renderCtx renderContext) string {
 	styledGrid = append(styledGrid, styledHeader)
 
 	for _, row := range rows {
-		_, srcStyled := renderCtx.sourceText(row.Source, row.Detail, row.Scope)
-		plainCells := []string{row.Name, row.Value, row.Source}
+		srcPlain, srcStyled := renderCtx.sourceText(row.Source, row.Detail, row.Scope)
+		plainCells := []string{row.Name, row.Value, srcPlain}
 		styledCells := []string{styleText(row.Name, ansiBold, renderCtx.color), row.Value, srcStyled}
+
+		if hasEnv {
+			env := row.Env
+			if env == "" {
+				env = "-"
+			}
+
+			plainCells = append(plainCells, env)
+			styledCells = append(styledCells, env)
+		}
 
 		grid = append(grid, plainCells)
 		styledGrid = append(styledGrid, styledCells)
@@ -1182,12 +1326,14 @@ func appendRowJSON(buffer []byte, row Row) []byte {
 		buffer = appendValueJSON(buffer, value)
 	}
 
-	buffer = append(buffer, `,"source":`...)
-	buffer = jsonwire.AppendString(buffer, row.Source)
+	if len(row.Entries) == 0 && row.Source != "" {
+		buffer = append(buffer, `,"source":`...)
+		buffer = jsonwire.AppendString(buffer, row.Source)
 
-	if detail := formatDetail(row.Detail, row.Scope); detail != "" {
-		buffer = append(buffer, `,"detail":`...)
-		buffer = jsonwire.AppendString(buffer, detail)
+		if detail := formatDetail(row.Detail, row.Scope); detail != "" {
+			buffer = append(buffer, `,"detail":`...)
+			buffer = jsonwire.AppendString(buffer, detail)
+		}
 	}
 
 	return appendRowMetadataJSON(buffer, row)
@@ -1266,6 +1412,11 @@ func appendFeatureJSON(buffer []byte, feat FeatureRow) []byte {
 	if detail := formatDetail(feat.Detail, feat.Scope); detail != "" {
 		buffer = append(buffer, `,"detail":`...)
 		buffer = jsonwire.AppendString(buffer, detail)
+	}
+
+	if feat.Env != "" && feat.Env != "-" {
+		buffer = append(buffer, `,"env":`...)
+		buffer = jsonwire.AppendString(buffer, feat.Env)
 	}
 
 	buffer = append(buffer, '}')

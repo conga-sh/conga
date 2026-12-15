@@ -179,16 +179,15 @@ feature-toggles: error: unknown key "admin_api" in section "features"
 
 Run with `--why` to see each feature's value and the source that set it:
 
-```sh hidden={3-10,18-22}
+```sh hidden={3-9,19-23}
 $ API_FEATURES=admin-api=true feature-toggles -c features.yaml --why
 Value provenance for "feature-toggles":
 
-  FLAG              VALUE                        SOURCE    ENV            CONFIG PATH
-  --config-file     features.yaml                cli       API_CONFIG     -
-  --feature-gates   admin-api=true, http3=true   env       API_FEATURES   features
-  --listen          :8080                        default   API_LISTEN     listen
-  --quic                                         unset     API_QUIC       quic
-  --cache           128                          default   API_CACHE      cache
+  FLAG            VALUE           SOURCE    ENV          CONFIG PATH
+  --config-file   features.yaml   cli       API_CONFIG   -
+  --listen        :8080           default   API_LISTEN   listen
+  --quic                          unset     API_QUIC     quic
+  --cache         128             default   API_CACHE    cache
 
 Features:
 
@@ -198,13 +197,15 @@ Features:
   strict-tls   true    default
   metrics      true    default
 
+Set with --feature-gates key=value, API_FEATURES, or the "features" config section.
+
 Config decoders: .yaml, .yml
 
 Config paths:
   features.yaml   loaded
 ```
 
-`unset` marks a flag or feature that keeps its zero value, because it has no `default` and no source sets it. See [How to inspect value provenance](/how-to/inspect-value-provenance/) for the rest of the report.
+The `--feature-gates` flag has no row of its own in the flag table. The `Set with ...` line after the Features table names the declared surfaces instead, in flag, environment, then config order. `unset` marks a flag or feature that keeps its zero value, because it has no `default` and no source sets it. See [How to inspect value provenance](/how-to/inspect-value-provenance/) for the rest of the report.
 
 ## Know what users see when input is wrong
 
