@@ -1522,12 +1522,13 @@ func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
 
 		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"mime": 5}`))
 		cli := new(textKindCLI)
-		err := conga.New(cli).
+		app := conga.New(cli).
 			Name("shop").
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{"--mime=text/plain"}).
-			Run()
+			Args([]string{"--mime=text/plain"})
+
+		err := app.Run()
 
 		assert.NoError(t, err)
 		assert.Equal(t, network.MIMEType("text/plain"), cli.Mime.Get())
