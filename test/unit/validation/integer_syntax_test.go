@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -1166,7 +1167,7 @@ func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
 	assertNotUsageError(t, err)
 
 	lines := strings.Split(rendered, "\n")
-	assert.Equal(t, 2, len(lines))
+	assertx.Len(t, lines, 2)
 	assert.Equal(t, err.Error(), lines[0])
 	assert.HasPrefix(t, lines[1], "  "+outOfTypeOrigin(source, field), "origin line %q", lines[1])
 }

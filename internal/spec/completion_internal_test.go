@@ -82,7 +82,7 @@ func TestSelectedImplicitRawCommand_ProbeLeavesWalkerUnchanged(t *testing.T) {
 
 			// --unknown fell back where the root cannot take RawArgs, so it
 			// stays deferred while the walker is still at the root.
-			assert.Equal(t, 1, len(walker.deferredTokens))
+			assertx.Len(t, walker.deferredTokens, 1)
 			assert.Equal(t, root, walker.currentCmd)
 
 			before := snapshotWalker(walker)

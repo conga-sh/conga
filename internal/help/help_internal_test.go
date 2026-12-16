@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/internal/termwidth"
@@ -219,7 +220,7 @@ func TestWrapLine(t *testing.T) {
 		line := "界 面 文 字 漢 語 日 本 中 華"
 		lines := wrapLine(line, 20)
 
-		assert.Equal(t, 2, len(lines))
+		assertx.Len(t, lines, 2)
 		assert.Equal(t, line, strings.Join(lines, " "))
 
 		for _, wrapped := range lines {

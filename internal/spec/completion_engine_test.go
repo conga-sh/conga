@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -232,7 +233,7 @@ func TestCompletion_Subcommands(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"dep"}, spec.CompleteOptions{})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "deploy", invoked.Items[0].Value)
 		assert.Equal(t, "Deploy application", invoked.Items[0].Description)
 	})
@@ -954,7 +955,7 @@ func TestCompletion_FlagValues(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"--format=y"}, spec.CompleteOptions{})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "--format=yaml", invoked.Items[0].Value)
 	})
 
@@ -968,7 +969,7 @@ func TestCompletion_FlagValues(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"-f=j"}, spec.CompleteOptions{})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "-f=json", invoked.Items[0].Value)
 	})
 

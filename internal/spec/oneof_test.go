@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
@@ -128,7 +129,7 @@ func TestBuild_OneOfGroupParsed(t *testing.T) {
 	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(cmdSpec.Flags))
+	assertx.Len(t, cmdSpec.Flags, 2)
 	assert.Equal(t, "format", cmdSpec.Flags[0].OneOfGroup)
 	assert.Equal(t, "format", cmdSpec.Flags[1].OneOfGroup)
 }
@@ -165,7 +166,7 @@ func TestBuild_OneOfAndPartnerAllowed(t *testing.T) {
 	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(cmdSpec.Flags))
+	assertx.Len(t, cmdSpec.Flags, 3)
 	assert.Equal(t, "auth", cmdSpec.Flags[0].AndGroup)
 	assert.Equal(t, "format", cmdSpec.Flags[0].OneOfGroup)
 }
@@ -178,7 +179,7 @@ func TestBuild_XorAndPartnerAllowed(t *testing.T) {
 	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(cmdSpec.Flags))
+	assertx.Len(t, cmdSpec.Flags, 3)
 	assert.Equal(t, "cert-source", cmdSpec.Flags[0].XorGroup)
 	assert.Equal(t, "inline-cert", cmdSpec.Flags[0].AndGroup)
 	assert.Equal(t, "cert-source", cmdSpec.Flags[1].XorGroup)

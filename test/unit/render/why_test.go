@@ -809,7 +809,7 @@ func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
 
 	features, ok := raw["features"].([]any)
 	assert.True(t, ok)
-	assert.Equal(t, 3, len(features))
+	assertx.Len(t, features, 3)
 
 	for _, featureRaw := range features {
 		feature, featureOk := featureRaw.(map[string]any)
@@ -2468,7 +2468,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			assert.Equal(t, "map", flagMap["type"])
 			entries, entriesOk := flagMap["entries"].([]any)
 			assert.True(t, entriesOk)
-			assert.Equal(t, 2, len(entries))
+			assertx.Len(t, entries, 2)
 		case "secrets":
 			foundSecrets = true
 
@@ -2478,7 +2478,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			assertx.Nil(t, flagMap["value"])
 			entries, entriesOk := flagMap["entries"].([]any)
 			assert.True(t, entriesOk)
-			assert.Equal(t, 1, len(entries))
+			assertx.Len(t, entries, 1)
 			entryMap, entryOk := entries[0].(map[string]any)
 			assert.True(t, entryOk)
 			assert.Equal(t, "api", entryMap["key"])

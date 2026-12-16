@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/completion/lex"
 )
@@ -209,7 +210,7 @@ func TestParse_RedirectFormsLongestMatch(t *testing.T) {
 				}
 			}
 
-			assert.Equal(t, 1, len(redirects), "expected exactly one redirect in %q", command)
+			assertx.Len(t, redirects, 1, "expected exactly one redirect in %q", command)
 			assert.Equal(t, expected, redirects[0].Value)
 		})
 	}

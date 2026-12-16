@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -553,7 +554,7 @@ func TestErrorSources(t *testing.T) {
 					// A config value names its file, which the table can't spell.
 					origins := errlines.Origins(result.err)
 
-					assert.Equal(t, 1, len(origins))
+					assertx.Len(t, origins, 1)
 					assert.HasPrefix(t, origins[0], from+` in config file "`)
 					assert.HasSuffix(t, origins[0], `config.json"`+testCase.position)
 

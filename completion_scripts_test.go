@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -501,7 +502,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{"completion", ""})
 
-		assert.Equal(t, 6, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 6)
 		assert.Equal(t, "bash\tBourne Again SHell\nelvish\tElvish shell\nfish\tFriendly interactive shell\nnushell\tNushell shell\npowershell\tPowerShell / pwsh\nzsh\tZ shell", formatted)
 	})
 
@@ -514,7 +515,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{"completion", "ba"})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "bash", invoked.Items[0].Value)
 		assert.Equal(t, "bash\tBourne Again SHell", formatted)
 	})
@@ -530,7 +531,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 		compLine := "./bin/custom-cli completion ba"
 		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "bash", invoked.Items[0].Value)
 		assert.Equal(t, "bash\tBourne Again SHell", formatted)
 	})
@@ -560,7 +561,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 		compLine := "./different-binary --he"
 		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "--help", invoked.Items[0].Value)
 		assert.Equal(t, "--help\tShow help", formatted)
 	})
@@ -630,7 +631,7 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 
 		invoked, _ := app.CompleteForShell("fish", []string{"--co"})
 
-		assert.Equal(t, 2, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 2)
 		assert.Equal(t, "--config-file", invoked.Items[0].Value)
 		assert.Equal(t, "--completion", invoked.Items[1].Value)
 	})
@@ -644,7 +645,7 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{"completion", ""})
 
-		assert.Equal(t, 6, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 6)
 		assert.Contains(t, formatted, "bash\tBourne Again SHell")
 		assert.Contains(t, formatted, "zsh\tZ shell")
 		assert.Contains(t, formatted, "fish\tFriendly interactive shell")
@@ -1076,7 +1077,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{"--completion", ""})
 
-		assert.Equal(t, len(completion.SupportedShells()), len(invoked.Items))
+		assertx.Len(t, invoked.Items, len(completion.SupportedShells()))
 
 		for _, shell := range completion.SupportedShells() {
 			assert.True(t, slices.ContainsFunc(invoked.Items, func(item predict.Item) bool { return item.Value == shell }), "missing shell candidate: "+shell)
@@ -1094,7 +1095,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{"--completion", "z"})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "zsh", invoked.Items[0].Value)
 		assert.Equal(t, "zsh\tZ shell", formatted)
 	})
@@ -1107,7 +1108,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 
 		invoked, _ := app.CompleteForShell("fish", []string{"--completion=z"})
 
-		assert.Equal(t, 1, len(invoked.Items))
+		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "--completion=zsh", invoked.Items[0].Value)
 	})
 

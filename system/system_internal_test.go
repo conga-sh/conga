@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -65,7 +66,7 @@ func TestParsePasswdReader(t *testing.T) {
 
 	items := parsePasswdReader(bytes.NewReader(fixturePasswd))
 
-	assert.Equal(t, 7, len(items))
+	assertx.Len(t, items, 7)
 
 	aliceIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "alice" })
 	assert.True(t, aliceIndex >= 0)
@@ -82,7 +83,7 @@ func TestParsePasswdReader_MalformedAndDuplicateLinesSkipped(t *testing.T) {
 
 	items := parsePasswdReader(bytes.NewReader(fixturePasswdMalformed))
 
-	assert.Equal(t, 1, len(items))
+	assertx.Len(t, items, 1)
 	assert.Equal(t, "root", items[0].Value)
 }
 
@@ -91,7 +92,7 @@ func TestParseGroupReader(t *testing.T) {
 
 	items := parseGroupReader(bytes.NewReader(fixtureGroup))
 
-	assert.Equal(t, 8, len(items))
+	assertx.Len(t, items, 8)
 
 	sudoIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "sudo" })
 	assert.True(t, sudoIndex >= 0)
@@ -107,7 +108,7 @@ func TestParseGroupReader_MalformedLinesSkipped(t *testing.T) {
 
 	items := parseGroupReader(bytes.NewReader(fixtureGroupMalformed))
 
-	assert.Equal(t, 2, len(items))
+	assertx.Len(t, items, 2)
 	assert.Equal(t, "root", items[0].Value)
 	assert.Equal(t, "GID: 0", items[0].Description)
 	assert.Equal(t, "wheel", items[1].Value)

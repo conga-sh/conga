@@ -343,7 +343,7 @@ func TestLifecycle_MultipleTeardownErrors_Suppressed(t *testing.T) {
 	assert.SliceContains(t, cli.Logs, "Cluster.Finally(err=true)")
 
 	members := conga.DiagnosticOf(err).Members()
-	assert.Equal(t, 3, len(members))
+	assertx.Len(t, members, 3)
 	assert.Equal(t, "node run failed", members[0].Message())
 	assert.Equal(t, "node finally failed", members[1].Message())
 	assert.Equal(t, "root finally failed", members[2].Message())
@@ -671,7 +671,7 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		assert.Equal(t, []error{nil}, rootFin.seen)
 
 		members := conga.DiagnosticOf(err).Members()
-		assert.Equal(t, 2, len(members))
+		assertx.Len(t, members, 2)
 		assert.Equal(t, "leaf close failed", members[0].Message())
 		assert.Equal(t, "root close failed", members[1].Message())
 
@@ -925,7 +925,7 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, 4, len(conga.DiagnosticOf(err).Members()))
+		assertx.Len(t, conga.DiagnosticOf(err).Members(), 4)
 
 		app.Exit(err)
 
@@ -958,7 +958,7 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 
 		members := conga.DiagnosticOf(joined).Members()
 
-		assert.Equal(t, 3, len(members))
+		assertx.Len(t, members, 3)
 		assert.Equal(t, "inner run", members[0].Message())
 		assert.Equal(t, "inner run note", members[0].Note())
 		assert.Equal(t, "inner finally", members[1].Message())
@@ -997,7 +997,7 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 
 		assert.IsError(t, wrapped, primaryErr)
 		assert.NotIsError(t, wrapped, finallyErr)
-		assert.Equal(t, 1, len(conga.DiagnosticOf(wrapped).Members()))
+		assertx.Len(t, conga.DiagnosticOf(wrapped).Members(), 1)
 		assert.Equal(t, "app: error: outer: run failed\nfinally failed\n", stderrBuffer.String())
 	})
 }

@@ -135,7 +135,7 @@ func TestBuild_BranchGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
+		assertx.Len(t, cmdSpec.Args, 1)
 		assert.Zero(t, cmdSpec.Subcommands)
 	})
 
@@ -148,7 +148,7 @@ func TestBuild_BranchGrammar(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Zero(t, cmdSpec.Args)
-		assert.Equal(t, 1, len(cmdSpec.Subcommands))
+		assertx.Len(t, cmdSpec.Subcommands, 1)
 	})
 
 	t.Run("mixed command errors", func(t *testing.T) {
@@ -320,7 +320,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
+		assertx.Len(t, cmdSpec.Args, 1)
 		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 
@@ -386,7 +386,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Subcommands))
+		assertx.Len(t, cmdSpec.Subcommands, 1)
 		assertx.NotNil(t, cmdSpec.DashArgs)
 	})
 
@@ -398,7 +398,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
+		assertx.Len(t, cmdSpec.Args, 1)
 		assertx.NotNil(t, cmdSpec.DashArgs)
 	})
 }

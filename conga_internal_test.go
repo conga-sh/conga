@@ -46,7 +46,7 @@ func TestAppConfig_ConfigOptions_AccumulatesSlots(t *testing.T) {
 		ConfigOptions(ConfigPaths("a.json", "b.json")).
 		ConfigOptions(ConfigExplicit("override.json"), ConfigCascading())
 
-	assert.Equal(t, 3, len(app.configOptions))
+	assertx.Len(t, app.configOptions, 3)
 	assert.Equal(t, spec.ConfigSettings{
 		Explicit:  "override.json",
 		Tier:      []string{"a.json", "b.json"},
@@ -545,7 +545,7 @@ func TestApp_CaughtSignal_ExitMatrix(t *testing.T) {
 			assert.Equal(t, testCase.expectedCode, app.ExitCode(testCase.err))
 			assert.Equal(t, testCase.expectedBlock, app.UsageBlock(testCase.err))
 			assert.Equal(t, testCase.expectedStderr, stderrBuffer.String())
-			assert.Equal(t, testCase.memberCount, len(DiagnosticOf(testCase.err).Members()))
+			assertx.Len(t, DiagnosticOf(testCase.err).Members(), testCase.memberCount)
 		})
 	}
 

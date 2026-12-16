@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -269,7 +270,7 @@ func TestDecode_ValueTextIsExactAndParseable(t *testing.T) {
 		assert.NoError(t, err, testCase.name)
 
 		entries := result.Entries()
-		assert.Equal(t, 1, len(entries), testCase.name)
+		assertx.Len(t, entries, 1, testCase.name)
 		assert.Equal(t, testCase.kind, entries[0].Value.Kind(), testCase.name)
 		assert.Equal(t, testCase.text, entries[0].Value.Text(), testCase.name)
 	}

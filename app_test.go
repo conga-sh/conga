@@ -472,7 +472,7 @@ func TestApp_Complete(t *testing.T) {
 
 	invoked, formatted := conga.New[SimpleAppCLI]().CompleteForShell("fish", []string{"--ca"})
 
-	assert.Equal(t, 1, len(invoked.Items))
+	assertx.Len(t, invoked.Items, 1)
 	assert.Equal(t, "--cache", invoked.Items[0].Value)
 	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
 }
@@ -485,7 +485,7 @@ func TestApp_CompleteCompLine(t *testing.T) {
 
 	invoked, formatted := app.CompleteCompLineForShell("fish", "testapp --ca", 12)
 
-	assert.Equal(t, 1, len(invoked.Items))
+	assertx.Len(t, invoked.Items, 1)
 	assert.Equal(t, "--cache", invoked.Items[0].Value)
 	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
 }

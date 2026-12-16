@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 )
@@ -22,7 +23,7 @@ func TestParseHostsReader(t *testing.T) {
 		byValue[item.Value] = append(byValue[item.Value], item.Description)
 	}
 
-	assert.Equal(t, 10, len(items))
+	assertx.Len(t, items, 10)
 	assert.Equal(t, map[string][]string{
 		"localhost":             {"127.0.0.1", "::1"},
 		"localhost.localdomain": {"127.0.0.1"},

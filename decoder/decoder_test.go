@@ -195,7 +195,7 @@ func TestObject_FluentBuilder(t *testing.T) {
 	}
 
 	assert.Equal(t, len(want), object.Len())
-	assert.Equal(t, len(want), len(entries))
+	assertx.Len(t, entries, len(want))
 
 	for i, expected := range want {
 		assert.Equal(t, expected.key, entries[i].Key)
@@ -277,7 +277,7 @@ func TestObject_SectionCreatesAndKeepsEmptySections(t *testing.T) {
 	filled.Set("k").String("v")
 
 	entries := object.Entries()
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, decoder.KindObject, entries[0].Value.Kind())
 	assert.True(t, entries[0].Value.Object() == empty)
 	assert.Equal(t, 0, empty.Len())
@@ -417,7 +417,7 @@ func TestObject_EntriesReturnsACopy(t *testing.T) {
 	entries[0] = decoder.Entry{Key: "changed"}
 	entries = append(entries, decoder.Entry{Key: "extra"})
 
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, 1, object.Len())
 	assert.Equal(t, "a", object.Entries()[0].Key)
 }

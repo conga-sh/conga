@@ -1105,7 +1105,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 
 	origins := errlines.Origins(result.err)
 
-	assert.Equal(t, len(testCase.from), len(origins))
+	assertx.Len(t, origins, len(testCase.from))
 
 	var builder strings.Builder
 
@@ -1577,7 +1577,7 @@ func TestHookErrorsPassThrough(t *testing.T) {
 		assert.True(t, seen == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
 
 		members := conga.DiagnosticOf(err).Members()
-		assert.Equal(t, 2, len(members))
+		assertx.Len(t, members, 2)
 		assert.Equal(t, "Run failed", members[0].Message())
 		assert.Equal(t, "Finally failed", members[1].Message())
 	})
@@ -2423,7 +2423,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		cmd, err := spec.Build(&cli, "app", conga.SpecOptionsWithContainers(spec.Options{}))
 		assert.NoError(t, err)
-		assert.Equal(t, 2, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 2)
 	})
 
 	t.Run("depth-2 sibling subcommands flag sharing is allowed", func(t *testing.T) {
@@ -2454,7 +2454,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		cmd, err := spec.Build(&cli, "app", conga.SpecOptionsWithContainers(spec.Options{}))
 		assert.NoError(t, err)
-		assert.Equal(t, 2, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 2)
 	})
 
 	t.Run("depth-2 ancestor flag shadowing is rejected with correct message", func(t *testing.T) {

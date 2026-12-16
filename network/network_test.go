@@ -100,7 +100,7 @@ func TestHosts_HostInTwoSourcesOfferedOnce(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.Equal(t, 1, len(slices.DeleteFunc(slices.Clone(values), func(value string) bool { return value != "bastion" })))
+	assertx.Len(t, slices.DeleteFunc(slices.Clone(values), func(value string) bool { return value != "bastion" }), 1)
 }
 
 func TestPorts_StandardEntries(t *testing.T) {

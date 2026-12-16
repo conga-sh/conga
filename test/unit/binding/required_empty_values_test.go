@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/hcl"
@@ -919,7 +920,7 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		assert.Equal(t, `empty value for flag --name`, err.Error())
 		diagnostic := conga.DiagnosticOf(err)
 		origins := diagnostic.Origins()
-		assert.Equal(t, 1, len(origins))
+		assertx.Len(t, origins, 1)
 		assert.Contains(t, origins[0], higherPath, "origin %q names higher", origins[0])
 		assert.NotContains(t, origins[0], lowerPath, "origin %q names lower", origins[0])
 		assert.Equal(t, "", diagnostic.Note())
@@ -986,7 +987,7 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		assert.Equal(t, `empty value for flag --tags`, err.Error())
 		diagnostic := conga.DiagnosticOf(err)
 		origins := diagnostic.Origins()
-		assert.Equal(t, 1, len(origins))
+		assertx.Len(t, origins, 1)
 		assert.Contains(t, origins[0], higherPath, "origin %q names higher", origins[0])
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
@@ -1093,7 +1094,7 @@ func TestRequiredEmptyValue_Why(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `empty value for flag --tags`, err.Error())
 		diagnostic := conga.DiagnosticOf(err)
-		assert.Equal(t, 1, len(diagnostic.Origins()))
+		assertx.Len(t, diagnostic.Origins(), 1)
 		assert.Contains(t, diagnostic.Origins()[0], `config key "tags"`, "origin %q", diagnostic.Origins()[0])
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())

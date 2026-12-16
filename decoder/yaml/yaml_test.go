@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -402,7 +403,7 @@ func TestDecode_WrittenKeyOverridesMergedKeyAtItsOwnPosition(t *testing.T) {
 	section.At(at(6, 3)).Set("host").At(at(6, 3)).String("h")
 
 	entries := result.Entries()
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, section, entries[1].Value.Object())
 	assert.NoError(t, err)
 }

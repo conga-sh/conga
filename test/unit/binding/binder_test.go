@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -484,7 +485,7 @@ func TestBinder_MapFlag(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.True(t, cli.Tags.IsSet())
-		assert.Equal(t, 2, len(cli.Tags.Get()))
+		assertx.Len(t, cli.Tags.Get(), 2)
 		assert.Equal(t, "work", cli.Tags.Get()["category"])
 		assert.Equal(t, "high", cli.Tags.Get()["priority"])
 		assert.Equal(t, conga.SourceCLI, cli.Tags.Source())
@@ -501,7 +502,7 @@ func TestBinder_MapFlag(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.True(t, cli.Tags.IsSet())
-		assert.Equal(t, 2, len(cli.Tags.Get()))
+		assertx.Len(t, cli.Tags.Get(), 2)
 		assert.Equal(t, "prod", cli.Tags.Get()["env"])
 		assert.Equal(t, "us-east", cli.Tags.Get()["region"])
 	})
@@ -1843,7 +1844,7 @@ func TestBinder_PositionalMap(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(cli.Labels.Get()))
+	assertx.Len(t, cli.Labels.Get(), 2)
 	assert.Equal(t, "prod", cli.Labels.Get()["env"])
 	assert.Equal(t, "infra", cli.Labels.Get()["team"])
 }

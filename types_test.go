@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/container"
@@ -142,7 +143,7 @@ func TestGenericContainers(t *testing.T) {
 		conga.OptionalFlagContainer(&mapContainer).SetValue(map[string]string{"env": "prod", "tier": "backend"}, conga.SourceCLI, "--tag")
 
 		assert.True(t, mapContainer.IsSet())
-		assert.Equal(t, 2, len(mapContainer.Get()))
+		assertx.Len(t, mapContainer.Get(), 2)
 		assert.Equal(t, "prod", mapContainer.Get()["env"])
 		assert.Equal(t, "backend", mapContainer.Get()["tier"])
 		assert.Equal(t, conga.SourceCLI, mapContainer.Source())

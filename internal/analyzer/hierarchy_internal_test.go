@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
 
@@ -216,9 +217,7 @@ func containerNamedType(t *testing.T, containerPackage *types.Package, typeName 
 	t.Helper()
 
 	object := containerPackage.Scope().Lookup(typeName)
-	if object == nil {
-		t.Fatalf("container.%s missing from the runtime scope", typeName)
-	}
+	assertx.NotNil(t, object, "container.%s missing from the runtime scope", typeName)
 
 	named, ok := object.Type().(*types.Named)
 	if !ok {

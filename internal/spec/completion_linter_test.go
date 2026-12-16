@@ -445,7 +445,7 @@ func TestStrictPredictorLinter_BuiltinGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 6, len(cmdSpec.Flags))
+		assertx.Len(t, cmdSpec.Flags, 6)
 		assert.Equal(t, spec.PredictorKindFile, cmdSpec.Flags[0].Predictor.Kind)
 		assert.Equal(t, "file", cmdSpec.Flags[0].Predictor.Name)
 		assert.Zero(t, cmdSpec.Flags[0].Predictor.Patterns)
@@ -637,8 +637,8 @@ func TestStrictPredictorLinter_TypeInference(t *testing.T) {
 	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(cmdSpec.Flags))
-	assert.Equal(t, 1, len(cmdSpec.Args))
+	assertx.Len(t, cmdSpec.Flags, 3)
+	assertx.Len(t, cmdSpec.Args, 1)
 
 	assert.Equal(t, spec.PredictorKindPredictable, cmdSpec.Flags[0].Predictor.Kind)
 	assert.Equal(t, spec.PredictorKindPredictable, cmdSpec.Flags[1].Predictor.Kind)
@@ -657,8 +657,8 @@ func TestPredictorInference_RequiresHook(t *testing.T) {
 		cmdSpec, err := spec.Build(&cli, "app", spec.Options{ClassifyContainer: classifyTestContainer})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 3, len(cmdSpec.Flags))
-		assert.Equal(t, 1, len(cmdSpec.Args))
+		assertx.Len(t, cmdSpec.Flags, 3)
+		assertx.Len(t, cmdSpec.Args, 1)
 		assertx.Nil(t, cmdSpec.Flags[0].Predictor)
 		assertx.Nil(t, cmdSpec.Flags[1].Predictor)
 		assert.Equal(t, spec.PredictorKindFile, cmdSpec.Flags[2].Predictor.Kind)
@@ -731,7 +731,7 @@ func TestStrictPredictorLinter_UnregisteredPredictors(t *testing.T) {
 		})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Flags))
+		assertx.Len(t, cmdSpec.Flags, 1)
 		assert.Equal(t, spec.PredictorKindCustom, cmdSpec.Flags[0].Predictor.Kind)
 		assert.Equal(t, "branches", cmdSpec.Flags[0].Predictor.Name)
 	})

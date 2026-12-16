@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -717,7 +718,7 @@ func TestFileLines(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.Equal(t, 3, len(values))
+	assertx.Len(t, values, 3)
 	assert.SliceContains(t, values, "/bin/bash")
 	assert.SliceContains(t, values, "/usr/bin/zsh")
 	assert.SliceContains(t, values, "/bin/sh")

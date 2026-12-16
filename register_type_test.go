@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/predict"
@@ -83,7 +84,7 @@ func TestRegisterType_SliceFlag(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(cli.IDs.Get()))
+	assertx.Len(t, cli.IDs.Get(), 3)
 	assert.Equal(t, "uuid-1", cli.IDs.Get()[0].raw)
 	assert.Equal(t, "uuid-2", cli.IDs.Get()[1].raw)
 	assert.Equal(t, "uuid-3", cli.IDs.Get()[2].raw)
@@ -212,7 +213,7 @@ func TestRegisterType_CompletionPredictorInference(t *testing.T) {
 
 			result, _ := app.CompleteForShell(shell, []string{"-t", ""})
 
-			assert.Equal(t, 2, len(result.Items))
+			assertx.Len(t, result.Items, 2)
 			assert.Equal(t, "Zone/A", result.Items[0].Value)
 			assert.Equal(t, "Zone/B", result.Items[1].Value)
 		})

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -911,7 +912,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 
 		slice, ok := value.([]testCustomID)
 		assert.True(t, ok)
-		assert.Equal(t, 3, len(slice))
+		assertx.Len(t, slice, 3)
 		assert.Equal(t, "id-1", slice[0].value)
 		assert.Equal(t, "id-2", slice[1].value)
 		assert.Equal(t, "id-3", slice[2].value)

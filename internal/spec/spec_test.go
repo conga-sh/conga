@@ -184,8 +184,8 @@ func TestBuildSchema(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "myapp", cmdSpec.Name)
 		assert.Equal(t, "TESTAPP_", cmdSpec.EnvPrefix)
-		assert.Equal(t, 4, len(cmdSpec.Flags))
-		assert.Equal(t, 2, len(cmdSpec.Args))
+		assertx.Len(t, cmdSpec.Flags, 4)
+		assertx.Len(t, cmdSpec.Args, 2)
 		assert.False(t, cmdSpec.Args[0].IsSlice)
 		assert.True(t, cmdSpec.Args[1].IsSlice)
 		assert.Zero(t, cmdSpec.Subcommands)
@@ -277,11 +277,11 @@ func TestBuildSchema(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 3, len(cmdSpec.Subcommands))
+		assertx.Len(t, cmdSpec.Subcommands, 3)
 
 		helpCmd := cmdSpec.FindSubcommand("help")
 		assert.True(t, helpCmd.IsHelpCmd)
-		assert.Equal(t, 1, len(helpCmd.Args))
+		assertx.Len(t, helpCmd.Args, 1)
 		assert.True(t, cmdSpec.FindSubcommand("version").IsVersionCmd)
 		assert.True(t, cmdSpec.FindSubcommand("completion").IsCompletionCmd)
 	})
@@ -741,7 +741,7 @@ func TestNewCompletionCommand(t *testing.T) {
 	assert.Equal(t, []string{"comp"}, cmd.Aliases)
 	assert.Equal(t, spec.DefaultCompletionCommandHelp, cmd.Summary)
 	assert.True(t, cmd.IsCompletionCmd)
-	assert.Equal(t, 1, len(cmd.Args))
+	assertx.Len(t, cmd.Args, 1)
 	assert.Equal(t, "<shell>", cmd.Args[0].Name)
 	assert.False(t, cmd.Args[0].Required)
 	assert.Equal(t, []string{"bash", "zsh"}, cmd.Args[0].Enum)
@@ -975,7 +975,7 @@ func TestSubcommand_SummaryTag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 1)
 		assert.Equal(t, "", cmd.Subcommands[0].Summary)
 	})
 
@@ -993,7 +993,7 @@ func TestSubcommand_SummaryTag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 1)
 		assert.Equal(t, "Deploy the service", cmd.Subcommands[0].Summary)
 	})
 
@@ -1078,7 +1078,7 @@ func TestSubcommand_SummaryTag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 1)
 		assert.Equal(t, spec.DefaultHelpCommandHelp, cmd.Subcommands[0].Summary)
 	})
 
@@ -1094,7 +1094,7 @@ func TestSubcommand_SummaryTag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 1)
 		assert.Equal(t, "Custom help synopsis", cmd.Subcommands[0].Summary)
 	})
 
@@ -1165,7 +1165,7 @@ func TestEnvPrefix_SubcommandAndBuiltin(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, "ROOT_", cmd.EnvPrefix)
-		assert.Equal(t, 1, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 1)
 		assert.Equal(t, "DEPLOY_", cmd.Subcommands[0].EnvPrefix)
 	})
 
@@ -1292,7 +1292,7 @@ func TestSubcommand_MetadataWhitespaceTrimmed(t *testing.T) {
 	cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(cmd.Subcommands))
+	assertx.Len(t, cmd.Subcommands, 1)
 	assert.Equal(t, "detailed description", cmd.Subcommands[0].Description)
 	assert.Equal(t, "myapp deploy", cmd.Subcommands[0].Examples)
 }
@@ -1309,7 +1309,7 @@ func TestSubcommand_WhitespaceOnlyDescriptionIgnored(t *testing.T) {
 	cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(cmd.Subcommands))
+	assertx.Len(t, cmd.Subcommands, 1)
 	assert.Equal(t, "", cmd.Subcommands[0].Description)
 	assert.Equal(t, "Fallback summary", cmd.Subcommands[0].Summary)
 }

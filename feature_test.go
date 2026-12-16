@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -2156,7 +2157,7 @@ func TestFeature_Completion(t *testing.T) {
 
 		result, _ := app.CompleteForShell("bash", []string{"--feature-gates", ""})
 
-		assert.Equal(t, 3, len(result.Items))
+		assertx.Len(t, result.Items, 3)
 		assert.Equal(t, "gentle-force=", result.Items[0].Value)
 		assert.Equal(t, "Forces all dependent tasks", result.Items[0].Description)
 		assert.Equal(t, "packages=", result.Items[1].Value)

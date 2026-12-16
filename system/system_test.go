@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -77,7 +78,7 @@ func TestEnvVars_TruncateDescription(t *testing.T) {
 	for _, item := range result.Items {
 		if item.Value == "CONGA_LONG" {
 			assert.HasSuffix(t, item.Description, "...")
-			assert.Equal(t, 40, len(item.Description))
+			assertx.Len(t, item.Description, 40)
 		}
 	}
 }

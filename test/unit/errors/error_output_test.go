@@ -1247,7 +1247,7 @@ func TestDiagnosticOf_ReportsPiecesAndMembers(t *testing.T) {
 	assert.Equal(t, []string{"a"}, resolved.Origins())
 	assert.Equal(t, "n", resolved.Note())
 	assert.Equal(t, "h", resolved.Hint())
-	assert.Equal(t, 1, len(resolved.Members()))
+	assertx.Len(t, resolved.Members(), 1)
 	assert.Equal(t, "failed", resolved.Members()[0].Message())
 	assert.Equal(t, 1, conga.New[outputCLI]().ExitCode(err))
 }
@@ -1342,7 +1342,7 @@ func TestError_NestedJoinFlattens(t *testing.T) {
 		assert.Equal(t, "first inner (from: origin a; note: note a) | second inner (hint: hint b) | outer finally failed (hint: outer hint)", string(textBytes))
 
 		members := resolved.Members()
-		assert.Equal(t, 3, len(members))
+		assertx.Len(t, members, 3)
 		assert.Equal(t, "first inner", members[0].Message())
 		assert.Equal(t, []string{"origin a"}, members[0].Origins())
 		assert.Equal(t, "note a", members[0].Note())
@@ -1464,7 +1464,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 		assert.Equal(t, []string{"real origin"}, resolved.Origins())
 		assert.Equal(t, "real note", resolved.Note())
 		assert.Equal(t, "real hint", resolved.Hint())
-		assert.Equal(t, 1, len(resolved.Members()))
+		assertx.Len(t, resolved.Members(), 1)
 		assert.Equal(t, "real", resolved.Members()[0].Message())
 		assert.Equal(t, "real\n  from: real origin\n  note: real note\n  hint: real hint", resolved.Render())
 		assert.Equal(t, resolved.Render(), fmt.Sprintf("%+v", resolved))
@@ -1494,7 +1494,7 @@ func assertDiagnosticShape(t *testing.T, err error, message string, origins []st
 	assert.Equal(t, origins, diagnostic.Origins())
 	assert.Equal(t, note, diagnostic.Note())
 	assert.Equal(t, hint, diagnostic.Hint())
-	assert.Equal(t, memberCount, len(diagnostic.Members()))
+	assertx.Len(t, diagnostic.Members(), memberCount)
 	assert.Equal(t, diagnostic.Render(), fmt.Sprintf("%+v", diagnostic))
 
 	// Render is App.Exit's output without each member's prefix, the
