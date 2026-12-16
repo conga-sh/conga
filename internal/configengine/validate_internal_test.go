@@ -1496,7 +1496,7 @@ func TestStoreMapEntries(t *testing.T) {
 					got[key] = entry.Raw
 				}
 
-				assertx.Len(t, got, len(testCase.want))
+				assert.Equal(t, len(testCase.want), len(got))
 
 				for key, value := range testCase.want {
 					assert.Equal(t, value, got[key])

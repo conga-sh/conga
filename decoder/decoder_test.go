@@ -195,7 +195,7 @@ func TestObject_FluentBuilder(t *testing.T) {
 	}
 
 	assert.Equal(t, len(want), object.Len())
-	assertx.Len(t, entries, len(want))
+	assert.Equal(t, len(want), len(entries))
 
 	for i, expected := range want {
 		assert.Equal(t, expected.key, entries[i].Key)

@@ -345,7 +345,7 @@ func assertExportFraming(t *testing.T, fixture conformanceFixture, formatted str
 	}
 
 	assert.NoError(t, json.Unmarshal([]byte(formatted), &decoded))
-	assertx.Len(t, decoded.Candidates, len(fixture.Items))
+	assert.Equal(t, len(fixture.Items), len(decoded.Candidates))
 
 	for i, item := range fixture.Items {
 		candidate := decoded.Candidates[i]

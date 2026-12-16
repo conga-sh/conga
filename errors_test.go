@@ -1105,7 +1105,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 
 	origins := errlines.Origins(result.err)
 
-	assertx.Len(t, origins, len(testCase.from))
+	assert.Equal(t, len(testCase.from), len(origins))
 
 	var builder strings.Builder
 
