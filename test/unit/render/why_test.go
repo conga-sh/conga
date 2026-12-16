@@ -657,7 +657,7 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 		}
 	}
 
-	assert.True(t, profile != nil)
+	assertx.NotNil(t, profile)
 	assert.Equal(t, "dev", profile["value"])
 	assert.Equal(t, "default", profile["source"])
 

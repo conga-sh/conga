@@ -36,7 +36,7 @@ func TestAppConfig_ConfigHooks_NilByDefault(t *testing.T) {
 	assertx.Nil(t, app.handleCompletionInvocation)
 	assertx.Nil(t, app.completionHelp)
 	assertx.Nil(t, app.renderCompletionScript)
-	assert.True(t, app.completionShells == nil)
+	assertx.Nil(t, app.completionShells)
 }
 
 func TestAppConfig_ConfigOptions_AccumulatesSlots(t *testing.T) {
