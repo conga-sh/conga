@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/alecthomas/assert/v2 v2.11.0
+	github.com/alecthomas/repr v0.5.4
 	github.com/hashicorp/hcl/v2 v2.25.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rogpeppe/go-internal v1.16.0
@@ -15,7 +16,6 @@ require (
 
 require (
 	github.com/agext/levenshtein v1.2.3 // indirect
-	github.com/alecthomas/repr v0.5.4 // indirect
 	github.com/apparentlymart/go-textseg/v15 v15.0.0 // indirect
 	github.com/apparentlymart/go-textseg/v17 v17.0.1 // indirect
 	github.com/hexops/gotextdiff v1.0.3 // indirect

@@ -2,7 +2,6 @@
 package assertx
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -17,7 +16,7 @@ func PanicsWithValue(tb testing.TB, expected any, action func(), msgAndArgs ...a
 
 		recovered := recover()
 		if recovered == nil {
-			tb.Fatal("Expected function to panic")
+			failf(tb, msgAndArgs, "Expected function to panic")
 
 			return
 		}
@@ -28,15 +27,9 @@ func PanicsWithValue(tb testing.TB, expected any, action func(), msgAndArgs ...a
 	action()
 }
 
-// Unreachable asserts that a code location was not reached, failing the test immediately.
+// Unreachable fails the test immediately, marking a code location that must not be reached.
 func Unreachable(tb testing.TB, msgAndArgs ...any) {
 	tb.Helper()
 
-	if len(msgAndArgs) > 0 {
-		tb.Fatalf("Unreachable code reached: %s", fmt.Sprint(msgAndArgs...))
-
-		return
-	}
-
-	tb.Fatal("Unreachable code reached")
+	failf(tb, msgAndArgs, "Unreachable code reached")
 }
