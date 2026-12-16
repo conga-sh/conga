@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -630,8 +631,7 @@ func runConfigExcluded[T any](t *testing.T, cli *T, variable, value string) {
 
 	assert.NoError(t, err)
 
-	excluded, ok := any(cli).(configExcluded)
-	assert.True(t, ok)
+	excluded := assertx.TypeAs[configExcluded](t, any(cli))
 
 	configFile := excluded.configFile()
 

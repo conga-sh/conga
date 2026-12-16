@@ -326,8 +326,7 @@ func (p *signalChildProcess) waitExit(t *testing.T) (int, syscall.WaitStatus, st
 
 	exitErr := assertx.ErrorAs[*exec.ExitError](t, err, "expected *exec.ExitError, got %T: %v", err, err)
 
-	status, ok := exitErr.Sys().(syscall.WaitStatus)
-	assert.True(t, ok)
+	status := assertx.TypeAs[syscall.WaitStatus](t, exitErr.Sys())
 
 	return exitErr.ExitCode(), status, p.stderrBuffer.String()
 }
