@@ -5,9 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 // TestDriverDiagnostics runs the shipped conga-lint binary the way the go
@@ -73,8 +74,8 @@ func TestDriverDiagnostics(t *testing.T) {
 				t.Fatalf("output missing %q:\n%s", testCase.wantMessage, output)
 			}
 
-			if testCase.wantPattern != "" && !regexp.MustCompile(testCase.wantPattern).Match(output) {
-				t.Fatalf("output does not match %q:\n%s", testCase.wantPattern, output)
+			if testCase.wantPattern != "" {
+				assertx.MatchesRegexp(t, string(output), testCase.wantPattern)
 			}
 		})
 	}

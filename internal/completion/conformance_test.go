@@ -211,8 +211,10 @@ func TestConformance_ExportReplay(t *testing.T) {
 //
 
 func TestConformance_MergeFlags(t *testing.T) {
-	fixture, ok := loadCorpusFixtures(t)["deploy_bare"]
-	assert.True(t, ok)
+	fixtures := loadCorpusFixtures(t)
+	assertx.MapContainsKey(t, fixtures, "deploy_bare")
+
+	fixture := fixtures["deploy_bare"]
 
 	result := resultFromFixture(fixture)
 

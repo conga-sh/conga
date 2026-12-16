@@ -805,13 +805,11 @@ func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
 	for _, featureRaw := range features {
 		feature := assertx.TypeAs[map[string]any](t, featureRaw)
 
-		_, hasEnv := feature["env"]
-
 		if feature["name"] == "alpha" {
-			assert.True(t, hasEnv)
+			assertx.MapContainsKey(t, feature, "env")
 			assert.Equal(t, "WHY_ALPHA_ENV", feature["env"])
 		} else {
-			assert.False(t, hasEnv)
+			assertx.NotMapContainsKey(t, feature, "env")
 		}
 	}
 
