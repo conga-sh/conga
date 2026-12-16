@@ -271,7 +271,7 @@ func TestCoerceDuration_UnitErrorKeepsAcceptedUnits(t *testing.T) {
 			assert.Equal(t, "invalid duration "+strconv.Quote(raw), err.Error())
 
 			assert.Equal(t, "accepted units: ns, us (or µs), ms, s, m, h", errlines.Note(err))
-			assert.False(t, errors.Is(err, strconv.ErrRange))
+			assert.NotIsError(t, err, strconv.ErrRange)
 		})
 	}
 }

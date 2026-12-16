@@ -452,8 +452,8 @@ func TestCompletion_NegationGuard(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "--verbose"))
-		assert.True(t, slices.Contains(values, "--no-debug"))
+		assert.SliceContains(t, values, "--verbose")
+		assert.SliceContains(t, values, "--no-debug")
 	})
 
 	t.Run("negated token consumes its negatable bool flag", func(t *testing.T) {
@@ -468,9 +468,9 @@ func TestCompletion_NegationGuard(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.False(t, slices.Contains(values, "--debug"))
-		assert.False(t, slices.Contains(values, "--no-debug"))
-		assert.True(t, slices.Contains(values, "--verbose"))
+		assert.NotSliceContains(t, values, "--debug")
+		assert.NotSliceContains(t, values, "--no-debug")
+		assert.SliceContains(t, values, "--verbose")
 	})
 
 	t.Run("negated token consumes a negatable bool on an unentered implicit command", func(t *testing.T) {
@@ -485,9 +485,9 @@ func TestCompletion_NegationGuard(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.False(t, slices.Contains(values, "--force"))
-		assert.False(t, slices.Contains(values, "--no-force"))
-		assert.True(t, slices.Contains(values, "--dry-run"))
+		assert.NotSliceContains(t, values, "--force")
+		assert.NotSliceContains(t, values, "--no-force")
+		assert.SliceContains(t, values, "--dry-run")
 	})
 }
 
@@ -505,9 +505,9 @@ func TestCompletion_ShortClusterBindsResolvedPrefix(t *testing.T) {
 
 	values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-	assert.False(t, slices.Contains(values, "--debug"))
-	assert.False(t, slices.Contains(values, "--no-debug"))
-	assert.True(t, slices.Contains(values, "--verbose"))
+	assert.NotSliceContains(t, values, "--debug")
+	assert.NotSliceContains(t, values, "--no-debug")
+	assert.SliceContains(t, values, "--verbose")
 }
 
 func TestCompletion_WhyFormats(t *testing.T) {
@@ -721,9 +721,9 @@ func TestCompletion_GroupsScopedPerCommand(t *testing.T) {
 		invoked := spec.Complete(cmdSpec, []string{"--root-json", "sub", "--"}, spec.CompleteOptions{})
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "--json"))
-		assert.True(t, slices.Contains(values, "--yaml"))
-		assert.False(t, slices.Contains(values, "--root-yaml"))
+		assert.SliceContains(t, values, "--json")
+		assert.SliceContains(t, values, "--yaml")
+		assert.NotSliceContains(t, values, "--root-yaml")
 	})
 
 	t.Run("leaf member leaves root group candidates visible", func(t *testing.T) {
@@ -732,9 +732,9 @@ func TestCompletion_GroupsScopedPerCommand(t *testing.T) {
 		invoked := spec.Complete(cmdSpec, []string{"sub", "--json", "--"}, spec.CompleteOptions{})
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "--root-json"))
-		assert.True(t, slices.Contains(values, "--root-yaml"))
-		assert.False(t, slices.Contains(values, "--yaml"))
+		assert.SliceContains(t, values, "--root-json")
+		assert.SliceContains(t, values, "--root-yaml")
+		assert.NotSliceContains(t, values, "--yaml")
 	})
 }
 
@@ -804,7 +804,7 @@ func TestCompletion_CounterAttachedValue(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"--verbose="}, spec.CompleteOptions{})
 
-		assert.Equal(t, 0, len(invoked.Items))
+		assert.Zero(t, invoked.Items)
 		assert.Equal(t, "", invoked.Usage)
 	})
 
@@ -818,7 +818,7 @@ func TestCompletion_CounterAttachedValue(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"-v="}, spec.CompleteOptions{})
 
-		assert.Equal(t, 0, len(invoked.Items))
+		assert.Zero(t, invoked.Items)
 		assert.Equal(t, "", invoked.Usage)
 	})
 
@@ -832,7 +832,7 @@ func TestCompletion_CounterAttachedValue(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"--port="}, spec.CompleteOptions{})
 
-		assert.Equal(t, 0, len(invoked.Items))
+		assert.Zero(t, invoked.Items)
 		assert.Equal(t, "Port", invoked.Usage)
 	})
 }
@@ -850,7 +850,7 @@ func TestCompletion_NegatedBoolAttachedValue(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"--no-debug="}, spec.CompleteOptions{})
 
-		assert.Equal(t, 0, len(invoked.Items))
+		assert.Zero(t, invoked.Items)
 		assert.Equal(t, "", invoked.Usage)
 	})
 
@@ -1060,9 +1060,9 @@ func TestCompletion_FlagValues(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "config.json"))
-		assert.True(t, slices.Contains(values, "app.yaml"))
-		assert.False(t, slices.Contains(values, "readme.md"))
+		assert.SliceContains(t, values, "config.json")
+		assert.SliceContains(t, values, "app.yaml")
+		assert.NotSliceContains(t, values, "readme.md")
 	})
 
 	t.Run("completes built-in directory directive", func(t *testing.T) {
@@ -1083,8 +1083,8 @@ func TestCompletion_FlagValues(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "output-build/"))
-		assert.False(t, slices.Contains(values, "file.txt"))
+		assert.SliceContains(t, values, "output-build/")
+		assert.NotSliceContains(t, values, "file.txt")
 	})
 
 	t.Run("completes built-in none directive", func(t *testing.T) {
@@ -1205,7 +1205,7 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "target-dir/"))
+		assert.SliceContains(t, values, "target-dir/")
 	})
 
 	t.Run("completes variadic trailing slice positional arguments", func(t *testing.T) {
@@ -1227,9 +1227,9 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "extra1.go"))
-		assert.True(t, slices.Contains(values, "extra2.go"))
-		assert.False(t, slices.Contains(values, "data.txt"))
+		assert.SliceContains(t, values, "extra1.go")
+		assert.SliceContains(t, values, "extra2.go")
+		assert.NotSliceContains(t, values, "data.txt")
 	})
 
 	t.Run("completes unconstrained positional argument with active help hint", func(t *testing.T) {
@@ -1306,36 +1306,36 @@ func TestCompletion_PositionalArguments(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "api-stage-alpha"))
-		assert.True(t, slices.Contains(values, "auth-stage-beta"))
-		assert.False(t, slices.Contains(values, "api-prod-8a"))
+		assert.SliceContains(t, values, "api-stage-alpha")
+		assert.SliceContains(t, values, "auth-stage-beta")
+		assert.NotSliceContains(t, values, "api-prod-8a")
 
 		// Overridden subcommand flag (--namespace frontend)
 		invoked = spec.Complete(cmdSpec, []string{"exec", "--namespace", "frontend", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "web-stage-1"))
-		assert.True(t, slices.Contains(values, "web-stage-2"))
-		assert.False(t, slices.Contains(values, "api-stage-alpha"))
+		assert.SliceContains(t, values, "web-stage-1")
+		assert.SliceContains(t, values, "web-stage-2")
+		assert.NotSliceContains(t, values, "api-stage-alpha")
 
 		// Overridden root flag before subcommand (--profile production)
 		invoked = spec.Complete(cmdSpec, []string{"--profile", "production", "exec", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "api-prod-8a"))
-		assert.True(t, slices.Contains(values, "auth-prod-7c"))
-		assert.False(t, slices.Contains(values, "api-stage-alpha"))
+		assert.SliceContains(t, values, "api-prod-8a")
+		assert.SliceContains(t, values, "auth-prod-7c")
+		assert.NotSliceContains(t, values, "api-stage-alpha")
 
 		// Overridden root and subcommand flags together
 		invoked = spec.Complete(cmdSpec, []string{"exec", "--namespace", "database", "--profile", "production", ""}, opts)
 
 		values = slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "pg-primary-0"))
-		assert.True(t, slices.Contains(values, "redis-prod-node-1"))
-		assert.False(t, slices.Contains(values, "pg-stage-0"))
+		assert.SliceContains(t, values, "pg-primary-0")
+		assert.SliceContains(t, values, "redis-prod-node-1")
+		assert.NotSliceContains(t, values, "pg-stage-0")
 	})
 }
 
@@ -1383,8 +1383,8 @@ func TestCompletion_PredictableDomainTypes(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "main"))
-		assert.True(t, slices.Contains(values, "feature/login"))
+		assert.SliceContains(t, values, "main")
+		assert.SliceContains(t, values, "feature/login")
 	})
 }
 
@@ -1418,8 +1418,8 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, dirPrefix+"tool.sh"))
-		assert.False(t, slices.Contains(values, dirPrefix+"plain.txt"))
+		assert.SliceContains(t, values, dirPrefix+"tool.sh")
+		assert.NotSliceContains(t, values, dirPrefix+"plain.txt")
 	})
 
 	t.Run("symlink tag completes symlinks", func(t *testing.T) {
@@ -1429,8 +1429,8 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, dirPrefix+"link.txt"))
-		assert.False(t, slices.Contains(values, dirPrefix+"plain.txt"))
+		assert.SliceContains(t, values, dirPrefix+"link.txt")
+		assert.NotSliceContains(t, values, dirPrefix+"plain.txt")
 	})
 
 	t.Run("plain file tag completes files", func(t *testing.T) {
@@ -1440,7 +1440,7 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, dirPrefix+"plain.txt"))
+		assert.SliceContains(t, values, dirPrefix+"plain.txt")
 	})
 
 	t.Run("glob tag filters file candidates and keeps directories", func(t *testing.T) {
@@ -1450,12 +1450,12 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, dirPrefix+"deploy.yaml"))
-		assert.True(t, slices.Contains(values, dirPrefix+"Makefile"))
-		assert.True(t, slices.Contains(values, dirPrefix+"subdir/"), "directories must be kept for traversal")
-		assert.False(t, slices.Contains(values, dirPrefix+"plain.txt"))
-		assert.False(t, slices.Contains(values, dirPrefix+"tool.sh"))
-		assert.False(t, slices.Contains(values, dirPrefix+"link.txt"))
+		assert.SliceContains(t, values, dirPrefix+"deploy.yaml")
+		assert.SliceContains(t, values, dirPrefix+"Makefile")
+		assert.SliceContains(t, values, dirPrefix+"subdir/", "directories must be kept for traversal")
+		assert.NotSliceContains(t, values, dirPrefix+"plain.txt")
+		assert.NotSliceContains(t, values, dirPrefix+"tool.sh")
+		assert.NotSliceContains(t, values, dirPrefix+"link.txt")
 	})
 
 	t.Run("explicit predictor tag keeps precedence over capability tags", func(t *testing.T) {
@@ -1465,8 +1465,8 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, dirPrefix+"subdir/"))
-		assert.False(t, slices.Contains(values, dirPrefix+"tool.sh"))
+		assert.SliceContains(t, values, dirPrefix+"subdir/")
+		assert.NotSliceContains(t, values, dirPrefix+"tool.sh")
 	})
 }
 
@@ -1579,9 +1579,9 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "compose.yaml"))
-		assert.True(t, slices.Contains(values, "myrepo/"))
-		assert.False(t, slices.Contains(values, "other.txt"))
+		assert.SliceContains(t, values, "compose.yaml")
+		assert.SliceContains(t, values, "myrepo/")
+		assert.NotSliceContains(t, values, "other.txt")
 	})
 
 	t.Run("DirFilterable completes matching directories only", func(t *testing.T) {
@@ -1591,10 +1591,10 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "myrepo/"))
-		assert.True(t, slices.Contains(values, "repo-link/"), "symlinked directories must be followed")
-		assert.False(t, slices.Contains(values, "plaindir/"))
-		assert.False(t, slices.Contains(values, "compose.yaml"))
+		assert.SliceContains(t, values, "myrepo/")
+		assert.SliceContains(t, values, "repo-link/", "symlinked directories must be followed")
+		assert.NotSliceContains(t, values, "plaindir/")
+		assert.NotSliceContains(t, values, "compose.yaml")
 		assert.True(t, invoked.Directive.Has(predict.DirectiveNoFileCompletion))
 		assert.True(t, invoked.Directive.Has(predict.DirectiveNoSpace))
 	})
@@ -1606,10 +1606,10 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "table.csv"))
-		assert.True(t, slices.Contains(values, "dataset/"))
-		assert.False(t, slices.Contains(values, "plaindir/"))
-		assert.False(t, slices.Contains(values, "compose.yaml"))
+		assert.SliceContains(t, values, "table.csv")
+		assert.SliceContains(t, values, "dataset/")
+		assert.NotSliceContains(t, values, "plaindir/")
+		assert.NotSliceContains(t, values, "compose.yaml")
 	})
 
 	t.Run("predictor:exec completes executables from PATH", func(t *testing.T) {
@@ -1619,8 +1619,8 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "runner.sh"))
-		assert.False(t, slices.Contains(values, "other.txt"))
+		assert.SliceContains(t, values, "runner.sh")
+		assert.NotSliceContains(t, values, "other.txt")
 	})
 
 	t.Run("predictor:symlink completes symlinks", func(t *testing.T) {
@@ -1630,8 +1630,8 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "link.yaml"))
-		assert.False(t, slices.Contains(values, "other.txt"))
+		assert.SliceContains(t, values, "link.yaml")
+		assert.NotSliceContains(t, values, "other.txt")
 	})
 
 	t.Run("built-in predictors cannot be shadowed by registered predictors", func(t *testing.T) {
@@ -1649,8 +1649,8 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.False(t, slices.Contains(values, "shadowed_dir"))
-		assert.True(t, slices.Contains(values, "myrepo/"))
+		assert.NotSliceContains(t, values, "shadowed_dir")
+		assert.SliceContains(t, values, "myrepo/")
 	})
 }
 
@@ -1740,7 +1740,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 		assert.Equal(t, []string{"1"}, analysisFlagValues(t, analysis.FlagValues, "verbose"))
 		assert.Equal(t, []string{"./service"}, analysisFlagValues(t, analysis.FlagValues, "dir"))
 		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-		assert.Equal(t, 0, len(analysis.PositionalArgs))
+		assert.Zero(t, analysis.PositionalArgs)
 	})
 
 	t.Run("counter attached value counts as one occurrence", func(t *testing.T) {
@@ -1797,7 +1797,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--no-aliases", "deploy", ""})
 
 		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-		assert.Equal(t, 0, len(analysis.FlagValues))
+		assert.Zero(t, analysis.FlagValues)
 	})
 
 	t.Run("terminator separates dash args", func(t *testing.T) {
@@ -1825,7 +1825,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 
 		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"run", "extra", ""})
 
-		assert.Equal(t, 0, len(analysis.PositionalArgs))
+		assert.Zero(t, analysis.PositionalArgs)
 		assert.Equal(t, []string{"run", "extra"}, analysis.RawArgs)
 	})
 
@@ -1881,7 +1881,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-10", ""})
 
 		assert.Equal(t, []string{"-10"}, analysis.PositionalArgs)
-		assert.Equal(t, 0, len(analysis.RawArgs))
+		assert.Zero(t, analysis.RawArgs)
 	})
 
 	t.Run("negative number overflows to raw args", func(t *testing.T) {
@@ -1894,7 +1894,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 
 		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-10", ""})
 
-		assert.Equal(t, 0, len(analysis.PositionalArgs))
+		assert.Zero(t, analysis.PositionalArgs)
 		assert.Equal(t, []string{"-10"}, analysis.RawArgs)
 	})
 
@@ -1921,7 +1921,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 
 		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-h", "-V", ""})
 
-		assert.Equal(t, 0, len(analysis.RawArgs))
+		assert.Zero(t, analysis.RawArgs)
 		assert.Equal(t, []string{"true"}, analysisFlagValues(t, analysis.FlagValues, "help"))
 		assert.Equal(t, []string{"true"}, analysisFlagValues(t, analysis.FlagValues, "version"))
 	})
@@ -1938,7 +1938,7 @@ func TestAnalyzeCompletion(t *testing.T) {
 
 		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
 		assert.Equal(t, []string{"--unknown-flag"}, analysis.RawArgs)
-		assert.Equal(t, 0, len(analysis.PositionalArgs))
+		assert.Zero(t, analysis.PositionalArgs)
 	})
 }
 
@@ -1963,7 +1963,7 @@ func TestAnalyzeCompletion_ShadowedBuiltinShorts(t *testing.T) {
 		analysis := spec.AnalyzeCompletion(rootCmd, []string{"-h", ""})
 
 		assert.Equal(t, []string{"-h"}, analysis.RawArgs)
-		assert.Equal(t, 0, len(analysis.FlagValues))
+		assert.Zero(t, analysis.FlagValues)
 	})
 
 	t.Run("version short", func(t *testing.T) {
@@ -1979,7 +1979,7 @@ func TestAnalyzeCompletion_ShadowedBuiltinShorts(t *testing.T) {
 		analysis := spec.AnalyzeCompletion(rootCmd, []string{"-V", ""})
 
 		assert.Equal(t, []string{"-V"}, analysis.RawArgs)
-		assert.Equal(t, 0, len(analysis.FlagValues))
+		assert.Zero(t, analysis.FlagValues)
 	})
 }
 
@@ -2069,7 +2069,7 @@ func TestCompletion_TrailingArgsPrediction(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 		assert.Equal(t, []string{"forwarded-one", "forwarded-two"}, values)
-		assert.False(t, slices.Contains(values, "deploy"))
+		assert.NotSliceContains(t, values, "deploy")
 	})
 
 	t.Run("untagged dash args offer no candidates", func(t *testing.T) {
@@ -2137,8 +2137,8 @@ func TestCompletion_TrailingArgsPrediction(t *testing.T) {
 		invoked := spec.Complete(cmdSpec, []string{"img", "-"}, spec.CompleteOptions{RegisteredPredictors: trailingPredictors()})
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
-		assert.True(t, slices.Contains(values, "--verbose"))
-		assert.True(t, slices.Contains(values, "-v"))
+		assert.SliceContains(t, values, "--verbose")
+		assert.SliceContains(t, values, "-v")
 	})
 
 	t.Run("host flags are suppressed once raw mode is active", func(t *testing.T) {

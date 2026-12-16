@@ -936,7 +936,7 @@ func TestNushell_MapValueCompletesFromValueType(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
-		assert.Equal(t, 0, len(result.Candidates))
+		assert.Zero(t, result.Candidates)
 	})
 
 	t.Run("lists the value type's candidates after key=", func(t *testing.T) {

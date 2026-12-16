@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -411,7 +410,7 @@ func TestApp_ZeroValue_PredictorBeforeRun(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, "red"))
+	assert.SliceContains(t, values, "red")
 }
 
 func TestApp_ZeroValue_UnknownTagRejected(t *testing.T) {
@@ -500,7 +499,7 @@ func TestApp_CompleteCompLine_BashRedirectTarget(t *testing.T) {
 	line := "testapp --ca > "
 	invoked, formatted := app.CompleteCompLineForShell("bash", line, len(line))
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "D\tdefault", formatted)
 }
 

@@ -3,7 +3,6 @@
 package shell_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +34,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --severity ")
 
 		assert.Equal(t, severityOrder, result.Items)
-		assert.True(t, slices.Contains(result.Compopts, "-o nosort"))
+		assert.SliceContains(t, result.Compopts, "-o nosort")
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -45,7 +44,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --env ")
 
 		assert.Equal(t, []string{"staging", "production", "qa"}, result.Items)
-		assert.False(t, slices.Contains(result.Compopts, "-o nosort"))
+		assert.NotSliceContains(t, result.Compopts, "-o nosort")
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 

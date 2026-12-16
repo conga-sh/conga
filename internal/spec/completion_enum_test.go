@@ -120,7 +120,7 @@ func TestCompletion_EnumWithNonePredictorOffersNothing(t *testing.T) {
 
 	invoked := completeEnumNarrowing(t, []string{"--quiet", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, predict.DirectiveNoFileCompletion, invoked.Directive)
 }
 
@@ -129,7 +129,7 @@ func TestCompletion_EnumNotProducedByPredictorOffersNothing(t *testing.T) {
 
 	invoked := completeEnumNarrowing(t, []string{"--missing", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 }
 
 func TestCompletion_EnumWithoutPredictorOffersEnumValues(t *testing.T) {

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -342,7 +340,7 @@ func TestLifecycle_MultipleTeardownErrors_Suppressed(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "node run failed\nnode finally failed\nroot finally failed", err.Error())
-	assert.True(t, slices.Contains(cli.Logs, "Cluster.Finally(err=true)"))
+	assert.SliceContains(t, cli.Logs, "Cluster.Finally(err=true)")
 
 	members := conga.DiagnosticOf(err).Members()
 	assert.Equal(t, 3, len(members))
@@ -666,8 +664,8 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "leaf close failed\nroot close failed", err.Error())
-		assert.True(t, errors.Is(err, leafErr))
-		assert.False(t, errors.Is(err, rootErr))
+		assert.IsError(t, err, leafErr)
+		assert.NotIsError(t, err, rootErr)
 		assert.Equal(t, []error{nil}, leafFin.seen)
 		assert.Equal(t, []error{nil}, midFin.seen)
 		assert.Equal(t, []error{nil}, rootFin.seen)
@@ -803,10 +801,10 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.wantError, err.Error())
-				assert.True(t, errors.Is(err, stageErr))
-				assert.False(t, errors.Is(err, leafFinErr))
-				assert.False(t, errors.Is(err, midFinErr))
-				assert.False(t, errors.Is(err, rootFinErr))
+				assert.IsError(t, err, stageErr)
+				assert.NotIsError(t, err, leafFinErr)
+				assert.NotIsError(t, err, midFinErr)
+				assert.NotIsError(t, err, rootFinErr)
 				testCase.wantSeen(rootFin, midFin, leafFin, stageErr)
 			})
 		}
@@ -841,7 +839,7 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "run failed\nrun failed\ncleanup: run failed", err.Error())
-		assert.True(t, errors.Is(err, runErr))
+		assert.IsError(t, err, runErr)
 		assert.True(t, leafFin.seen[0] == runErr) //nolint:errorlint // identity check
 		assert.True(t, midFin.seen[0] == runErr)  //nolint:errorlint // identity check
 		assert.True(t, rootFin.seen[0] == runErr) //nolint:errorlint // identity check
@@ -881,8 +879,8 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.True(t, errors.Is(err, primaryErr))
-		assert.False(t, errors.Is(err, suppressedCoder))
+		assert.IsError(t, err, primaryErr)
+		assert.NotIsError(t, err, suppressedCoder)
 		coded, hasCoded := errors.AsType[*matrixCodedError](err)
 		assert.True(t, hasCoded)
 		assert.Equal(t, 19, coded.code)
@@ -997,8 +995,8 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 			ExitFunc(func(int) {}).
 			Exit(wrapped)
 
-		assert.True(t, errors.Is(wrapped, primaryErr))
-		assert.False(t, errors.Is(wrapped, finallyErr))
+		assert.IsError(t, wrapped, primaryErr)
+		assert.NotIsError(t, wrapped, finallyErr)
 		assert.Equal(t, 1, len(conga.DiagnosticOf(wrapped).Members()))
 		assert.Equal(t, "app: error: outer: run failed\nfinally failed\n", stderrBuffer.String())
 	})
@@ -1181,7 +1179,7 @@ func TestLifecycle_Panic(t *testing.T) {
 		assert.Equal(t, []error{stageErr}, midFin.seen)
 		assert.Equal(t, "panic: mid finally panic", rootFin.seen[0].Error())
 		assert.Equal(t, "app: error: stage failed\napp: error: leaf cleanup err\napp: error: bad usage during panic\n", stderrBuffer.String())
-		assert.False(t, strings.Contains(stderrBuffer.String(), "Usage:"))
+		assert.NotContains(t, stderrBuffer.String(), "Usage:")
 		assert.Contains(t, stack, "(*matrixMidCmd).Finally")
 	})
 
@@ -1263,7 +1261,7 @@ func TestLifecycle_Panic(t *testing.T) {
 		})
 
 		assert.Equal(t, "app: error: bad flag in cleanup\n", stderrBuffer.String())
-		assert.False(t, strings.Contains(stderrBuffer.String(), "Usage:"))
+		assert.NotContains(t, stderrBuffer.String(), "Usage:")
 	})
 }
 

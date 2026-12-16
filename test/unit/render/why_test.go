@@ -544,7 +544,7 @@ func TestWhy_FieldEnvNoDetail(t *testing.T) {
 		if strings.Contains(line, "gentle-force") {
 			assert.Contains(t, line, "env")
 			assert.Contains(t, line, "CONGA_TEST_TASK_X_GENTLE_FORCE")
-			assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE"))
+			assert.HasSuffix(t, strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE")
 		}
 	}
 }
@@ -622,7 +622,7 @@ func TestWhy_BootstrapConfigPathDash(t *testing.T) {
 
 	assert.Contains(t, profileLine, "dev")
 	assert.Contains(t, profileLine, "default")
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(profileLine), "-"))
+	assert.HasSuffix(t, strings.TrimSpace(profileLine), "-")
 	assert.Contains(t, buffer.String(), "--port")
 }
 
@@ -783,7 +783,7 @@ func TestWhy_FeatureFieldEnvTagsEnvColumnAndSurface(t *testing.T) {
 		}
 	}
 
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(betaLine), "-"))
+	assert.HasSuffix(t, strings.TrimSpace(betaLine), "-")
 }
 
 func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
@@ -862,7 +862,7 @@ func TestWhy_UnsetRows(t *testing.T) {
 		}
 	}
 
-	assert.True(t, portRow != "", "report must contain the --port row")
+	assert.NotZero(t, portRow, "report must contain the --port row")
 	assert.Contains(t, portRow, " unset")
 }
 
@@ -928,9 +928,9 @@ func TestWhy_BoolAndCounterVisibleByDefault(t *testing.T) {
 		}
 	}
 
-	assert.True(t, verboseRow != "", "report must contain the --verbose row")
-	assert.True(t, loudRow != "", "report must contain the --loud row")
-	assert.True(t, tokenRow != "", "report must contain the --token row")
+	assert.NotZero(t, verboseRow, "report must contain the --verbose row")
+	assert.NotZero(t, loudRow, "report must contain the --loud row")
+	assert.NotZero(t, tokenRow, "report must contain the --token row")
 	assert.Contains(t, verboseRow, "true")
 	assert.Contains(t, loudRow, "2")
 	assert.Contains(t, tokenRow, "██████")
@@ -971,7 +971,7 @@ func TestWhy_BoolSafeFalseOverrideRedacts(t *testing.T) {
 		}
 	}
 
-	assert.True(t, telemetryRow != "", "report must contain the --telemetry row")
+	assert.NotZero(t, telemetryRow, "report must contain the --telemetry row")
 	assert.Contains(t, telemetryRow, "██████")
 
 	assert.Contains(t, output, `values shown as ██████ are hidden by the application`)
@@ -1035,7 +1035,7 @@ func TestWhy_NegatedBoolDisplaysFalse(t *testing.T) {
 		}
 	}
 
-	assert.True(t, colorRow != "", "report must contain the --color row")
+	assert.NotZero(t, colorRow, "report must contain the --color row")
 	assert.Contains(t, colorRow, "false")
 }
 
@@ -1407,7 +1407,7 @@ func TestWhy_ConfigFileRowUnset(t *testing.T) {
 		}
 	}
 
-	assert.True(t, configRow != "", "report must contain the config-file row")
+	assert.NotZero(t, configRow, "report must contain the config-file row")
 	assert.Contains(t, configRow, "unset")
 	assert.NotContains(t, configRow, "default")
 }
@@ -1900,7 +1900,7 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 			case inSection && strings.HasPrefix(strings.TrimSpace(line), tierPath):
 				found = true
 
-				assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "directory does not exist"), "missing default tier must report the absence: %q", line)
+				assert.HasSuffix(t, strings.TrimSpace(line), "directory does not exist", "missing default tier must report the absence: %q", line)
 			}
 		}
 
@@ -2388,8 +2388,8 @@ func TestBuiltinWhy_JSONFormat(t *testing.T) {
 	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", payload.Schema)
 	assert.Equal(t, 1, payload.SchemaVersion)
 	assert.Equal(t, "cloudctl", payload.Command)
-	assert.True(t, payload.Timestamp != "")
-	assert.True(t, payload.WorkingDirectory != "")
+	assert.NotZero(t, payload.Timestamp)
+	assert.NotZero(t, payload.WorkingDirectory)
 	assert.True(t, filepath.IsAbs(payload.WorkingDirectory))
 
 	var foundPort, foundShown, foundSecret bool
@@ -2720,7 +2720,7 @@ func TestBuiltinWhy_DisabledJSONRejectsAttachedValues(t *testing.T) {
 			assert.Error(t, err)
 			assert.Equal(t, testCase.wantMessage, err.Error())
 			assert.Equal(t, 2, app.ExitCode(err))
-			assert.True(t, app.UsageBlock(err) != "")
+			assert.NotZero(t, app.UsageBlock(err))
 			assert.Equal(t, "", buffer.String())
 
 			usage := assertUsageError(t, err)

@@ -101,7 +101,7 @@ func TestEnsureMap_EmptyMapSectionSetsHasKeyTrue(t *testing.T) {
 	data.EnsureMap([]string{"tags"})
 
 	assert.True(t, data.HasKey("tags"))
-	assert.Equal(t, 0, len(data.Map("tags")))
+	assert.Zero(t, data.Map("tags"))
 }
 
 func TestSetScalarScoped_ReadsBackOriginAndScope(t *testing.T) {

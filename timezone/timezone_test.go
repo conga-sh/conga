@@ -25,7 +25,7 @@ func TestTimezones_Execution(t *testing.T) {
 	assert.True(t, len(result.Items) > 0, "expected timezone candidates")
 
 	values := itemValues(result.Items)
-	assert.True(t, slices.Contains(values, "UTC"))
+	assert.SliceContains(t, values, "UTC")
 	assert.True(t, slices.Contains(values, "America/New_York") || slices.Contains(values, "Europe/London"))
 
 	for _, item := range result.Items {
@@ -42,15 +42,15 @@ func TestTimezones_ParseZoneTab(t *testing.T) {
 	result := timezone.Timezones().Invoke(predict.Context{})
 
 	values := itemValues(result.Items)
-	assert.True(t, slices.Contains(values, "America/New_York"))
-	assert.True(t, slices.Contains(values, "America/Chicago"))
-	assert.True(t, slices.Contains(values, "America/Los_Angeles"))
-	assert.True(t, slices.Contains(values, "Europe/London"))
-	assert.True(t, slices.Contains(values, "Europe/Paris"))
-	assert.True(t, slices.Contains(values, "Asia/Tokyo"))
-	assert.True(t, slices.Contains(values, "Australia/Sydney"))
-	assert.True(t, slices.Contains(values, "Antarctica/Vostok"))
-	assert.True(t, slices.Contains(values, "UTC"))
+	assert.SliceContains(t, values, "America/New_York")
+	assert.SliceContains(t, values, "America/Chicago")
+	assert.SliceContains(t, values, "America/Los_Angeles")
+	assert.SliceContains(t, values, "Europe/London")
+	assert.SliceContains(t, values, "Europe/Paris")
+	assert.SliceContains(t, values, "Asia/Tokyo")
+	assert.SliceContains(t, values, "Australia/Sydney")
+	assert.SliceContains(t, values, "Antarctica/Vostok")
+	assert.SliceContains(t, values, "UTC")
 
 	for _, item := range result.Items {
 		if item.Value == "America/New_York" {
@@ -78,10 +78,10 @@ func TestTimezones_DirectoryTraversal(t *testing.T) {
 	result := timezone.Timezones().Invoke(predict.Context{})
 
 	values := itemValues(result.Items)
-	assert.True(t, slices.Contains(values, "CustomRegion/CustomCity"))
-	assert.True(t, slices.Contains(values, "Etc/UTC"), "expected Etc/UTC to be included")
-	assert.False(t, slices.Contains(values, "posix"), "expected symlinked posix directory to be excluded")
-	assert.True(t, slices.Contains(values, "UTC"))
+	assert.SliceContains(t, values, "CustomRegion/CustomCity")
+	assert.SliceContains(t, values, "Etc/UTC", "expected Etc/UTC to be included")
+	assert.NotSliceContains(t, values, "posix", "expected symlinked posix directory to be excluded")
+	assert.SliceContains(t, values, "UTC")
 }
 
 func TestTimezones_ExcludesNonZoneFiles(t *testing.T) {
@@ -109,10 +109,10 @@ func TestTimezones_ExcludesNonZoneFiles(t *testing.T) {
 	result := timezone.Timezones().Invoke(predict.Context{})
 
 	values := itemValues(result.Items)
-	assert.True(t, slices.Contains(values, "America/New_York"))
+	assert.SliceContains(t, values, "America/New_York")
 
 	for _, f := range nonZoneFiles {
-		assert.False(t, slices.Contains(values, f), "expected non-zone file %q to be excluded", f)
+		assert.NotSliceContains(t, values, f, "expected non-zone file %q to be excluded", f)
 	}
 }
 

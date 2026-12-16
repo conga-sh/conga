@@ -135,7 +135,7 @@ func TestBuild_BranchGrammar(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, 1, len(cmdSpec.Args))
-		assert.Equal(t, 0, len(cmdSpec.Subcommands))
+		assert.Zero(t, cmdSpec.Subcommands)
 	})
 
 	t.Run("subcommands alone build", func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestBuild_BranchGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 0, len(cmdSpec.Args))
+		assert.Zero(t, cmdSpec.Args)
 		assert.Equal(t, 1, len(cmdSpec.Subcommands))
 	})
 

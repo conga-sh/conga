@@ -546,8 +546,8 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
 
 		assert.True(t, len(invoked.Items) >= 2)
-		assert.True(t, strings.Contains(formatted, "--help\tShow help"))
-		assert.True(t, strings.Contains(formatted, "--verbose\tVerbose output"))
+		assert.Contains(t, formatted, "--help\tShow help")
+		assert.Contains(t, formatted, "--verbose\tVerbose output")
 	})
 
 	t.Run("simulate TAB prefix filter on flags", func(t *testing.T) {
@@ -579,12 +579,12 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 		invoked, formatted := app.CompleteForShell("fish", []string{""})
 
 		assert.True(t, len(invoked.Items) >= 5)
-		assert.False(t, strings.Contains(formatted, "completion\tGenerate shell completion scripts"))
-		assert.True(t, strings.Contains(formatted, "--config-file\tPath to existing config file"))
-		assert.True(t, strings.Contains(formatted, "--output-dir\tPath to existing directory"))
-		assert.True(t, strings.Contains(formatted, "--max-memory\tMaximum memory limit"))
-		assert.True(t, strings.Contains(formatted, "--ports\tPort range"))
-		assert.True(t, strings.Contains(formatted, "--help\tShow help"))
+		assert.NotContains(t, formatted, "completion\tGenerate shell completion scripts")
+		assert.Contains(t, formatted, "--config-file\tPath to existing config file")
+		assert.Contains(t, formatted, "--output-dir\tPath to existing directory")
+		assert.Contains(t, formatted, "--max-memory\tMaximum memory limit")
+		assert.Contains(t, formatted, "--ports\tPort range")
+		assert.Contains(t, formatted, "--help\tShow help")
 
 		for _, item := range invoked.Items {
 			assert.NotEqual(t, "completion", item.Value)
@@ -606,7 +606,7 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 		})
 		assert.False(t, hasCompletion)
 
-		assert.False(t, strings.Contains(formatted, "\x1fcommands\x1fcompletion"))
+		assert.NotContains(t, formatted, "\x1fcommands\x1fcompletion")
 	})
 
 	t.Run("typing 'c' on single command does not complete completion", func(t *testing.T) {
@@ -645,9 +645,9 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 		invoked, formatted := app.CompleteForShell("fish", []string{"completion", ""})
 
 		assert.Equal(t, 6, len(invoked.Items))
-		assert.True(t, strings.Contains(formatted, "bash\tBourne Again SHell"))
-		assert.True(t, strings.Contains(formatted, "zsh\tZ shell"))
-		assert.True(t, strings.Contains(formatted, "fish\tFriendly interactive shell"))
+		assert.Contains(t, formatted, "bash\tBourne Again SHell")
+		assert.Contains(t, formatted, "zsh\tZ shell")
+		assert.Contains(t, formatted, "fish\tFriendly interactive shell")
 
 		// Negative invariant: MUST NOT contain any of struct-demo's parent flags
 		for _, item := range invoked.Items {
@@ -665,7 +665,7 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 		invoked, formatted := app.CompleteForShell("zsh", []string{"completion", ""})
 
 		// Negative invariant: Zsh formatted output must not leak parent flags
-		assert.False(t, strings.Contains(formatted, "--verbose"))
+		assert.NotContains(t, formatted, "--verbose")
 
 		for _, item := range invoked.Items {
 			assert.NotEqual(t, "--verbose", item.Value)
@@ -1082,8 +1082,8 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 			assert.True(t, slices.ContainsFunc(invoked.Items, func(item predict.Item) bool { return item.Value == shell }), "missing shell candidate: "+shell)
 		}
 
-		assert.True(t, strings.Contains(formatted, "bash\tBourne Again SHell"))
-		assert.True(t, strings.Contains(formatted, "zsh\tZ shell"))
+		assert.Contains(t, formatted, "bash\tBourne Again SHell")
+		assert.Contains(t, formatted, "zsh\tZ shell")
 	})
 
 	t.Run("separated completion flag value filters shells by prefix", func(t *testing.T) {

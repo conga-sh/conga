@@ -483,7 +483,7 @@ func TestUsageError_Pieces(t *testing.T) {
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
 		assert.Equal(t, usage.Note(), errlines.Note(err))
 		assert.Equal(t, 2, code)
-		assert.True(t, strings.HasPrefix(buffer.String(), "app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(t, buffer.String(), "app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:")
 		assert.Contains(t, buffer.String(), "\n\nUsage:\n")
 	})
 
@@ -505,7 +505,7 @@ func TestUsageError_Pieces(t *testing.T) {
 		usage := assertUsageError(t, err)
 
 		assert.Equal(t, "pass --limit", usage.Hint())
-		assert.True(t, strings.HasPrefix(buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n"))
+		assert.HasPrefix(t, buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
 	})
 
 	t.Run("an unknown command suggestion is the hint", func(t *testing.T) {
@@ -640,7 +640,7 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, fmt.Errorf("load profile: %w", inner))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(t, result.output, "app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:")
 	})
 
 	t.Run("a suffix wrap lands on line one", func(t *testing.T) {
@@ -652,7 +652,7 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, fmt.Errorf("%w (attempt 3)", inner))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n  note: accepted units:"))
+		assert.HasPrefix(t, result.output, "app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n  note: accepted units:")
 	})
 
 	t.Run("a wrapper that transforms the text keeps the lines", func(t *testing.T) {
@@ -665,7 +665,7 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, transformed)
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(t, result.output, "app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n  note: accepted units:")
 	})
 }
 
@@ -744,7 +744,7 @@ func TestErrorOutput_JoinedErrors(t *testing.T) {
 		t.Parallel()
 		result := exitOutputFor(t, fmt.Errorf("both: %w and %w", conga1, conga2))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n"))
+		assert.HasPrefix(t, result.output, "app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n")
 		assert.Equal(t, 1, strings.Count(result.output, "app: error:"))
 		assert.Contains(t, result.output, "  note: accepted units:")
 	})
@@ -926,7 +926,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "internal completion failure: "))
+		assert.HasPrefix(t, err.Error(), "internal completion failure: ")
 	})
 
 	t.Run("success is an untyped nil", func(t *testing.T) {

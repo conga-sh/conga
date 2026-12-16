@@ -34,9 +34,9 @@ func TestDefaultLocales(t *testing.T) {
 	locales := fallbackLocales()
 
 	assert.True(t, len(locales) > 0)
-	assert.True(t, slices.Contains(locales, "en_US.UTF-8"))
-	assert.True(t, slices.Contains(locales, "C"))
-	assert.True(t, slices.Contains(locales, "POSIX"))
+	assert.SliceContains(t, locales, "en_US.UTF-8")
+	assert.SliceContains(t, locales, "C")
+	assert.SliceContains(t, locales, "POSIX")
 }
 
 func TestScanLocales_AllOfferedParse(t *testing.T) {

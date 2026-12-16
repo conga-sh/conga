@@ -1860,7 +1860,7 @@ func TestValidation_DurationOverflowUnwrapsToRangeError(t *testing.T) {
 
 	err = unitApp.RunContext(t.Context())
 
-	assert.False(t, errors.Is(err, strconv.ErrRange))
+	assert.NotIsError(t, err, strconv.ErrRange)
 }
 
 type byteSizeOverflowBoundCLI struct {

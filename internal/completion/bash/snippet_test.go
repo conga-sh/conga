@@ -118,7 +118,7 @@ func TestSnippet_IdentifierHygiene(t *testing.T) {
 				for line := range strings.SplitSeq(snippet, "\n") {
 					withoutQuoted := strings.ReplaceAll(line, testCase.target, "")
 
-					assert.False(t, strings.Contains(withoutQuoted, testCase.name),
+					assert.NotContains(t, withoutQuoted, testCase.name,
 						"raw name must only appear inside quoted words: %q", line)
 				}
 			}

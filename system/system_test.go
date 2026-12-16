@@ -32,8 +32,8 @@ func TestEnvVars_ContextEnv(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "CONGA_TEST_ENV"))
-	assert.True(t, slices.Contains(values, "CONGA_TEST_PORT"))
+	assert.SliceContains(t, values, "CONGA_TEST_ENV")
+	assert.SliceContains(t, values, "CONGA_TEST_PORT")
 
 	for _, item := range result.Items {
 		switch item.Value {
@@ -59,8 +59,8 @@ func TestEnvVars_DollarPrefix(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "$CONGA_MODE"))
-	assert.False(t, slices.Contains(values, "CONGA_MODE"))
+	assert.SliceContains(t, values, "$CONGA_MODE")
+	assert.NotSliceContains(t, values, "CONGA_MODE")
 }
 
 func TestEnvVars_TruncateDescription(t *testing.T) {
@@ -72,11 +72,11 @@ func TestEnvVars_TruncateDescription(t *testing.T) {
 		},
 	})
 
-	assert.True(t, slices.Contains(itemValues(result.Items), "CONGA_LONG"), "env var candidate must be present")
+	assert.SliceContains(t, itemValues(result.Items), "CONGA_LONG", "env var candidate must be present")
 
 	for _, item := range result.Items {
 		if item.Value == "CONGA_LONG" {
-			assert.True(t, strings.HasSuffix(item.Description, "..."))
+			assert.HasSuffix(t, item.Description, "...")
 			assert.Equal(t, 40, len(item.Description))
 		}
 	}
@@ -91,7 +91,7 @@ func TestEnvVars_MultiByteUTF8Truncation(t *testing.T) {
 		},
 	})
 
-	assert.True(t, slices.Contains(itemValues(result.Items), "CONGA_UTF8"), "env var candidate must be present")
+	assert.SliceContains(t, itemValues(result.Items), "CONGA_UTF8", "env var candidate must be present")
 
 	for _, item := range result.Items {
 		if item.Value == "CONGA_UTF8" {
@@ -136,15 +136,15 @@ func TestSignals_FullAndShortNames(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "SIGTERM"))
-	assert.True(t, slices.Contains(values, "TERM"))
-	assert.True(t, slices.Contains(values, "15"))
-	assert.True(t, slices.Contains(values, "SIGKILL"))
-	assert.True(t, slices.Contains(values, "KILL"))
-	assert.True(t, slices.Contains(values, "9"))
-	assert.True(t, slices.Contains(values, "SIGINT"))
-	assert.True(t, slices.Contains(values, "INT"))
-	assert.True(t, slices.Contains(values, "2"))
+	assert.SliceContains(t, values, "SIGTERM")
+	assert.SliceContains(t, values, "TERM")
+	assert.SliceContains(t, values, "15")
+	assert.SliceContains(t, values, "SIGKILL")
+	assert.SliceContains(t, values, "KILL")
+	assert.SliceContains(t, values, "9")
+	assert.SliceContains(t, values, "SIGINT")
+	assert.SliceContains(t, values, "INT")
+	assert.SliceContains(t, values, "2")
 }
 
 func TestSignals_SeverityStyles(t *testing.T) {
@@ -181,7 +181,7 @@ func TestProcessNames_Scanning(t *testing.T) {
 		assert.Equal(t, "processes", item.Tag)
 		assert.Equal(t, "green", item.Style)
 		assert.NotZero(t, item.Value)
-		assert.True(t, strings.Contains(item.Description, "instance"))
+		assert.Contains(t, item.Description, "instance")
 	}
 }
 
@@ -194,7 +194,7 @@ func TestProcessIDs_Scanning(t *testing.T) {
 
 	currentPid := strconv.Itoa(os.Getpid())
 
-	assert.True(t, slices.Contains(itemValues(result.Items), currentPid), "expected current process PID")
+	assert.SliceContains(t, itemValues(result.Items), currentPid, "expected current process PID")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "pids", item.Tag)

@@ -18,7 +18,7 @@ func TestKnown_TableNonEmpty(t *testing.T) {
 	assert.True(t, len(known) > 0, "expected a non-empty platform signal table")
 
 	for _, entry := range known {
-		assert.True(t, entry.Name != "", "expected every signal entry to have a name")
+		assert.NotZero(t, entry.Name, "expected every signal entry to have a name")
 		assert.True(t, entry.Signal > 0, "expected every signal entry to have a positive number")
 	}
 }

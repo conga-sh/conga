@@ -711,7 +711,7 @@ func exitBlock(t *testing.T, err error, stderr string) string {
 
 	lines := errlines.Render(errlines.Members(err), "app: ", false)
 
-	assert.True(t, strings.HasPrefix(stderr, lines), "stderr %q does not start with the lines %q", stderr, lines)
+	assert.HasPrefix(t, stderr, lines, "stderr %q does not start with the lines %q", stderr, lines)
 
 	rest := strings.TrimPrefix(stderr, lines)
 	if lines != "" {

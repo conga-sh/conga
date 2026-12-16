@@ -441,7 +441,7 @@ func TestMultiParts_NoCandidatesAddNoSpace(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{ToComplete: "api-gateway:x"})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.False(t, result.Directive.Has(predict.DirectiveNoSpace))
 }
 
@@ -821,7 +821,7 @@ func TestInclude_NoValuesKeepsNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.Equal(t, []string{}, pred.Raw())
 }
 
@@ -834,7 +834,7 @@ func TestInclude_NilSliceKeepsNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_WithExclude(t *testing.T) {
@@ -889,7 +889,7 @@ func TestInclude_NoneProducedOffersNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.Equal(t, []string{}, pred.Raw())
 }
 
@@ -943,7 +943,7 @@ func TestInclude_MultiPartsListsWithoutCommonValueKeepNoPartial(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsListsWithCommonValueKeepPartial(t *testing.T) {
@@ -963,7 +963,7 @@ func TestInclude_MultiPartsValueNotProducedDeadEnds(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{ToComplete: "api-gateway:"})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsExcludedPartialIsRemoved(t *testing.T) {
@@ -973,7 +973,7 @@ func TestInclude_MultiPartsExcludedPartialIsRemoved(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_WrappedMultiPartsMatchesWholeValues(t *testing.T) {
@@ -985,7 +985,7 @@ func TestInclude_WrappedMultiPartsMatchesWholeValues(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsRawIsEmpty(t *testing.T) {
@@ -995,7 +995,7 @@ func TestInclude_MultiPartsRawIsEmpty(t *testing.T) {
 
 	values := pred.Raw()
 
-	assert.Equal(t, 0, len(values))
+	assert.Zero(t, values)
 }
 
 func TestPredictor_RawAndTag(t *testing.T) {

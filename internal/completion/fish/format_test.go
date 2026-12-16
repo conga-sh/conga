@@ -34,7 +34,7 @@ func TestFormat_DescriptionOmitted(t *testing.T) {
 	output := fish.Format("", wire.Directives{}, candidates)
 
 	assert.Equal(t, "deploy\tDeploy service\nlogs", output)
-	assert.False(t, strings.Contains(output, "\t\n"), "no line may end with a bare tab separator")
+	assert.NotContains(t, output, "\t\n", "no line may end with a bare tab separator")
 }
 
 func TestFormat_NoTrailingNewline(t *testing.T) {

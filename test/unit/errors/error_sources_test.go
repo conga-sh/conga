@@ -554,8 +554,8 @@ func TestErrorSources(t *testing.T) {
 					origins := errlines.Origins(result.err)
 
 					assert.Equal(t, 1, len(origins))
-					assert.True(t, strings.HasPrefix(origins[0], from+` in config file "`))
-					assert.True(t, strings.HasSuffix(origins[0], `config.json"`+testCase.position))
+					assert.HasPrefix(t, origins[0], from+` in config file "`)
+					assert.HasSuffix(t, origins[0], `config.json"`+testCase.position)
 
 					from = origins[0]
 				}
@@ -571,7 +571,7 @@ func TestErrorSources(t *testing.T) {
 				expectedPrefix += "  note: " + testCase.note + "\n"
 			}
 
-			assert.True(t, strings.HasPrefix(result.output, expectedPrefix))
+			assert.HasPrefix(t, result.output, expectedPrefix)
 			assert.Equal(t, testCase.usageShown, strings.Contains(result.output, "\nUsage:\n"))
 
 			if testCase.output != "" {

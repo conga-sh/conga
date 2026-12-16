@@ -1113,7 +1113,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 	builder.WriteByte('\n')
 
 	for index, from := range testCase.from {
-		assert.True(t, strings.HasPrefix(origins[index], from))
+		assert.HasPrefix(t, origins[index], from)
 
 		builder.WriteString("  from: ")
 		builder.WriteString(origins[index])
@@ -1134,7 +1134,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 
 	expectedPrefix := builder.String()
 
-	assert.True(t, strings.HasPrefix(result.output, expectedPrefix))
+	assert.HasPrefix(t, result.output, expectedPrefix)
 	assert.Equal(t, testCase.usageShown, strings.Contains(result.output, "\nUsage:\n"))
 
 	if !testCase.usageShown {
@@ -1570,8 +1570,8 @@ func TestHookErrorsPassThrough(t *testing.T) {
 
 		err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: "Run", err: hookErr, finallyErr: finallyErr, finallySeen: &seen}))
 
-		assert.True(t, errors.Is(err, hookErr))
-		assert.False(t, errors.Is(err, finallyErr))
+		assert.IsError(t, err, hookErr)
+		assert.NotIsError(t, err, finallyErr)
 		assert.Equal(t, "Run failed\nFinally failed", err.Error())
 		assert.True(t, seen == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
 

@@ -2,7 +2,6 @@ package bash //nolint:testpackage // exercises the unexported session presentati
 
 import (
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
@@ -244,7 +243,7 @@ func TestPatch_SequentialInvocationsDoNotBleedState(t *testing.T) {
 	out2 := colonSession.Format("user:al", wire.Directives{}, []wire.Candidate{{Value: "user:alice"}})
 
 	assert.Contains(t, out2, "C\talice")
-	assert.False(t, strings.Contains(out2, "--env="), "cycle 2 must not bleed cycle 1 prefix")
+	assert.NotContains(t, out2, "--env=", "cycle 2 must not bleed cycle 1 prefix")
 
 	// Cycle 3: a fresh session with no COMP_LINE must stay inactive
 	plainSession := sessionWithEnvironment(map[string]string{})

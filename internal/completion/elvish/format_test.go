@@ -2,7 +2,6 @@ package elvish_test
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -16,7 +15,7 @@ func TestFormat_SingleLineJSONObject(t *testing.T) {
 
 	output := elvish.Format("", wire.Directives{}, []wire.Candidate{{Value: "serve", Display: "serve", Description: "start web server"}})
 
-	assert.False(t, strings.Contains(output, "\n"), "elvish framing must be a single line")
+	assert.NotContains(t, output, "\n", "elvish framing must be a single line")
 
 	var parsed map[string]any
 

@@ -110,7 +110,7 @@ func TestSnippet_IdentifierHygiene(t *testing.T) {
 
 			if testCase.identifier != testCase.name {
 				for line := range strings.SplitSeq(script, "\n") {
-					assert.False(t, strings.Contains(line, testCase.name),
+					assert.NotContains(t, line, testCase.name,
 						"raw name must never appear in the script: %q", line)
 				}
 			}

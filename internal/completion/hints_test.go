@@ -3,7 +3,6 @@ package completion
 
 import (
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -17,7 +16,7 @@ func TestShellDescriptions(t *testing.T) {
 	names := make([]string, len(infos))
 	for i, info := range infos {
 		names[i] = info.Name
-		assert.True(t, info.Description != "", "shell %q must carry a description", info.Name)
+		assert.NotZero(t, info.Description, "shell %q must carry a description", info.Name)
 	}
 
 	assert.Equal(t, SupportedShells(), names)
@@ -242,7 +241,7 @@ func TestEnableInstructions_RestartNote(t *testing.T) {
 
 			out := EnableInstructions(Shell(info.Name), "myapp", EnableOptions{})
 
-			assert.True(t, strings.HasSuffix(out, "\n\nNote: restart your shell for the changes to take effect.\n"), "expected the restart note to close:\n%s", out)
+			assert.HasSuffix(t, out, "\n\nNote: restart your shell for the changes to take effect.\n", "expected the restart note to close:\n%s", out)
 		})
 	}
 }
@@ -292,7 +291,7 @@ func TestSessionCommands(t *testing.T) {
 
 			// The first line carries the invocation; follow-up lines (e.g.
 			// nushell's temp-file source) are continuation commands.
-			assert.True(t, strings.Contains(lines[0], "myapp completion "+info.Name), "expected invocation in %q", lines[0])
+			assert.Contains(t, lines[0], "myapp completion "+info.Name, "expected invocation in %q", lines[0])
 		})
 	}
 }

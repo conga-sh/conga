@@ -1029,7 +1029,7 @@ func TestFormat_HelpAndVersionLast(t *testing.T) {
 	// before the name, like "      --verbose").
 	for _, label := range []string{"--help", "--version"} {
 		line := lineContaining(formatted, label)
-		assert.True(t, strings.HasPrefix(line, "      "+label), "built-in %s must be column-aligned: %q", label, line)
+		assert.HasPrefix(t, line, "      "+label, "built-in %s must be column-aligned: %q", label, line)
 	}
 
 	// --help and --version must close the Flags section, after every declared flag.
@@ -1210,11 +1210,11 @@ func TestFormat_HelpFooter(t *testing.T) {
 	}
 
 	rootFormatted := help.Format([]*spec.Command{root})
-	assert.True(t, strings.HasSuffix(rootFormatted, "Report issues: https://example.com/issues"))
+	assert.HasSuffix(t, rootFormatted, "Report issues: https://example.com/issues")
 	assert.Contains(t, rootFormatted, "Documentation: https://example.com/docs")
 
 	subFormatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
-	assert.True(t, strings.HasSuffix(subFormatted, "Report issues: https://example.com/issues"))
+	assert.HasSuffix(t, subFormatted, "Report issues: https://example.com/issues")
 	assert.Contains(t, subFormatted, "Documentation: https://example.com/docs")
 }
 

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -43,9 +42,9 @@ func TestExecutables_PathScanning(t *testing.T) {
 	expected1 := filepath.Base(bin1)
 	expected2 := filepath.Base(bin2)
 
-	assert.True(t, slices.Contains(values, expected1), "expected "+expected1)
-	assert.True(t, slices.Contains(values, expected2), "expected "+expected2)
-	assert.False(t, slices.Contains(values, "readme.txt"), "non-executables must not be suggested")
+	assert.SliceContains(t, values, expected1, "expected "+expected1)
+	assert.SliceContains(t, values, expected2, "expected "+expected2)
+	assert.NotSliceContains(t, values, "readme.txt", "non-executables must not be suggested")
 }
 
 func TestExecutables_Deduplication(t *testing.T) {
@@ -105,8 +104,8 @@ func TestExecutables_RelativePath(t *testing.T) {
 	values := itemValues(result.Items)
 	expected := "./" + filepath.Base(bin)
 
-	assert.True(t, slices.Contains(values, expected), "expected relative binary "+expected)
-	assert.False(t, slices.Contains(values, "./notes.md"), "non-executable must be omitted")
+	assert.SliceContains(t, values, expected, "expected relative binary "+expected)
+	assert.NotSliceContains(t, values, "./notes.md", "non-executable must be omitted")
 }
 
 func TestExecutables_DirectoryDecoration(t *testing.T) {
@@ -122,7 +121,7 @@ func TestExecutables_DirectoryDecoration(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "./node_modules/"), "directories must keep the trailing slash")
+	assert.SliceContains(t, values, "./node_modules/", "directories must keep the trailing slash")
 
 	for _, item := range result.Items {
 		if item.Value == "./node_modules/" {

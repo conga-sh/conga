@@ -473,7 +473,7 @@ func TestReport_FeatureSurfaceFooterCombinations(t *testing.T) {
 				assert.NotContains(t, output, "Set with")
 			} else {
 				assert.Contains(t, output, "\n\n"+test.want)
-				assert.True(t, strings.HasSuffix(output, test.want))
+				assert.HasSuffix(t, output, test.want)
 			}
 		})
 	}

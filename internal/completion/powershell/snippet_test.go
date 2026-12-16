@@ -1,7 +1,6 @@
 package powershell_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -50,7 +49,7 @@ func TestSnippet_LegacyProtocolRemoved(t *testing.T) {
 
 	snippet := powershell.Snippet("myapp", []string{"ma", "app"}, "")
 
-	assert.False(t, strings.Contains(snippet, "CONGA_"), "the shell is passed via argv, not the environment")
+	assert.NotContains(t, snippet, "CONGA_", "the shell is passed via argv, not the environment")
 }
 
 func TestSnippet_MultiCommand(t *testing.T) {
@@ -92,5 +91,5 @@ func TestSnippet_PortableAnsiEscape(t *testing.T) {
 
 	assert.Contains(t, snippet, "$esc = [char]27")
 	assert.Contains(t, snippet, ".replace('`e[', ($esc + '['))")
-	assert.False(t, strings.Contains(snippet, "\"`e[\""), "double-quoted `e escape is PS 6.0+ only; PS 5.1 compatibility requires [char]27")
+	assert.NotContains(t, snippet, "\"`e[\"", "double-quoted `e escape is PS 6.0+ only; PS 5.1 compatibility requires [char]27")
 }

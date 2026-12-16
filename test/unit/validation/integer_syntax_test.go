@@ -1168,7 +1168,7 @@ func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
 	lines := strings.Split(rendered, "\n")
 	assert.Equal(t, 2, len(lines))
 	assert.Equal(t, err.Error(), lines[0])
-	assert.True(t, strings.HasPrefix(lines[1], "  "+outOfTypeOrigin(source, field)), "origin line %q", lines[1])
+	assert.HasPrefix(t, lines[1], "  "+outOfTypeOrigin(source, field), "origin line %q", lines[1])
 }
 
 type outOfTypeCase struct {

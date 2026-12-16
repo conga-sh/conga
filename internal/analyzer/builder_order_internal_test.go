@@ -155,6 +155,6 @@ func TestBuilderOrderGroupSwaps(t *testing.T) {
 
 		swaps := builderOrderGroupSwaps(slots)
 
-		assert.Equal(t, 0, len(swaps))
+		assert.Zero(t, swaps)
 	})
 }

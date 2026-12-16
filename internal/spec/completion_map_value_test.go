@@ -121,7 +121,7 @@ func TestMapValue_NothingBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--stages", "ap"})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "Stage per service", invoked.Usage)
 }
 
@@ -130,7 +130,7 @@ func TestMapValue_EmptyKeyOffersNothing(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--stages", "="})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 }
 
 func TestMapValue_KeyValueHintWithoutHelp(t *testing.T) {
@@ -138,7 +138,7 @@ func TestMapValue_KeyValueHintWithoutHelp(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--bare", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "<key>=<value>", invoked.Usage)
 }
 
@@ -187,7 +187,7 @@ func TestMapValue_PositionalUsageBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueArgCLI{}, []string{""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "<stages>: Stage per service", invoked.Usage)
 }
 
@@ -407,7 +407,7 @@ func TestMapValue_PathPredictorTagOffersNothingBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapPathTagCLI{}, []string{"--mounts", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "Mounts", invoked.Usage)
 }
 

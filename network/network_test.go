@@ -49,9 +49,9 @@ func TestHosts_SSHConfigHostsOffered(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.True(t, slices.Contains(values, "bastion"), "expected SSH config host bastion")
-	assert.True(t, slices.Contains(values, "prod-api"), "expected SSH config host prod-api")
-	assert.True(t, slices.Contains(values, "prod-web"), "expected SSH config host prod-web")
+	assert.SliceContains(t, values, "bastion", "expected SSH config host bastion")
+	assert.SliceContains(t, values, "prod-api", "expected SSH config host prod-api")
+	assert.SliceContains(t, values, "prod-web", "expected SSH config host prod-web")
 }
 
 func TestHosts_SSHConfigPatternsExcluded(t *testing.T) {
@@ -59,8 +59,8 @@ func TestHosts_SSHConfigPatternsExcluded(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.False(t, slices.Contains(values, "*"), "wildcard Host patterns must be excluded")
-	assert.False(t, slices.Contains(values, "*.internal"), "wildcard Host patterns must be excluded")
+	assert.NotSliceContains(t, values, "*", "wildcard Host patterns must be excluded")
+	assert.NotSliceContains(t, values, "*.internal", "wildcard Host patterns must be excluded")
 }
 
 func TestHosts_KnownHostsOffered(t *testing.T) {
@@ -68,10 +68,10 @@ func TestHosts_KnownHostsOffered(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.True(t, slices.Contains(values, "github.com"), "expected SSH known_host github.com")
-	assert.True(t, slices.Contains(values, "gitlab.com"), "expected SSH known_host gitlab.com")
-	assert.True(t, slices.Contains(values, "ssh.dev.local"), "expected unbracketed SSH host ssh.dev.local")
-	assert.True(t, slices.Contains(values, "good.example.com"), "expected the plain host next to patterns")
+	assert.SliceContains(t, values, "github.com", "expected SSH known_host github.com")
+	assert.SliceContains(t, values, "gitlab.com", "expected SSH known_host gitlab.com")
+	assert.SliceContains(t, values, "ssh.dev.local", "expected unbracketed SSH host ssh.dev.local")
+	assert.SliceContains(t, values, "good.example.com", "expected the plain host next to patterns")
 }
 
 func TestHosts_KnownHostsMarkersExcluded(t *testing.T) {
@@ -79,9 +79,9 @@ func TestHosts_KnownHostsMarkersExcluded(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.False(t, slices.Contains(values, "@cert-authority"), "marker token must not be emitted as host")
-	assert.False(t, slices.Contains(values, "@revoked"), "marker token must not be emitted as host")
-	assert.False(t, slices.Contains(values, "revoked.example.com"), "@revoked host must not be emitted")
+	assert.NotSliceContains(t, values, "@cert-authority", "marker token must not be emitted as host")
+	assert.NotSliceContains(t, values, "@revoked", "marker token must not be emitted as host")
+	assert.NotSliceContains(t, values, "revoked.example.com", "@revoked host must not be emitted")
 }
 
 func TestHosts_KnownHostsPatternsExcluded(t *testing.T) {
@@ -89,9 +89,9 @@ func TestHosts_KnownHostsPatternsExcluded(t *testing.T) {
 
 	values := sshHostValues(t)
 
-	assert.False(t, slices.Contains(values, "*.example.com"), "wildcard pattern from @cert-authority must be excluded")
-	assert.False(t, slices.Contains(values, "!bad.example.com"), "negated pattern must be excluded")
-	assert.False(t, slices.Contains(values, "h?st"), "single-character wildcard pattern must be excluded")
+	assert.NotSliceContains(t, values, "*.example.com", "wildcard pattern from @cert-authority must be excluded")
+	assert.NotSliceContains(t, values, "!bad.example.com", "negated pattern must be excluded")
+	assert.NotSliceContains(t, values, "h?st", "single-character wildcard pattern must be excluded")
 }
 
 func TestHosts_HostInTwoSourcesOfferedOnce(t *testing.T) {
@@ -109,12 +109,12 @@ func TestPorts_StandardEntries(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "80"))
-	assert.True(t, slices.Contains(values, "443"))
-	assert.True(t, slices.Contains(values, "22"))
-	assert.True(t, slices.Contains(values, "5432"))
-	assert.True(t, slices.Contains(values, "6379"))
-	assert.True(t, slices.Contains(values, "8080"))
+	assert.SliceContains(t, values, "80")
+	assert.SliceContains(t, values, "443")
+	assert.SliceContains(t, values, "22")
+	assert.SliceContains(t, values, "5432")
+	assert.SliceContains(t, values, "6379")
+	assert.SliceContains(t, values, "8080")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "ports", item.Tag)
@@ -140,11 +140,11 @@ func TestHTTPStatusCodes_Execution(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "200"))
-	assert.True(t, slices.Contains(values, "201"))
-	assert.True(t, slices.Contains(values, "400"))
-	assert.True(t, slices.Contains(values, "404"))
-	assert.True(t, slices.Contains(values, "500"))
+	assert.SliceContains(t, values, "200")
+	assert.SliceContains(t, values, "201")
+	assert.SliceContains(t, values, "400")
+	assert.SliceContains(t, values, "404")
+	assert.SliceContains(t, values, "500")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "http status codes", item.Tag)
@@ -170,10 +170,10 @@ func TestMIMETypes_Execution(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "application/json"))
-	assert.True(t, slices.Contains(values, "text/html"))
-	assert.True(t, slices.Contains(values, "image/png"))
-	assert.True(t, slices.Contains(values, "multipart/form-data"))
+	assert.SliceContains(t, values, "application/json")
+	assert.SliceContains(t, values, "text/html")
+	assert.SliceContains(t, values, "image/png")
+	assert.SliceContains(t, values, "multipart/form-data")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "media types", item.Tag)
@@ -191,13 +191,13 @@ func TestHTTPMethods_Execution(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "GET"))
-	assert.True(t, slices.Contains(values, "POST"))
-	assert.True(t, slices.Contains(values, "PUT"))
-	assert.True(t, slices.Contains(values, "PATCH"))
-	assert.True(t, slices.Contains(values, "DELETE"))
-	assert.True(t, slices.Contains(values, "HEAD"))
-	assert.True(t, slices.Contains(values, "OPTIONS"))
+	assert.SliceContains(t, values, "GET")
+	assert.SliceContains(t, values, "POST")
+	assert.SliceContains(t, values, "PUT")
+	assert.SliceContains(t, values, "PATCH")
+	assert.SliceContains(t, values, "DELETE")
+	assert.SliceContains(t, values, "HEAD")
+	assert.SliceContains(t, values, "OPTIONS")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "http methods", item.Tag)

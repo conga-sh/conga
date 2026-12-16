@@ -140,7 +140,7 @@ func TestFormat_SingleLineNoTrailingNewline(t *testing.T) {
 
 	output := export.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy", Display: "deploy"}})
 
-	assert.False(t, strings.Contains(output, "\n"), "export framing must be a single line")
+	assert.NotContains(t, output, "\n", "export framing must be a single line")
 	assert.False(t, strings.HasSuffix(output, "\n"), "export framing must not end with a newline")
 }
 

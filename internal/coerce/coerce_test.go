@@ -50,7 +50,7 @@ func TestCoerce(t *testing.T) {
 		result, err := coerce.Value[bool]("true")
 
 		assert.NoError(t, err)
-		assert.Equal(t, true, result)
+		assert.True(t, result)
 	})
 
 	t.Run("bool false variations", func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestCoerce(t *testing.T) {
 			result, err := coerce.Value[bool](raw)
 
 			assert.NoError(t, err)
-			assert.Equal(t, false, result)
+			assert.False(t, result)
 		}
 	})
 
@@ -71,7 +71,7 @@ func TestCoerce(t *testing.T) {
 			result, err := coerce.Value[bool](raw)
 
 			assert.NoError(t, err)
-			assert.Equal(t, true, result)
+			assert.True(t, result)
 		}
 	})
 

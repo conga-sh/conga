@@ -284,7 +284,7 @@ func TestDotenvError_Contract(t *testing.T) {
 		err := &dotenv.DotenvError{Path: "a.env", Cause: cause}
 
 		assert.Equal(t, `dotenv file "a.env": bad line`, err.Error())
-		assert.True(t, errors.Is(err, cause))
+		assert.IsError(t, err, cause)
 		assert.Equal(t, cause, err.Unwrap())
 	})
 
@@ -336,7 +336,7 @@ func TestDotenv_LoadExplicitMissingFile(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
-	assert.True(t, errors.Is(err, os.ErrNotExist))
+	assert.IsError(t, err, os.ErrNotExist)
 }
 
 func TestDotenv_LoadWithOrigins_SharedMapOverridesEarlierFile(t *testing.T) {
@@ -1349,7 +1349,7 @@ func TestDotenv_LexerRules(t *testing.T) {
 		result, err := dotenv.Parse([]byte("\xef\xbb\xbf"))
 
 		assert.NoError(t, err)
-		assert.Zero(t, len(result))
+		assert.Zero(t, result)
 	})
 
 	t.Run("BOM before a key", func(t *testing.T) {

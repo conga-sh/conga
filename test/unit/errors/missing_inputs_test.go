@@ -650,8 +650,8 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 				assert.Equal(t, form.line1, diagnostic.Message())
 				assert.Equal(t, tokenCase.expectedNote, diagnostic.Note())
 				assert.Equal(t, tokenCase.expectedHint, diagnostic.Hint())
-				assert.False(t, strings.Contains(diagnostic.Note(), "\n"))
-				assert.False(t, strings.Contains(diagnostic.Hint(), "\n"))
+				assert.NotContains(t, diagnostic.Note(), "\n")
+				assert.NotContains(t, diagnostic.Hint(), "\n")
 
 				app.Exit(err)
 				assert.Equal(t, 2, exitCode)

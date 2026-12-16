@@ -119,7 +119,7 @@ func TestConformance_GoldenReplay(t *testing.T) {
 				formatted := completion.NewSession(mode.shell).Format("", resultFromFixture(fixture))
 
 				if singleLineFramings[mode.shell] {
-					assert.False(t, strings.Contains(formatted, "\n"), mode.name+" framing must be a single line")
+					assert.NotContains(t, formatted, "\n", mode.name+" framing must be a single line")
 				}
 
 				relativePath := "testdata/golden/" + mode.name + "/" + fixtureName + ".golden"
@@ -327,7 +327,7 @@ func resultFromFixture(fixture conformanceFixture) predict.Result {
 func assertExportFraming(t *testing.T, fixture conformanceFixture, formatted string) {
 	t.Helper()
 
-	assert.False(t, strings.Contains(formatted, "\n"), "export framing must be a single line")
+	assert.NotContains(t, formatted, "\n", "export framing must be a single line")
 	assert.False(t, strings.HasSuffix(formatted, "\n"), "export framing must not end with a newline")
 
 	var decoded struct {

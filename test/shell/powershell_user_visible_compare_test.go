@@ -3,7 +3,6 @@
 package shell_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -260,7 +259,7 @@ func TestPowerShellUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testin
 
 		candidateValues := slicex.Map(result.Items, func(item shell.PowerShellItem) string { return item.CompletionText })
 
-		assert.False(t, slices.Contains(candidateValues, "canary,canary"), "canary must not be suggested again")
+		assert.NotSliceContains(t, candidateValues, "canary,canary", "canary must not be suggested again")
 		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"))
 	})
 }

@@ -960,7 +960,7 @@ func TestFish_MapValueCompletesFromValueType(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
-		assert.Equal(t, 0, len(result.Items))
+		assert.Zero(t, result.Items)
 	})
 
 	t.Run("lists the value type's candidates after key=", func(t *testing.T) {

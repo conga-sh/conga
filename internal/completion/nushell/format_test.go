@@ -2,7 +2,6 @@ package nushell_test
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -19,7 +18,7 @@ func TestFormat_BareRecordArray(t *testing.T) {
 		{Value: "logs", Display: "logs"},
 	})
 
-	assert.False(t, strings.Contains(output, "\n"), "nushell framing must be a single line")
+	assert.NotContains(t, output, "\n", "nushell framing must be a single line")
 
 	var parsed []map[string]any
 
@@ -246,7 +245,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.False(t, strings.Contains(output, `"style":`), "color-disabled output must not carry style records")
+		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
 	})
 
 	t.Run("NO_COLOR", func(t *testing.T) {
@@ -254,7 +253,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.False(t, strings.Contains(output, `"style":`), "color-disabled output must not carry style records")
+		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -262,6 +261,6 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.False(t, strings.Contains(output, `"style":`), "color-disabled output must not carry style records")
+		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
 	})
 }

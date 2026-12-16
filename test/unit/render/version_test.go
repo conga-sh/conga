@@ -487,7 +487,7 @@ func TestVersionFlag_PrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.True(t, strings.HasPrefix(buffer.String(), "testapp has version 2.1.0 built with "))
+			assert.HasPrefix(t, buffer.String(), "testapp has version 2.1.0 built with ")
 		})
 	}
 }
@@ -521,7 +521,7 @@ func TestVersionFlag_ShortPrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.True(t, strings.HasPrefix(buffer.String(), "testapp has version 2.1.0 built with "))
+			assert.HasPrefix(t, buffer.String(), "testapp has version 2.1.0 built with ")
 		})
 	}
 }

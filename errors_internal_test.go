@@ -66,7 +66,7 @@ func TestUsageError_Methods(t *testing.T) {
 		err := usageError(nil, "bad").withCause(cause)
 
 		assert.Equal(t, cause, err.Unwrap())
-		assert.True(t, errors.Is(err, cause))
+		assert.IsError(t, err, cause)
 	})
 
 	t.Run("zero value renders empty without panicking", func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestMapEntryCause(t *testing.T) {
 
 		entryErr := &mapEntryError{key: "k", kind: mapEntryErrorValue, cause: authorCause}
 
-		assert.True(t, errors.Is(entryErr, authorCause))
+		assert.IsError(t, entryErr, authorCause)
 	})
 }
 
