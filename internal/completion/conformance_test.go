@@ -329,7 +329,7 @@ func assertExportFraming(t *testing.T, fixture conformanceFixture, formatted str
 	t.Helper()
 
 	assert.NotContains(t, formatted, "\n", "export framing must be a single line")
-	assert.False(t, strings.HasSuffix(formatted, "\n"), "export framing must not end with a newline")
+	assertx.NotHasSuffix(t, formatted, "\n", "export framing must not end with a newline")
 
 	var decoded struct {
 		Candidates []map[string]any `json:"candidates"`
@@ -381,8 +381,7 @@ func assertOptionalJSONField(t *testing.T, candidate map[string]any, field strin
 	t.Helper()
 
 	if value == "" {
-		_, present := candidate[field]
-		assert.False(t, present, "field %q must be omitted when empty", field)
+		assertx.NotMapContainsKey(t, candidate, field, "field %q must be omitted when empty", field)
 
 		return
 	}

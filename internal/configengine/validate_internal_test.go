@@ -1503,8 +1503,7 @@ func TestStoreMapEntries(t *testing.T) {
 					assert.Equal(t, value, got[key])
 				}
 
-				_, hasEmptyKey := entries[""]
-				assert.False(t, hasEmptyKey)
+				assertx.NotMapContainsKey(t, entries, "")
 
 				return
 			}

@@ -39,8 +39,7 @@ func TestFormat_DescriptionOmittedWhenEmpty(t *testing.T) {
 	var parsed []map[string]any
 
 	assert.NoError(t, json.Unmarshal([]byte(output), &parsed))
-	_, present := parsed[0]["description"]
-	assert.False(t, present, "description must be omitted when empty")
+	assertx.NotMapContainsKey(t, parsed[0], "description", "description must be omitted when empty")
 }
 
 func TestFormat_MetacharacterQuoting(t *testing.T) {
@@ -195,8 +194,7 @@ func TestFormat_StyleRecords(t *testing.T) {
 
 	assert.NoError(t, json.Unmarshal([]byte(output), &parsed))
 
-	_, present := parsed[0]["style"]
-	assert.False(t, present, "unstyled candidates omit the style field")
+	assertx.NotMapContainsKey(t, parsed[0], "style", "unstyled candidates omit the style field")
 	assert.Equal(t, any(map[string]any{"fg": "red"}), parsed[1]["style"])
 	assert.Equal(t, any(map[string]any{"fg": "light_red", "attr": "b"}), parsed[2]["style"])
 	assert.Equal(t, any(map[string]any{"fg": "dark_gray"}), parsed[3]["style"])

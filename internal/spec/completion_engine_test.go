@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -629,9 +628,9 @@ func TestCompletion_WhyFormats(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"completion", "--why"}, spec.CompleteOptions{})
 
-		assert.False(t, slices.ContainsFunc(invoked.Items, func(item predict.Item) bool {
+		assertx.NotSliceContainsFunc(t, invoked.Items, func(item predict.Item) bool {
 			return strings.Contains(item.Value, "why")
-		}))
+		})
 	})
 
 	t.Run("disabled why yields no attached value candidates on synthesized subcommand", func(t *testing.T) {
@@ -644,9 +643,9 @@ func TestCompletion_WhyFormats(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"completion", "--why="}, spec.CompleteOptions{})
 
-		assert.False(t, slices.ContainsFunc(invoked.Items, func(item predict.Item) bool {
+		assertx.NotSliceContainsFunc(t, invoked.Items, func(item predict.Item) bool {
 			return strings.Contains(item.Value, "why")
-		}))
+		})
 	})
 }
 

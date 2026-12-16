@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/test/shell"
 )
@@ -666,7 +667,7 @@ func TestPowerShell_ColorDisabled(t *testing.T) {
 		assert.True(t, ok, "expected deploy subcommand")
 
 		assert.Equal(t, "deploy (Deploy service to a cluster)", item.ListItemText)
-		assert.False(t, strings.ContainsAny(item.ListItemText, "\x1b`"), "color-disabled list text must not carry escape sequences")
+		assertx.NotContainsAny(t, item.ListItemText, "\x1b`", "color-disabled list text must not carry escape sequences")
 	})
 
 	t.Run("NO_COLOR", func(t *testing.T) {
@@ -678,7 +679,7 @@ func TestPowerShell_ColorDisabled(t *testing.T) {
 		assert.True(t, ok, "expected deploy subcommand")
 
 		assert.Equal(t, "deploy (Deploy service to a cluster)", item.ListItemText)
-		assert.False(t, strings.ContainsAny(item.ListItemText, "\x1b`"))
+		assertx.NotContainsAny(t, item.ListItemText, "\x1b`")
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -690,7 +691,7 @@ func TestPowerShell_ColorDisabled(t *testing.T) {
 		assert.True(t, ok, "expected deploy subcommand")
 
 		assert.Equal(t, "deploy (Deploy service to a cluster)", item.ListItemText)
-		assert.False(t, strings.ContainsAny(item.ListItemText, "\x1b`"))
+		assertx.NotContainsAny(t, item.ListItemText, "\x1b`")
 	})
 }
 

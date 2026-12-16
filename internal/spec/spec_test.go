@@ -3069,14 +3069,14 @@ func TestFlag_ReadsWhileParsingDereferencesAtEveryLevel(t *testing.T) {
 	}
 
 	for _, name := range []string{"reader", "reader-pointer", "reader-slice", "reader-ptrs", "reader-map", "reader-map-ptrs"} {
-		flagSpec, ok := flags[name]
-		assert.True(t, ok, name)
+		assertx.MapContainsKey(t, flags, name, name)
+		flagSpec := flags[name]
 		assert.True(t, flagSpec.ReadsWhileParsing, name)
 	}
 
 	for _, name := range []string{"plain-string", "plain-struct"} {
-		flagSpec, ok := flags[name]
-		assert.True(t, ok, name)
+		assertx.MapContainsKey(t, flags, name, name)
+		flagSpec := flags[name]
 		assert.False(t, flagSpec.ReadsWhileParsing, name)
 	}
 

@@ -104,8 +104,8 @@ func TestCompletionScriptGeneration_AllShells(t *testing.T) {
 		t.Run(shellName+" script generation", func(t *testing.T) {
 			t.Parallel()
 
-			expected, ok := goldens[shell]
-			assert.True(t, ok, "missing golden for shell %s", shellName)
+			assertx.MapContainsKey(t, goldens, shell, "missing golden for shell %s", shellName)
+			expected := goldens[shell]
 
 			output, err := completion.Generate(shell, opts)
 
@@ -1080,7 +1080,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		assertx.Len(t, invoked.Items, len(completion.SupportedShells()))
 
 		for _, shell := range completion.SupportedShells() {
-			assert.True(t, slices.ContainsFunc(invoked.Items, func(item predict.Item) bool { return item.Value == shell }), "missing shell candidate: "+shell)
+			assertx.SliceContainsFunc(t, invoked.Items, func(item predict.Item) bool { return item.Value == shell }, "missing shell candidate: "+shell)
 		}
 
 		assert.Contains(t, formatted, "bash\tBourne Again SHell")

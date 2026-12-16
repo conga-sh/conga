@@ -1,10 +1,10 @@
 package export_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/completion/export"
 	"github.com/conga-sh/conga/internal/completion/wire"
@@ -141,7 +141,7 @@ func TestFormat_SingleLineNoTrailingNewline(t *testing.T) {
 	output := export.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy", Display: "deploy"}})
 
 	assert.NotContains(t, output, "\n", "export framing must be a single line")
-	assert.False(t, strings.HasSuffix(output, "\n"), "export framing must not end with a newline")
+	assertx.NotHasSuffix(t, output, "\n", "export framing must not end with a newline")
 }
 
 func TestFormat_IgnoresToComplete(t *testing.T) {
