@@ -930,6 +930,7 @@ func TestHelpScreen_SectionTags_Subcommands(t *testing.T) {
 
 	commandsIndex := strings.Index(formatted, "\nCommands:")
 	lifecycleIndex := strings.Index(formatted, "Lifecycle:")
+
 	assertx.GreaterOrEqual(t, commandsIndex, 0, "unsectioned commands must render before sections")
 	assertx.Less(t, commandsIndex, lifecycleIndex, "unsectioned commands must render before sections")
 	assert.Contains(t, formatted, "Lifecycle:\n  deploy  Deploy the application")
