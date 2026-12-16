@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/network"
@@ -107,7 +108,7 @@ func TestDerefType(t *testing.T) {
 
 	type target struct{}
 
-	assert.Equal(t, reflect.Type(nil), spec.DerefType(nil))
+	assertx.Nil(t, spec.DerefType(nil))
 	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[target]()))
 	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[*target]()))
 	assert.Equal(t, reflect.TypeFor[target](), spec.DerefType(reflect.TypeFor[**target]()))

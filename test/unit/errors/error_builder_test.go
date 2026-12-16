@@ -1094,7 +1094,7 @@ func TestSessionError_Terminals(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.True(t, cli.ran)
-		assert.True(t, cli.wrapped == nil)
+		assertx.Nil(t, cli.wrapped)
 	})
 
 	t.Run("Wrap preserves cause and inherits inner pieces unless overridden", func(t *testing.T) {
@@ -1142,7 +1142,7 @@ func TestSessionError_Terminals(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.True(t, cli.nilResult == nil)
+		assertx.Nil(t, cli.nilResult)
 		assert.IsError(t, err, cli.inner)
 		assert.IsError(t, err, cli.emptyInner)
 

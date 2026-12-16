@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/predict"
@@ -78,8 +79,8 @@ func TestMapValue_InferenceMarksValueTypePredictor(t *testing.T) {
 	assert.True(t, cmdSpec.FindFlag("registered").Predictor.MapValue)
 	assert.False(t, cmdSpec.FindFlag("named").Predictor.MapValue)
 	assert.False(t, cmdSpec.FindFlag("tagged").Predictor.MapValue)
-	assert.Zero(t, cmdSpec.FindFlag("toggles").Predictor)
-	assert.Zero(t, cmdSpec.FindFlag("plain").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("toggles").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("plain").Predictor)
 }
 
 func TestMapValue_RegisteredValuePredictorWithoutInferenceHook(t *testing.T) {
@@ -95,8 +96,8 @@ func TestMapValue_RegisteredValuePredictorWithoutInferenceHook(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, cmdSpec.FindFlag("registered").Predictor.MapValue)
-	assert.Zero(t, cmdSpec.FindFlag("stages").Predictor)
-	assert.Zero(t, cmdSpec.FindFlag("toggles").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("stages").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("toggles").Predictor)
 }
 
 func TestMapValue_ValueTypeCompletesAfterKey(t *testing.T) {

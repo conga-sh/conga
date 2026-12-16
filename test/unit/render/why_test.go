@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	stdjson "encoding/json"
 
@@ -2400,7 +2401,7 @@ func TestBuiltinWhy_JSONFormat(t *testing.T) {
 			foundPort = true
 
 			assert.True(t, flag.Redacted)
-			assert.Zero(t, flag.Value)
+			assertx.Nil(t, flag.Value)
 			assert.Equal(t, "cli", flag.Source)
 			assert.Equal(t, "int", flag.Type)
 		case "shown":
@@ -2474,7 +2475,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			flagRedacted, flagRedactedOk := flagMap["redacted"].(bool)
 			assert.True(t, flagRedactedOk)
 			assert.True(t, flagRedacted)
-			assert.Zero(t, flagMap["value"])
+			assertx.Nil(t, flagMap["value"])
 			entries, entriesOk := flagMap["entries"].([]any)
 			assert.True(t, entriesOk)
 			assert.Equal(t, 1, len(entries))
@@ -2484,7 +2485,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			entryRedacted, entryRedactedOk := entryMap["redacted"].(bool)
 			assert.True(t, entryRedactedOk)
 			assert.True(t, entryRedacted)
-			assert.Zero(t, entryMap["value"])
+			assertx.Nil(t, entryMap["value"])
 		}
 	}
 

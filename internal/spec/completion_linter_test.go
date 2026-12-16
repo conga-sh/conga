@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -658,10 +659,10 @@ func TestPredictorInference_RequiresHook(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, 3, len(cmdSpec.Flags))
 		assert.Equal(t, 1, len(cmdSpec.Args))
-		assert.Zero(t, cmdSpec.Flags[0].Predictor)
-		assert.Zero(t, cmdSpec.Flags[1].Predictor)
+		assertx.Nil(t, cmdSpec.Flags[0].Predictor)
+		assertx.Nil(t, cmdSpec.Flags[1].Predictor)
 		assert.Equal(t, spec.PredictorKindFile, cmdSpec.Flags[2].Predictor.Kind)
-		assert.Zero(t, cmdSpec.Args[0].Predictor)
+		assertx.Nil(t, cmdSpec.Args[0].Predictor)
 	})
 
 	t.Run("hook restores inferred predictor specs", func(t *testing.T) {

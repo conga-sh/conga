@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -26,15 +27,15 @@ func TestAppConfig_ConfigHooks_NilByDefault(t *testing.T) {
 
 	app := New[emptyCLI]()
 
-	assert.True(t, app.dotenvLoader == nil)
-	assert.True(t, app.setenvFunc == nil)
-	assert.True(t, app.configEngine == nil)
-	assert.True(t, app.whyHooks == nil)
-	assert.True(t, app.defaultPredictors == nil)
-	assert.True(t, app.mountCompletion == nil)
-	assert.True(t, app.handleCompletionInvocation == nil)
-	assert.True(t, app.completionHelp == nil)
-	assert.True(t, app.renderCompletionScript == nil)
+	assertx.Nil(t, app.dotenvLoader)
+	assertx.Nil(t, app.setenvFunc)
+	assertx.Nil(t, app.configEngine)
+	assertx.Nil(t, app.whyHooks)
+	assertx.Nil(t, app.defaultPredictors)
+	assertx.Nil(t, app.mountCompletion)
+	assertx.Nil(t, app.handleCompletionInvocation)
+	assertx.Nil(t, app.completionHelp)
+	assertx.Nil(t, app.renderCompletionScript)
 	assert.True(t, app.completionShells == nil)
 }
 

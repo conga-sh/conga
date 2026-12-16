@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -2277,11 +2278,11 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.NotZero(t, cli.URL.Get())
+		assertx.NotNil(t, cli.URL.Get())
 		assert.Equal(t, "https", cli.URL.Get().Scheme)
 		assert.Equal(t, "example.com", cli.URL.Get().Host)
 		assert.Equal(t, "/api/v1", cli.URL.Get().Path)
-		assert.NotZero(t, cli.Ptr.Get())
+		assertx.NotNil(t, cli.Ptr.Get())
 		assert.Equal(t, "custom-pointer-val", cli.Ptr.Get().Value)
 	})
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -216,7 +217,7 @@ func assertDiagnosticError(t *testing.T, err error, wantLine, wantColumn int) {
 	assert.True(t, diagnostics.HasErrors())
 
 	first := diagnostics[0]
-	assert.NotZero(t, first.Subject)
+	assertx.NotNil(t, first.Subject)
 	assert.Equal(t, wantLine, first.Subject.Start.Line)
 	assert.Equal(t, wantColumn, first.Subject.Start.Column)
 	assert.NotZero(t, first.Summary)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -490,7 +491,7 @@ func TestRegisterNetInterface_CoercesInterface(t *testing.T) {
 	assert.NoError(t, err)
 
 	iface := cli.Iface.Get()
-	assert.NotZero(t, iface)
+	assertx.NotNil(t, iface)
 	assert.Equal(t, targetName, iface.Name)
 }
 

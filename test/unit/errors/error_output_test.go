@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -936,7 +937,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.True(t, err == nil)
+		assertx.Nil(t, err)
 	})
 
 	t.Run("the exit code works directly", func(t *testing.T) {
@@ -1816,7 +1817,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		assert.True(t, diagnostics.HasErrors())
 
 		first := diagnostics[0]
-		assert.NotZero(t, first.Subject)
+		assertx.NotNil(t, first.Subject)
 		assert.Equal(t, 1, first.Subject.Start.Line)
 		assert.Equal(t, 11, first.Subject.Start.Column)
 		assert.NotZero(t, first.Summary)

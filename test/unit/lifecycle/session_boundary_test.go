@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 )
@@ -91,7 +92,7 @@ func TestSessionGetters_NilSession(t *testing.T) {
 	t.Run("Root", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, (*contextTestCLI)(nil), nilSession.Root[contextTestCLI]())
+		assertx.Nil(t, nilSession.Root[contextTestCLI]())
 	})
 
 	t.Run("Path", func(t *testing.T) {

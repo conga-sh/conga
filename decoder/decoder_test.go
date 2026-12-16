@@ -90,7 +90,7 @@ func TestValueConstructors(t *testing.T) {
 		assert.Equal(t, testCase.text, testCase.value.Text(), testCase.name)
 		assert.Equal(t, decoder.Pos{}, testCase.value.Pos(), testCase.name)
 		assert.Zero(t, testCase.value.Items(), testCase.name)
-		assert.Zero(t, testCase.value.Object(), testCase.name)
+		assertx.Nil(t, testCase.value.Object(), testCase.name)
 	}
 }
 

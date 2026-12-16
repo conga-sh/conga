@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/decoder/json"
 )
@@ -17,7 +18,7 @@ func TestRegistry_DecoderNormalization(t *testing.T) {
 	assert.Equal(t, json.Decode, registry.Decoder(".customext"))
 	assert.Equal(t, json.Decode, registry.Decoder("CUSTOMEXT"))
 	assert.Equal(t, json.Decode, registry.Decoder("*.customext"))
-	assert.Equal(t, nil, registry.Decoder(".neverregisteredext"))
+	assertx.Nil(t, registry.Decoder(".neverregisteredext"))
 }
 
 func TestRegistry_Extensions(t *testing.T) {
@@ -35,12 +36,12 @@ func TestRegistry_NilReceiver(t *testing.T) {
 
 	var registry *Registry
 
-	assert.Zero(t, registry.Decoder(".json"))
+	assertx.Nil(t, registry.Decoder(".json"))
 	assert.Zero(t, registry.Extensions())
 
 	registry.Register(".json", json.Decode)
 
-	assert.Zero(t, registry.Decoder(".json"))
+	assertx.Nil(t, registry.Decoder(".json"))
 }
 
 func TestNormalizeExtension(t *testing.T) {

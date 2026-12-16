@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -225,7 +226,7 @@ func TestStdio_PointerFileContentDashHonorsAppStdin(t *testing.T) {
 	assert.NoError(t, err)
 
 	data := cli.Data.Get()
-	assert.True(t, data != nil)
+	assertx.NotNil(t, data)
 	assert.Equal(t, "content payload", data.String())
 }
 
@@ -304,7 +305,7 @@ func TestStdio_SessionStreamsFrozenAfterAppMutation(t *testing.T) {
 	// Shallow nil check, not assert.NotZero: NotZero falls back to a deep repr
 	// comparison that reads the session's default os.Stdout/os.Stderr internals
 	// unsynchronized, racing with concurrent writers to the process streams.
-	assert.True(t, cli.session != nil)
+	assertx.NotNil(t, cli.session)
 
 	app.Stdin(replacement)
 
@@ -616,6 +617,6 @@ func TestStdio_PointerRepeatedFileFlagLastWins(t *testing.T) {
 	assert.NoError(t, err)
 
 	source := cli.Source.Get()
-	assert.True(t, source != nil)
+	assertx.NotNil(t, source)
 	assert.Equal(t, "b.txt", source.String())
 }

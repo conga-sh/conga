@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -922,7 +923,7 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 	t.Run("WithOwner sets owner once and leaves owned error unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, WithOwner(nil, "CLI", "Port"))
+		assertx.Nil(t, WithOwner(nil, "CLI", "Port"))
 
 		unowned := schemaError("bad flag").withHint("fix it")
 		owned := WithOwner(unowned, "CLI", "Port")
@@ -1493,7 +1494,7 @@ func TestDurationOverflow(t *testing.T) {
 
 			overflow := DurationOverflow(raw)
 
-			assert.NotZero(t, overflow)
+			assertx.NotNil(t, overflow)
 			assert.Equal(t, `value `+strconv.Quote(raw)+` is out of range`, overflow.Error())
 			assert.IsError(t, overflow, strconv.ErrRange)
 		})
@@ -1504,7 +1505,7 @@ func TestDurationOverflow(t *testing.T) {
 		t.Run("not overflow "+raw, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Zero(t, DurationOverflow(raw))
+			assertx.Nil(t, DurationOverflow(raw))
 		})
 	}
 
@@ -1574,7 +1575,7 @@ func TestBuild_RegisteredParserSeesThroughPointers(t *testing.T) {
 			for _, name := range []string{"value", "pointer", "list", "mapped"} {
 				flag := findFlag(root, name)
 
-				assert.True(t, flag != nil, "flag %s", name)
+				assertx.NotNil(t, flag, "flag %s", name)
 				assert.Equal(t, testCase.want, flag.RegisteredParser, name)
 				assert.Equal(t, testCase.noun, FlagTypeNoun(flag), name)
 			}

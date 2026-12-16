@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -527,7 +528,7 @@ func TestFindSubcommandAndFlag(t *testing.T) {
 		assert.Equal(t, "deploy", cmd.FindSubcommand("deploy").Name)
 		assert.Equal(t, "deploy", cmd.FindSubcommand("dp").Name)
 		assert.Equal(t, "build", cmd.FindSubcommand("build").Name)
-		assert.Equal(t, (*spec.Command)(nil), cmd.FindSubcommand("nonexistent"))
+		assertx.Nil(t, cmd.FindSubcommand("nonexistent"))
 	})
 
 	t.Run("find flag by name, alias, and short", func(t *testing.T) {
@@ -536,8 +537,8 @@ func TestFindSubcommandAndFlag(t *testing.T) {
 		assert.Equal(t, "port", cmd.FindFlag("port").Name)
 		assert.Equal(t, "port", cmd.FindFlag("pt").Name)
 		assert.Equal(t, 'p', cmd.FindShortFlag('p').Short)
-		assert.Equal(t, (*spec.Flag)(nil), cmd.FindFlag("missing"))
-		assert.Equal(t, (*spec.Flag)(nil), cmd.FindShortFlag('x'))
+		assertx.Nil(t, cmd.FindFlag("missing"))
+		assertx.Nil(t, cmd.FindShortFlag('x'))
 	})
 }
 
@@ -594,7 +595,7 @@ func TestFindFlagInChain(t *testing.T) {
 			Flags:     []*spec.Flag{{Name: "help"}},
 		}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
+		assertx.Nil(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
 	})
 
 	t.Run("declared help alias suppresses the synthesized short", func(t *testing.T) {
@@ -606,7 +607,7 @@ func TestFindFlagInChain(t *testing.T) {
 			Flags:     []*spec.Flag{{Name: "assist", Aliases: []string{"help"}}},
 		}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
+		assertx.Nil(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
 	})
 
 	t.Run("declared leaf help suppresses the synthesized short", func(t *testing.T) {
@@ -617,7 +618,7 @@ func TestFindFlagInChain(t *testing.T) {
 			{Name: "sub", Flags: []*spec.Flag{{Name: "help"}}},
 		}
 
-		assert.Zero(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
+		assertx.Nil(t, spec.FindShortFlagInChain(shadowedChain, 'h'))
 	})
 
 	t.Run("declared version name suppresses the synthesized short", func(t *testing.T) {
@@ -629,7 +630,7 @@ func TestFindFlagInChain(t *testing.T) {
 			Flags:        []*spec.Flag{{Name: "version"}},
 		}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(shadowedChain, 'V'))
+		assertx.Nil(t, spec.FindShortFlagInChain(shadowedChain, 'V'))
 	})
 
 	t.Run("declared version alias suppresses the synthesized short", func(t *testing.T) {
@@ -641,7 +642,7 @@ func TestFindFlagInChain(t *testing.T) {
 			Flags:        []*spec.Flag{{Name: "release", Aliases: []string{"version"}}},
 		}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(shadowedChain, 'V'))
+		assertx.Nil(t, spec.FindShortFlagInChain(shadowedChain, 'V'))
 	})
 
 	t.Run("NoCLI help flag does not suppress the synthesized short", func(t *testing.T) {
@@ -669,7 +670,7 @@ func TestFindFlagInChain(t *testing.T) {
 
 		disabledLeaf := []*spec.Command{{Name: "root", HelpShort: 'h'}, {Name: "sub", DisableHelp: true}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(disabledLeaf, 'h'))
+		assertx.Nil(t, spec.FindShortFlagInChain(disabledLeaf, 'h'))
 	})
 
 	t.Run("synthesizes the version short on the root chain", func(t *testing.T) {
@@ -685,7 +686,7 @@ func TestFindFlagInChain(t *testing.T) {
 
 		subcommandChain := []*spec.Command{{Name: "root", VersionShort: 'V'}, {Name: "sub"}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(subcommandChain, 'V'))
+		assertx.Nil(t, spec.FindShortFlagInChain(subcommandChain, 'V'))
 	})
 
 	t.Run("zero rune does not synthesize an unassigned built-in rune", func(t *testing.T) {
@@ -693,13 +694,13 @@ func TestFindFlagInChain(t *testing.T) {
 
 		unassignedChain := []*spec.Command{{Name: "root"}}
 
-		assert.Zero(t, spec.FindShortFlagInChain(unassignedChain, 0))
+		assertx.Nil(t, spec.FindShortFlagInChain(unassignedChain, 0))
 	})
 
 	t.Run("empty chain stays unresolved", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, spec.FindShortFlagInChain(nil, 'g'))
+		assertx.Nil(t, spec.FindShortFlagInChain(nil, 'g'))
 	})
 
 	t.Run("synthesizes help flag when not declared", func(t *testing.T) {
@@ -727,7 +728,7 @@ func TestFindFlagInChain(t *testing.T) {
 
 		flag := spec.FindFlagInChain(disabledLeaf, "why")
 
-		assert.Zero(t, flag)
+		assertx.Nil(t, flag)
 	})
 }
 
@@ -1860,16 +1861,16 @@ func TestFeaturesContainer_Parsing(t *testing.T) {
 	assert.Equal(t, []string{"gentle-force", "parallelism"}, cmd.FeatureNames())
 
 	gentle := cmd.FindFeature("gentle-force")
-	assert.NotZero(t, gentle)
+	assertx.NotNil(t, gentle)
 	assert.False(t, gentle.IsInt)
 	assert.Equal(t, "true", gentle.Default)
 
 	parallel := cmd.FindFeature("parallelism")
-	assert.NotZero(t, parallel)
+	assertx.NotNil(t, parallel)
 	assert.True(t, parallel.IsInt)
 	assert.Equal(t, []string{"1", "2"}, parallel.Enum)
 
-	assert.NotZero(t, cmd.FeatureFlag)
+	assertx.NotNil(t, cmd.FeatureFlag)
 	assert.Equal(t, "feature-gates", cmd.FeatureFlag.Name)
 	assert.True(t, cmd.FeatureFlag.IsMap)
 	assert.Equal(t, "experiments", cmd.FeatureFlag.ConfigKey)
@@ -1932,17 +1933,17 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 		assert.NoError(t, err)
 
 		explicit := cmd.FindFeature("explicit")
-		assert.NotZero(t, explicit)
+		assertx.NotNil(t, explicit)
 		assert.Equal(t, []string{"CUSTOM_FORCE"}, explicit.EnvVars)
 		assert.False(t, explicit.EnvExcluded)
 
 		skipped := cmd.FindFeature("skipped")
-		assert.NotZero(t, skipped)
+		assertx.NotNil(t, skipped)
 		assert.Zero(t, skipped.EnvVars)
 		assert.True(t, skipped.EnvExcluded)
 
 		derived := cmd.FindFeature("derived")
-		assert.NotZero(t, derived)
+		assertx.NotNil(t, derived)
 		assert.Equal(t, []string{"TASK_X_DERIVED"}, derived.EnvVars)
 	})
 
@@ -2165,7 +2166,7 @@ func TestFeaturesContainer_NoCLINameSharedWithUserFlag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.NotZero(t, cmd.FeatureFlag)
+		assertx.NotNil(t, cmd.FeatureFlag)
 		assert.True(t, cmd.FeatureFlag.NoCLI)
 		assert.True(t, hasRoutableFlag(cmd, "features"))
 	})
@@ -2178,7 +2179,7 @@ func TestFeaturesContainer_NoCLINameSharedWithUserFlag(t *testing.T) {
 		cmd, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.NotZero(t, cmd.FeatureFlag)
+		assertx.NotNil(t, cmd.FeatureFlag)
 		assert.True(t, cmd.FeatureFlag.NoCLI)
 		assert.True(t, hasRoutableFlag(cmd, "features"))
 	})
@@ -2243,11 +2244,11 @@ func TestFeatureField_StageParsed(t *testing.T) {
 	assert.NoError(t, err)
 
 	http3 := cmd.FindFeature("http3")
-	assert.NotZero(t, http3)
+	assertx.NotNil(t, http3)
 	assert.Equal(t, spec.FeatureStageAlpha, http3.Stage)
 
 	syntax := cmd.FindFeature("syntax")
-	assert.NotZero(t, syntax)
+	assertx.NotNil(t, syntax)
 	assert.Equal(t, spec.FeatureStageBeta, syntax.Stage)
 }
 
@@ -2562,7 +2563,7 @@ func TestFeaturesContainer_UnsignedField(t *testing.T) {
 	assert.NoError(t, err)
 
 	workers := cmd.FindFeature("workers")
-	assert.NotZero(t, workers)
+	assertx.NotNil(t, workers)
 	assert.True(t, workers.IsInt)
 	assert.True(t, workers.IsUnsigned)
 	assert.Equal(t, strconv.IntSize, workers.BitSize)
@@ -2801,15 +2802,15 @@ func TestFeatureTag_Parsing(t *testing.T) {
 	assert.NoError(t, err)
 
 	flag := cmd.FindFlag("force-all")
-	assert.NotZero(t, flag)
+	assertx.NotNil(t, flag)
 	assert.Equal(t, "gentle-force", flag.Feature)
 
 	subcommand := cmd.FindSubcommand("lab")
-	assert.NotZero(t, subcommand)
+	assertx.NotNil(t, subcommand)
 	assert.Equal(t, "experimental", subcommand.Feature)
 
 	subcommandFlag := subcommand.FindFlag("beta")
-	assert.NotZero(t, subcommandFlag)
+	assertx.NotNil(t, subcommandFlag)
 	assert.Equal(t, "v2", subcommandFlag.Feature)
 
 	assert.Equal(t, []string{"gentle-force", "experimental", "v2"}, cmd.FeatureNames())
@@ -2831,7 +2832,7 @@ func TestFeatureTag_ExpressionNormalized(t *testing.T) {
 	assert.NoError(t, err)
 
 	flag := cmd.FindFlag("force-all")
-	assert.NotZero(t, flag)
+	assertx.NotNil(t, flag)
 	assert.Equal(t, "gentle-force,experimental", flag.Feature)
 }
 
