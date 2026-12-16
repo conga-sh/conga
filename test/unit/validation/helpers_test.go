@@ -3,13 +3,13 @@ package validation_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 )
@@ -32,8 +32,7 @@ func assertUsageError(t *testing.T, err error) *conga.UsageError {
 
 	assert.Error(t, err)
 
-	usage, ok := errors.AsType[*conga.UsageError](err)
-	assert.True(t, ok, "expected a *conga.UsageError, got %T: %v", err, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
 
 	return usage
 }
@@ -43,8 +42,7 @@ func assertNotUsageError(t *testing.T, err error) {
 
 	assert.Error(t, err)
 
-	_, ok := errors.AsType[*conga.UsageError](err)
-	assert.False(t, ok, "expected no *conga.UsageError, got %T: %v", err, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err, "expected no *conga.UsageError, got %T: %v", err, err)
 }
 
 type classificationRunResult struct {

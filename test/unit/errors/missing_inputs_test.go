@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -643,7 +644,7 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 				err := app.RunContext(t.Context())
 
 				usage := assertUsageError(t, err)
-				assert.NoError(t, usage.Unwrap())
+				assertx.NoErrorCause(t, usage)
 				assert.Equal(t, form.line1, err.Error())
 
 				diagnostic := conga.DiagnosticOf(err)

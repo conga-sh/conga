@@ -32,7 +32,7 @@ func TestUsageError_Methods(t *testing.T) {
 		assert.Equal(t, "flag --port is required", err.Error())
 		assert.Equal(t, "tool deploy", err.CommandPath())
 		assert.Equal(t, 2, err.ExitCode())
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 		assert.Equal(t, "Usage:\n  tool deploy\n\nRun 'tool deploy --help' for more information.", New[struct{}]().UsageBlock(err))
 	})
 
@@ -66,7 +66,7 @@ func TestUsageError_Methods(t *testing.T) {
 
 		err := usageError(nil, "bad").withCause(cause)
 
-		assert.Equal(t, cause, err.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, err))
 		assert.IsError(t, err, cause)
 	})
 
@@ -79,7 +79,7 @@ func TestUsageError_Methods(t *testing.T) {
 		assert.Equal(t, "", err.CommandPath())
 		assert.Equal(t, "", New[struct{}]().UsageBlock(err))
 		assert.Equal(t, 2, err.ExitCode())
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 	})
 }
 
@@ -92,11 +92,10 @@ func TestInputError(t *testing.T) {
 	err := &inputError{flag: portFlag, origin: fromCommandLine, msg: "port must be even", cause: cause}
 
 	assert.Equal(t, `port must be even for flag --port`, err.Error())
-	assert.Equal(t, cause, err.Unwrap())
-	assert.Equal(t, nil, (&inputError{msg: "plain"}).Unwrap())
+	assertx.Same(t, cause, assertx.ErrorCause(t, err))
+	assertx.NoErrorCause(t, &inputError{msg: "plain"})
 
-	_, isCoder := errors.AsType[ExitCoder](err)
-	assert.False(t, isCoder)
+	assertx.NotErrorAs[ExitCoder](t, err)
 }
 
 func TestConversionError_Message(t *testing.T) {
@@ -235,12 +234,11 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &conversionError{arg: countArg, value: "x", origin: fromCommandLine, cause: cause})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, "bad count for argument COUNT", usageErr.Error())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
 		assert.Equal(t, "tool", usageErr.CommandPath())
-		assert.Equal(t, cause, usageErr.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, usageErr))
 	})
 
 	t.Run("a command-line constraint naming its argument prints the line alone", func(t *testing.T) {
@@ -248,8 +246,7 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &inputError{arg: countArg, origin: fromCommandLine, msg: "value 9 is out of range [1..5]"})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, "value 9 is out of range [1..5] for argument COUNT", usageErr.Error())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
 	})
@@ -259,8 +256,7 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &inputError{origin: fromCommandLine, msg: "flags --a and --b are mutually exclusive"})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, "flags --a and --b are mutually exclusive", usageErr.Error())
 		assert.Equal(t, usageShapeMode, usageErr.shape)
 	})
@@ -270,8 +266,7 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &inputError{feature: "http3", origin: fromCommandLine, msg: `invalid value "x"`, note: "must be true or false"})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, `invalid value "x" for feature "http3"`, usageErr.Error())
 		assert.Equal(t, "must be true or false", usageErr.Note())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
@@ -282,11 +277,10 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &inputError{flag: &spec.Flag{Name: "evens"}, entry: new("a"), origin: fromCommandLine, msg: "value 3 is odd", cause: cause})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, `value 3 is odd for flag --evens entry "a"`, usageErr.Error())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
-		assert.Equal(t, cause, usageErr.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, usageErr))
 	})
 
 	t.Run("an unknown feature from the command line keeps the mode's usage block", func(t *testing.T) {
@@ -294,8 +288,7 @@ func TestCommandLineError(t *testing.T) {
 
 		err := commandLineError(chain, &inputError{origin: fromCommandLine, msg: `unknown feature "htp3"`, hint: `did you mean "http3"?`})
 
-		usageErr, ok := errors.AsType[*UsageError](err)
-		assert.True(t, ok)
+		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, `unknown feature "htp3"`, usageErr.Error())
 		assert.Equal(t, `did you mean "http3"?`, errlines.Hint(usageErr))
 		assert.Equal(t, usageShapeMode, usageErr.shape)
@@ -329,9 +322,7 @@ func TestCompletionError_ExitCoder(t *testing.T) {
 
 	err := &completionError{cause: "boom"}
 
-	coder, ok := errors.AsType[ExitCoder](err)
-
-	assert.True(t, ok)
+	coder := assertx.ErrorAs[ExitCoder](t, err)
 	assert.Equal(t, 2, coder.ExitCode())
 	assert.Equal(t, "internal completion failure: boom", err.Error())
 }
@@ -366,7 +357,7 @@ func TestMapEntryCause(t *testing.T) {
 
 		entryErr := &mapEntryError{key: "k", kind: mapEntryErrorValue, cause: leafErr}
 
-		assert.Equal(t, leafErr, errors.Unwrap(entryErr))
+		assertx.Same(t, leafErr, assertx.ErrorCause(t, entryErr))
 	})
 
 	t.Run("a map entry over an author error reaches it", func(t *testing.T) {
@@ -428,7 +419,7 @@ func TestMapEntryError(t *testing.T) {
 		err := &mapEntryError{key: "k", kind: mapEntryErrorKey, cause: cause}
 
 		assert.Equal(t, `key "k": invalid value`, err.Error())
-		assert.Equal(t, cause, err.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, err))
 	})
 
 	t.Run("value coercion failure", func(t *testing.T) {
@@ -438,7 +429,7 @@ func TestMapEntryError(t *testing.T) {
 		err := &mapEntryError{key: "web", kind: mapEntryErrorValue, cause: cause}
 
 		assert.Equal(t, `value for key "web": invalid integer value`, err.Error())
-		assert.Equal(t, cause, err.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, err))
 	})
 
 	t.Run("unknown kind", func(t *testing.T) {
@@ -470,7 +461,7 @@ func TestInvalidFeatureValueError(t *testing.T) {
 
 	assert.Equal(t, `invalid boolean value "maybe" for feature "http3"`, err.Error())
 	assert.Equal(t, []string{"environment variable TOOL_FEATURES"}, errlines.Origins(err))
-	assert.Equal(t, authorCause, errors.Unwrap(err))
+	assertx.Same(t, authorCause, assertx.ErrorCause(t, err))
 }
 
 func TestDecoderRequiredError(t *testing.T) {
@@ -481,8 +472,7 @@ func TestDecoderRequiredError(t *testing.T) {
 	assert.Equal(t, "flag --config-file requires a registered config decoder", err.Error())
 	assert.Equal(t, "call App.RegisterDecoder with a format decoder (e.g. decoder/json)", errlines.Hint(err))
 
-	_, isInput := errors.AsType[*inputError](err)
-	assert.False(t, isInput)
+	assertx.NotErrorAs[*inputError](t, err)
 	assert.Equal(t, err, commandLineError(nil, err))
 }
 
@@ -550,16 +540,13 @@ func TestInputError_PiecesReachTheCause(t *testing.T) {
 			assert.Equal(t, test.wantNote, test.err.Note())
 			assert.Equal(t, test.wantHint, test.err.Hint())
 
-			originer, ok := errors.AsType[Originer](test.err)
-			assert.True(t, ok)
+			originer := assertx.ErrorAs[Originer](t, test.err)
 			assert.Equal(t, test.wantOrigins, originer.Origins())
 
-			noter, ok := errors.AsType[Noter](test.err)
-			assert.True(t, ok)
+			noter := assertx.ErrorAs[Noter](t, test.err)
 			assert.Equal(t, test.wantNote, noter.Note())
 
-			hinter, ok := errors.AsType[Hinter](test.err)
-			assert.True(t, ok)
+			hinter := assertx.ErrorAs[Hinter](t, test.err)
 			assert.Equal(t, test.wantHint, hinter.Hint())
 
 			assert.Equal(t, test.wantOrigins, errlines.Origins(test.err))
@@ -661,8 +648,7 @@ func TestMapProvenanceRecordingGate_SelfValidatorElement(t *testing.T) {
 	assert.Equal(t, `score is too large for flag --scores entry "b"`, err.Error())
 	assert.Equal(t, []string{`environment variable MAP_PROV_SCORES`}, errlines.Origins(err))
 
-	_, isUsage := errors.AsType[*UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NotErrorAs[*UsageError](t, err)
 
 	assert.EqualError(t, errors.Unwrap(err), `score is too large`)
 }

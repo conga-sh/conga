@@ -1,12 +1,12 @@
 package coerce
 
 import (
-	"errors"
 	"reflect"
 	"strconv"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/errlines"
 )
@@ -17,7 +17,7 @@ func TestUnsupportedTypeError(t *testing.T) {
 	err := &unsupportedTypeError{targetType: reflect.TypeFor[chan int]()}
 
 	assert.Equal(t, "unsupported type chan int", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestBooleanError(t *testing.T) {
@@ -27,7 +27,7 @@ func TestBooleanError(t *testing.T) {
 
 	assert.Equal(t, `invalid boolean value "maybe"`, err.Error())
 	assert.Equal(t, "expected true or false (or 1 or 0)", err.Note())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestDurationError(t *testing.T) {
@@ -37,7 +37,7 @@ func TestDurationError(t *testing.T) {
 
 	assert.Equal(t, `invalid duration "5parsecs"`, err.Error())
 	assert.Equal(t, "accepted units: ns, us (or µs), ms, s, m, h", err.Note())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestTimeError_RFC3339Hint(t *testing.T) {
@@ -47,7 +47,7 @@ func TestTimeError_RFC3339Hint(t *testing.T) {
 
 	assert.Equal(t, `invalid time "1979-05-27"`, err.Error())
 	assert.Equal(t, "expected RFC 3339, e.g. 2006-01-02T15:04:05Z", err.Note())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestTimeError_Detail(t *testing.T) {
@@ -57,7 +57,7 @@ func TestTimeError_Detail(t *testing.T) {
 
 	assert.Equal(t, `invalid time "1979-02-30T07:32:00Z"`, err.Error())
 	assert.Equal(t, "day out of range", err.Note())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestURLError(t *testing.T) {
@@ -85,7 +85,7 @@ func TestURLError(t *testing.T) {
 
 			assert.Equal(t, testCase.expected, err.Error())
 			assert.Equal(t, testCase.note, err.Note())
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 		})
 	}
 }
@@ -140,7 +140,7 @@ func TestNumError(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, testCase.expected, testCase.err.Error())
-			assert.Equal(t, nil, errors.Unwrap(testCase.err))
+			assertx.NoErrorCause(t, testCase.err)
 		})
 	}
 }
@@ -172,7 +172,7 @@ func TestMapPairError(t *testing.T) {
 
 			assert.Equal(t, testCase.expected, err.Error())
 			assert.Equal(t, testCase.note, err.Note())
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 		})
 	}
 }
@@ -183,7 +183,7 @@ func TestConversionError(t *testing.T) {
 	err := &conversionError{value: int64(42), targetType: reflect.TypeFor[string]()}
 
 	assert.Equal(t, "cannot convert int64 to string", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestAssignabilityError(t *testing.T) {
@@ -192,7 +192,7 @@ func TestAssignabilityError(t *testing.T) {
 	err := &assignabilityError{valueType: reflect.TypeFor[int64](), targetType: reflect.TypeFor[int]()}
 
 	assert.Equal(t, "registered parser returned int64 which is not assignable to int", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestNumError_Unwrap(t *testing.T) {
@@ -204,9 +204,7 @@ func TestNumError_Unwrap(t *testing.T) {
 		_, parseErr := strconv.ParseFloat("1.2.3", 64)
 		err := wrapParseNumError(parseErr, "1.2.3", reflect.TypeFor[float64](), "float")
 
-		numberError, ok := errors.AsType[*strconv.NumError](err)
-
-		assert.True(t, ok)
+		numberError := assertx.ErrorAs[*strconv.NumError](t, err)
 		assert.Equal(t, "ParseFloat", numberError.Func)
 	})
 }
@@ -219,7 +217,7 @@ func TestNumErrorKindFromStrconv(t *testing.T) {
 	err := wrapParseNumError(parseErr, "abc", reflect.TypeFor[int](), "integer")
 
 	assert.Equal(t, `invalid integer value "abc"`, err.Error())
-	assert.Equal(t, parseErr, errors.Unwrap(err))
+	assertx.Same(t, parseErr, assertx.ErrorCause(t, err))
 }
 
 // namedPort is a named numeric type whose name fixes no limits.

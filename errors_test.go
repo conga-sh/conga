@@ -1602,7 +1602,7 @@ func TestDomainTypeErrorsAreRootErrors(t *testing.T) {
 
 	err := size.UnmarshalText([]byte("10ZB"))
 	assertNotUsageError(t, err)
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 	assert.Equal(t, `unknown byte size unit "ZB" in "10ZB"`, err.Error())
 	assert.Equal(t, `accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB`, errlines.Note(err))
 }
@@ -3206,9 +3206,7 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		assert.Error(t, err)
 
 		// The internal completion failure is an ExitCoder reporting 2, not a usage error.
-		coder, isCoder := errors.AsType[conga.ExitCoder](err)
-
-		assert.True(t, isCoder)
+		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
 		assert.Equal(t, "internal completion failure: completion boom", err.Error())
 		assertNotUsageError(t, err)

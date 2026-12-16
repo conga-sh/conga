@@ -324,9 +324,8 @@ func TestValidator_FailureSurfacesFromRun(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "custom validator failure", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
-	_, isUsage := errors.AsType[*UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NoErrorCause(t, err)
+	assertx.NotErrorAs[*UsageError](t, err)
 }
 
 // TestPrunedFlag_ConfigKeys pins the configuration-key mapping against

@@ -947,7 +947,7 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 		t.Parallel()
 
 		err := schemaError("bad flag").ownedBy("CLI", "Port").withHint("fix it")
-		assert.Zero(t, errors.Unwrap(err))
+		assertx.NoErrorCause(t, err)
 	})
 
 	t.Run("feature default and enum preserve real cause through Unwrap", func(t *testing.T) {
@@ -955,16 +955,14 @@ func TestSchemaError_FormattingAndUnwrap(t *testing.T) {
 
 		badDefault := ValidateFeatureFieldTags(&FeatureField{Name: "depth", IsInt: true, Enum: []string{"1"}}, reflect.StructTag(`enum:"1" default:"02"`))
 		assert.True(t, IsSchemaError(badDefault))
-		_, hasIntegerCause := errors.AsType[*intx.Error](badDefault)
-		assert.True(t, hasIntegerCause)
+		assertx.ErrorAs[*intx.Error](t, badDefault)
 		assert.Equal(t, `invalid default "02" for feature "depth"`, badDefault.Error())
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(badDefault))
 		assert.Equal(t, "", errlines.Hint(badDefault))
 
 		badEnum := ValidateFeatureFieldTags(&FeatureField{Name: "depth", IsInt: true}, reflect.StructTag(`enum:"abc"`))
 		assert.True(t, IsSchemaError(badEnum))
-		_, hasEnumCause := errors.AsType[*intx.Error](badEnum)
-		assert.True(t, hasEnumCause)
+		assertx.ErrorAs[*intx.Error](t, badEnum)
 		assert.Equal(t, `invalid feature enum value "abc"`, badEnum.Error())
 		assert.Equal(t, "must be an integer", errlines.Note(badEnum))
 	})
@@ -1001,8 +999,7 @@ func TestParseStrictStringTag_PreservesNoteAndHint(t *testing.T) {
 	assert.IsError(t, err, cause)
 	assert.Equal(t, `tag "units": unknown unit`, err.Error())
 
-	schemaErr, ok := errors.AsType[*SchemaError](err)
-	assert.True(t, ok)
+	schemaErr := assertx.ErrorAs[*SchemaError](t, err)
 	assert.Equal(t, "accepted units: B, kB", schemaErr.Note())
 	assert.Equal(t, "use B or kB", schemaErr.Hint())
 }
@@ -1060,8 +1057,7 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 			causeCheck: func(t *testing.T, err error) {
 				t.Helper()
 
-				cause, ok := errors.AsType[*intx.Error](err)
-				assert.True(t, ok)
+				cause := assertx.ErrorAs[*intx.Error](t, err)
 				assert.Equal(t, intx.KindLeadingZero, cause.Kind)
 			},
 		},
@@ -1144,8 +1140,7 @@ func TestCountBoundError_KeepsItsCause(t *testing.T) {
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 
-		_, ok := errors.AsType[*intx.Error](err)
-		assert.True(t, ok)
+		assertx.ErrorAs[*intx.Error](t, err)
 	})
 
 	t.Run("any other failure says what a bound must be", func(t *testing.T) {
@@ -1181,8 +1176,7 @@ func TestIntegerEnumDecimal_KeepsItsCause(t *testing.T) {
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 
-		_, ok := errors.AsType[*intx.Error](err)
-		assert.True(t, ok)
+		assertx.ErrorAs[*intx.Error](t, err)
 	})
 }
 
@@ -1245,8 +1239,7 @@ func TestSchemaError_PiecesReachTheCause(t *testing.T) {
 			assert.Equal(t, test.wantNote, test.err.Note())
 			assert.Equal(t, test.wantHint, test.err.Hint())
 
-			found, ok := errors.AsType[noteHinter](test.err)
-			assert.True(t, ok)
+			found := assertx.ErrorAs[noteHinter](t, test.err)
 			assert.Equal(t, test.wantNote, found.Note())
 			assert.Equal(t, test.wantHint, found.Hint())
 

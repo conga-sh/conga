@@ -881,12 +881,10 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		assert.Error(t, err)
 		assert.IsError(t, err, primaryErr)
 		assert.NotIsError(t, err, suppressedCoder)
-		coded, hasCoded := errors.AsType[*matrixCodedError](err)
-		assert.True(t, hasCoded)
+		coded := assertx.ErrorAs[*matrixCodedError](t, err)
 		assert.Equal(t, 19, coded.code)
 
-		_, hasUsage := errors.AsType[*conga.UsageError](err)
-		assert.False(t, hasUsage)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "", app.UsageBlock(err))
 
 		app.Exit(err)

@@ -2,13 +2,13 @@ package render_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -78,8 +78,7 @@ func assertUsageError(t *testing.T, err error) *conga.UsageError {
 
 	assert.Error(t, err)
 
-	usage, ok := errors.AsType[*conga.UsageError](err)
-	assert.True(t, ok, "expected a *conga.UsageError, got %T: %v", err, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
 
 	return usage
 }

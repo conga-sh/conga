@@ -1,7 +1,6 @@
 package yaml_test
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
@@ -81,15 +80,13 @@ func TestDecode_InvalidSyntax(t *testing.T) {
 	t.Parallel()
 
 	wantErr := yamlv4.Load(fixtureInvalidSyntax, new(map[string]any))
-	wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
-	assert.True(t, ok)
+	wantLoadErr := assertx.ErrorAs[*yamlv4.LoadError](t, wantErr)
 
 	_, err := yaml.Decode(fixtureInvalidSyntax)
 
 	assert.EqualError(t, err, "line 2, column 7: "+wantLoadErr.Message)
 
-	loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
-	assert.True(t, ok)
+	loadErr := assertx.ErrorAs[*yamlv4.LoadError](t, err)
 	assert.Equal(t, wantLoadErr.Stage, loadErr.Stage)
 	assert.Equal(t, 2, loadErr.Mark.Line)
 	assert.Equal(t, 7, loadErr.Mark.Column)
@@ -105,8 +102,7 @@ func TestDecode_LoadErrorContextIsTheNote(t *testing.T) {
 	assert.Equal(t, "while parsing a flow sequence (at line 1, column 4)", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 
-	_, ok := errors.AsType[*yamlv4.LoadError](err)
-	assert.True(t, ok)
+	assertx.ErrorAs[*yamlv4.LoadError](t, err)
 }
 
 func TestDecode_SeveralLoadErrorsAreCounted(t *testing.T) {
@@ -116,10 +112,9 @@ func TestDecode_SeveralLoadErrorsAreCounted(t *testing.T) {
 
 	assert.EqualError(t, err, "line 1, column 3: cannot construct !!seq into string, and 1 other error(s)")
 	assert.Equal(t, "", errlines.Note(err))
-	assert.NotZero(t, errors.Unwrap(err))
+	assertx.ErrorCause(t, err)
 
-	_, ok := errors.AsType[*yamlv4.LoadErrors](err)
-	assert.True(t, ok)
+	assertx.ErrorAs[*yamlv4.LoadErrors](t, err)
 }
 
 func TestDecode_ErrorWithoutContextHasNoNote(t *testing.T) {
@@ -137,7 +132,7 @@ func TestDecode_TrailingGarbage(t *testing.T) {
 	_, err := yaml.Decode(fixtureTrailingGarbage)
 
 	assert.EqualError(t, err, `line 3, column 1: trailing garbage after YAML document`)
-	assert.Zero(t, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestDecode_InvalidTrailingDocumentIsALoadError(t *testing.T) {
@@ -147,8 +142,7 @@ func TestDecode_InvalidTrailingDocumentIsALoadError(t *testing.T) {
 
 	assert.EqualError(t, err, "line 4, column 1: did not find expected ',' or ']'")
 
-	_, ok := errors.AsType[*yamlv4.LoadError](err)
-	assert.True(t, ok)
+	assertx.ErrorAs[*yamlv4.LoadError](t, err)
 }
 
 func TestDecode_TrailingWhitespaceSucceeds(t *testing.T) {
@@ -301,7 +295,7 @@ func TestDecode_ExplicitTagsFail(t *testing.T) {
 		assert.EqualError(t, err, want, testCase.name)
 		assert.Equal(t, "values are read as written, without resolving tags", errlines.Note(err), testCase.name)
 		assert.Equal(t, "", errlines.Hint(err), testCase.name)
-		assert.Zero(t, errors.Unwrap(err), testCase.name)
+		assertx.NoErrorCause(t, err, testCase.name)
 	}
 }
 
@@ -481,13 +475,11 @@ func TestDecode_AliasCyclesFailWithoutCrashing(t *testing.T) {
 
 	for _, testCase := range testCases {
 		wantErr := yamlv4.Load([]byte(testCase.input), new(map[string]any))
-		wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
-		assert.True(t, ok, testCase.name)
+		wantLoadErr := assertx.ErrorAs[*yamlv4.LoadError](t, wantErr, testCase.name)
 
 		_, err := yaml.Decode([]byte(testCase.input))
 
-		loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
-		assert.True(t, ok, testCase.name)
+		loadErr := assertx.ErrorAs[*yamlv4.LoadError](t, err, testCase.name)
 		assert.Equal(t, wantLoadErr.Stage, loadErr.Stage, testCase.name)
 		assert.Equal(t, wantLoadErr.Message, loadErr.Message, testCase.name)
 		assert.Equal(t, testCase.line, loadErr.Mark.Line, testCase.name)
@@ -506,13 +498,11 @@ func TestDecode_ExcessiveAliasingFails(t *testing.T) {
 		"i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]\n"
 
 	wantErr := yamlv4.Load([]byte(input), new(map[string]any))
-	wantLoadErr, ok := errors.AsType[*yamlv4.LoadError](wantErr)
-	assert.True(t, ok)
+	wantLoadErr := assertx.ErrorAs[*yamlv4.LoadError](t, wantErr)
 
 	_, err := yaml.Decode([]byte(input))
 
-	loadErr, ok := errors.AsType[*yamlv4.LoadError](err)
-	assert.True(t, ok)
+	loadErr := assertx.ErrorAs[*yamlv4.LoadError](t, err)
 	assert.Equal(t, wantLoadErr.Stage, loadErr.Stage)
 	assert.Equal(t, wantLoadErr.Message, loadErr.Message)
 	assert.Equal(t, 2, loadErr.Mark.Line)
@@ -541,7 +531,7 @@ func TestDecode_DuplicateKeys(t *testing.T) {
 
 		assert.EqualError(t, err, testCase.want, testCase.name)
 		assert.Equal(t, "", errlines.Note(err), testCase.name)
-		assert.Zero(t, errors.Unwrap(err), testCase.name)
+		assertx.NoErrorCause(t, err, testCase.name)
 	}
 }
 
@@ -550,8 +540,7 @@ func TestDecode_NonScalarKeysAreNotDuplicates(t *testing.T) {
 
 	_, err := yaml.Decode([]byte("? [a]\n: 1\n? [b]\n: 2\n"))
 
-	_, isLoadError := errors.AsType[*yamlv4.LoadError](err)
-	assert.True(t, isLoadError)
+	assertx.ErrorAs[*yamlv4.LoadError](t, err)
 	assert.EqualError(t, err, `line 3, column 3: mapping key "" already defined at line 1`)
 }
 
@@ -574,7 +563,7 @@ func TestDecode_NonMappingTopLevelFails(t *testing.T) {
 		_, err := yaml.Decode([]byte(testCase.input))
 
 		assert.EqualError(t, err, testCase.want, "input %q", testCase.input)
-		assert.Zero(t, errors.Unwrap(err), "input %q", testCase.input)
+		assertx.NoErrorCause(t, err, "input %q", testCase.input)
 	}
 }
 

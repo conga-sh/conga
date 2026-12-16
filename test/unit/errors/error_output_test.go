@@ -949,9 +949,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		assert.Equal(t, 2, conga.New[outputCLI]().ExitCode(err))
 
-		coder, ok := errors.AsType[conga.ExitCoder](err)
-
-		assert.True(t, ok)
+		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
 	})
 
@@ -1392,8 +1390,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 			err := app.RunContext(t.Context())
 			usage := assertUsageError(t, err)
 
-			hinter, ok := errors.AsType[conga.Hinter](err)
-			assert.True(t, ok, name)
+			hinter := assertx.ErrorAs[conga.Hinter](t, err, name)
 			assert.Equal(t, "run login", usage.Hint(), name)
 			assert.Equal(t, "run login", hinter.Hint(), name)
 			assert.Equal(t, "run login", conga.DiagnosticOf(err).Hint(), name)
@@ -1719,16 +1716,13 @@ func assertCauseSurfaces(t *testing.T, err error, wantLines string, wantNote str
 	assert.Equal(t, wantNote, diagnostic.Note())
 	assert.Equal(t, wantHint, diagnostic.Hint())
 
-	noter, hasNoter := errors.AsType[conga.Noter](err)
-	assert.True(t, hasNoter)
+	noter := assertx.ErrorAs[conga.Noter](t, err)
 	assert.Equal(t, wantNote, noter.Note())
 
-	hinter, hasHinter := errors.AsType[conga.Hinter](err)
-	assert.True(t, hasHinter)
+	hinter := assertx.ErrorAs[conga.Hinter](t, err)
 	assert.Equal(t, wantHint, hinter.Hint())
 
-	originer, hasOriginer := errors.AsType[conga.Originer](err)
-	assert.True(t, hasOriginer)
+	originer := assertx.ErrorAs[conga.Originer](t, err)
 	assert.Equal(t, diagnostic.Origins(), originer.Origins())
 }
 
@@ -1812,8 +1806,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 
 		assert.Error(t, err)
 
-		diagnostics, ok := errors.AsType[hashicorphcl.Diagnostics](err)
-		assert.True(t, ok)
+		diagnostics := assertx.ErrorAs[hashicorphcl.Diagnostics](t, err)
 		assert.True(t, diagnostics.HasErrors())
 
 		first := diagnostics[0]

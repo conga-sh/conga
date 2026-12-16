@@ -1,7 +1,6 @@
 package hcl_test
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
@@ -212,8 +211,7 @@ func assertDiagnosticError(t *testing.T, err error, wantLine, wantColumn int) {
 
 	assert.Error(t, err)
 
-	diagnostics, ok := errors.AsType[hashicorphcl.Diagnostics](err)
-	assert.True(t, ok)
+	diagnostics := assertx.ErrorAs[hashicorphcl.Diagnostics](t, err)
 	assert.True(t, diagnostics.HasErrors())
 
 	first := diagnostics[0]
@@ -340,7 +338,7 @@ func TestDecode_ObjectKeysAndForExpressionsFail(t *testing.T) {
 		assert.EqualError(t, err, testCase.want, testCase.name)
 		assert.Equal(t, note, errlines.Note(err), testCase.name)
 		assert.Equal(t, "", errlines.Hint(err), testCase.name)
-		assert.Zero(t, errors.Unwrap(err), testCase.name)
+		assertx.NoErrorCause(t, err, testCase.name)
 	}
 }
 
@@ -490,7 +488,7 @@ func TestDecode_DuplicateObjectLiteralKeysRejected(t *testing.T) {
 
 		assert.EqualError(t, err, testCase.want, testCase.name)
 		assert.Equal(t, "", errlines.Note(err), testCase.name)
-		assert.Zero(t, errors.Unwrap(err), testCase.name)
+		assertx.NoErrorCause(t, err, testCase.name)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -274,7 +275,7 @@ func TestDotenvError_Contract(t *testing.T) {
 
 		assert.Equal(t, `.env file "a.env", line 17: invalid character '-' in key "DASH-KEY"`, err.Error())
 		assert.Equal(t, 17, err.Line)
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 	})
 
 	t.Run("Path and Cause fallback format", func(t *testing.T) {
@@ -285,7 +286,7 @@ func TestDotenvError_Contract(t *testing.T) {
 
 		assert.Equal(t, `dotenv file "a.env": bad line`, err.Error())
 		assert.IsError(t, err, cause)
-		assert.Equal(t, cause, err.Unwrap())
+		assertx.Same(t, cause, assertx.ErrorCause(t, err))
 	})
 
 	t.Run("bare error fallback has no cause", func(t *testing.T) {
@@ -294,7 +295,7 @@ func TestDotenvError_Contract(t *testing.T) {
 		err := &dotenv.DotenvError{}
 
 		assert.Equal(t, "dotenv error", err.Error())
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 	})
 }
 

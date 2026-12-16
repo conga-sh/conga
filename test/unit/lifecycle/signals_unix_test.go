@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 )
@@ -323,8 +324,7 @@ func (p *signalChildProcess) waitExit(t *testing.T) (int, syscall.WaitStatus, st
 		return 0, 0, p.stderrBuffer.String()
 	}
 
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	assert.True(t, ok, "expected *exec.ExitError, got %T: %v", err, err)
+	exitErr := assertx.ErrorAs[*exec.ExitError](t, err, "expected *exec.ExitError, got %T: %v", err, err)
 
 	status, ok := exitErr.Sys().(syscall.WaitStatus)
 	assert.True(t, ok)

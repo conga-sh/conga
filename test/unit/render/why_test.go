@@ -684,8 +684,7 @@ func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
 	assert.Equal(t, "it is read before config files load", errlines.Note(err))
@@ -717,8 +716,7 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
 
@@ -4486,8 +4484,7 @@ func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
 			assert.Equal(t, []string{fmt.Sprintf(test.origin, configPath)}, conga.DiagnosticOf(err).Origins())
 			assert.Equal(t, 1, app.ExitCode(err))
 
-			_, isUsage := errors.AsType[*conga.UsageError](err)
-			assert.False(t, isUsage)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "", buffer.String())
 		})
 	}

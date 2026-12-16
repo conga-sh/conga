@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -1375,7 +1376,7 @@ func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
 			assertUsageError(t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 		})
 
 		t.Run("env/"+test.name, func(t *testing.T) {
@@ -1389,7 +1390,7 @@ func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
 			assertNotUsageError(t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: environment variable CONGA_TEST_TAGS_"+strings.ToUpper(test.field))
 		})
 
@@ -1407,7 +1408,7 @@ func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
 			assertNotUsageError(t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "`+test.field+`"`)
 		})
 	}
@@ -1479,7 +1480,7 @@ func TestValidation_OutOfTypePositionalDefersToTheArgumentsTag(t *testing.T) {
 	assert.Error(t, err)
 	assertUsageError(t, err)
 	assert.Equal(t, "value 300 is out of range [0..10] for argument <level>", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 
 	enumArgApp := conga.New[outOfTypeEnumArgCLI]().Args([]string{"0x12C"})
 
@@ -1489,7 +1490,7 @@ func TestValidation_OutOfTypePositionalDefersToTheArgumentsTag(t *testing.T) {
 	assertUsageError(t, err)
 	assert.Equal(t, `invalid value "0x12C" for argument <level>`, err.Error())
 	assert.Equal(t, enumNote, errlines.Note(err))
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 
 	rangeSliceArgApp := conga.New[outOfTypeRangeSliceArgCLI]().Args([]string{"1", "300"})
 
@@ -1498,7 +1499,7 @@ func TestValidation_OutOfTypePositionalDefersToTheArgumentsTag(t *testing.T) {
 	assert.Error(t, err)
 	assertUsageError(t, err)
 	assert.Equal(t, "value 300 is out of range [0..10] for argument <levels>", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 
 	enumSliceArgApp := conga.New[outOfTypeEnumSliceArgCLI]().Args([]string{"1", "300"})
 
@@ -1508,7 +1509,7 @@ func TestValidation_OutOfTypePositionalDefersToTheArgumentsTag(t *testing.T) {
 	assertUsageError(t, err)
 	assert.Equal(t, `invalid value "300" for argument <levels>`, err.Error())
 	assert.Equal(t, enumNote, errlines.Note(err))
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestValidation_OutOfTypeDefaultDefersToTheFieldsTag(t *testing.T) {
@@ -1586,7 +1587,7 @@ func TestValidation_OutOfTypeDefaultDefersToTheFieldsTag(t *testing.T) {
 			assertNotUsageError(t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
 		})
 	}
@@ -1736,7 +1737,7 @@ func counterOverflowCases() []counterOverflowCase {
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [0..5] for flag --verbose", err.Error())
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			},
 		}, counterOverflowCase{
 			name:       source + "/min-only tag",
@@ -1748,7 +1749,7 @@ func counterOverflowCases() []counterOverflowCase {
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [3.."+maxInt+"] for flag --verbose", err.Error())
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			},
 		}, counterOverflowCase{
 			name:       source + "/two-sided tag",
@@ -1760,7 +1761,7 @@ func counterOverflowCases() []counterOverflowCase {
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [1..5] for flag --verbose", err.Error())
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			},
 		}, counterOverflowCase{
 			name:       source + "/negative keeps its wording",

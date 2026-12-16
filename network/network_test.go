@@ -3,7 +3,6 @@ package network_test
 import (
 	"context"
 	"encoding"
-	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -581,7 +580,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 				assert.Equal(t, testCase.emptyMsg, err.Error())
 				assert.Equal(t, "", errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			}
 
 			if testCase.zeroText != "" {
@@ -590,7 +589,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 				assert.Error(t, err)
 				assert.Equal(t, testCase.zeroMsg, err.Error())
 				assert.Equal(t, testCase.zeroNote, errlines.Note(err))
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			}
 		})
 	}

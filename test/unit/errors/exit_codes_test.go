@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -368,7 +369,7 @@ func TestSession_UsageErrorf(t *testing.T) {
 	assert.Equal(t, "cannot deploy: backend refused", err.Error())
 	assert.Equal(t, "app deploy", usage.CommandPath())
 	assert.IsError(t, err, errSessionUsageBoom)
-	assert.Equal(t, errSessionUsageBoom, errors.Unwrap(usage))
+	assertx.Same(t, errSessionUsageBoom, assertx.ErrorCause(t, usage))
 	assert.Equal(t, "app: error: cannot deploy: backend refused\n", result.stderr)
 	assert.Equal(t, 2, result.code)
 }
@@ -383,7 +384,7 @@ func TestSession_UsageErrorf_WithoutWrappedOperand(t *testing.T) {
 	usage := assertUsageError(t, err)
 	assert.Equal(t, "bad value 7", err.Error())
 	assert.Equal(t, "", usage.CommandPath())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestValidate_Errors(t *testing.T) {

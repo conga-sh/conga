@@ -1,7 +1,6 @@
 package toml_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -80,8 +79,7 @@ func TestDecode_InvalidSyntax(t *testing.T) {
 	assert.EqualError(t, err, "line 3, column 8: unexpected character U+000A at start of value")
 	assert.Equal(t, "", errlines.Note(err))
 
-	decodeErr, ok := errors.AsType[*gotoml.DecodeError](err)
-	assert.True(t, ok)
+	decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
 
 	row, column := decodeErr.Position()
 	assert.Equal(t, 3, row)
@@ -95,8 +93,7 @@ func TestDecode_DuplicateKeys(t *testing.T) {
 
 	assert.EqualError(t, err, "line 2, column 1: key port is already defined")
 
-	decodeErr, ok := errors.AsType[*gotoml.DecodeError](err)
-	assert.True(t, ok)
+	decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
 	assert.Equal(t, gotoml.Key{"port"}, decodeErr.Key())
 }
 
@@ -107,8 +104,7 @@ func TestDecode_TrailingGarbage(t *testing.T) {
 
 	assert.EqualError(t, err, "line 2, column 10: expected '=' after key")
 
-	decodeErr, ok := errors.AsType[*gotoml.DecodeError](err)
-	assert.True(t, ok)
+	decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
 
 	row, column := decodeErr.Position()
 	assert.Equal(t, 2, row)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestLoadSingleFile_SetFailureNamesTheFile(t *testing.T) {
@@ -18,9 +19,7 @@ func TestLoadSingleFile_SetFailureNamesTheFile(t *testing.T) {
 
 	err := loadSingleFile(func(string, string) error { return errors.New("denied") }, path, true, map[string]string{})
 
-	dotenvErr, ok := errors.AsType[*DotenvError](err)
-
-	assert.True(t, ok)
+	dotenvErr := assertx.ErrorAs[*DotenvError](t, err)
 	assert.Equal(t, `cannot set environment variable "KEY_FOR_SET_FAILURE": denied`, dotenvErr.Error())
 	assert.Equal(t, []string{".env file \"" + path + "\""}, dotenvErr.Origins())
 }
