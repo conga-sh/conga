@@ -646,8 +646,7 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	var profile map[string]any
 
@@ -662,8 +661,7 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 	assert.Equal(t, "dev", profile["value"])
 	assert.Equal(t, "default", profile["source"])
 
-	_, hasConfigPath := profile["configPath"]
-	assert.False(t, hasConfigPath)
+	assertx.NotMapContainsKey(t, profile, "configPath")
 }
 
 func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
@@ -724,20 +722,16 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	configSection, ok := raw["config"].(map[string]any)
-	assert.True(t, ok)
+	configSection := assertx.TypeAs[map[string]any](t, raw["config"])
 
-	paths, ok := configSection["paths"].([]any)
-	assert.True(t, ok)
+	paths := assertx.TypeAs[[]any](t, configSection["paths"])
 	assertx.Greater(t, len(paths), 0)
 
-	pathRow, ok := paths[0].(map[string]any)
-	assert.True(t, ok)
+	pathRow := assertx.TypeAs[map[string]any](t, paths[0])
 	assert.Equal(t, "probe.json", pathRow["path"])
 	assert.Equal(t, "invalid", pathRow["status"])
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 	assertx.Greater(t, len(flags), 0)
 }
 
@@ -805,13 +799,11 @@ func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
+	features := assertx.TypeAs[[]any](t, raw["features"])
 	assertx.Len(t, features, 3)
 
 	for _, featureRaw := range features {
-		feature, featureOk := featureRaw.(map[string]any)
-		assert.True(t, featureOk)
+		feature := assertx.TypeAs[map[string]any](t, featureRaw)
 
 		_, hasEnv := feature["env"]
 
@@ -2443,13 +2435,11 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	schemaVersion, versionOk := raw["schemaVersion"].(float64)
-	assert.True(t, versionOk)
+	schemaVersion := assertx.TypeAs[float64](t, raw["schemaVersion"])
 	assert.Equal(t, float64(1), schemaVersion)
 	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", raw["$schema"])
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	var foundHeaders, foundSecrets bool
 
@@ -2464,24 +2454,19 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			foundHeaders = true
 
 			assert.Equal(t, "map", flagMap["type"])
-			entries, entriesOk := flagMap["entries"].([]any)
-			assert.True(t, entriesOk)
+			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
 			assertx.Len(t, entries, 2)
 		case "secrets":
 			foundSecrets = true
 
-			flagRedacted, flagRedactedOk := flagMap["redacted"].(bool)
-			assert.True(t, flagRedactedOk)
+			flagRedacted := assertx.TypeAs[bool](t, flagMap["redacted"])
 			assert.True(t, flagRedacted)
 			assertx.Nil(t, flagMap["value"])
-			entries, entriesOk := flagMap["entries"].([]any)
-			assert.True(t, entriesOk)
+			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
 			assertx.Len(t, entries, 1)
-			entryMap, entryOk := entries[0].(map[string]any)
-			assert.True(t, entryOk)
+			entryMap := assertx.TypeAs[map[string]any](t, entries[0])
 			assert.Equal(t, "api", entryMap["key"])
-			entryRedacted, entryRedactedOk := entryMap["redacted"].(bool)
-			assert.True(t, entryRedactedOk)
+			entryRedacted := assertx.TypeAs[bool](t, entryMap["redacted"])
 			assert.True(t, entryRedacted)
 			assertx.Nil(t, entryMap["value"])
 		}
@@ -2490,8 +2475,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 	assert.True(t, foundHeaders)
 	assert.True(t, foundSecrets)
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
+	features := assertx.TypeAs[[]any](t, raw["features"])
 	assertx.GreaterOrEqual(t, len(features), 2)
 }
 
@@ -2519,8 +2503,7 @@ func TestBuiltinWhy_FieldEnvJSONSource(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
+	features := assertx.TypeAs[[]any](t, raw["features"])
 
 	found := false
 
@@ -3136,8 +3119,7 @@ func (c *whyJSONTypesCLI) Run(_ context.Context, _ *conga.Session) error { retur
 func jsonValue[T any](t *testing.T, value any) T {
 	t.Helper()
 
-	typed, ok := value.(T)
-	assert.True(t, ok)
+	typed := assertx.TypeAs[T](t, value)
 
 	return typed
 }
@@ -3169,8 +3151,7 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	byName := make(map[string]map[string]any, len(flags))
 
@@ -3220,8 +3201,7 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	for _, flagRaw := range flags {
 		flagMap, mapOk := flagRaw.(map[string]any)
@@ -3232,17 +3212,14 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 
 	// The gated value still resolves through the Features table, and the
 	// declared surfaces surface as featureSurface.
-	features, featuresOk := raw["features"].([]any)
-	assert.True(t, featuresOk)
+	features := assertx.TypeAs[[]any](t, raw["features"])
 	assertx.Greater(t, len(features), 0)
 
-	alpha, alphaOk := features[0].(map[string]any)
-	assert.True(t, alphaOk)
+	alpha := assertx.TypeAs[map[string]any](t, features[0])
 	assert.Equal(t, "alpha", alpha["name"])
 	assert.Equal(t, "true", alpha["value"])
 
-	_, hasEnv := alpha["env"]
-	assert.False(t, hasEnv)
+	assertx.NotMapContainsKey(t, alpha, "env")
 
 	assert.Equal(t, map[string]any{
 		"flag":          "feature-gates",

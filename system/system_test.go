@@ -8,7 +8,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/alecthomas/assert/v2"
 	"github.com/conga-sh/conga/internal/assertx"
@@ -95,7 +94,7 @@ func TestEnvVars_MultiByteUTF8Truncation(t *testing.T) {
 
 	for _, item := range result.Items {
 		if item.Value == "CONGA_UTF8" {
-			assert.True(t, utf8.ValidString(item.Description), "description must be valid UTF-8 and not split multi-byte runes")
+			assertx.ValidUTF8(t, item.Description, "description must be valid UTF-8 and not split multi-byte runes")
 			assert.Equal(t, strings.Repeat("a", 36)+"€...", item.Description)
 		}
 	}
@@ -423,8 +422,7 @@ func TestDomainTypes_MarshalText(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			marshaler, ok := testCase.input.(interface{ MarshalText() ([]byte, error) })
-			assert.True(t, ok)
+			marshaler := assertx.TypeAs[interface{ MarshalText() ([]byte, error) }](t, testCase.input)
 
 			encoded, err := marshaler.MarshalText()
 			assert.NoError(t, err)

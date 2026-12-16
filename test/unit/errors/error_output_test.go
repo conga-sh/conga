@@ -864,11 +864,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		_, err := failWith(t, hookErr)
 
-		assert.True(t, err == hookErr) //nolint:errorlint // identity of the returned error is the property under test
+		assertx.Same(t, hookErr, err)
 
-		typed, isDev := err.(*devError) //nolint:errorlint // direct type assertion is the property under test
-
-		assert.True(t, isDev)
+		typed := assertx.TypeAs[*devError](t, err)
 		assert.Equal(t, hookErr, typed)
 		assert.Equal(t, "hook failed", err.Error())
 	})
@@ -880,9 +878,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		_, isUsage := err.(*conga.UsageError) //nolint:errorlint // the concrete type Run returns is the property under test
-
-		assert.True(t, isUsage)
+		assertx.TypeAs[*conga.UsageError](t, err)
 		assertUsageError(t, err)
 	})
 
@@ -982,7 +978,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		_, err := failWith(t, inner)
 
-		assert.True(t, err == inner) //nolint:errorlint // identity of the returned value is the property under test
+		assertx.Same(t, inner, err)
 	})
 }
 
@@ -1009,8 +1005,8 @@ func TestError_RunAndFinallySeeTheSameError(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.True(t, err == hookErr)      //nolint:errorlint // identity, not errors.Is, is the property under test
-	assert.True(t, cli.received == err) //nolint:errorlint // Run and Finally must observe the same value
+	assertx.Same(t, hookErr, err)
+	assertx.Same(t, err, cli.received)
 	assert.Equal(t, "run failed", cli.received.Error())
 }
 
