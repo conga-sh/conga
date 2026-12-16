@@ -125,7 +125,7 @@ func TestSessionGetters_NilSession(t *testing.T) {
 		read, err := nilSession.Stdin().Read(make([]byte, 8))
 
 		assert.Zero(t, read)
-		assert.Equal(t, io.EOF, err)
+		assertx.Same(t, io.EOF, err)
 	})
 
 	t.Run("Help", func(t *testing.T) {

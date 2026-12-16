@@ -120,7 +120,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(shadow, 'h')
 
-		assert.True(t, applied == shadow)
+		assertx.Same(t, shadow, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 
@@ -131,7 +131,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(shadow, 'h')
 
-		assert.True(t, applied == shadow)
+		assertx.Same(t, shadow, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 
@@ -148,7 +148,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(spec.BuiltinHelpFlag, 0)
 
-		assert.True(t, applied == spec.BuiltinHelpFlag)
+		assertx.Same(t, spec.BuiltinHelpFlag, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 }

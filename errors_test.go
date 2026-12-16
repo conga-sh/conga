@@ -1550,7 +1550,7 @@ func TestHookErrorsPassThrough(t *testing.T) {
 
 			err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: stage, err: hookErr}))
 
-			assert.True(t, err == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
+			assertx.Same(t, hookErr, err)
 			assert.IsError(t, err, hookErr)
 			assert.Equal(t, stage+" failed", err.Error())
 			assertNotUsageError(t, err)
@@ -1574,7 +1574,7 @@ func TestHookErrorsPassThrough(t *testing.T) {
 		assert.IsError(t, err, hookErr)
 		assert.NotIsError(t, err, finallyErr)
 		assert.Equal(t, "Run failed\nFinally failed", err.Error())
-		assert.True(t, seen == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
+		assertx.Same(t, hookErr, seen)
 
 		members := conga.DiagnosticOf(err).Members()
 		assertx.Len(t, members, 2)

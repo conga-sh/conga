@@ -165,5 +165,5 @@ func TestDescribePathError_UnwrapsOriginal(t *testing.T) {
 
 	execErr := assertx.ErrorAs[*exec.Error](t, DescribePathError("executable", "nosuchtool", &exec.Error{Name: "nosuchtool", Err: exec.ErrNotFound}))
 	assert.Equal(t, "nosuchtool", execErr.Name)
-	assert.Equal(t, exec.ErrNotFound, execErr.Err)
+	assertx.Same(t, exec.ErrNotFound, execErr.Err)
 }

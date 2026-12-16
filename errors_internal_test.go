@@ -299,7 +299,7 @@ func TestCommandLineError(t *testing.T) {
 
 		conversion := &conversionError{arg: countArg, value: "x", origin: fromDefault}
 
-		assert.Equal(t, error(conversion), commandLineError(chain, conversion))
+		assertx.Same(t, error(conversion), commandLineError(chain, conversion))
 	})
 
 	t.Run("a constraint from elsewhere is returned unchanged", func(t *testing.T) {
@@ -307,13 +307,13 @@ func TestCommandLineError(t *testing.T) {
 
 		input := &inputError{arg: countArg, origin: valueOrigin{source: SourceEnv, name: "COUNT"}, msg: "too big"}
 
-		assert.Equal(t, error(input), commandLineError(chain, input))
+		assertx.Same(t, error(input), commandLineError(chain, input))
 	})
 
 	t.Run("any other error is returned unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, cause, commandLineError(chain, cause))
+		assertx.Same(t, cause, commandLineError(chain, cause))
 	})
 }
 
@@ -473,7 +473,7 @@ func TestDecoderRequiredError(t *testing.T) {
 	assert.Equal(t, "call App.RegisterDecoder with a format decoder (e.g. decoder/json)", errlines.Hint(err))
 
 	assertx.NotErrorAs[*inputError](t, err)
-	assert.Equal(t, err, commandLineError(nil, err))
+	assertx.Same(t, err, commandLineError(nil, err))
 }
 
 // pieceCauseError is a check's error that supplies every piece.

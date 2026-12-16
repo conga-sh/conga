@@ -623,7 +623,7 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.True(t, err == finallyErr) //nolint:errorlint // identity of unwrapped lone Finally failure is the property under test
+		assertx.Same(t, finallyErr, err)
 		assert.Equal(t, "close failed", err.Error())
 		assert.Equal(t, []error{nil}, leafFin.seen)
 		assert.Equal(t, []error{nil}, midFin.seen)
@@ -840,9 +840,9 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, "run failed\nrun failed\ncleanup: run failed", err.Error())
 		assert.IsError(t, err, runErr)
-		assert.True(t, leafFin.seen[0] == runErr) //nolint:errorlint // identity check
-		assert.True(t, midFin.seen[0] == runErr)  //nolint:errorlint // identity check
-		assert.True(t, rootFin.seen[0] == runErr) //nolint:errorlint // identity check
+		assertx.Same(t, runErr, leafFin.seen[0])
+		assertx.Same(t, runErr, midFin.seen[0])
+		assertx.Same(t, runErr, rootFin.seen[0])
 
 		app.Exit(err)
 

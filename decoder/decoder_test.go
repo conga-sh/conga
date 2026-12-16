@@ -113,7 +113,7 @@ func TestValue_ListAndObject(t *testing.T) {
 	object := decoder.ObjectValue(nested)
 	assert.Equal(t, decoder.KindObject, object.Kind())
 	assert.Equal(t, "", object.Text())
-	assert.True(t, object.Object() == nested)
+	assertx.Same(t, nested, object.Object())
 
 	fromNil := decoder.ObjectValue(nil)
 	assert.Equal(t, decoder.KindObject, fromNil.Kind())
@@ -218,7 +218,7 @@ func TestObject_ObjectNilBecomesAnEmptyObject(t *testing.T) {
 	assert.Equal(t, 0, entry.Value.Object().Len())
 
 	section := object.Section("a")
-	assert.True(t, section == entry.Value.Object())
+	assertx.Same(t, entry.Value.Object(), section)
 }
 
 func TestObject_PositionsAndNonLeakage(t *testing.T) {
@@ -279,11 +279,11 @@ func TestObject_SectionCreatesAndKeepsEmptySections(t *testing.T) {
 	entries := object.Entries()
 	assertx.Len(t, entries, 2)
 	assert.Equal(t, decoder.KindObject, entries[0].Value.Kind())
-	assert.True(t, entries[0].Value.Object() == empty)
+	assertx.Same(t, empty, entries[0].Value.Object())
 	assert.Equal(t, 0, empty.Len())
 	assert.Equal(t, at(2, 1), entries[1].KeyPos)
 	assert.Equal(t, 1, entries[1].Value.Object().Len())
-	assert.True(t, object.Section("filled") == filled)
+	assertx.Same(t, filled, object.Section("filled"))
 
 	_, hasDuplicate := object.Duplicate()
 	assert.False(t, hasDuplicate)
@@ -296,8 +296,8 @@ func TestObject_SectionOnAnExistingObjectEntryIsNotARepeat(t *testing.T) {
 	object := decoder.NewObject()
 	object.Set("a").Object(nested)
 
-	assert.True(t, object.Section("a") == nested)
-	assert.True(t, object.Section("a") == nested)
+	assertx.Same(t, nested, object.Section("a"))
+	assertx.Same(t, nested, object.Section("a"))
 
 	_, hasDuplicate := object.Duplicate()
 	assert.False(t, hasDuplicate)

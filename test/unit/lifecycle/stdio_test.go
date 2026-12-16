@@ -309,7 +309,7 @@ func TestStdio_SessionStreamsFrozenAfterAppMutation(t *testing.T) {
 
 	app.Stdin(replacement)
 
-	assert.True(t, cli.session.Stdin() == io.Reader(original))
+	assertx.Same(t, io.Reader(original), cli.session.Stdin())
 }
 
 func TestStdio_ExitUsesCurrentStderr(t *testing.T) {
