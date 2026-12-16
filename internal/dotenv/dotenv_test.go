@@ -286,7 +286,7 @@ func TestDotenvError_Contract(t *testing.T) {
 
 		assert.Equal(t, `dotenv file "a.env": bad line`, err.Error())
 		assert.IsError(t, err, cause)
-		assertx.Same(t, cause, assertx.ErrorCause(t, err))
+		assertx.ErrorCause(t, err, cause)
 	})
 
 	t.Run("bare error fallback has no cause", func(t *testing.T) {

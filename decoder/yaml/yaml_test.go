@@ -1,6 +1,7 @@
 package yaml_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -112,7 +113,7 @@ func TestDecode_SeveralLoadErrorsAreCounted(t *testing.T) {
 
 	assert.EqualError(t, err, "line 1, column 3: cannot construct !!seq into string, and 1 other error(s)")
 	assert.Equal(t, "", errlines.Note(err))
-	assertx.ErrorCause(t, err)
+	assert.Error(t, errors.Unwrap(err))
 
 	assertx.ErrorAs[*yamlv4.LoadErrors](t, err)
 }

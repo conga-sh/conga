@@ -12,7 +12,6 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -977,7 +976,7 @@ func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wa
 	assert.Error(t, err)
 	assert.Equal(t, wantMessage, err.Error())
 
-	assert.EqualError(t, assertx.ErrorCause(t, err), wantCause)
+	assert.EqualError(t, errors.Unwrap(err), wantCause)
 
 	if wantOrigins == nil {
 		assert.Zero(t, errlines.Origins(err))

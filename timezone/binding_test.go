@@ -3,6 +3,7 @@ package timezone_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestLocation_InvalidZone(t *testing.T) {
 	assert.Equal(t, `unknown time zone "Mars/Crater" for flag --zone`, err.Error())
 
 	_, wantCause := time.LoadLocation("Mars/Crater")
-	cause := assertx.ErrorCause(t, assertx.ErrorCause(t, err))
+	cause := errors.Unwrap(errors.Unwrap(err))
 	assert.EqualError(t, cause, wantCause.Error())
 }
 
@@ -84,7 +85,7 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 		assert.Equal(t, `unknown time zone "Mars/Base" for flag --zone`, err.Error())
 
 		_, wantCause := time.LoadLocation("Mars/Base")
-		cause := assertx.ErrorCause(t, assertx.ErrorCause(t, err))
+		cause := errors.Unwrap(errors.Unwrap(err))
 		assert.EqualError(t, cause, wantCause.Error())
 	})
 

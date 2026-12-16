@@ -154,7 +154,7 @@ func TestConfigError_Unwrap(t *testing.T) {
 
 	cause := errors.New("read failed")
 
-	assertx.Same(t, cause, assertx.ErrorCause(t, &configError{path: "app.json", cause: cause}))
+	assertx.ErrorCause(t, &configError{path: "app.json", cause: cause}, cause)
 	assertx.NoErrorCause(t, &configError{path: "app.json"})
 }
 

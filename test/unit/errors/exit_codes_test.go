@@ -369,7 +369,7 @@ func TestSession_UsageErrorf(t *testing.T) {
 	assert.Equal(t, "cannot deploy: backend refused", err.Error())
 	assert.Equal(t, "app deploy", usage.CommandPath())
 	assert.IsError(t, err, errSessionUsageBoom)
-	assertx.Same(t, errSessionUsageBoom, assertx.ErrorCause(t, usage))
+	assertx.ErrorCause(t, usage, errSessionUsageBoom)
 	assert.Equal(t, "app: error: cannot deploy: backend refused\n", result.stderr)
 	assert.Equal(t, 2, result.code)
 }

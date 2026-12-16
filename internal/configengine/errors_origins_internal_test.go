@@ -38,6 +38,6 @@ func TestConfigError_OriginsAndHint(t *testing.T) {
 
 		assert.Zero(t, err.Origins())
 		assert.Equal(t, "", err.Hint())
-		assertx.Same(t, cause, assertx.ErrorCause(t, err))
+		assertx.ErrorCause(t, err, cause)
 	})
 }

@@ -37,8 +37,8 @@ func TestMsgAndArgsForwarding(t *testing.T) {
 		{name: "NotErrorAs", fail: func(mock *mockTB, msgAndArgs ...any) {
 			assertx.NotErrorAs[*customError](mock, &customError{}, msgAndArgs...)
 		}},
-		{name: "ErrorCause", fail: func(mock *mockTB, msgAndArgs ...any) { _ = assertx.ErrorCause(mock, errPlain, msgAndArgs...) }},
-		{name: "ErrorCause nil", fail: func(mock *mockTB, msgAndArgs ...any) { _ = assertx.ErrorCause(mock, nil, msgAndArgs...) }},
+		{name: "ErrorCause", fail: func(mock *mockTB, msgAndArgs ...any) { assertx.ErrorCause(mock, errPlain, errPlain, msgAndArgs...) }},
+		{name: "ErrorCause nil", fail: func(mock *mockTB, msgAndArgs ...any) { assertx.ErrorCause(mock, nil, errPlain, msgAndArgs...) }},
 		{name: "NoErrorCause", fail: func(mock *mockTB, msgAndArgs ...any) {
 			assertx.NoErrorCause(mock, &wrappedError{msg: "outer", cause: errPlain}, msgAndArgs...)
 		}},

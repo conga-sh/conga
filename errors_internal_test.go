@@ -66,7 +66,7 @@ func TestUsageError_Methods(t *testing.T) {
 
 		err := usageError(nil, "bad").withCause(cause)
 
-		assertx.Same(t, cause, assertx.ErrorCause(t, err))
+		assertx.ErrorCause(t, err, cause)
 		assert.IsError(t, err, cause)
 	})
 
@@ -92,7 +92,7 @@ func TestInputError(t *testing.T) {
 	err := &inputError{flag: portFlag, origin: fromCommandLine, msg: "port must be even", cause: cause}
 
 	assert.Equal(t, `port must be even for flag --port`, err.Error())
-	assertx.Same(t, cause, assertx.ErrorCause(t, err))
+	assertx.ErrorCause(t, err, cause)
 	assertx.NoErrorCause(t, &inputError{msg: "plain"})
 
 	assertx.NotErrorAs[ExitCoder](t, err)
@@ -238,7 +238,7 @@ func TestCommandLineError(t *testing.T) {
 		assert.Equal(t, "bad count for argument COUNT", usageErr.Error())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
 		assert.Equal(t, "tool", usageErr.CommandPath())
-		assertx.Same(t, cause, assertx.ErrorCause(t, usageErr))
+		assertx.ErrorCause(t, usageErr, cause)
 	})
 
 	t.Run("a command-line constraint naming its argument prints the line alone", func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestCommandLineError(t *testing.T) {
 		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, `value 3 is odd for flag --evens entry "a"`, usageErr.Error())
 		assert.Equal(t, usageShapeLineOnly, usageErr.shape)
-		assertx.Same(t, cause, assertx.ErrorCause(t, usageErr))
+		assertx.ErrorCause(t, usageErr, cause)
 	})
 
 	t.Run("an unknown feature from the command line keeps the mode's usage block", func(t *testing.T) {
@@ -357,7 +357,7 @@ func TestMapEntryCause(t *testing.T) {
 
 		entryErr := &mapEntryError{key: "k", kind: mapEntryErrorValue, cause: leafErr}
 
-		assertx.Same(t, leafErr, assertx.ErrorCause(t, entryErr))
+		assertx.ErrorCause(t, entryErr, leafErr)
 	})
 
 	t.Run("a map entry over an author error reaches it", func(t *testing.T) {
@@ -419,7 +419,7 @@ func TestMapEntryError(t *testing.T) {
 		err := &mapEntryError{key: "k", kind: mapEntryErrorKey, cause: cause}
 
 		assert.Equal(t, `key "k": invalid value`, err.Error())
-		assertx.Same(t, cause, assertx.ErrorCause(t, err))
+		assertx.ErrorCause(t, err, cause)
 	})
 
 	t.Run("value coercion failure", func(t *testing.T) {
@@ -429,7 +429,7 @@ func TestMapEntryError(t *testing.T) {
 		err := &mapEntryError{key: "web", kind: mapEntryErrorValue, cause: cause}
 
 		assert.Equal(t, `value for key "web": invalid integer value`, err.Error())
-		assertx.Same(t, cause, assertx.ErrorCause(t, err))
+		assertx.ErrorCause(t, err, cause)
 	})
 
 	t.Run("unknown kind", func(t *testing.T) {
@@ -461,7 +461,7 @@ func TestInvalidFeatureValueError(t *testing.T) {
 
 	assert.Equal(t, `invalid boolean value "maybe" for feature "http3"`, err.Error())
 	assert.Equal(t, []string{"environment variable TOOL_FEATURES"}, errlines.Origins(err))
-	assertx.Same(t, authorCause, assertx.ErrorCause(t, err))
+	assertx.ErrorCause(t, err, authorCause)
 }
 
 func TestDecoderRequiredError(t *testing.T) {
@@ -650,5 +650,5 @@ func TestMapProvenanceRecordingGate_SelfValidatorElement(t *testing.T) {
 
 	assertx.NotErrorAs[*UsageError](t, err)
 
-	assert.EqualError(t, assertx.ErrorCause(t, err), `score is too large`)
+	assert.EqualError(t, errors.Unwrap(err), `score is too large`)
 }

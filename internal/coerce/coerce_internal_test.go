@@ -217,7 +217,7 @@ func TestNumErrorKindFromStrconv(t *testing.T) {
 	err := wrapParseNumError(parseErr, "abc", reflect.TypeFor[int](), "integer")
 
 	assert.Equal(t, `invalid integer value "abc"`, err.Error())
-	assertx.Same(t, parseErr, assertx.ErrorCause(t, err))
+	assertx.ErrorCause(t, err, parseErr)
 }
 
 // namedPort is a named numeric type whose name fixes no limits.
