@@ -82,7 +82,12 @@ func TestWrapperContract(t *testing.T) {
 	}
 
 	classificationType := containerNamedType(t, containerPackage, "Classification")
-	assertx.TypeAs[*types.Struct](t, classificationType.Underlying(), "container.Classification is %s, want a struct", classificationType.Underlying())
+	assertx.TypeAs[*types.Struct](
+		t,
+		classificationType.Underlying(),
+		"container.Classification is %s, want a struct",
+		classificationType.Underlying(),
+	)
 
 	assertClassificationFields(t, classificationType)
 
@@ -96,7 +101,13 @@ func TestWrapperContract(t *testing.T) {
 	for wrapperName, contract := range wrapperContainerContracts {
 		wrapper := congaPackage.Scope().Lookup(wrapperName)
 
-		named := assertx.TypeAs[*types.Named](t, wrapper.Type(), "conga.%s is %s, want a named type", wrapperName, wrapper.Type())
+		named := assertx.TypeAs[*types.Named](
+			t,
+			wrapper.Type(),
+			"conga.%s is %s, want a named type",
+			wrapperName,
+			wrapper.Type(),
+		)
 
 		containerNamedType(t, containerPackage, contract.kind)
 
@@ -128,7 +139,12 @@ func TestWrapperContract(t *testing.T) {
 func assertClassificationFields(t *testing.T, classificationType *types.Named) {
 	t.Helper()
 
-	structType := assertx.TypeAs[*types.Struct](t, classificationType.Underlying(), "container.Classification is %s, want a struct", classificationType.Underlying())
+	structType := assertx.TypeAs[*types.Struct](
+		t,
+		classificationType.Underlying(),
+		"container.Classification is %s, want a struct",
+		classificationType.Underlying(),
+	)
 
 	for _, fieldName := range []string{"Kind", "Required", "Target"} {
 		found := false
@@ -211,7 +227,13 @@ func containerNamedType(t *testing.T, containerPackage *types.Package, typeName 
 	object := containerPackage.Scope().Lookup(typeName)
 	assertx.NotNil(t, object, "container.%s missing from the runtime scope", typeName)
 
-	named := assertx.TypeAs[*types.Named](t, object.Type(), "container.%s is %s, want a named type", typeName, object.Type())
+	named := assertx.TypeAs[*types.Named](
+		t,
+		object.Type(),
+		"container.%s is %s, want a named type",
+		typeName,
+		object.Type(),
+	)
 
 	return named
 }

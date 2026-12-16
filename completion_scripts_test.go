@@ -1080,7 +1080,12 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		assert.Equal(t, len(completion.SupportedShells()), len(invoked.Items))
 
 		for _, shell := range completion.SupportedShells() {
-			assertx.SliceContainsFunc(t, invoked.Items, func(item predict.Item) bool { return item.Value == shell }, "missing shell candidate: "+shell)
+			assertx.SliceContainsFunc(
+				t,
+				invoked.Items,
+				func(item predict.Item) bool { return item.Value == shell },
+				"missing shell candidate: "+shell,
+			)
 		}
 
 		assert.Contains(t, formatted, "bash\tBourne Again SHell")

@@ -242,7 +242,13 @@ func TestEnableInstructions_RestartNote(t *testing.T) {
 
 			out := EnableInstructions(Shell(info.Name), "myapp", EnableOptions{})
 
-			assert.HasSuffix(t, out, "\n\nNote: restart your shell for the changes to take effect.\n", "expected the restart note to close:\n%s", out)
+			assert.HasSuffix(
+				t,
+				out,
+				"\n\nNote: restart your shell for the changes to take effect.\n",
+				"expected the restart note to close:\n%s",
+				out,
+			)
 		})
 	}
 }

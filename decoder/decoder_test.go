@@ -431,9 +431,29 @@ func TestBuilders_MisuseMessages(t *testing.T) {
 	assertx.PanicsWithValue(t, "decoder: Object.Set on a nil Object", func() { nilObject.Set("a") })
 	assertx.PanicsWithValue(t, "decoder: Object.Section on a nil Object", func() { nilObject.Section("a") })
 
-	assertx.PanicsWithValue(t, "decoder: zero EntryBuilder; obtain one from Object.Set", func() { decoder.EntryBuilder{}.String("x") })
-	assertx.PanicsWithValue(t, "decoder: zero EntryBuilder; obtain one from Object.Set", func() { decoder.EntryBuilder{}.At(at(1, 1)).Int(1) })
-	assertx.PanicsWithValue(t, "decoder: zero EntryBuilder; obtain one from Object.Set", func() { decoder.EntryBuilder{}.Null() })
-	assertx.PanicsWithValue(t, "decoder: zero KeyBuilder.Set; obtain one from Object.At", func() { decoder.KeyBuilder{}.Set("a") })
-	assertx.PanicsWithValue(t, "decoder: zero KeyBuilder.Section; obtain one from Object.At", func() { decoder.KeyBuilder{}.Section("a") })
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.String("x") },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.At(at(1, 1)).Int(1) },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.Null() },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero KeyBuilder.Set; obtain one from Object.At",
+		func() { decoder.KeyBuilder{}.Set("a") },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero KeyBuilder.Section; obtain one from Object.At",
+		func() { decoder.KeyBuilder{}.Section("a") },
+	)
 }

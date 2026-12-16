@@ -91,5 +91,10 @@ func TestSnippet_PortableAnsiEscape(t *testing.T) {
 
 	assert.Contains(t, snippet, "$esc = [char]27")
 	assert.Contains(t, snippet, ".replace('`e[', ($esc + '['))")
-	assert.NotContains(t, snippet, "\"`e[\"", "double-quoted `e escape is PS 6.0+ only; PS 5.1 compatibility requires [char]27")
+	assert.NotContains(
+		t,
+		snippet,
+		"\"`e[\"",
+		"double-quoted `e escape is PS 6.0+ only; PS 5.1 compatibility requires [char]27",
+	)
 }

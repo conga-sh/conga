@@ -349,7 +349,12 @@ func TestZsh_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 	result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy ")
 
 	// The active help hint still describes the unconstrained positional.
-	assert.SliceContains(t, result.Messages, "<service>: Service name to deploy", "expected active help message for service argument")
+	assert.SliceContains(
+		t,
+		result.Messages,
+		"<service>: Service name to deploy",
+		"expected active help message for service argument",
+	)
 
 	// Flags are withheld at the bare space.
 	assert.False(t, result.HasItem("--env"))
@@ -462,7 +467,12 @@ func TestZsh_NestedSubcommands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion help ")
 
-		assert.SliceContains(t, result.Messages, "<[<command>...]>: Subcommand to show help for", "expected help command active help message")
+		assert.SliceContains(
+			t,
+			result.Messages,
+			"<[<command>...]>: Subcommand to show help for",
+			"expected help command active help message",
+		)
 		assert.False(t, result.HasItem("--help"))
 		assert.False(t, result.HasItem("--version"))
 	})

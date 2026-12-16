@@ -60,7 +60,13 @@ func TestMinimalHello_DecoderPackageEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		assertx.NotHasPrefix(t, symbol, "github.com/conga-sh/conga/decoder.", "linker must drop the decoder package: %s", symbol)
+		assertx.NotHasPrefix(
+			t,
+			symbol,
+			"github.com/conga-sh/conga/decoder.",
+			"linker must drop the decoder package: %s",
+			symbol,
+		)
 	}
 }
 

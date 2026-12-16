@@ -1889,7 +1889,13 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 			case inSection && strings.HasPrefix(strings.TrimSpace(line), tierPath):
 				found = true
 
-				assert.HasSuffix(t, strings.TrimSpace(line), "directory does not exist", "missing default tier must report the absence: %q", line)
+				assert.HasSuffix(
+					t,
+					strings.TrimSpace(line),
+					"directory does not exist",
+					"missing default tier must report the absence: %q",
+					line,
+				)
 			}
 		}
 

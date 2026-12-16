@@ -556,7 +556,14 @@ func envConstantValues(t *testing.T, path string, imported map[string]string) ma
 
 					values[name.Name] = unquoted
 				case *ast.SelectorExpr:
-					assertx.MapContainsKey(t, imported, expression.Sel.Name, "constant %s refers to unknown %s", name.Name, expression.Sel.Name)
+					assertx.MapContainsKey(
+						t,
+						imported,
+						expression.Sel.Name,
+						"constant %s refers to unknown %s",
+						name.Name,
+						expression.Sel.Name,
+					)
 					value := imported[expression.Sel.Name]
 
 					values[name.Name] = value
