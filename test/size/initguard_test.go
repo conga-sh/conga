@@ -63,7 +63,7 @@ func TestOptInPackages_HaveNoDynamicInitializers(t *testing.T) {
 
 			violations := findDynamicInitializers(t, filepath.Join("..", "..", packagePath))
 
-			assert.True(t, len(violations) == 0, "dynamic package-level initializers: "+strings.Join(violations, "; "))
+			assert.Zero(t, violations, "dynamic package-level initializers: "+strings.Join(violations, "; "))
 		})
 	}
 }

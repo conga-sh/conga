@@ -35,7 +35,7 @@ func NotErrorAs[T error](tb testing.TB, err error, msgAndArgs ...any) {
 }
 
 // ErrorCause asserts that err is non-nil and that its direct cause, errors.Unwrap(err), is cause.
-// The cause is compared with ==, as errors.Is compares.
+// The direct cause is compared with ==; unlike errors.Is, a deeper cause does not match.
 func ErrorCause(tb testing.TB, err, cause error, msgAndArgs ...any) {
 	tb.Helper()
 

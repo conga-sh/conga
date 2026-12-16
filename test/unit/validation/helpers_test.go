@@ -27,14 +27,12 @@ func writeConfigFile(t *testing.T, content string) string {
 	return cfgPath
 }
 
-func assertUsageError(t *testing.T, err error) *conga.UsageError {
+func assertUsageError(t *testing.T, err error) {
 	t.Helper()
 
 	assert.Error(t, err)
 
-	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
-
-	return usage
+	assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
 }
 
 func assertNotUsageError(t *testing.T, err error) {

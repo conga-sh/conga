@@ -910,10 +910,12 @@ func TestHelpScreen_SectionTags_Flags(t *testing.T) {
 	configIndex := strings.Index(formatted, "Configuration:")
 	helpIndex := strings.LastIndex(formatted, "--help")
 
-	assert.True(t, flagsIndex >= 0 && flagsIndex < sourceIndex, "unsectioned flags must render before sections")
+	assertx.GreaterOrEqual(t, flagsIndex, 0, "unsectioned flags must render before sections")
+	assertx.Less(t, flagsIndex, sourceIndex, "unsectioned flags must render before sections")
 	assertx.Less(t, sourceIndex, outputIndex, "sections must render in first-appearance order")
 	assertx.Less(t, outputIndex, configIndex, "sections must render in first-appearance order")
-	assert.True(t, helpIndex > flagsIndex && helpIndex < sourceIndex, "built-in --help must close the unsectioned Flags section")
+	assertx.Greater(t, helpIndex, flagsIndex, "built-in --help must close the unsectioned Flags section")
+	assertx.Less(t, helpIndex, sourceIndex, "built-in --help must close the unsectioned Flags section")
 }
 
 // TestHelpScreen_SectionTags_Subcommands verifies that a sectioned subcommand
@@ -928,7 +930,8 @@ func TestHelpScreen_SectionTags_Subcommands(t *testing.T) {
 
 	commandsIndex := strings.Index(formatted, "\nCommands:")
 	lifecycleIndex := strings.Index(formatted, "Lifecycle:")
-	assert.True(t, commandsIndex >= 0 && commandsIndex < lifecycleIndex, "unsectioned commands must render before sections")
+	assertx.GreaterOrEqual(t, commandsIndex, 0, "unsectioned commands must render before sections")
+	assertx.Less(t, commandsIndex, lifecycleIndex, "unsectioned commands must render before sections")
 	assert.Contains(t, formatted, "Lifecycle:\n  deploy  Deploy the application")
 }
 
