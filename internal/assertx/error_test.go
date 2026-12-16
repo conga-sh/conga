@@ -145,7 +145,7 @@ func TestErrorCause(t *testing.T) {
 		{name: "an error without a cause fails", err: errPlain, cause: cause, want: []string{"Expected error to have cause:\nError: plain\nCause: <nil>\nExpected: root"}},
 		{name: "a different instance with the same text fails", err: &wrappedError{msg: "outer", cause: cause}, cause: sameText, want: []string{"Expected error to have cause:\nError: outer\nCause: *errors.errorString (root)\nExpected: *errors.errorString (root)"}},
 		{name: "a deeper cause fails", err: fmt.Errorf("outer: %w", middle), cause: cause, want: []string{"Expected error to have cause:\nError: outer: middle: root\nCause: *fmt.wrapError (middle: root)\nExpected: *errors.errorString (root)"}},
-		{name: "a non-comparable cause fails without panicking", err: &wrappedError{msg: "outer", cause: uncomparable}, cause: cause, want: []string{"Expected error to have cause:\nError: outer\nCause: assertx_test.sliceError ([a])\nExpected: *errors.errorString (root)"}},
+		{name: "a non-comparable cause fails without panicking", err: &wrappedError{msg: "outer", cause: uncomparable}, cause: uncomparable, want: []string{"Expected error to have cause:\nError: outer\nCause: assertx_test.sliceError ([a])\nExpected: assertx_test.sliceError ([a])"}},
 	}
 
 	for _, testCase := range cases {
