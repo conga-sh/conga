@@ -1283,7 +1283,7 @@ func TestValidation_PlainTextUnmarshalerRangeBoundsPreserveCauseAndNote(t *testi
 		assert.Error(t, err)
 		assert.Equal(t, `struct badPortRangeCLI field Port: invalid value min bound "0"`, err.Error())
 		assert.Equal(t, "must be between 1 and 65535", errlines.Note(err))
-		assert.Error(t, errors.Unwrap(err))
+		assertx.ErrorCause(t, err)
 	})
 
 	t.Run("author TextUnmarshaler keeps its error as note and cause", func(t *testing.T) {
