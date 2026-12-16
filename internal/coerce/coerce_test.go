@@ -1265,10 +1265,9 @@ func TestSliceElements_KeepsEmptyItem(t *testing.T) {
 
 	value, err := coerce.SliceElements([]string{"a", ""}, reflect.TypeFor[[]string](), nil, coerce.DecodeContext{})
 
-	items, ok := value.([]string)
-
 	assert.NoError(t, err)
-	assert.True(t, ok)
+
+	items := assertx.TypeAs[[]string](t, value)
 	assert.Equal(t, []string{"a", ""}, items)
 }
 
