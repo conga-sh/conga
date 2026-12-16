@@ -34,7 +34,7 @@ func TestDefaultLocales(t *testing.T) {
 
 	locales := fallbackLocales()
 
-	assertx.Greater(t, len(locales), 0)
+	assert.NotZero(t, locales)
 	assert.SliceContains(t, locales, "en_US.UTF-8")
 	assert.SliceContains(t, locales, "C")
 	assert.SliceContains(t, locales, "POSIX")
@@ -45,7 +45,7 @@ func TestScanLocales_AllOfferedParse(t *testing.T) {
 
 	items := scanLocales()
 
-	assertx.Greater(t, len(items), 0)
+	assert.NotZero(t, items)
 
 	for _, item := range items {
 		assert.NoError(t, parseLocale(item.Value), "offered locale %q", item.Value)

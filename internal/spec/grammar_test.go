@@ -308,7 +308,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assertx.Greater(t, len(cmdSpec.Flags), 0)
+		assert.NotZero(t, cmdSpec.Flags)
 		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 

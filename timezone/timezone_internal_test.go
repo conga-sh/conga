@@ -23,7 +23,7 @@ func TestFallbackTimezones(t *testing.T) {
 
 	items := fallbackTimezones()
 
-	assertx.Greater(t, len(items), 0)
+	assert.NotZero(t, items)
 	assert.Equal(t, "timezones", items[0].Tag)
 
 	foundNY := false

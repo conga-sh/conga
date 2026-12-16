@@ -10,7 +10,6 @@ import (
 
 	_ "embed"
 
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 	"github.com/conga-sh/conga/timezone"
@@ -23,7 +22,7 @@ var fixtureZone1970 []byte
 func TestTimezones_Execution(t *testing.T) {
 	result := timezone.Timezones().Invoke(predict.Context{})
 
-	assertx.Greater(t, len(result.Items), 0, "expected timezone candidates")
+	assert.NotZero(t, result.Items, "expected timezone candidates")
 
 	values := itemValues(result.Items)
 	assert.SliceContains(t, values, "UTC")

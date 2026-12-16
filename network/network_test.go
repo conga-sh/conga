@@ -35,7 +35,7 @@ func TestNetInterfaces_Execution(t *testing.T) {
 
 	result := network.NetInterfaces().Invoke(predict.Context{})
 
-	assertx.Greater(t, len(result.Items), 0, "expected at least one network interface")
+	assert.NotZero(t, result.Items, "expected at least one network interface")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "network interfaces", item.Tag)
@@ -286,7 +286,7 @@ func TestDomainTypes(t *testing.T) {
 		ips, err := ipHost.LookupIP(t.Context())
 
 		assert.NoError(t, err)
-		assertx.Greater(t, len(ips), 0)
+		assert.NotZero(t, ips)
 	})
 
 	t.Run("Port domain type", func(t *testing.T) {

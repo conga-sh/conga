@@ -8,7 +8,6 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/internal/termwidth"
@@ -45,7 +44,7 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 		})
 
 		assert.Contains(t, formatted, "Supported shells:")
-		assertx.Greater(t, len(completion.ShellDescriptions()), 0, "shell registry must not be empty")
+		assert.NotZero(t, completion.ShellDescriptions(), "shell registry must not be empty")
 
 		for _, info := range completion.ShellDescriptions() {
 			assert.Contains(t, formatted, info.Name)

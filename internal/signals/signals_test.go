@@ -16,7 +16,7 @@ func TestKnown_TableNonEmpty(t *testing.T) {
 
 	known := signals.Known()
 
-	assertx.Greater(t, len(known), 0, "expected a non-empty platform signal table")
+	assert.NotZero(t, known, "expected a non-empty platform signal table")
 
 	for _, entry := range known {
 		assert.NotZero(t, entry.Name, "expected every signal entry to have a name")

@@ -725,14 +725,14 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 	configSection := assertx.TypeAs[map[string]any](t, raw["config"])
 
 	paths := assertx.TypeAs[[]any](t, configSection["paths"])
-	assertx.Greater(t, len(paths), 0)
+	assert.NotZero(t, paths)
 
 	pathRow := assertx.TypeAs[map[string]any](t, paths[0])
 	assert.Equal(t, "probe.json", pathRow["path"])
 	assert.Equal(t, "invalid", pathRow["status"])
 
 	flags := assertx.TypeAs[[]any](t, raw["flags"])
-	assertx.Greater(t, len(flags), 0)
+	assert.NotZero(t, flags)
 }
 
 type whyFeatureEnvTagFeatures struct {
@@ -3217,7 +3217,7 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 	// The gated value still resolves through the Features table, and the
 	// declared surfaces surface as featureSurface.
 	features := assertx.TypeAs[[]any](t, raw["features"])
-	assertx.Greater(t, len(features), 0)
+	assert.NotZero(t, features)
 
 	alpha := assertx.TypeAs[map[string]any](t, features[0])
 	assert.Equal(t, "alpha", alpha["name"])
