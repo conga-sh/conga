@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/signals"
 )
@@ -15,11 +16,11 @@ func TestKnown_TableNonEmpty(t *testing.T) {
 
 	known := signals.Known()
 
-	assert.True(t, len(known) > 0, "expected a non-empty platform signal table")
+	assertx.Greater(t, len(known), 0, "expected a non-empty platform signal table")
 
 	for _, entry := range known {
 		assert.NotZero(t, entry.Name, "expected every signal entry to have a name")
-		assert.True(t, entry.Signal > 0, "expected every signal entry to have a positive number")
+		assertx.Greater(t, entry.Signal, 0, "expected every signal entry to have a positive number")
 	}
 }
 
@@ -91,7 +92,7 @@ func TestMax_AtLeastHighestKnown(t *testing.T) {
 		}
 	}
 
-	assert.True(t, signals.Max() >= highest, "Max()=%d but highest known signal is %d", signals.Max(), highest)
+	assertx.GreaterOrEqual(t, signals.Max(), highest, "Max()=%d but highest known signal is %d", signals.Max(), highest)
 }
 
 func TestLookup_NumericBounds(t *testing.T) {

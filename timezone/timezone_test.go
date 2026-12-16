@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
 
@@ -22,7 +23,7 @@ var fixtureZone1970 []byte
 func TestTimezones_Execution(t *testing.T) {
 	result := timezone.Timezones().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected timezone candidates")
+	assertx.Greater(t, len(result.Items), 0, "expected timezone candidates")
 
 	values := itemValues(result.Items)
 	assert.SliceContains(t, values, "UTC")

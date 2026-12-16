@@ -1117,7 +1117,7 @@ func TestRequiredEmptyValue_Why(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.True(t, output.Len() > 0, "why report rendered")
+		assertx.Greater(t, output.Len(), 0, "why report rendered")
 	})
 
 	t.Run("bootstrap argument fails in bootstrap pass", func(t *testing.T) {

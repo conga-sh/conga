@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
@@ -910,8 +911,8 @@ func TestHelpScreen_SectionTags_Flags(t *testing.T) {
 	helpIndex := strings.LastIndex(formatted, "--help")
 
 	assert.True(t, flagsIndex >= 0 && flagsIndex < sourceIndex, "unsectioned flags must render before sections")
-	assert.True(t, sourceIndex < outputIndex, "sections must render in first-appearance order")
-	assert.True(t, outputIndex < configIndex, "sections must render in first-appearance order")
+	assertx.Less(t, sourceIndex, outputIndex, "sections must render in first-appearance order")
+	assertx.Less(t, outputIndex, configIndex, "sections must render in first-appearance order")
 	assert.True(t, helpIndex > flagsIndex && helpIndex < sourceIndex, "built-in --help must close the unsectioned Flags section")
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -380,8 +381,8 @@ func TestHelp_ShowsVersionFlagWhenVersionSet(t *testing.T) {
 	assert.Contains(t, output, "Show version")
 
 	// --help and --version must close the Flags section.
-	assert.True(t, strings.Index(output, "--verbose") < strings.Index(output, "--help"))
-	assert.True(t, strings.Index(output, "--help") < strings.Index(output, "--version"))
+	assertx.Less(t, strings.Index(output, "--verbose"), strings.Index(output, "--help"))
+	assertx.Less(t, strings.Index(output, "--help"), strings.Index(output, "--version"))
 }
 
 func TestHelp_ShowsVersionFlagWithoutVersion(t *testing.T) {

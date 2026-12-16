@@ -546,7 +546,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 		compLine := "./different-binary --"
 		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
 
-		assert.True(t, len(invoked.Items) >= 2)
+		assertx.GreaterOrEqual(t, len(invoked.Items), 2)
 		assert.Contains(t, formatted, "--help\tShow help")
 		assert.Contains(t, formatted, "--verbose\tVerbose output")
 	})
@@ -579,7 +579,7 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 
 		invoked, formatted := app.CompleteForShell("fish", []string{""})
 
-		assert.True(t, len(invoked.Items) >= 5)
+		assertx.GreaterOrEqual(t, len(invoked.Items), 5)
 		assert.NotContains(t, formatted, "completion\tGenerate shell completion scripts")
 		assert.Contains(t, formatted, "--config-file\tPath to existing config file")
 		assert.Contains(t, formatted, "--output-dir\tPath to existing directory")
@@ -751,7 +751,7 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 
 		invoked, _ := app.CompleteForShell("zsh", []string{"--"})
 
-		assert.True(t, len(invoked.Items) >= 9)
+		assertx.GreaterOrEqual(t, len(invoked.Items), 9)
 
 		hasFlag := func(name string) bool {
 			for _, item := range invoked.Items {

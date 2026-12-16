@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
@@ -43,6 +44,6 @@ func TestFormat_ImplicitCommandMarksDefaultInDeclarationOrder(t *testing.T) {
 	assert.Contains(t, formatted, "build    Build the project")
 	assert.Contains(t, formatted, "run      Execute a file (default)")
 	assert.Contains(t, formatted, "install  Install dependencies")
-	assert.True(t, strings.Index(formatted, "build") < strings.Index(formatted, "run"))
-	assert.True(t, strings.Index(formatted, "run") < strings.Index(formatted, "install"))
+	assertx.Less(t, strings.Index(formatted, "build"), strings.Index(formatted, "run"))
+	assertx.Less(t, strings.Index(formatted, "run"), strings.Index(formatted, "install"))
 }

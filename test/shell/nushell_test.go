@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestNushell_Subcommands(t *testing.T) {
@@ -647,7 +648,7 @@ func TestNushell_AutoloadPersistence(t *testing.T) {
 	autoloadFile := filepath.Join(workspace.HomeDir, ".config", "nushell", "autoload", "shell-completion.nu")
 	data, err := os.ReadFile(autoloadFile)
 	assert.NoError(t, err)
-	assert.True(t, len(data) > 0, "autoload script should not be empty")
+	assertx.Greater(t, len(data), 0, "autoload script should not be empty")
 
 	// Verify that sourcing the autoloaded script in a new Nushell session provides completions
 	testScript := fmt.Sprintf(`

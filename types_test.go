@@ -977,7 +977,7 @@ func TestFileGlobPredict(t *testing.T) {
 			return tagSpec.Name == "glob"
 		})
 
-		assert.True(t, globSpecIndex >= 0)
+		assertx.GreaterOrEqual(t, globSpecIndex, 0)
 		assert.Error(t, tagSpecs[globSpecIndex].Validate("["))
 		assert.NoError(t, tagSpecs[globSpecIndex].Validate("Makefile,*.yaml"))
 	})

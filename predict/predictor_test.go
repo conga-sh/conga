@@ -605,8 +605,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 200*time.Millisecond, "expected to wait at least default timeout")
-		assert.True(t, elapsed < 400*time.Millisecond, "expected not to wait for full sleep duration")
+		assertx.GreaterOrEqual(t, elapsed, 200*time.Millisecond, "expected to wait at least default timeout")
+		assertx.Less(t, elapsed, 400*time.Millisecond, "expected not to wait for full sleep duration")
 		assert.Zero(t, result.Items)
 		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
 	})
@@ -624,8 +624,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 25*time.Millisecond, "expected to wait for custom timeout")
-		assert.True(t, elapsed < 150*time.Millisecond, "expected to return before callback completes")
+		assertx.GreaterOrEqual(t, elapsed, 25*time.Millisecond, "expected to wait for custom timeout")
+		assertx.Less(t, elapsed, 150*time.Millisecond, "expected to return before callback completes")
 		assertx.Len(t, result.Items, 1)
 		assert.Equal(t, "fallback-item", result.Items[0].Value)
 	})
@@ -643,8 +643,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 25*time.Millisecond, "expected to wait for custom timeout")
-		assert.True(t, elapsed < 150*time.Millisecond, "expected to return before callback completes")
+		assertx.GreaterOrEqual(t, elapsed, 25*time.Millisecond, "expected to wait for custom timeout")
+		assertx.Less(t, elapsed, 150*time.Millisecond, "expected to return before callback completes")
 		assert.Zero(t, result.Items)
 		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
 	})
@@ -675,7 +675,7 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed < 50*time.Millisecond, "expected instant execution")
+		assertx.Less(t, elapsed, 50*time.Millisecond, "expected instant execution")
 		assertx.Len(t, result.Items, 1)
 		assert.Equal(t, "instant-item", result.Items[0].Value)
 	})

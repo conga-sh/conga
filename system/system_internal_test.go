@@ -34,7 +34,7 @@ func TestDefaultLocales(t *testing.T) {
 
 	locales := fallbackLocales()
 
-	assert.True(t, len(locales) > 0)
+	assertx.Greater(t, len(locales), 0)
 	assert.SliceContains(t, locales, "en_US.UTF-8")
 	assert.SliceContains(t, locales, "C")
 	assert.SliceContains(t, locales, "POSIX")
@@ -45,7 +45,7 @@ func TestScanLocales_AllOfferedParse(t *testing.T) {
 
 	items := scanLocales()
 
-	assert.True(t, len(items) > 0)
+	assertx.Greater(t, len(items), 0)
 
 	for _, item := range items {
 		assert.NoError(t, parseLocale(item.Value), "offered locale %q", item.Value)
@@ -69,12 +69,12 @@ func TestParsePasswdReader(t *testing.T) {
 	assertx.Len(t, items, 7)
 
 	aliceIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "alice" })
-	assert.True(t, aliceIndex >= 0)
+	assertx.GreaterOrEqual(t, aliceIndex, 0)
 	assert.Equal(t, "Alice Smith", items[aliceIndex].Description)
 	assert.Equal(t, "users", items[aliceIndex].Tag)
 
 	charlieIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "charlie" })
-	assert.True(t, charlieIndex >= 0)
+	assertx.GreaterOrEqual(t, charlieIndex, 0)
 	assert.Equal(t, "/home/charlie", items[charlieIndex].Description)
 }
 
@@ -95,11 +95,11 @@ func TestParseGroupReader(t *testing.T) {
 	assertx.Len(t, items, 8)
 
 	sudoIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "sudo" })
-	assert.True(t, sudoIndex >= 0)
+	assertx.GreaterOrEqual(t, sudoIndex, 0)
 	assert.Equal(t, "GID: 27 (alice,bob)", items[sudoIndex].Description)
 
 	dockerIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "docker" })
-	assert.True(t, dockerIndex >= 0)
+	assertx.GreaterOrEqual(t, dockerIndex, 0)
 	assert.Equal(t, "GID: 999 (alice)", items[dockerIndex].Description)
 }
 

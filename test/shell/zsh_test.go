@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestZsh_Subcommands(t *testing.T) {
@@ -26,7 +27,7 @@ func TestZsh_Subcommands(t *testing.T) {
 	assert.Equal(t, "Deploy service to a cluster", desc)
 
 	// Verify group tag is commands
-	assert.True(t, len(result.GroupItems("commands")) > 0, "expected commands group to contain candidates")
+	assertx.Greater(t, len(result.GroupItems("commands")), 0, "expected commands group to contain candidates")
 }
 
 func TestZsh_SubcommandPrefix(t *testing.T) {
@@ -62,7 +63,7 @@ func TestZsh_Flags(t *testing.T) {
 	assert.False(t, result.HasItem("--version"))
 
 	// Verify group tag is flags
-	assert.True(t, len(result.GroupItems("flags")) > 0, "expected flags group to contain candidates")
+	assertx.Greater(t, len(result.GroupItems("flags")), 0, "expected flags group to contain candidates")
 
 	// Ensure files were not called by fallback
 	assert.Zero(t, result.FilesCalled, "expected no file completions for --")
@@ -287,7 +288,7 @@ func TestZsh_PositionalEnumSuppressesFlags(t *testing.T) {
 	assert.True(t, result.HasItem("billing"))
 	assert.True(t, result.HasItem("api"))
 	assert.True(t, result.HasItem("frontend"))
-	assert.True(t, len(result.GroupItems("arguments")) > 0, "expected arguments group")
+	assertx.Greater(t, len(result.GroupItems("arguments")), 0, "expected arguments group")
 
 	// Flags are withheld at the bare space.
 	assert.False(t, result.HasItem("--env"))
@@ -527,7 +528,7 @@ zstyle ':completion:*:descriptions' format '=== %d ==='
 
 	assert.True(t, result.HasItem("auth"))
 	assert.True(t, result.HasItem("billing"))
-	assert.True(t, len(result.GroupItems("arguments")) > 0, "expected arguments group")
+	assertx.Greater(t, len(result.GroupItems("arguments")), 0, "expected arguments group")
 	assert.Zero(t, result.GroupItems("flags"), "flags are reserved for the dash prefix")
 }
 
@@ -1187,8 +1188,8 @@ func TestZsh_Sidebands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -", "CONGA_MERGE_FLAGS=false")
 
-		assert.True(t, len(result.GroupItems("longhand flags")) > 0, "expected longhand flags group")
-		assert.True(t, len(result.GroupItems("shorthand flags")) > 0, "expected shorthand flags group")
+		assertx.Greater(t, len(result.GroupItems("longhand flags")), 0, "expected longhand flags group")
+		assertx.Greater(t, len(result.GroupItems("shorthand flags")), 0, "expected shorthand flags group")
 		assert.Zero(t, result.GroupItems("flags"), "merged flags group must be empty when CONGA_MERGE_FLAGS=false")
 	})
 
@@ -1197,7 +1198,7 @@ func TestZsh_Sidebands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -")
 
-		assert.True(t, len(result.GroupItems("flags")) > 0, "expected merged flags group")
+		assertx.Greater(t, len(result.GroupItems("flags")), 0, "expected merged flags group")
 		assert.Zero(t, result.GroupItems("longhand flags"), "longhand flags group must be empty under default merge")
 	})
 

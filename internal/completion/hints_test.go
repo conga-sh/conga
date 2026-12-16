@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestShellDescriptions(t *testing.T) {
@@ -287,7 +288,7 @@ func TestSessionCommands(t *testing.T) {
 
 			lines := SessionCommands(Shell(info.Name), "myapp", false)
 
-			assert.True(t, len(lines) >= 1, "shell %q must expose a session command", info.Name)
+			assertx.GreaterOrEqual(t, len(lines), 1, "shell %q must expose a session command", info.Name)
 
 			// The first line carries the invocation; follow-up lines (e.g.
 			// nushell's temp-file source) are continuation commands.

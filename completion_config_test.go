@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/hcl"
@@ -117,7 +118,7 @@ func TestCompletion_ShellDetectionUnified(t *testing.T) {
 
 	result, formatted := app.CompleteForShell("", []string{"--"})
 
-	assert.True(t, len(result.Items) > 0)
+	assertx.Greater(t, len(result.Items), 0)
 	assert.NotEqual(t, exportFormatted, formatted, "CONGA_SHELL=fish must select fish framing, not the export fallback")
 }
 
@@ -153,7 +154,7 @@ func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
 
 		result, _ := app.CompleteForShell("bash", []string{"--feature-gates=", ""})
 
-		assert.True(t, len(result.Items) > 0)
+		assertx.Greater(t, len(result.Items), 0)
 	})
 
 	t.Run("a finished gates word ending in a comma falls back to the default gates", func(t *testing.T) {
@@ -183,7 +184,7 @@ func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
 
 		result, formatted := app.CompleteForShell("bash", []string{"--"})
 
-		assert.True(t, len(result.Items) > 0)
+		assertx.Greater(t, len(result.Items), 0)
 		assert.Contains(t, formatted, "--labels")
 		assert.Contains(t, formatted, "--port")
 	})

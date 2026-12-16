@@ -729,7 +729,7 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 
 	paths, ok := configSection["paths"].([]any)
 	assert.True(t, ok)
-	assert.True(t, len(paths) > 0)
+	assertx.Greater(t, len(paths), 0)
 
 	pathRow, ok := paths[0].(map[string]any)
 	assert.True(t, ok)
@@ -738,7 +738,7 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 
 	flags, ok := raw["flags"].([]any)
 	assert.True(t, ok)
-	assert.True(t, len(flags) > 0)
+	assertx.Greater(t, len(flags), 0)
 }
 
 type whyFeatureEnvTagFeatures struct {
@@ -1664,7 +1664,7 @@ func TestWhy_OnSubcommands(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Contains(t, output, "--why")
-		assert.True(t, strings.Index(output, "--why") < strings.Index(output, "--help"), "--why must render before --help")
+		assertx.Less(t, strings.Index(output, "--why"), strings.Index(output, "--help"), "--why must render before --help")
 	})
 }
 
@@ -2492,7 +2492,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 
 	features, ok := raw["features"].([]any)
 	assert.True(t, ok)
-	assert.True(t, len(features) >= 2)
+	assertx.GreaterOrEqual(t, len(features), 2)
 }
 
 // TestBuiltinWhy_FieldEnvJSONSource pins that the JSON why report attributes
@@ -3234,7 +3234,7 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 	// declared surfaces surface as featureSurface.
 	features, featuresOk := raw["features"].([]any)
 	assert.True(t, featuresOk)
-	assert.True(t, len(features) > 0)
+	assertx.Greater(t, len(features), 0)
 
 	alpha, alphaOk := features[0].(map[string]any)
 	assert.True(t, alphaOk)

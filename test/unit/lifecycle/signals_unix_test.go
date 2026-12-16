@@ -395,7 +395,7 @@ func TestSignals_SecondSignalBehavior(t *testing.T) {
 
 			_, status, _ := proc.waitExit(t)
 
-			assert.True(t, time.Since(start) < 3*time.Second, "second signal took too long to terminate")
+			assertx.Less(t, time.Since(start), 3*time.Second, "second signal took too long to terminate")
 			assert.True(t, status.Signaled())
 			assert.Equal(t, sig, status.Signal())
 			assert.Equal(t, "", proc.markerContent(t))
@@ -438,7 +438,7 @@ func TestSignals_SecondSignalBehavior(t *testing.T) {
 
 		_, status, _ := proc.waitExit(t)
 
-		assert.True(t, time.Since(start) < 3*time.Second)
+		assertx.Less(t, time.Since(start), 3*time.Second)
 		assert.True(t, status.Signaled())
 		assert.Equal(t, syscall.SIGTERM, status.Signal())
 	})

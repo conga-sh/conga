@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/internal/completion/nushell"
 )
@@ -38,7 +39,7 @@ func TestSnapshotEquivalence_Nushell(t *testing.T) {
 	entries, err := fs.ReadDir(nushellSnapshotFixtures, "testdata/snapshots/nushell")
 	assert.NoError(t, err)
 
-	assert.True(t, len(entries) >= 13, "expected the full observation corpus")
+	assertx.GreaterOrEqual(t, len(entries), 13, "expected the full observation corpus")
 
 	for _, entry := range entries {
 		t.Run(entry.Name(), func(t *testing.T) {

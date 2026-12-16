@@ -106,7 +106,7 @@ func TestUsers_Execution(t *testing.T) {
 
 	result := system.Users().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected at least one user candidate")
+	assertx.Greater(t, len(result.Items), 0, "expected at least one user candidate")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "users", item.Tag)
@@ -120,7 +120,7 @@ func TestGroups_Execution(t *testing.T) {
 
 	result := system.Groups().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected at least one group candidate")
+	assertx.Greater(t, len(result.Items), 0, "expected at least one group candidate")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "user groups", item.Tag)
@@ -175,7 +175,7 @@ func TestProcessNames_Scanning(t *testing.T) {
 
 	result := system.ProcessNames().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active processes to be returned")
+	assertx.Greater(t, len(result.Items), 0, "expected active processes to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "processes", item.Tag)
@@ -190,7 +190,7 @@ func TestProcessIDs_Scanning(t *testing.T) {
 
 	result := system.ProcessIDs().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active process IDs to be returned")
+	assertx.Greater(t, len(result.Items), 0, "expected active process IDs to be returned")
 
 	currentPid := strconv.Itoa(os.Getpid())
 
@@ -208,7 +208,7 @@ func TestPIDs_Execution(t *testing.T) {
 
 	result := system.PIDs().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active process IDs to be returned")
+	assertx.Greater(t, len(result.Items), 0, "expected active process IDs to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "pids", item.Tag)
@@ -222,7 +222,7 @@ func TestProcesses_Execution(t *testing.T) {
 
 	result := system.Processes().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active processes to be returned")
+	assertx.Greater(t, len(result.Items), 0, "expected active processes to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "processes", item.Tag)

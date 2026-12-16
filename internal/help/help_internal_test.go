@@ -224,7 +224,7 @@ func TestWrapLine(t *testing.T) {
 		assert.Equal(t, line, strings.Join(lines, " "))
 
 		for _, wrapped := range lines {
-			assert.True(t, cellWidth(wrapped) <= 20)
+			assertx.LessOrEqual(t, cellWidth(wrapped), 20)
 		}
 	})
 }
