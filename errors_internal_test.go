@@ -650,5 +650,5 @@ func TestMapProvenanceRecordingGate_SelfValidatorElement(t *testing.T) {
 
 	assertx.NotErrorAs[*UsageError](t, err)
 
-	assert.EqualError(t, errors.Unwrap(err), `score is too large`)
+	assert.EqualError(t, assertx.ErrorCause(t, err), `score is too large`)
 }

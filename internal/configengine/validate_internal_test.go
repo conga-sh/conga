@@ -1,7 +1,6 @@
 package configengine
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -1512,9 +1511,7 @@ func TestStoreMapEntries(t *testing.T) {
 			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
 
-			var configErr *configError
-
-			assert.True(t, errors.As(err, &configErr))
+			assertx.ErrorAs[*configError](t, err)
 		})
 	}
 }

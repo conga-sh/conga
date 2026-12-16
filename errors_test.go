@@ -1332,8 +1332,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: config key "custom"`)
 		assertNotUsageError(t, result.err)
 
-		var unmarshalErr *classificationUnmarshalError
-		assert.True(t, errors.As(result.err, &unmarshalErr))
+		unmarshalErr := assertx.ErrorAs[*classificationUnmarshalError](t, result.err)
 		assert.Equal(t, "value", unmarshalErr.raw)
 	})
 
@@ -1350,8 +1349,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assertNotUsageError(t, result.err)
 		assert.IsError(t, result.err, fs.ErrNotExist)
 
-		var pathErr *fs.PathError
-		assert.True(t, errors.As(result.err, &pathErr))
+		pathErr := assertx.ErrorAs[*fs.PathError](t, result.err)
 		assert.Equal(t, missing, pathErr.Path)
 	})
 
@@ -1377,8 +1375,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, "app", usage.CommandPath())
 
-		var unmarshalErr *classificationUnmarshalError
-		assert.True(t, errors.As(result.err, &unmarshalErr))
+		unmarshalErr := assertx.ErrorAs[*classificationUnmarshalError](t, result.err)
 		assert.Equal(t, "value", unmarshalErr.raw)
 	})
 }
