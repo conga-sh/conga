@@ -127,20 +127,25 @@ func TestErrorCause(t *testing.T) {
 	t.Parallel()
 
 	cause := errors.New("root")
+	sameText := errors.New("root")
 	middle := fmt.Errorf("middle: %w", cause)
+	uncomparable := sliceError{"a"}
 
 	cases := []struct {
-		name      string
-		err       error
-		wantCause error
-		want      []string
+		name  string
+		err   error
+		cause error
+		want  []string
 	}{
-		{name: "a wrapped cause is returned", err: &wrappedError{msg: "outer", cause: cause}, wantCause: cause},
-		{name: "a %w cause is returned", err: fmt.Errorf("context: %w", cause), wantCause: cause},
-		{name: "a two-level chain returns the immediate cause", err: fmt.Errorf("outer: %w", middle), wantCause: middle},
-		{name: "nil fails and returns nil", err: nil, want: []string{"Expected error to have a cause:\nError: <nil>"}},
-		{name: "an error without a cause fails", err: errPlain, want: []string{"Expected error to have a cause:\nError: plain"}},
-		{name: "errors.Join has no single cause", err: errors.Join(errPlain, cause), want: []string{"Expected error to have a cause:\nError: plain\nroot"}},
+		{name: "a wrapped cause passes", err: &wrappedError{msg: "outer", cause: cause}, cause: cause},
+		{name: "a %w cause passes", err: fmt.Errorf("context: %w", cause), cause: cause},
+		{name: "a two-level chain passes on the immediate cause", err: fmt.Errorf("outer: %w", middle), cause: middle},
+		{name: "nil error fails", err: nil, cause: cause, want: []string{"Expected error to have cause:\nError: <nil>"}},
+		{name: "nil expected cause fails", err: &wrappedError{msg: "outer", cause: cause}, cause: nil, want: []string{"Expected cause is <nil>; use NoErrorCause\nError: outer"}},
+		{name: "an error without a cause fails", err: errPlain, cause: cause, want: []string{"Expected error to have cause:\nError: plain\nCause: <nil>\nExpected: root"}},
+		{name: "a different instance with the same text fails", err: &wrappedError{msg: "outer", cause: cause}, cause: sameText, want: []string{"Expected error to have cause:\nError: outer\nCause: *errors.errorString (root)\nExpected: *errors.errorString (root)"}},
+		{name: "a deeper cause fails", err: fmt.Errorf("outer: %w", middle), cause: cause, want: []string{"Expected error to have cause:\nError: outer: middle: root\nCause: *fmt.wrapError (middle: root)\nExpected: *errors.errorString (root)"}},
+		{name: "a non-comparable cause fails without panicking", err: &wrappedError{msg: "outer", cause: uncomparable}, cause: uncomparable, want: []string{"Expected error to have cause:\nError: outer\nCause: assertx_test.sliceError ([a])\nExpected: assertx_test.sliceError ([a])"}},
 	}
 
 	for _, testCase := range cases {
@@ -149,10 +154,9 @@ func TestErrorCause(t *testing.T) {
 
 			mock := &mockTB{}
 
-			result := assertx.ErrorCause(mock, testCase.err)
+			assertx.ErrorCause(mock, testCase.err, testCase.cause)
 
 			assert.Equal(t, testCase.want, mock.messages)
-			assert.True(t, result == testCase.wantCause) //nolint:errorlint // the returned cause must be the same error value
 		})
 	}
 }

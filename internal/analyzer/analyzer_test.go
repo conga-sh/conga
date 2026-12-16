@@ -9,6 +9,7 @@ import (
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/conga-sh/conga/internal/analyzer"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestAnalyzer(t *testing.T) {
@@ -22,7 +23,7 @@ func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
 
 	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./invalid")
 
-	assert.Equal(t, 1, len(results))
+	assertx.Len(t, results, 1)
 
 	var related []string
 
@@ -46,7 +47,7 @@ func TestAnalyzer_BootstrapConfigReportsNoteAsRelatedLine(t *testing.T) {
 
 	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./bootstrapconfig")
 
-	assert.Equal(t, 1, len(results))
+	assertx.Len(t, results, 1)
 
 	var related []string
 
@@ -70,7 +71,7 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 
 	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./rangenotes")
 
-	assert.Equal(t, 1, len(results))
+	assertx.Len(t, results, 1)
 
 	related := map[string][]string{}
 
@@ -125,7 +126,7 @@ func TestAnalyzer_AlreadyDeclaredNotesPointAtEarlierDeclaration(t *testing.T) {
 
 	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./earlierdeclaration", "./shadowanchor")
 
-	assert.Equal(t, 2, len(results))
+	assertx.Len(t, results, 2)
 
 	related := map[string][]string{}
 

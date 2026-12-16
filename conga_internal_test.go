@@ -15,6 +15,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/internal/spec"
@@ -26,16 +27,16 @@ func TestAppConfig_ConfigHooks_NilByDefault(t *testing.T) {
 
 	app := New[emptyCLI]()
 
-	assert.True(t, app.dotenvLoader == nil)
-	assert.True(t, app.setenvFunc == nil)
-	assert.True(t, app.configEngine == nil)
-	assert.True(t, app.whyHooks == nil)
-	assert.True(t, app.defaultPredictors == nil)
-	assert.True(t, app.mountCompletion == nil)
-	assert.True(t, app.handleCompletionInvocation == nil)
-	assert.True(t, app.completionHelp == nil)
-	assert.True(t, app.renderCompletionScript == nil)
-	assert.True(t, app.completionShells == nil)
+	assertx.Nil(t, app.dotenvLoader)
+	assertx.Nil(t, app.setenvFunc)
+	assertx.Nil(t, app.configEngine)
+	assertx.Nil(t, app.whyHooks)
+	assertx.Nil(t, app.defaultPredictors)
+	assertx.Nil(t, app.mountCompletion)
+	assertx.Nil(t, app.handleCompletionInvocation)
+	assertx.Nil(t, app.completionHelp)
+	assertx.Nil(t, app.renderCompletionScript)
+	assertx.Nil(t, app.completionShells)
 }
 
 func TestAppConfig_ConfigOptions_AccumulatesSlots(t *testing.T) {
@@ -45,7 +46,7 @@ func TestAppConfig_ConfigOptions_AccumulatesSlots(t *testing.T) {
 		ConfigOptions(ConfigPaths("a.json", "b.json")).
 		ConfigOptions(ConfigExplicit("override.json"), ConfigCascading())
 
-	assert.Equal(t, 3, len(app.configOptions))
+	assertx.Len(t, app.configOptions, 3)
 	assert.Equal(t, spec.ConfigSettings{
 		Explicit:  "override.json",
 		Tier:      []string{"a.json", "b.json"},
@@ -104,9 +105,8 @@ func TestApp_initDefaultPredictors_RegistersShellPredictor(t *testing.T) {
 
 	app.EnableCompletion()
 	app.initDefaultPredictors()
-	pred, ok := app.predictors["shell"]
-
-	assert.True(t, ok)
+	assertx.MapContainsKey(t, app.predictors, "shell")
+	pred := app.predictors["shell"]
 
 	expectedRaw := slicex.Map(completion.ShellDescriptions(), func(d completion.ShellInfo) string {
 		return d.Name
@@ -195,7 +195,7 @@ func TestApp_Fluent_Examples(t *testing.T) {
 
 	app := New[struct{}]()
 
-	assert.True(t, app.Examples("app deploy --image nginx:alpine") == app)
+	assertx.Same(t, app, app.Examples("app deploy --image nginx:alpine"))
 	assert.Equal(t, "app deploy --image nginx:alpine", app.examples)
 }
 
@@ -204,7 +204,7 @@ func TestApp_Fluent_HelpFooter(t *testing.T) {
 
 	app := New[struct{}]()
 
-	assert.True(t, app.HelpFooter("Documentation: https://example.com/docs") == app)
+	assertx.Same(t, app, app.HelpFooter("Documentation: https://example.com/docs"))
 	assert.Equal(t, "Documentation: https://example.com/docs", app.helpFooter)
 }
 
@@ -213,7 +213,7 @@ func TestApp_Fluent_Deprecated(t *testing.T) {
 
 	app := New[struct{}]()
 
-	assert.True(t, app.Deprecated("use the new unified tool") == app)
+	assertx.Same(t, app, app.Deprecated("use the new unified tool"))
 	assert.Equal(t, "use the new unified tool", app.deprecated)
 }
 
@@ -222,14 +222,14 @@ func TestApp_Fluent_Stdin(t *testing.T) {
 
 	app := New[struct{}]()
 
-	assert.True(t, app.stdin == io.Reader(os.Stdin))
+	assertx.Same(t, io.Reader(os.Stdin), app.stdin)
 
-	assert.True(t, app.Stdin(strings.NewReader("payload")) == app)
-	assert.False(t, app.stdin == io.Reader(os.Stdin))
+	assertx.Same(t, app, app.Stdin(strings.NewReader("payload")))
+	assertx.NotSame(t, io.Reader(os.Stdin), app.stdin)
 
 	app.Stdin(nil)
 
-	assert.False(t, app.stdin == io.Reader(os.Stdin))
+	assertx.NotSame(t, io.Reader(os.Stdin), app.stdin)
 }
 
 func TestApp_StdoutNil_IsNoOp(t *testing.T) {
@@ -240,7 +240,7 @@ func TestApp_StdoutNil_IsNoOp(t *testing.T) {
 
 		app := New[struct{}]()
 
-		assert.True(t, app.stdout == io.Writer(os.Stdout))
+		assertx.Same(t, io.Writer(os.Stdout), app.stdout)
 	})
 
 	t.Run("sets non-nil writer", func(t *testing.T) {
@@ -250,8 +250,8 @@ func TestApp_StdoutNil_IsNoOp(t *testing.T) {
 
 		writer := &bytes.Buffer{}
 
-		assert.True(t, app.Stdout(writer) == app)
-		assert.True(t, app.stdout == io.Writer(writer))
+		assertx.Same(t, app, app.Stdout(writer))
+		assertx.Same(t, io.Writer(writer), app.stdout)
 	})
 
 	t.Run("nil is no-op", func(t *testing.T) {
@@ -263,7 +263,7 @@ func TestApp_StdoutNil_IsNoOp(t *testing.T) {
 
 		app.Stdout(nil)
 
-		assert.True(t, app.stdout == io.Writer(writer))
+		assertx.Same(t, io.Writer(writer), app.stdout)
 	})
 }
 
@@ -275,7 +275,7 @@ func TestApp_StderrNil_IsNoOp(t *testing.T) {
 
 		app := New[struct{}]()
 
-		assert.True(t, app.stderr == io.Writer(os.Stderr))
+		assertx.Same(t, io.Writer(os.Stderr), app.stderr)
 	})
 
 	t.Run("sets non-nil writer", func(t *testing.T) {
@@ -285,8 +285,8 @@ func TestApp_StderrNil_IsNoOp(t *testing.T) {
 
 		writer := &bytes.Buffer{}
 
-		assert.True(t, app.Stderr(writer) == app)
-		assert.True(t, app.stderr == io.Writer(writer))
+		assertx.Same(t, app, app.Stderr(writer))
+		assertx.Same(t, io.Writer(writer), app.stderr)
 	})
 
 	t.Run("nil is no-op", func(t *testing.T) {
@@ -298,7 +298,7 @@ func TestApp_StderrNil_IsNoOp(t *testing.T) {
 
 		app.Stderr(nil)
 
-		assert.True(t, app.stderr == io.Writer(writer))
+		assertx.Same(t, io.Writer(writer), app.stderr)
 	})
 }
 
@@ -323,9 +323,8 @@ func TestValidator_FailureSurfacesFromRun(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "custom validator failure", err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
-	_, isUsage := errors.AsType[*UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NoErrorCause(t, err)
+	assertx.NotErrorAs[*UsageError](t, err)
 }
 
 // TestPrunedFlag_ConfigKeys pins the configuration-key mapping against
@@ -544,7 +543,7 @@ func TestApp_CaughtSignal_ExitMatrix(t *testing.T) {
 			assert.Equal(t, testCase.expectedCode, app.ExitCode(testCase.err))
 			assert.Equal(t, testCase.expectedBlock, app.UsageBlock(testCase.err))
 			assert.Equal(t, testCase.expectedStderr, stderrBuffer.String())
-			assert.Equal(t, testCase.memberCount, len(DiagnosticOf(testCase.err).Members()))
+			assertx.Len(t, DiagnosticOf(testCase.err).Members(), testCase.memberCount)
 		})
 	}
 

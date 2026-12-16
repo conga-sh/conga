@@ -7,6 +7,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
 )
@@ -291,7 +292,7 @@ func TestStrictTagLinter_ContextValidation(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Flags))
+		assertx.Len(t, cmdSpec.Flags, 1)
 		assert.Equal(t, ";", cmdSpec.Flags[0].Sep)
 	})
 
@@ -360,7 +361,7 @@ func TestStrictTagLinter_ForeignEcosystemTags(t *testing.T) {
 		s, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(s.Flags))
+		assertx.Len(t, s.Flags, 1)
 		assert.Equal(t, "name", s.Flags[0].Name)
 	})
 }
@@ -420,7 +421,7 @@ func TestStrictTagLinter_OptionsConfiguration(t *testing.T) {
 		})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Flags))
+		assertx.Len(t, cmdSpec.Flags, 1)
 		assert.Equal(t, "rate", cmdSpec.Flags[0].Name)
 	})
 }

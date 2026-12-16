@@ -3,10 +3,10 @@ package bash //nolint:testpackage // exercises the unexported session presentati
 import (
 	"strconv"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
 
@@ -328,7 +328,7 @@ func TestFormat_CommonValuePrefixAlwaysValidUTF8(t *testing.T) {
 			formatted := NewSession().Format(testCase.toComplete, wire.Directives{}, testCase.candidates)
 
 			assert.Equal(t, testCase.expected, formatted)
-			assert.True(t, utf8.ValidString(formatted), "formatted output must be valid UTF-8")
+			assertx.ValidUTF8(t, formatted, "formatted output must be valid UTF-8")
 		})
 	}
 }
@@ -349,7 +349,7 @@ func TestCommonValuePrefix_AlwaysValidUTF8(t *testing.T) {
 	}
 
 	for _, pair := range candidatePairs {
-		assert.True(t, utf8.ValidString(commonValuePrefix(pair, "")), "commonValuePrefix must be valid UTF-8")
+		assertx.ValidUTF8(t, commonValuePrefix(pair, ""), "commonValuePrefix must be valid UTF-8")
 	}
 }
 

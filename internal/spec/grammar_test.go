@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
 )
@@ -134,8 +135,8 @@ func TestBuild_BranchGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
-		assert.Equal(t, 0, len(cmdSpec.Subcommands))
+		assertx.Len(t, cmdSpec.Args, 1)
+		assert.Zero(t, cmdSpec.Subcommands)
 	})
 
 	t.Run("subcommands alone build", func(t *testing.T) {
@@ -146,8 +147,8 @@ func TestBuild_BranchGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 0, len(cmdSpec.Args))
-		assert.Equal(t, 1, len(cmdSpec.Subcommands))
+		assert.Zero(t, cmdSpec.Args)
+		assertx.Len(t, cmdSpec.Subcommands, 1)
 	})
 
 	t.Run("mixed command errors", func(t *testing.T) {
@@ -296,7 +297,7 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.True(t, cmdSpec.RawArgs != nil)
+		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 
 	t.Run("raw args with a flag builds", func(t *testing.T) {
@@ -307,8 +308,8 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.True(t, len(cmdSpec.Flags) > 0)
-		assert.True(t, cmdSpec.RawArgs != nil)
+		assert.NotZero(t, cmdSpec.Flags)
+		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 
 	t.Run("required scalar prefix builds", func(t *testing.T) {
@@ -319,8 +320,8 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
-		assert.True(t, cmdSpec.RawArgs != nil)
+		assertx.Len(t, cmdSpec.Args, 1)
+		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 
 	t.Run("raw args with subcommands errors", func(t *testing.T) {
@@ -385,8 +386,8 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Subcommands))
-		assert.True(t, cmdSpec.DashArgs != nil)
+		assertx.Len(t, cmdSpec.Subcommands, 1)
+		assertx.NotNil(t, cmdSpec.DashArgs)
 	})
 
 	t.Run("dash args with optional positional builds", func(t *testing.T) {
@@ -397,8 +398,8 @@ func TestBuild_RawArgsGrammar(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, 1, len(cmdSpec.Args))
-		assert.True(t, cmdSpec.DashArgs != nil)
+		assertx.Len(t, cmdSpec.Args, 1)
+		assertx.NotNil(t, cmdSpec.DashArgs)
 	})
 }
 
@@ -439,7 +440,7 @@ func TestBuild_TrailingCollectorUniqueness(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.NoError(t, err)
-		assert.True(t, cmdSpec.DashArgs != nil)
-		assert.True(t, cmdSpec.RawArgs != nil)
+		assertx.NotNil(t, cmdSpec.DashArgs)
+		assertx.NotNil(t, cmdSpec.RawArgs)
 	})
 }

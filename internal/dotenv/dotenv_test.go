@@ -13,6 +13,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/dotenv"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/filex"
@@ -274,7 +275,7 @@ func TestDotenvError_Contract(t *testing.T) {
 
 		assert.Equal(t, `.env file "a.env", line 17: invalid character '-' in key "DASH-KEY"`, err.Error())
 		assert.Equal(t, 17, err.Line)
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 	})
 
 	t.Run("Path and Cause fallback format", func(t *testing.T) {
@@ -284,8 +285,8 @@ func TestDotenvError_Contract(t *testing.T) {
 		err := &dotenv.DotenvError{Path: "a.env", Cause: cause}
 
 		assert.Equal(t, `dotenv file "a.env": bad line`, err.Error())
-		assert.True(t, errors.Is(err, cause))
-		assert.Equal(t, cause, err.Unwrap())
+		assert.IsError(t, err, cause)
+		assertx.ErrorCause(t, err, cause)
 	})
 
 	t.Run("bare error fallback has no cause", func(t *testing.T) {
@@ -294,7 +295,7 @@ func TestDotenvError_Contract(t *testing.T) {
 		err := &dotenv.DotenvError{}
 
 		assert.Equal(t, "dotenv error", err.Error())
-		assert.Equal(t, nil, err.Unwrap())
+		assertx.NoErrorCause(t, err)
 	})
 }
 
@@ -336,7 +337,7 @@ func TestDotenv_LoadExplicitMissingFile(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
-	assert.True(t, errors.Is(err, os.ErrNotExist))
+	assert.IsError(t, err, os.ErrNotExist)
 }
 
 func TestDotenv_LoadWithOrigins_SharedMapOverridesEarlierFile(t *testing.T) {
@@ -1349,7 +1350,7 @@ func TestDotenv_LexerRules(t *testing.T) {
 		result, err := dotenv.Parse([]byte("\xef\xbb\xbf"))
 
 		assert.NoError(t, err)
-		assert.Zero(t, len(result))
+		assert.Zero(t, result)
 	})
 
 	t.Run("BOM before a key", func(t *testing.T) {

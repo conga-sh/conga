@@ -34,24 +34,35 @@ func NotErrorAs[T error](tb testing.TB, err error, msgAndArgs ...any) {
 	failf(tb, msgAndArgs, "Expected error not to match type:\nError:       %v\nMatched:     %v\nTarget type: %s", err, target, reflect.TypeFor[T]().String())
 }
 
-// ErrorCause asserts that err is non-nil and has a non-nil unwrapped cause, returning the cause.
-func ErrorCause(tb testing.TB, err error, msgAndArgs ...any) error {
+// ErrorCause asserts that err is non-nil and that its direct cause, errors.Unwrap(err), is cause.
+// The direct cause is compared with ==; unlike errors.Is, a deeper cause does not match.
+func ErrorCause(tb testing.TB, err, cause error, msgAndArgs ...any) {
 	tb.Helper()
 
 	if err == nil {
-		failf(tb, msgAndArgs, "Expected error to have a cause:\nError: <nil>")
+		failf(tb, msgAndArgs, "Expected error to have cause:\nError: <nil>")
 
-		return nil
+		return
 	}
 
-	cause := errors.Unwrap(err)
-	if cause != nil {
-		return cause
+	if cause == nil {
+		failf(tb, msgAndArgs, "Expected cause is <nil>; use NoErrorCause\nError: %v", err)
+
+		return
 	}
 
-	failf(tb, msgAndArgs, "Expected error to have a cause:\nError: %v", err)
+	actual := errors.Unwrap(err)
+	if actual == nil {
+		failf(tb, msgAndArgs, "Expected error to have cause:\nError: %v\nCause: <nil>\nExpected: %v", err, cause)
 
-	return nil
+		return
+	}
+
+	if reflect.TypeOf(actual).Comparable() && actual == cause { //nolint:err113,errorlint // compares the direct cause only; errors.Is would also match a deeper cause
+		return
+	}
+
+	failf(tb, msgAndArgs, "Expected error to have cause:\nError: %v\nCause: %T (%v)\nExpected: %T (%v)", err, actual, actual, cause, cause)
 }
 
 // NoErrorCause asserts that err is non-nil and has no unwrapped cause.

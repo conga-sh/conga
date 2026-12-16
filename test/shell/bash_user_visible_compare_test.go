@@ -250,7 +250,7 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --features canary,")
 
-		assert.False(t, slices.Contains(result.Items, "canary,canary"), "canary must not be suggested again")
+		assert.NotSliceContains(t, result.Items, "canary,canary", "canary must not be suggested again")
 		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"))
 	})
 }

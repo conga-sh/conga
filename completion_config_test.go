@@ -3,7 +3,6 @@ package conga_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -42,10 +41,10 @@ func TestConfigFile_Completion_RestrictedToSingleDecoder(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.toml")))
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "subdir")+string(filepath.Separator)))
-	assert.False(t, slices.Contains(values, filepath.Join(tmpDir, "app.json")))
-	assert.False(t, slices.Contains(values, filepath.Join(tmpDir, "app.txt")))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.toml"))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "subdir")+string(filepath.Separator))
+	assert.NotSliceContains(t, values, filepath.Join(tmpDir, "app.json"))
+	assert.NotSliceContains(t, values, filepath.Join(tmpDir, "app.txt"))
 }
 
 func TestConfigFile_Completion_MultipleDecoders(t *testing.T) {
@@ -66,10 +65,10 @@ func TestConfigFile_Completion_MultipleDecoders(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.toml")))
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.hcl")))
-	assert.False(t, slices.Contains(values, filepath.Join(tmpDir, "app.json")))
-	assert.False(t, slices.Contains(values, filepath.Join(tmpDir, "app.txt")))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.toml"))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.hcl"))
+	assert.NotSliceContains(t, values, filepath.Join(tmpDir, "app.json"))
+	assert.NotSliceContains(t, values, filepath.Join(tmpDir, "app.txt"))
 }
 
 func TestConfigFile_Completion_UnconstrainedWhenNoDecoders(t *testing.T) {
@@ -86,9 +85,9 @@ func TestConfigFile_Completion_UnconstrainedWhenNoDecoders(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.toml")))
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.json")))
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.txt")))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.toml"))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.json"))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.txt"))
 }
 
 func TestConfigFile_Completion_ConfigFilesMulti(t *testing.T) {
@@ -106,8 +105,8 @@ func TestConfigFile_Completion_ConfigFilesMulti(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, filepath.Join(tmpDir, "app.toml")))
-	assert.False(t, slices.Contains(values, filepath.Join(tmpDir, "app.txt")))
+	assert.SliceContains(t, values, filepath.Join(tmpDir, "app.toml"))
+	assert.NotSliceContains(t, values, filepath.Join(tmpDir, "app.txt"))
 }
 
 func TestCompletion_ShellDetectionUnified(t *testing.T) {
@@ -118,7 +117,7 @@ func TestCompletion_ShellDetectionUnified(t *testing.T) {
 
 	result, formatted := app.CompleteForShell("", []string{"--"})
 
-	assert.True(t, len(result.Items) > 0)
+	assert.NotZero(t, result.Items)
 	assert.NotEqual(t, exportFormatted, formatted, "CONGA_SHELL=fish must select fish framing, not the export fallback")
 }
 
@@ -142,7 +141,7 @@ func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
 		result, _ := app.CompleteForShell("bash", []string{"--feature-gates", "gentle-force=true,"})
 		values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "gentle-force=true,packages="))
+		assert.SliceContains(t, values, "gentle-force=true,packages=")
 	})
 
 	t.Run("an empty feature gates value still offers the gates", func(t *testing.T) {
@@ -154,7 +153,7 @@ func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
 
 		result, _ := app.CompleteForShell("bash", []string{"--feature-gates=", ""})
 
-		assert.True(t, len(result.Items) > 0)
+		assert.NotZero(t, result.Items)
 	})
 
 	t.Run("a finished gates word ending in a comma falls back to the default gates", func(t *testing.T) {
@@ -184,7 +183,7 @@ func TestCompletion_EmptyCollectionValuesStayLenient(t *testing.T) {
 
 		result, formatted := app.CompleteForShell("bash", []string{"--"})
 
-		assert.True(t, len(result.Items) > 0)
+		assert.NotZero(t, result.Items)
 		assert.Contains(t, formatted, "--labels")
 		assert.Contains(t, formatted, "--port")
 	})

@@ -1075,7 +1075,7 @@ func TestSessionError_Terminals(t *testing.T) {
 		assert.IsError(t, err, errBuilderSentinelB)
 
 		members := conga.DiagnosticOf(err).Members()
-		assert.Equal(t, 4, len(members))
+		assertx.Len(t, members, 4)
 		assert.Equal(t, "sentinel a while checking start", members[0].Message())
 		assert.Equal(t, "checking sentinel b in middle", members[1].Message())
 		assert.Equal(t, "checking end: bad start", members[2].Message())
@@ -1094,7 +1094,7 @@ func TestSessionError_Terminals(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.True(t, cli.ran)
-		assert.True(t, cli.wrapped == nil)
+		assertx.Nil(t, cli.wrapped)
 	})
 
 	t.Run("Wrap preserves cause and inherits inner pieces unless overridden", func(t *testing.T) {
@@ -1142,12 +1142,12 @@ func TestSessionError_Terminals(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.True(t, cli.nilResult == nil)
+		assertx.Nil(t, cli.nilResult)
 		assert.IsError(t, err, cli.inner)
 		assert.IsError(t, err, cli.emptyInner)
 
 		members := conga.DiagnosticOf(err).Members()
-		assert.Equal(t, 3, len(members))
+		assertx.Len(t, members, 3)
 		assert.Equal(t, "connect api: connection refused", members[0].Message())
 		assert.Equal(t, "inner note", members[0].Note())
 		assert.Equal(t, "connection refused", members[1].Message())
@@ -1174,7 +1174,7 @@ func TestSessionError_JoinPreservedThroughValidate(t *testing.T) {
 	assert.Equal(t, 2, app.ExitCode(err))
 
 	members := conga.DiagnosticOf(err).Members()
-	assert.Equal(t, 2, len(members))
+	assertx.Len(t, members, 2)
 	assert.Equal(t, "bad env since", members[0].Message())
 	assert.Equal(t, []string{"--since: environment variable EXPORT_SINCE"}, members[0].Origins())
 	assert.Equal(t, "bad cli until", members[1].Message())
@@ -1291,7 +1291,7 @@ func TestSessionError_BuilderReuse(t *testing.T) {
 	assertNotUsageError(t, err)
 
 	members := conga.DiagnosticOf(err).Members()
-	assert.Equal(t, 2, len(members))
+	assertx.Len(t, members, 2)
 	assert.Equal(t, []string{"--since: default value", "--until: default value"}, members[0].Origins())
 	assert.Equal(t, "shared note", members[0].Note())
 	assert.Equal(t, "fix until", members[0].Hint())

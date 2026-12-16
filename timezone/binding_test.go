@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/timezone"
 )
 
@@ -40,8 +41,7 @@ func TestLocation_InvalidZone(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.True(t, isUsage)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, `unknown time zone "Mars/Crater" for flag --zone`, err.Error())
 
@@ -80,8 +80,7 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		_, isUsage := errors.AsType[*conga.UsageError](err)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, `unknown time zone "Mars/Base" for flag --zone`, err.Error())
 
@@ -102,8 +101,7 @@ func TestLocation_TrimmingAndEmptyInput(t *testing.T) {
 			err := app.Run()
 
 			assert.Error(t, err)
-			_, isUsage := errors.AsType[*conga.UsageError](err)
-			assert.True(t, isUsage)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 2, app.ExitCode(err))
 			assert.Equal(t, `invalid time zone "" for flag --zone`, err.Error())
 		})

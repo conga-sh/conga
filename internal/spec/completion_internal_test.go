@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/tokenizer"
 )
 
@@ -81,7 +82,7 @@ func TestSelectedImplicitRawCommand_ProbeLeavesWalkerUnchanged(t *testing.T) {
 
 			// --unknown fell back where the root cannot take RawArgs, so it
 			// stays deferred while the walker is still at the root.
-			assert.Equal(t, 1, len(walker.deferredTokens))
+			assertx.Len(t, walker.deferredTokens, 1)
 			assert.Equal(t, root, walker.currentCmd)
 
 			before := snapshotWalker(walker)
@@ -90,7 +91,7 @@ func TestSelectedImplicitRawCommand_ProbeLeavesWalkerUnchanged(t *testing.T) {
 			if testCase.expectLeaf {
 				assert.Equal(t, leaf, got)
 			} else {
-				assert.Equal(t, (*Command)(nil), got)
+				assertx.Nil(t, got)
 			}
 
 			assertWalkerUnchanged(t, before, walker)

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestDescribePathError(t *testing.T) {
@@ -141,10 +143,9 @@ func TestDescribePathError(t *testing.T) {
 
 			assert.Equal(t, testCase.line, described.Error())
 
-			describedPath, ok := errors.AsType[*pathError](described)
-			assert.True(t, ok)
+			describedPath := assertx.ErrorAs[*pathError](t, described)
 			assert.Equal(t, testCase.note, describedPath.Note())
-			assert.Equal(t, testCase.err, describedPath.Unwrap())
+			assertx.ErrorCause(t, describedPath, testCase.err)
 		})
 	}
 }
@@ -158,15 +159,13 @@ func TestDescribePathError_UnwrapsOriginal(t *testing.T) {
 
 	assert.IsError(t, err, fs.ErrNotExist)
 
-	pathErr, ok := errors.AsType[*fs.PathError](err)
-	assert.True(t, ok)
+	pathErr := assertx.ErrorAs[*fs.PathError](t, err)
 	assert.Equal(t, original, pathErr)
 
-	_, ok = errors.AsType[*pathError](err)
-	assert.True(t, ok)
+	assertx.ErrorAs[*pathError](t, err)
 
-	execErr, ok := errors.AsType[*exec.Error](DescribePathError("executable", "nosuchtool", &exec.Error{Name: "nosuchtool", Err: exec.ErrNotFound}))
-	assert.True(t, ok)
+	notFound := &exec.Error{Name: "nosuchtool", Err: exec.ErrNotFound}
+	execErr := assertx.ErrorAs[*exec.Error](t, DescribePathError("executable", "nosuchtool", notFound))
 	assert.Equal(t, "nosuchtool", execErr.Name)
-	assert.Equal(t, exec.ErrNotFound, execErr.Err)
+	assertx.Same(t, exec.ErrNotFound, execErr.Err)
 }

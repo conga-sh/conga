@@ -18,6 +18,7 @@ import (
 	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
@@ -2156,7 +2157,7 @@ func TestFeature_Completion(t *testing.T) {
 
 		result, _ := app.CompleteForShell("bash", []string{"--feature-gates", ""})
 
-		assert.Equal(t, 3, len(result.Items))
+		assertx.Len(t, result.Items, 3)
 		assert.Equal(t, "gentle-force=", result.Items[0].Value)
 		assert.Equal(t, "Forces all dependent tasks", result.Items[0].Description)
 		assert.Equal(t, "packages=", result.Items[1].Value)

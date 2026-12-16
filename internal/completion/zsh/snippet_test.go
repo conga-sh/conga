@@ -170,7 +170,7 @@ func TestSnippet_IdentifierHygiene(t *testing.T) {
 
 					withoutTarget := strings.ReplaceAll(line, testCase.target, "")
 
-					assert.False(t, strings.Contains(withoutTarget, testCase.name),
+					assert.NotContains(t, withoutTarget, testCase.name,
 						"raw name must only appear inside the quoted target: %q", line)
 				}
 			}

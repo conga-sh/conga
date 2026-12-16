@@ -10,6 +10,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestDefaultBuilderCallOrderCoversAllAppMethods(t *testing.T) {
@@ -117,7 +118,7 @@ func TestBuilderOrderGroupSwaps(t *testing.T) {
 
 		swaps := builderOrderGroupSwaps(slots)
 
-		assert.Equal(t, 3, len(swaps))
+		assertx.Len(t, swaps, 3)
 		assert.Equal(t, "Version", swaps[0].slot.name)
 		assert.Equal(t, "Name", swaps[0].source.name)
 		assert.Equal(t, "Name", swaps[1].slot.name)
@@ -138,7 +139,7 @@ func TestBuilderOrderGroupSwaps(t *testing.T) {
 
 		swaps := builderOrderGroupSwaps(slots)
 
-		assert.Equal(t, 2, len(swaps))
+		assertx.Len(t, swaps, 2)
 		assert.Equal(t, "Version", swaps[0].slot.name)
 		assert.Equal(t, "Name", swaps[0].source.name)
 		assert.Equal(t, "Name", swaps[1].slot.name)
@@ -155,6 +156,6 @@ func TestBuilderOrderGroupSwaps(t *testing.T) {
 
 		swaps := builderOrderGroupSwaps(slots)
 
-		assert.Equal(t, 0, len(swaps))
+		assert.Zero(t, swaps)
 	})
 }

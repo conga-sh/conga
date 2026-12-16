@@ -8,6 +8,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type contextTestCLI struct {
@@ -91,7 +92,7 @@ func TestSessionGetters_NilSession(t *testing.T) {
 	t.Run("Root", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, (*contextTestCLI)(nil), nilSession.Root[contextTestCLI]())
+		assertx.Nil(t, nilSession.Root[contextTestCLI]())
 	})
 
 	t.Run("Path", func(t *testing.T) {
@@ -124,7 +125,7 @@ func TestSessionGetters_NilSession(t *testing.T) {
 		read, err := nilSession.Stdin().Read(make([]byte, 8))
 
 		assert.Zero(t, read)
-		assert.Equal(t, io.EOF, err)
+		assertx.Same(t, io.EOF, err)
 	})
 
 	t.Run("Help", func(t *testing.T) {

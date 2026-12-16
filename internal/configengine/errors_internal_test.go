@@ -6,6 +6,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -73,8 +74,7 @@ func TestConfigError_PiecesReachTheCause(t *testing.T) {
 			assert.Equal(t, test.wantOrigins, test.err.Origins())
 			assert.Equal(t, test.wantHint, test.err.Hint())
 
-			found, ok := errors.AsType[originsHinter](test.err)
-			assert.True(t, ok)
+			found := assertx.ErrorAs[originsHinter](t, test.err)
 			assert.Equal(t, test.wantOrigins, found.Origins())
 			assert.Equal(t, test.wantHint, found.Hint())
 
@@ -154,8 +154,8 @@ func TestConfigError_Unwrap(t *testing.T) {
 
 	cause := errors.New("read failed")
 
-	assert.Equal(t, cause, (&configError{path: "app.json", cause: cause}).Unwrap())
-	assert.Equal(t, nil, (&configError{path: "app.json"}).Unwrap())
+	assertx.ErrorCause(t, &configError{path: "app.json", cause: cause}, cause)
+	assertx.NoErrorCause(t, &configError{path: "app.json"})
 }
 
 func TestConfigError_NoteOwnWinsAndCauseFills(t *testing.T) {

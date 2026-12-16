@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestParseSignal_PlatformSymmetry(t *testing.T) {
@@ -30,7 +32,7 @@ func TestParseSignal_PlatformSymmetry(t *testing.T) {
 		sigFull, err := parseSignal("SIGUSR1")
 		assert.NoError(t, err)
 		assert.Equal(t, sigFull, sigUSR1)
-		assert.True(t, sigUSR1 > 0)
+		assertx.Greater(t, sigUSR1, 0)
 
 		switch runtime.GOOS {
 		case "linux":

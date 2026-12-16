@@ -97,7 +97,7 @@ func TestPtyBash_TabInsertsCommonPrefix(t *testing.T) {
 
 	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
 	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.False(t, strings.Contains(result.Screen, ptyClusterCandidateUS))
+	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
 }
 
 func TestPtyBash_TabListsCandidates(t *testing.T) {
@@ -530,7 +530,7 @@ func TestPtyPowerShell_TabInsertsCommonPrefix(t *testing.T) {
 
 	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
 	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.False(t, strings.Contains(result.Screen, ptyClusterCandidateUS))
+	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
 }
 
 func TestPtyPowerShell_SecondTabListsCandidates(t *testing.T) {
@@ -592,7 +592,7 @@ func TestPtyNushell_SecondTabKeepsMenuAndBuffer(t *testing.T) {
 	result := session.Capture()
 
 	assert.Contains(t, result.BufferAfterPrompt(), ptyClusterPrefix)
-	assert.False(t, strings.Contains(result.BufferAfterPrompt(), ptyClusterCandidateAP))
+	assert.NotContains(t, result.BufferAfterPrompt(), ptyClusterCandidateAP)
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
 	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
 	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
@@ -622,7 +622,7 @@ func TestPtyElvish_TabInsertsCommonPrefix(t *testing.T) {
 
 	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
 	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.False(t, strings.Contains(result.Screen, ptyClusterCandidateUS))
+	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
 }
 
 func TestPtyElvish_SecondTabOpensMenuAndInsertsFirstCandidate(t *testing.T) {

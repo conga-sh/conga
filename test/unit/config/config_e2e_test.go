@@ -17,6 +17,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/signals"
 	"github.com/conga-sh/conga/system"
@@ -630,15 +631,14 @@ func runConfigExcluded[T any](t *testing.T, cli *T, variable, value string) {
 
 	assert.NoError(t, err)
 
-	excluded, ok := any(cli).(configExcluded)
-	assert.True(t, ok)
+	excluded := assertx.TypeAs[configExcluded](t, any(cli))
 
 	configFile := excluded.configFile()
 
 	assert.Equal(t, "", configFile.Path())
-	assert.Equal(t, 0, len(configFile.Paths()))
+	assert.Zero(t, configFile.Paths())
 	assert.Equal(t, conga.SourceNone, configFile.Source())
-	assert.Equal(t, 0, len(excluded.loadedFiles()))
+	assert.Zero(t, excluded.loadedFiles())
 }
 
 // A ConfigFile with env:"-" reads no variable: neither the one derived from

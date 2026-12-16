@@ -10,6 +10,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
 )
@@ -1029,12 +1030,12 @@ func TestFormat_HelpAndVersionLast(t *testing.T) {
 	// before the name, like "      --verbose").
 	for _, label := range []string{"--help", "--version"} {
 		line := lineContaining(formatted, label)
-		assert.True(t, strings.HasPrefix(line, "      "+label), "built-in %s must be column-aligned: %q", label, line)
+		assert.HasPrefix(t, line, "      "+label, "built-in %s must be column-aligned: %q", label, line)
 	}
 
 	// --help and --version must close the Flags section, after every declared flag.
-	assert.True(t, strings.Index(formatted, "--verbose") < strings.Index(formatted, "--help"))
-	assert.True(t, strings.Index(formatted, "--help") < strings.Index(formatted, "--version"))
+	assertx.Less(t, strings.Index(formatted, "--verbose"), strings.Index(formatted, "--help"))
+	assertx.Less(t, strings.Index(formatted, "--help"), strings.Index(formatted, "--version"))
 }
 
 func TestFormat_ShowsVersionWithoutVersionString(t *testing.T) {
@@ -1077,8 +1078,8 @@ func TestFormat_UserDeclaredHelpVersionKeptAtEnd(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(formatted, "--version"))
 
 	// They still come last, after regular declared flags.
-	assert.True(t, strings.Index(formatted, "--verbose") < strings.Index(formatted, "--help"))
-	assert.True(t, strings.Index(formatted, "--help") < strings.Index(formatted, "--version"))
+	assertx.Less(t, strings.Index(formatted, "--verbose"), strings.Index(formatted, "--help"))
+	assertx.Less(t, strings.Index(formatted, "--help"), strings.Index(formatted, "--version"))
 }
 
 func TestFormat_RootDeprecationBanner(t *testing.T) {
@@ -1094,7 +1095,7 @@ func TestFormat_RootDeprecationBanner(t *testing.T) {
 
 	assert.Contains(t, formatted, "WARNING: testapp is deprecated: use the new unified CLI")
 	assert.Contains(t, formatted, "A test CLI application")
-	assert.True(t, strings.Index(formatted, "WARNING:") < strings.Index(formatted, "A test CLI application"))
+	assertx.Less(t, strings.Index(formatted, "WARNING:"), strings.Index(formatted, "A test CLI application"))
 }
 
 // TestFormat_SubcommandDeprecationBanner pins that a deprecated command's own
@@ -1210,11 +1211,11 @@ func TestFormat_HelpFooter(t *testing.T) {
 	}
 
 	rootFormatted := help.Format([]*spec.Command{root})
-	assert.True(t, strings.HasSuffix(rootFormatted, "Report issues: https://example.com/issues"))
+	assert.HasSuffix(t, rootFormatted, "Report issues: https://example.com/issues")
 	assert.Contains(t, rootFormatted, "Documentation: https://example.com/docs")
 
 	subFormatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
-	assert.True(t, strings.HasSuffix(subFormatted, "Report issues: https://example.com/issues"))
+	assert.HasSuffix(t, subFormatted, "Report issues: https://example.com/issues")
 	assert.Contains(t, subFormatted, "Documentation: https://example.com/docs")
 }
 
@@ -1372,10 +1373,10 @@ func TestFormat_AllFlagsSectioned_BuiltinsKeepOwnSection(t *testing.T) {
 	completionIndex := strings.LastIndex(formatted, "--completion")
 	helpIndex := strings.LastIndex(formatted, "--help")
 
-	assert.True(t, sourceIndex < outputIndex, "sections must render in first-appearance order")
-	assert.True(t, flagsIndex > outputIndex, "the trailing Flags section must follow the sections")
-	assert.True(t, completionIndex > flagsIndex, "--completion must open the trailing built-in block")
-	assert.True(t, helpIndex > completionIndex, "--help must close the trailing built-in block")
+	assertx.Less(t, sourceIndex, outputIndex, "sections must render in first-appearance order")
+	assertx.Greater(t, flagsIndex, outputIndex, "the trailing Flags section must follow the sections")
+	assertx.Greater(t, completionIndex, flagsIndex, "--completion must open the trailing built-in block")
+	assertx.Greater(t, helpIndex, completionIndex, "--help must close the trailing built-in block")
 }
 
 // TestFormat_SectionedHiddenFlag_OmitsEmptySection verifies that a section whose
@@ -1444,7 +1445,7 @@ func TestFormat_SectionedGlobalFlags(t *testing.T) {
 	// Unsectioned global flags still render under the default title.
 	globalIndex := strings.Index(formatted, "Global Flags:")
 	connectionIndex := strings.Index(formatted, "Connection:")
-	assert.True(t, globalIndex < connectionIndex, "unsectioned global flags must render first")
+	assertx.Less(t, globalIndex, connectionIndex, "unsectioned global flags must render first")
 }
 
 // TestFormat_BoolDefaultHint verifies the transparency rule for bool defaults:

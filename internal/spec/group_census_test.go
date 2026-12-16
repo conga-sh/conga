@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -35,7 +36,7 @@ func TestGroupCensus_SingleMemberKindsReported(t *testing.T) {
 
 			violations := census.SingleMemberGroups()
 
-			assert.Equal(t, 1, len(violations))
+			assertx.Len(t, violations, 1)
 			assert.Equal(t, kind, violations[0].Kind)
 			assert.Equal(t, "solo", violations[0].Group)
 			assert.Equal(t, "format", violations[0].FlagName)
@@ -62,7 +63,7 @@ func TestGroupCensus_SingleXorCounterIsReported(t *testing.T) {
 
 	violations := census.SingleMemberGroups()
 
-	assert.Equal(t, 1, len(violations))
+	assertx.Len(t, violations, 1)
 	assert.Equal(t, "xor", violations[0].Kind)
 }
 
@@ -95,7 +96,7 @@ func TestGroupCensus_TypoGroupSuggestsPopulatedGroup(t *testing.T) {
 
 	violations := census.SingleMemberGroups()
 
-	assert.Equal(t, 1, len(violations))
+	assertx.Len(t, violations, 1)
 	assert.Equal(t, "fromat", violations[0].Group)
 	assert.Equal(t, "format", violations[0].Suggestion)
 }
@@ -109,7 +110,7 @@ func TestGroupCensus_SplitPairHasNoSuggestion(t *testing.T) {
 
 	violations := census.SingleMemberGroups()
 
-	assert.Equal(t, 2, len(violations))
+	assertx.Len(t, violations, 2)
 
 	for _, violation := range violations {
 		assert.Equal(t, "", violation.Suggestion)
@@ -126,7 +127,7 @@ func TestGroupCensus_DifferentKindGroupIsNotSuggested(t *testing.T) {
 
 	violations := census.SingleMemberGroups()
 
-	assert.Equal(t, 1, len(violations))
+	assertx.Len(t, violations, 1)
 	assert.Equal(t, "oneof", violations[0].Kind)
 	assert.Equal(t, "", violations[0].Suggestion)
 }
@@ -141,7 +142,7 @@ func TestGroupCensus_SameSpellingAcrossKindsIsIndependent(t *testing.T) {
 
 	violations := census.SingleMemberGroups()
 
-	assert.Equal(t, 1, len(violations))
+	assertx.Len(t, violations, 1)
 	assert.Equal(t, "oneof", violations[0].Kind)
 	assert.Equal(t, "format", violations[0].Group)
 	assert.Equal(t, "", violations[0].Suggestion)

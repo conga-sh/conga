@@ -24,6 +24,7 @@ import (
 	"github.com/conga-sh/conga"
 	hcldecoder "github.com/conga-sh/conga/decoder/hcl"
 	jsondecoder "github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -483,7 +484,11 @@ func TestUsageError_Pieces(t *testing.T) {
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
 		assert.Equal(t, usage.Note(), errlines.Note(err))
 		assert.Equal(t, 2, code)
-		assert.True(t, strings.HasPrefix(buffer.String(), "app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(
+			t,
+			buffer.String(),
+			"app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:",
+		)
 		assert.Contains(t, buffer.String(), "\n\nUsage:\n")
 	})
 
@@ -505,7 +510,7 @@ func TestUsageError_Pieces(t *testing.T) {
 		usage := assertUsageError(t, err)
 
 		assert.Equal(t, "pass --limit", usage.Hint())
-		assert.True(t, strings.HasPrefix(buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n"))
+		assert.HasPrefix(t, buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
 	})
 
 	t.Run("an unknown command suggestion is the hint", func(t *testing.T) {
@@ -640,7 +645,11 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, fmt.Errorf("load profile: %w", inner))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(
+			t,
+			result.output,
+			"app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:",
+		)
 	})
 
 	t.Run("a suffix wrap lands on line one", func(t *testing.T) {
@@ -652,7 +661,11 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, fmt.Errorf("%w (attempt 3)", inner))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n  note: accepted units:"))
+		assert.HasPrefix(
+			t,
+			result.output,
+			"app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n  note: accepted units:",
+		)
 	})
 
 	t.Run("a wrapper that transforms the text keeps the lines", func(t *testing.T) {
@@ -665,7 +678,7 @@ func TestErrorOutput_Wrapping(t *testing.T) {
 
 		result, _ := failWith(t, transformed)
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n  note: accepted units:"))
+		assert.HasPrefix(t, result.output, "app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n  note: accepted units:")
 	})
 }
 
@@ -744,7 +757,11 @@ func TestErrorOutput_JoinedErrors(t *testing.T) {
 		t.Parallel()
 		result := exitOutputFor(t, fmt.Errorf("both: %w and %w", conga1, conga2))
 
-		assert.True(t, strings.HasPrefix(result.output, "app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n"))
+		assert.HasPrefix(
+			t,
+			result.output,
+			"app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n",
+		)
 		assert.Equal(t, 1, strings.Count(result.output, "app: error:"))
 		assert.Contains(t, result.output, "  note: accepted units:")
 	})
@@ -863,11 +880,9 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		_, err := failWith(t, hookErr)
 
-		assert.True(t, err == hookErr) //nolint:errorlint // identity of the returned error is the property under test
+		assertx.Same(t, hookErr, err)
 
-		typed, isDev := err.(*devError) //nolint:errorlint // direct type assertion is the property under test
-
-		assert.True(t, isDev)
+		typed := assertx.TypeAs[*devError](t, err)
 		assert.Equal(t, hookErr, typed)
 		assert.Equal(t, "hook failed", err.Error())
 	})
@@ -879,9 +894,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		_, isUsage := err.(*conga.UsageError) //nolint:errorlint // the concrete type Run returns is the property under test
-
-		assert.True(t, isUsage)
+		assertx.TypeAs[*conga.UsageError](t, err)
 		assertUsageError(t, err)
 	})
 
@@ -926,7 +939,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "internal completion failure: "))
+		assert.HasPrefix(t, err.Error(), "internal completion failure: ")
 	})
 
 	t.Run("success is an untyped nil", func(t *testing.T) {
@@ -936,7 +949,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.True(t, err == nil)
+		assertx.Nil(t, err)
 	})
 
 	t.Run("the exit code works directly", func(t *testing.T) {
@@ -948,9 +961,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		assert.Equal(t, 2, conga.New[outputCLI]().ExitCode(err))
 
-		coder, ok := errors.AsType[conga.ExitCoder](err)
-
-		assert.True(t, ok)
+		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
 	})
 
@@ -983,7 +994,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		_, err := failWith(t, inner)
 
-		assert.True(t, err == inner) //nolint:errorlint // identity of the returned value is the property under test
+		assertx.Same(t, inner, err)
 	})
 }
 
@@ -1010,8 +1021,8 @@ func TestError_RunAndFinallySeeTheSameError(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.True(t, err == hookErr)      //nolint:errorlint // identity, not errors.Is, is the property under test
-	assert.True(t, cli.received == err) //nolint:errorlint // Run and Finally must observe the same value
+	assertx.Same(t, hookErr, err)
+	assertx.Same(t, err, cli.received)
 	assert.Equal(t, "run failed", cli.received.Error())
 }
 
@@ -1246,7 +1257,7 @@ func TestDiagnosticOf_ReportsPiecesAndMembers(t *testing.T) {
 	assert.Equal(t, []string{"a"}, resolved.Origins())
 	assert.Equal(t, "n", resolved.Note())
 	assert.Equal(t, "h", resolved.Hint())
-	assert.Equal(t, 1, len(resolved.Members()))
+	assertx.Len(t, resolved.Members(), 1)
 	assert.Equal(t, "failed", resolved.Members()[0].Message())
 	assert.Equal(t, 1, conga.New[outputCLI]().ExitCode(err))
 }
@@ -1341,7 +1352,7 @@ func TestError_NestedJoinFlattens(t *testing.T) {
 		assert.Equal(t, "first inner (from: origin a; note: note a) | second inner (hint: hint b) | outer finally failed (hint: outer hint)", string(textBytes))
 
 		members := resolved.Members()
-		assert.Equal(t, 3, len(members))
+		assertx.Len(t, members, 3)
 		assert.Equal(t, "first inner", members[0].Message())
 		assert.Equal(t, []string{"origin a"}, members[0].Origins())
 		assert.Equal(t, "note a", members[0].Note())
@@ -1391,8 +1402,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 			err := app.RunContext(t.Context())
 			usage := assertUsageError(t, err)
 
-			hinter, ok := errors.AsType[conga.Hinter](err)
-			assert.True(t, ok, name)
+			hinter := assertx.ErrorAs[conga.Hinter](t, err, name)
 			assert.Equal(t, "run login", usage.Hint(), name)
 			assert.Equal(t, "run login", hinter.Hint(), name)
 			assert.Equal(t, "run login", conga.DiagnosticOf(err).Hint(), name)
@@ -1463,7 +1473,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 		assert.Equal(t, []string{"real origin"}, resolved.Origins())
 		assert.Equal(t, "real note", resolved.Note())
 		assert.Equal(t, "real hint", resolved.Hint())
-		assert.Equal(t, 1, len(resolved.Members()))
+		assertx.Len(t, resolved.Members(), 1)
 		assert.Equal(t, "real", resolved.Members()[0].Message())
 		assert.Equal(t, "real\n  from: real origin\n  note: real note\n  hint: real hint", resolved.Render())
 		assert.Equal(t, resolved.Render(), fmt.Sprintf("%+v", resolved))
@@ -1493,7 +1503,7 @@ func assertDiagnosticShape(t *testing.T, err error, message string, origins []st
 	assert.Equal(t, origins, diagnostic.Origins())
 	assert.Equal(t, note, diagnostic.Note())
 	assert.Equal(t, hint, diagnostic.Hint())
-	assert.Equal(t, memberCount, len(diagnostic.Members()))
+	assertx.Len(t, diagnostic.Members(), memberCount)
 	assert.Equal(t, diagnostic.Render(), fmt.Sprintf("%+v", diagnostic))
 
 	// Render is App.Exit's output without each member's prefix, the
@@ -1718,16 +1728,13 @@ func assertCauseSurfaces(t *testing.T, err error, wantLines string, wantNote str
 	assert.Equal(t, wantNote, diagnostic.Note())
 	assert.Equal(t, wantHint, diagnostic.Hint())
 
-	noter, hasNoter := errors.AsType[conga.Noter](err)
-	assert.True(t, hasNoter)
+	noter := assertx.ErrorAs[conga.Noter](t, err)
 	assert.Equal(t, wantNote, noter.Note())
 
-	hinter, hasHinter := errors.AsType[conga.Hinter](err)
-	assert.True(t, hasHinter)
+	hinter := assertx.ErrorAs[conga.Hinter](t, err)
 	assert.Equal(t, wantHint, hinter.Hint())
 
-	originer, hasOriginer := errors.AsType[conga.Originer](err)
-	assert.True(t, hasOriginer)
+	originer := assertx.ErrorAs[conga.Originer](t, err)
 	assert.Equal(t, diagnostic.Origins(), originer.Origins())
 }
 
@@ -1811,12 +1818,11 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 
 		assert.Error(t, err)
 
-		diagnostics, ok := errors.AsType[hashicorphcl.Diagnostics](err)
-		assert.True(t, ok)
+		diagnostics := assertx.ErrorAs[hashicorphcl.Diagnostics](t, err)
 		assert.True(t, diagnostics.HasErrors())
 
 		first := diagnostics[0]
-		assert.NotZero(t, first.Subject)
+		assertx.NotNil(t, first.Subject)
 		assert.Equal(t, 1, first.Subject.Start.Line)
 		assert.Equal(t, 11, first.Subject.Start.Column)
 		assert.NotZero(t, first.Summary)

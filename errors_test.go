@@ -21,6 +21,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
@@ -1113,7 +1114,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 	builder.WriteByte('\n')
 
 	for index, from := range testCase.from {
-		assert.True(t, strings.HasPrefix(origins[index], from))
+		assert.HasPrefix(t, origins[index], from)
 
 		builder.WriteString("  from: ")
 		builder.WriteString(origins[index])
@@ -1134,7 +1135,7 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 
 	expectedPrefix := builder.String()
 
-	assert.True(t, strings.HasPrefix(result.output, expectedPrefix))
+	assert.HasPrefix(t, result.output, expectedPrefix)
 	assert.Equal(t, testCase.usageShown, strings.Contains(result.output, "\nUsage:\n"))
 
 	if !testCase.usageShown {
@@ -1331,8 +1332,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: config key "custom"`)
 		assertNotUsageError(t, result.err)
 
-		var unmarshalErr *classificationUnmarshalError
-		assert.True(t, errors.As(result.err, &unmarshalErr))
+		unmarshalErr := assertx.ErrorAs[*classificationUnmarshalError](t, result.err)
 		assert.Equal(t, "value", unmarshalErr.raw)
 	})
 
@@ -1349,8 +1349,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assertNotUsageError(t, result.err)
 		assert.IsError(t, result.err, fs.ErrNotExist)
 
-		var pathErr *fs.PathError
-		assert.True(t, errors.As(result.err, &pathErr))
+		pathErr := assertx.ErrorAs[*fs.PathError](t, result.err)
 		assert.Equal(t, missing, pathErr.Path)
 	})
 
@@ -1376,8 +1375,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, "app", usage.CommandPath())
 
-		var unmarshalErr *classificationUnmarshalError
-		assert.True(t, errors.As(result.err, &unmarshalErr))
+		unmarshalErr := assertx.ErrorAs[*classificationUnmarshalError](t, result.err)
 		assert.Equal(t, "value", unmarshalErr.raw)
 	})
 }
@@ -1549,7 +1547,7 @@ func TestHookErrorsPassThrough(t *testing.T) {
 
 			err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: stage, err: hookErr}))
 
-			assert.True(t, err == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
+			assertx.Same(t, hookErr, err)
 			assert.IsError(t, err, hookErr)
 			assert.Equal(t, stage+" failed", err.Error())
 			assertNotUsageError(t, err)
@@ -1570,13 +1568,13 @@ func TestHookErrorsPassThrough(t *testing.T) {
 
 		err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: "Run", err: hookErr, finallyErr: finallyErr, finallySeen: &seen}))
 
-		assert.True(t, errors.Is(err, hookErr))
-		assert.False(t, errors.Is(err, finallyErr))
+		assert.IsError(t, err, hookErr)
+		assert.NotIsError(t, err, finallyErr)
 		assert.Equal(t, "Run failed\nFinally failed", err.Error())
-		assert.True(t, seen == hookErr) //nolint:errorlint // identity, not errors.Is, is the property under test
+		assertx.Same(t, hookErr, seen)
 
 		members := conga.DiagnosticOf(err).Members()
-		assert.Equal(t, 2, len(members))
+		assertx.Len(t, members, 2)
 		assert.Equal(t, "Run failed", members[0].Message())
 		assert.Equal(t, "Finally failed", members[1].Message())
 	})
@@ -1601,7 +1599,7 @@ func TestDomainTypeErrorsAreRootErrors(t *testing.T) {
 
 	err := size.UnmarshalText([]byte("10ZB"))
 	assertNotUsageError(t, err)
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 	assert.Equal(t, `unknown byte size unit "ZB" in "10ZB"`, err.Error())
 	assert.Equal(t, `accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB`, errlines.Note(err))
 }
@@ -2277,11 +2275,11 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.NotZero(t, cli.URL.Get())
+		assertx.NotNil(t, cli.URL.Get())
 		assert.Equal(t, "https", cli.URL.Get().Scheme)
 		assert.Equal(t, "example.com", cli.URL.Get().Host)
 		assert.Equal(t, "/api/v1", cli.URL.Get().Path)
-		assert.NotZero(t, cli.Ptr.Get())
+		assertx.NotNil(t, cli.Ptr.Get())
 		assert.Equal(t, "custom-pointer-val", cli.Ptr.Get().Value)
 	})
 
@@ -2422,7 +2420,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		cmd, err := spec.Build(&cli, "app", conga.SpecOptionsWithContainers(spec.Options{}))
 		assert.NoError(t, err)
-		assert.Equal(t, 2, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 2)
 	})
 
 	t.Run("depth-2 sibling subcommands flag sharing is allowed", func(t *testing.T) {
@@ -2453,7 +2451,7 @@ func TestSchemaFlagCollisions_Issue05(t *testing.T) {
 
 		cmd, err := spec.Build(&cli, "app", conga.SpecOptionsWithContainers(spec.Options{}))
 		assert.NoError(t, err)
-		assert.Equal(t, 2, len(cmd.Subcommands))
+		assertx.Len(t, cmd.Subcommands, 2)
 	})
 
 	t.Run("depth-2 ancestor flag shadowing is rejected with correct message", func(t *testing.T) {
@@ -3205,9 +3203,7 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		assert.Error(t, err)
 
 		// The internal completion failure is an ExitCoder reporting 2, not a usage error.
-		coder, isCoder := errors.AsType[conga.ExitCoder](err)
-
-		assert.True(t, isCoder)
+		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
 		assert.Equal(t, "internal completion failure: completion boom", err.Error())
 		assertNotUsageError(t, err)

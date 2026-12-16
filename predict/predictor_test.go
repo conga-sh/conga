@@ -8,6 +8,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 )
@@ -19,7 +20,7 @@ func TestValues(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 3, len(result.Items))
+	assertx.Len(t, result.Items, 3)
 	assert.Equal(t, "apple", result.Items[0].Value)
 	assert.Equal(t, "banana", result.Items[1].Value)
 	assert.Equal(t, "cherry", result.Items[2].Value)
@@ -36,7 +37,7 @@ func TestItems(t *testing.T) {
 	}
 	result := predict.Items(items...).Invoke(predict.Context{})
 
-	assert.Equal(t, 2, len(result.Items))
+	assertx.Len(t, result.Items, 2)
 	assert.Equal(t, "json", result.Items[0].Value)
 	assert.Equal(t, "JavaScript Object Notation", result.Items[0].Description)
 	assert.Equal(t, "green", result.Items[0].Style)
@@ -55,7 +56,7 @@ func TestMap(t *testing.T) {
 	}
 	result := predict.Map(m).Invoke(predict.Context{})
 
-	assert.Equal(t, 3, len(result.Items))
+	assertx.Len(t, result.Items, 3)
 	assert.Equal(t, "debug", result.Items[0].Value)
 	assert.Equal(t, "Enable debug logging", result.Items[0].Description)
 	assert.Equal(t, "error", result.Items[1].Value)
@@ -77,7 +78,7 @@ func TestKeyValue(t *testing.T) {
 
 	resultKeys := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 3, len(resultKeys.Items))
+	assertx.Len(t, resultKeys.Items, 3)
 	assert.Equal(t, "owner=", resultKeys.Items[0].Value)
 	assert.Equal(t, "team=", resultKeys.Items[1].Value)
 	assert.Equal(t, "tier=", resultKeys.Items[2].Value)
@@ -87,7 +88,7 @@ func TestKeyValue(t *testing.T) {
 		ToComplete: "team=",
 	})
 
-	assert.Equal(t, 3, len(resultValues.Items))
+	assertx.Len(t, resultValues.Items, 3)
 	assert.Equal(t, "team=core", resultValues.Items[0].Value)
 	assert.Equal(t, "team=frontend", resultValues.Items[1].Value)
 	assert.Equal(t, "team=infra", resultValues.Items[2].Value)
@@ -100,7 +101,7 @@ func TestKeyValue(t *testing.T) {
 	resultDeduplicatedKeys := pred.Invoke(predict.Context{
 		ParentParts: []string{"owner=alice"},
 	})
-	assert.Equal(t, 2, len(resultDeduplicatedKeys.Items))
+	assertx.Len(t, resultDeduplicatedKeys.Items, 2)
 	assert.Equal(t, "team=", resultDeduplicatedKeys.Items[0].Value)
 	assert.Equal(t, "tier=", resultDeduplicatedKeys.Items[1].Value)
 
@@ -109,7 +110,7 @@ func TestKeyValue(t *testing.T) {
 		ParentParts: []string{"owner=alice"},
 		ToComplete:  "owner=",
 	})
-	assert.Equal(t, 2, len(resDeduplicatedValues.Items))
+	assertx.Len(t, resDeduplicatedValues.Items, 2)
 	assert.Equal(t, "owner=bob", resDeduplicatedValues.Items[0].Value)
 	assert.Equal(t, "owner=carol", resDeduplicatedValues.Items[1].Value)
 
@@ -119,7 +120,7 @@ func TestKeyValue(t *testing.T) {
 			"labels": {"owner=alice", "team=core"},
 		},
 	})
-	assert.Equal(t, 1, len(resMultiFlagKeys.Items))
+	assertx.Len(t, resMultiFlagKeys.Items, 1)
 	assert.Equal(t, "tier=", resMultiFlagKeys.Items[0].Value)
 }
 
@@ -130,7 +131,7 @@ func TestExclude(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 2, len(result.Items))
+	assertx.Len(t, result.Items, 2)
 	assert.Equal(t, "apple", result.Items[0].Value)
 	assert.Equal(t, "cherry", result.Items[1].Value)
 	assert.Equal(t, []string{"apple", "cherry"}, pred.Raw())
@@ -287,13 +288,13 @@ func TestCallback(t *testing.T) {
 	prodRes := pred.Invoke(predict.Context{
 		Flags: map[string]string{"env": "production"},
 	})
-	assert.Equal(t, 2, len(prodRes.Items))
+	assertx.Len(t, prodRes.Items, 2)
 	assert.Equal(t, "prod-cluster-1", prodRes.Items[0].Value)
 
 	devRes := pred.Invoke(predict.Context{
 		Flags: map[string]string{"env": "staging"},
 	})
-	assert.Equal(t, 2, len(devRes.Items))
+	assertx.Len(t, devRes.Items, 2)
 	assert.Equal(t, "dev-cluster", devRes.Items[0].Value)
 }
 
@@ -311,7 +312,7 @@ func TestMultiParts(t *testing.T) {
 			ToComplete: "ap",
 		})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "apple", result.Items[0].Value)
 		assert.Equal(t, "apricot", result.Items[1].Value)
 	})
@@ -329,7 +330,7 @@ func TestMultiParts(t *testing.T) {
 			ToComplete: "apple,b",
 		})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "apple,banana", result.Items[0].Value)
 		assert.Equal(t, "apple,berry", result.Items[1].Value)
 		assert.False(t, result.Directive.Has(predict.DirectiveNoSpace))
@@ -354,7 +355,7 @@ func TestMultiParts(t *testing.T) {
 			ToComplete: "port=",
 		})
 
-		assert.Equal(t, 3, len(result.Items))
+		assertx.Len(t, result.Items, 3)
 		assert.Equal(t, "port=8080", result.Items[0].Value)
 		assert.Equal(t, "port=9090", result.Items[1].Value)
 		assert.Equal(t, "port=3000", result.Items[2].Value)
@@ -441,7 +442,7 @@ func TestMultiParts_NoCandidatesAddNoSpace(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{ToComplete: "api-gateway:x"})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.False(t, result.Directive.Has(predict.DirectiveNoSpace))
 }
 
@@ -456,7 +457,7 @@ func TestBatch(t *testing.T) {
 
 		result := predict.Batch(pred1, pred2).Invoke(predict.Context{})
 
-		assert.Equal(t, 3, len(result.Items))
+		assertx.Len(t, result.Items, 3)
 		assert.Equal(t, "apple", result.Items[0].Value)
 		assert.Equal(t, "banana", result.Items[1].Value)
 		assert.Equal(t, "cherry", result.Items[2].Value)
@@ -475,7 +476,7 @@ func TestCombinators(t *testing.T) {
 
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "release-v1.0", result.Items[0].Value)
 		assert.Equal(t, "release-v2.0", result.Items[1].Value)
 	})
@@ -487,7 +488,7 @@ func TestCombinators(t *testing.T) {
 
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 3, len(result.Items))
+		assertx.Len(t, result.Items, 3)
 		assert.Equal(t, "usr/", result.Items[0].Value)
 		assert.Equal(t, "etc/", result.Items[1].Value)
 		assert.Equal(t, "var/", result.Items[2].Value)
@@ -552,14 +553,14 @@ func TestCombinators(t *testing.T) {
 
 		resLower := pred.FilterText("post").Invoke(predict.Context{})
 
-		assert.Equal(t, 2, len(resLower.Items))
+		assertx.Len(t, resLower.Items, 2)
 		assert.Equal(t, "PostgreSQL", resLower.Items[0].Value)
 		assert.Equal(t, "postgres-dev", resLower.Items[1].Value)
 
 		// Uppercase matches case-sensitively
 		resUpper := pred.FilterText("Post").Invoke(predict.Context{})
 
-		assert.Equal(t, 1, len(resUpper.Items))
+		assertx.Len(t, resUpper.Items, 1)
 		assert.Equal(t, "PostgreSQL", resUpper.Items[0].Value)
 	})
 
@@ -570,7 +571,7 @@ func TestCombinators(t *testing.T) {
 
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "cat", result.Items[0].Value)
 		assert.Equal(t, "caterpillar", result.Items[1].Value)
 	})
@@ -582,7 +583,7 @@ func TestCombinators(t *testing.T) {
 
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "a", result.Items[0].Value)
 		assert.Equal(t, "b", result.Items[1].Value)
 	})
@@ -604,8 +605,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 200*time.Millisecond, "expected to wait at least default timeout")
-		assert.True(t, elapsed < 400*time.Millisecond, "expected not to wait for full sleep duration")
+		assertx.GreaterOrEqual(t, elapsed, 200*time.Millisecond, "expected to wait at least default timeout")
+		assertx.Less(t, elapsed, 400*time.Millisecond, "expected not to wait for full sleep duration")
 		assert.Zero(t, result.Items)
 		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
 	})
@@ -623,9 +624,9 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 25*time.Millisecond, "expected to wait for custom timeout")
-		assert.True(t, elapsed < 150*time.Millisecond, "expected to return before callback completes")
-		assert.Equal(t, 1, len(result.Items))
+		assertx.GreaterOrEqual(t, elapsed, 25*time.Millisecond, "expected to wait for custom timeout")
+		assertx.Less(t, elapsed, 150*time.Millisecond, "expected to return before callback completes")
+		assertx.Len(t, result.Items, 1)
 		assert.Equal(t, "fallback-item", result.Items[0].Value)
 	})
 
@@ -642,8 +643,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed >= 25*time.Millisecond, "expected to wait for custom timeout")
-		assert.True(t, elapsed < 150*time.Millisecond, "expected to return before callback completes")
+		assertx.GreaterOrEqual(t, elapsed, 25*time.Millisecond, "expected to wait for custom timeout")
+		assertx.Less(t, elapsed, 150*time.Millisecond, "expected to return before callback completes")
 		assert.Zero(t, result.Items)
 		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
 	})
@@ -659,7 +660,7 @@ func TestTimeout(t *testing.T) {
 
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 1, len(result.Items))
+		assertx.Len(t, result.Items, 1)
 		assert.Equal(t, "unbounded-item", result.Items[0].Value)
 	})
 
@@ -674,8 +675,8 @@ func TestTimeout(t *testing.T) {
 		result := pred.Invoke(predict.Context{})
 		elapsed := time.Since(start)
 
-		assert.True(t, elapsed < 50*time.Millisecond, "expected instant execution")
-		assert.Equal(t, 1, len(result.Items))
+		assertx.Less(t, elapsed, 50*time.Millisecond, "expected instant execution")
+		assertx.Len(t, result.Items, 1)
 		assert.Equal(t, "instant-item", result.Items[0].Value)
 	})
 
@@ -821,7 +822,7 @@ func TestInclude_NoValuesKeepsNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.Equal(t, []string{}, pred.Raw())
 }
 
@@ -834,7 +835,7 @@ func TestInclude_NilSliceKeepsNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_WithExclude(t *testing.T) {
@@ -889,7 +890,7 @@ func TestInclude_NoneProducedOffersNothing(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.Equal(t, []string{}, pred.Raw())
 }
 
@@ -943,7 +944,7 @@ func TestInclude_MultiPartsListsWithoutCommonValueKeepNoPartial(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsListsWithCommonValueKeepPartial(t *testing.T) {
@@ -963,7 +964,7 @@ func TestInclude_MultiPartsValueNotProducedDeadEnds(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{ToComplete: "api-gateway:"})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsExcludedPartialIsRemoved(t *testing.T) {
@@ -973,7 +974,7 @@ func TestInclude_MultiPartsExcludedPartialIsRemoved(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_WrappedMultiPartsMatchesWholeValues(t *testing.T) {
@@ -985,7 +986,7 @@ func TestInclude_WrappedMultiPartsMatchesWholeValues(t *testing.T) {
 
 	result := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 }
 
 func TestInclude_MultiPartsRawIsEmpty(t *testing.T) {
@@ -995,7 +996,7 @@ func TestInclude_MultiPartsRawIsEmpty(t *testing.T) {
 
 	values := pred.Raw()
 
-	assert.Equal(t, 0, len(values))
+	assert.Zero(t, values)
 }
 
 func TestPredictor_RawAndTag(t *testing.T) {
@@ -1007,7 +1008,7 @@ func TestPredictor_RawAndTag(t *testing.T) {
 		pred := predict.Values("val1", "val2").Tag("my-tag")
 		result := pred.Invoke(predict.Context{})
 
-		assert.Equal(t, 2, len(result.Items))
+		assertx.Len(t, result.Items, 2)
 		assert.Equal(t, "my-tag", result.Items[0].Tag)
 		assert.Equal(t, "my-tag", result.Items[1].Tag)
 	})
@@ -1036,7 +1037,7 @@ func TestKeyValueDescribed(t *testing.T) {
 
 	resKeys := pred.Invoke(predict.Context{})
 
-	assert.Equal(t, 2, len(resKeys.Items))
+	assertx.Len(t, resKeys.Items, 2)
 	assert.Equal(t, "admin=", resKeys.Items[0].Value)
 	assert.Equal(t, "Experimental admin API", resKeys.Items[0].Description)
 	assert.Equal(t, "http3=", resKeys.Items[1].Value)
@@ -1047,7 +1048,7 @@ func TestKeyValueDescribed(t *testing.T) {
 		ToComplete: "http3=",
 	})
 
-	assert.Equal(t, 2, len(resValues.Items))
+	assertx.Len(t, resValues.Items, 2)
 	assert.Equal(t, "http3=true", resValues.Items[0].Value)
 	assert.Equal(t, "http3=false", resValues.Items[1].Value)
 }
@@ -1061,7 +1062,7 @@ func TestKeyValueDescribed_EmptyDescriptionsMatchesKeyValue(t *testing.T) {
 
 	resKeys := predict.KeyValueDescribed(valuesByKey, nil).Invoke(predict.Context{})
 
-	assert.Equal(t, 1, len(resKeys.Items))
+	assertx.Len(t, resKeys.Items, 1)
 	assert.Equal(t, "team=", resKeys.Items[0].Value)
 	assert.Equal(t, "", resKeys.Items[0].Description)
 	assert.True(t, resKeys.Directive.Has(predict.DirectiveNoSpace))

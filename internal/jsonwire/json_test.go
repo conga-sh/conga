@@ -6,6 +6,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
@@ -58,7 +59,7 @@ func TestAppendStringRoundTripsThroughEncodingJSON(t *testing.T) {
 	for _, input := range inputs {
 		encoded := jsonwire.AppendString(nil, input)
 
-		assert.True(t, json.Valid(encoded), "output must be valid JSON: %q", encoded)
+		assertx.ValidJSON(t, encoded, "output must be valid JSON: %q", encoded)
 
 		var decoded string
 
@@ -72,7 +73,7 @@ func TestAppendStringReplacesInvalidUTF8WithValidJSON(t *testing.T) {
 
 	encoded := jsonwire.AppendString(nil, "bad\xffseed")
 
-	assert.True(t, json.Valid(encoded))
+	assertx.ValidJSON(t, encoded)
 
 	var decoded string
 

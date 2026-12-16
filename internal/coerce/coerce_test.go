@@ -14,6 +14,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
@@ -50,7 +51,7 @@ func TestCoerce(t *testing.T) {
 		result, err := coerce.Value[bool]("true")
 
 		assert.NoError(t, err)
-		assert.Equal(t, true, result)
+		assert.True(t, result)
 	})
 
 	t.Run("bool false variations", func(t *testing.T) {
@@ -60,7 +61,7 @@ func TestCoerce(t *testing.T) {
 			result, err := coerce.Value[bool](raw)
 
 			assert.NoError(t, err)
-			assert.Equal(t, false, result)
+			assert.False(t, result)
 		}
 	})
 
@@ -71,7 +72,7 @@ func TestCoerce(t *testing.T) {
 			result, err := coerce.Value[bool](raw)
 
 			assert.NoError(t, err)
-			assert.Equal(t, true, result)
+			assert.True(t, result)
 		}
 	})
 
@@ -212,7 +213,7 @@ func TestCoerce(t *testing.T) {
 
 		_, err := coerce.Value[customTextCoerceErrType]("fail-direct")
 
-		assert.Equal(t, errDirectUnmarshal, err)
+		assertx.Same(t, errDirectUnmarshal, err)
 	})
 }
 
@@ -556,8 +557,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]int)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]int](t, value)
 		assert.Equal(t, []int{10, 20, 30}, typed)
 	})
 
@@ -568,8 +568,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]string)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]string](t, value)
 		assert.Equal(t, []string{"apple", "banana", "cherry"}, typed)
 	})
 
@@ -583,8 +582,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]string)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]string](t, value)
 		assert.Equal(t, []string{
 			"Accept: text/html,application/xhtml+xml",
 			"Authorization: Bearer token123",
@@ -598,8 +596,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]string)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]string](t, value)
 		assert.Equal(t, []string{"MSG=  hello  "}, typed)
 	})
 
@@ -610,8 +607,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]int)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]int](t, value)
 		assert.Equal(t, []int{1}, typed)
 	})
 
@@ -622,8 +618,7 @@ func TestCoerceSlice(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]string)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]string](t, value)
 		assert.Equal(t, []string{"  hello  "}, typed)
 	})
 }
@@ -696,8 +691,7 @@ func TestCoerceMap(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typedSlice, ok := resSlice.([]string)
-		assert.True(t, ok)
+		typedSlice := assertx.TypeAs[[]string](t, resSlice)
 		assert.Equal(t, []string{"x", "y", "z"}, typedSlice)
 	})
 
@@ -721,8 +715,7 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		parsed, ok := value.(*url.URL)
-		assert.True(t, ok)
+		parsed := assertx.TypeAs[*url.URL](t, value)
 		assert.Equal(t, "https://example.com/path", parsed.String())
 	})
 
@@ -733,8 +726,7 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		parsed, ok := value.(url.URL)
-		assert.True(t, ok)
+		parsed := assertx.TypeAs[url.URL](t, value)
 		assert.Equal(t, "https://example.com/val", parsed.String())
 	})
 
@@ -762,8 +754,7 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		val8, err := coerce.Scalar("127", reflect.TypeFor[int8]())
 		assert.NoError(t, err)
 
-		typed8, ok := val8.(int8)
-		assert.True(t, ok)
+		typed8 := assertx.TypeAs[int8](t, val8)
 		assert.Equal(t, int8(127), typed8)
 
 		_, err8Overflow := coerce.Scalar("128", reflect.TypeFor[int8]())
@@ -772,22 +763,19 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		val16, err := coerce.Scalar("32767", reflect.TypeFor[int16]())
 		assert.NoError(t, err)
 
-		typed16, ok := val16.(int16)
-		assert.True(t, ok)
+		typed16 := assertx.TypeAs[int16](t, val16)
 		assert.Equal(t, int16(32767), typed16)
 
 		val32, err := coerce.Scalar("2147483647", reflect.TypeFor[int32]())
 		assert.NoError(t, err)
 
-		typed32, ok := val32.(int32)
-		assert.True(t, ok)
+		typed32 := assertx.TypeAs[int32](t, val32)
 		assert.Equal(t, int32(2147483647), typed32)
 
 		val64, err := coerce.Scalar("9223372036854775807", reflect.TypeFor[int64]())
 		assert.NoError(t, err)
 
-		typed64, ok := val64.(int64)
-		assert.True(t, ok)
+		typed64 := assertx.TypeAs[int64](t, val64)
 		assert.Equal(t, int64(9223372036854775807), typed64)
 	})
 
@@ -797,8 +785,7 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		valueU8, err := coerce.Scalar("255", reflect.TypeFor[uint8]())
 		assert.NoError(t, err)
 
-		typedU8, ok := valueU8.(uint8)
-		assert.True(t, ok)
+		typedU8 := assertx.TypeAs[uint8](t, valueU8)
 		assert.Equal(t, uint8(255), typedU8)
 
 		_, err = coerce.Scalar("256", reflect.TypeFor[uint8]())
@@ -814,15 +801,13 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		val32, err := coerce.Scalar("3.14", reflect.TypeFor[float32]())
 		assert.NoError(t, err)
 
-		typed32, ok := val32.(float32)
-		assert.True(t, ok)
+		typed32 := assertx.TypeAs[float32](t, val32)
 		assert.Equal(t, float32(3.14), typed32)
 
 		val64, err := coerce.Scalar("2.718281828459045", reflect.TypeFor[float64]())
 		assert.NoError(t, err)
 
-		typed64, ok := val64.(float64)
-		assert.True(t, ok)
+		typed64 := assertx.TypeAs[float64](t, val64)
 		assert.Equal(t, 2.718281828459045, typed64)
 
 		_, err = coerce.Scalar("not-a-number", reflect.TypeFor[float64]())
@@ -860,8 +845,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		value, err := coerce.ScalarWith("id-123", reflect.TypeFor[testCustomID](), reg, coerce.DecodeContext{})
 		assert.NoError(t, err)
 
-		typed, ok := value.(testCustomID)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[testCustomID](t, value)
 		assert.Equal(t, "id-123", typed.value)
 	})
 
@@ -882,8 +866,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		value, err := coerce.ScalarWith("id-789", reflect.TypeFor[*testCustomID](), scalarRegOnly, coerce.DecodeContext{})
 		assert.NoError(t, err)
 
-		typed, ok := value.(*testCustomID)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[*testCustomID](t, value)
 		assert.Equal(t, "id-789", typed.value)
 	})
 
@@ -897,8 +880,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		value, err := coerce.ScalarWith("ptr-456", reflect.TypeFor[testCustomID](), ptrRegOnly, coerce.DecodeContext{})
 		assert.NoError(t, err)
 
-		typed, ok := value.(testCustomID)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[testCustomID](t, value)
 		assert.Equal(t, "ptr-456", typed.value)
 	})
 
@@ -909,9 +891,8 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		value, err := sliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
 		assert.NoError(t, err)
 
-		slice, ok := value.([]testCustomID)
-		assert.True(t, ok)
-		assert.Equal(t, 3, len(slice))
+		slice := assertx.TypeAs[[]testCustomID](t, value)
+		assertx.Len(t, slice, 3)
 		assert.Equal(t, "id-1", slice[0].value)
 		assert.Equal(t, "id-2", slice[1].value)
 		assert.Equal(t, "id-3", slice[2].value)
@@ -1054,8 +1035,7 @@ func TestCoerceContextAwareTextUnmarshaler(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.(testTaggedValue)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[testTaggedValue](t, value)
 		assert.Equal(t, testTaggedValue("ABC"), typed)
 	})
 
@@ -1066,8 +1046,7 @@ func TestCoerceContextAwareTextUnmarshaler(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.(testTaggedValue)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[testTaggedValue](t, value)
 		assert.Equal(t, testTaggedValue("abc"), typed)
 	})
 
@@ -1078,8 +1057,7 @@ func TestCoerceContextAwareTextUnmarshaler(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.([]testTaggedValue)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[[]testTaggedValue](t, value)
 		assert.Equal(t, []testTaggedValue{"A", "B"}, typed)
 	})
 
@@ -1090,8 +1068,7 @@ func TestCoerceContextAwareTextUnmarshaler(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		typed, ok := value.(testTaggedValue)
-		assert.True(t, ok)
+		typed := assertx.TypeAs[testTaggedValue](t, value)
 		assert.Equal(t, testTaggedValue("abc"), typed)
 	})
 }
@@ -1136,8 +1113,7 @@ func TestSliceElements(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		items, ok := value.([]string)
-		assert.True(t, ok)
+		items := assertx.TypeAs[[]string](t, value)
 		assert.Equal(t, []string{" a,b ", "c"}, items)
 	})
 
@@ -1148,8 +1124,7 @@ func TestSliceElements(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		items, ok := value.([]int)
-		assert.True(t, ok)
+		items := assertx.TypeAs[[]int](t, value)
 		assert.Equal(t, []int{}, items)
 	})
 
@@ -1290,10 +1265,9 @@ func TestSliceElements_KeepsEmptyItem(t *testing.T) {
 
 	value, err := coerce.SliceElements([]string{"a", ""}, reflect.TypeFor[[]string](), nil, coerce.DecodeContext{})
 
-	items, ok := value.([]string)
-
 	assert.NoError(t, err)
-	assert.True(t, ok)
+
+	items := assertx.TypeAs[[]string](t, value)
 	assert.Equal(t, []string{"a", ""}, items)
 }
 

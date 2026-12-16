@@ -655,7 +655,7 @@ func TestComplete_MapOfFilesNamesFileHelpInHint(t *testing.T) {
 
 	result, _ := app.CompleteForShell("bash", []string{"--inputs", ""})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.Equal(t, "<key>=<Path to a file>", result.Usage)
 }
 

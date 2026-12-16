@@ -13,6 +13,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
@@ -119,7 +120,7 @@ func TestConformance_GoldenReplay(t *testing.T) {
 				formatted := completion.NewSession(mode.shell).Format("", resultFromFixture(fixture))
 
 				if singleLineFramings[mode.shell] {
-					assert.False(t, strings.Contains(formatted, "\n"), mode.name+" framing must be a single line")
+					assert.NotContains(t, formatted, "\n", mode.name+" framing must be a single line")
 				}
 
 				relativePath := "testdata/golden/" + mode.name + "/" + fixtureName + ".golden"
@@ -210,8 +211,10 @@ func TestConformance_ExportReplay(t *testing.T) {
 //
 
 func TestConformance_MergeFlags(t *testing.T) {
-	fixture, ok := loadCorpusFixtures(t)["deploy_bare"]
-	assert.True(t, ok)
+	fixtures := loadCorpusFixtures(t)
+	assertx.MapContainsKey(t, fixtures, "deploy_bare")
+
+	fixture := fixtures["deploy_bare"]
 
 	result := resultFromFixture(fixture)
 
@@ -327,8 +330,8 @@ func resultFromFixture(fixture conformanceFixture) predict.Result {
 func assertExportFraming(t *testing.T, fixture conformanceFixture, formatted string) {
 	t.Helper()
 
-	assert.False(t, strings.Contains(formatted, "\n"), "export framing must be a single line")
-	assert.False(t, strings.HasSuffix(formatted, "\n"), "export framing must not end with a newline")
+	assert.NotContains(t, formatted, "\n", "export framing must be a single line")
+	assertx.NotHasSuffix(t, formatted, "\n", "export framing must not end with a newline")
 
 	var decoded struct {
 		Candidates []map[string]any `json:"candidates"`
@@ -380,8 +383,7 @@ func assertOptionalJSONField(t *testing.T, candidate map[string]any, field strin
 	t.Helper()
 
 	if value == "" {
-		_, present := candidate[field]
-		assert.False(t, present, "field %q must be omitted when empty", field)
+		assertx.NotMapContainsKey(t, candidate, field, "field %q must be omitted when empty", field)
 
 		return
 	}

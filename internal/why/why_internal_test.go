@@ -7,6 +7,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -473,7 +474,7 @@ func TestReport_FeatureSurfaceFooterCombinations(t *testing.T) {
 				assert.NotContains(t, output, "Set with")
 			} else {
 				assert.Contains(t, output, "\n\n"+test.want)
-				assert.True(t, strings.HasSuffix(output, test.want))
+				assert.HasSuffix(t, output, test.want)
 			}
 		})
 	}
@@ -514,7 +515,9 @@ func TestReport_FeatureSurfaceJSONOmissionsAndPlacement(t *testing.T) {
 				surfaceIndex := strings.Index(output, `"featureSurface":`)
 				configIndex := strings.Index(output, `,"config":{`)
 
-				assert.True(t, featuresIndex >= 0 && featuresIndex < surfaceIndex && surfaceIndex < configIndex)
+				assertx.GreaterOrEqual(t, featuresIndex, 0)
+				assertx.Less(t, featuresIndex, surfaceIndex)
+				assertx.Less(t, surfaceIndex, configIndex)
 			}
 		})
 	}

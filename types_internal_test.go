@@ -8,6 +8,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
 )
@@ -66,8 +67,8 @@ func TestPathKindError(t *testing.T) {
 			err := &pathKindError{path: testCase.path, kind: testCase.kind}
 
 			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, nil, errors.Unwrap(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
+			assertx.NoErrorCause(t, err)
 		})
 	}
 }
@@ -86,7 +87,7 @@ func TestExecutableError(t *testing.T) {
 	err := &executableError{path: "/opt/bin/tool"}
 
 	assert.Equal(t, `"/opt/bin/tool" is not executable`, err.Error())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestByteSizeError(t *testing.T) {
@@ -245,7 +246,7 @@ func TestByteSizeUnknownUnitAcceptedUnits(t *testing.T) {
 
 			err := size.UnmarshalTextWithContext([]byte("10G"), DecodeContext{Tags: testCase.tags})
 
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 			assert.Equal(t, testCase.expected, errlines.Plain([]error{err}))
 			assert.Equal(t, int64(0), size.Bytes())
 		})

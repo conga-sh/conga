@@ -19,6 +19,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -142,7 +143,7 @@ func TestGenericContainers(t *testing.T) {
 		conga.OptionalFlagContainer(&mapContainer).SetValue(map[string]string{"env": "prod", "tier": "backend"}, conga.SourceCLI, "--tag")
 
 		assert.True(t, mapContainer.IsSet())
-		assert.Equal(t, 2, len(mapContainer.Get()))
+		assertx.Len(t, mapContainer.Get(), 2)
 		assert.Equal(t, "prod", mapContainer.Get()["env"])
 		assert.Equal(t, "backend", mapContainer.Get()["tier"])
 		assert.Equal(t, conga.SourceCLI, mapContainer.Source())
@@ -931,9 +932,9 @@ func TestFileGlobPredict(t *testing.T) {
 
 		values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "Makefile"))
-		assert.True(t, slices.Contains(values, "deploy/"), "directories must be kept for traversal")
-		assert.False(t, slices.Contains(values, "app.go"))
+		assert.SliceContains(t, values, "Makefile")
+		assert.SliceContains(t, values, "deploy/", "directories must be kept for traversal")
+		assert.NotSliceContains(t, values, "app.go")
 	})
 
 	t.Run("absent glob tag predicts all files", func(t *testing.T) {
@@ -949,7 +950,7 @@ func TestFileGlobPredict(t *testing.T) {
 
 		values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-		assert.True(t, slices.Contains(values, "app.go"))
+		assert.SliceContains(t, values, "app.go")
 	})
 
 	t.Run("malformed glob value yields no file candidates", func(t *testing.T) {
@@ -976,7 +977,7 @@ func TestFileGlobPredict(t *testing.T) {
 			return tagSpec.Name == "glob"
 		})
 
-		assert.True(t, globSpecIndex >= 0)
+		assertx.GreaterOrEqual(t, globSpecIndex, 0)
 		assert.Error(t, tagSpecs[globSpecIndex].Validate("["))
 		assert.NoError(t, tagSpecs[globSpecIndex].Validate("Makefile,*.yaml"))
 	})
@@ -1091,7 +1092,7 @@ func TestContainerAccessors(t *testing.T) {
 		var cfg conga.ConfigFile
 
 		assert.False(t, cfg.IsSet())
-		assert.Equal(t, 0, len(cfg.Paths()))
+		assert.Zero(t, cfg.Paths())
 		assert.Equal(t, "", cfg.Path())
 		assert.Equal(t, "", cfg.String())
 
@@ -1112,7 +1113,7 @@ func TestContainerAccessors(t *testing.T) {
 		var cfgs conga.ConfigFile
 
 		assert.False(t, cfgs.IsSet())
-		assert.Equal(t, 0, len(cfgs.Paths()))
+		assert.Zero(t, cfgs.Paths())
 
 		conga.ConfigFileContainer(&cfgs).SetValue([]string{"a.json", "b.json"}, conga.SourceCLI, "--config")
 
@@ -1171,7 +1172,7 @@ func TestFileHelpers(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, int64(len("hello world")), info.Size())
-		assert.Equal(t, false, info.IsDir())
+		assert.False(t, info.IsDir())
 	})
 
 	var missingFile conga.File
@@ -1570,8 +1571,8 @@ func TestIssue22DomainTypeValueStringer(t *testing.T) {
 
 		assert.Equal(t, filePath, formattedPercentV)
 		assert.Equal(t, filePath, formattedSprint)
-		assert.False(t, slices.Contains([]byte(formattedPercentV), '{'))
-		assert.False(t, slices.Contains([]byte(formattedPercentV), '}'))
+		assert.NotSliceContains(t, []byte(formattedPercentV), '{')
+		assert.NotSliceContains(t, []byte(formattedPercentV), '}')
 
 		// Inline chaining on unaddressable temporary
 		assert.Equal(t, filePath, fileFlag.Get().String())

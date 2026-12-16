@@ -2,11 +2,11 @@ package elvish_test
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/elvish"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
@@ -16,7 +16,7 @@ func TestFormat_SingleLineJSONObject(t *testing.T) {
 
 	output := elvish.Format("", wire.Directives{}, []wire.Candidate{{Value: "serve", Display: "serve", Description: "start web server"}})
 
-	assert.False(t, strings.Contains(output, "\n"), "elvish framing must be a single line")
+	assert.NotContains(t, output, "\n", "elvish framing must be a single line")
 
 	var parsed map[string]any
 
@@ -43,7 +43,7 @@ func TestFormat_CarriesAllCandidateFields(t *testing.T) {
 	assert.Equal(t, []string{}, parsed.Messages)
 	assert.Equal(t, "dim", parsed.DescriptionStyle)
 
-	assert.Equal(t, 1, len(parsed.Candidates))
+	assertx.Len(t, parsed.Candidates, 1)
 
 	candidate := parsed.Candidates[0]
 	assert.Equal(t, any("serve"), candidate["value"])

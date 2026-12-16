@@ -39,7 +39,7 @@ func TestPublicPackages_HaveNoBackticksInComments(t *testing.T) {
 
 			violations := findBacktickedComments(t, filepath.Join("..", "..", packagePath))
 
-			assert.True(t, len(violations) == 0, "markdown backticks in comments: "+strings.Join(violations, "; "))
+			assert.Zero(t, violations, "markdown backticks in comments: "+strings.Join(violations, "; "))
 		})
 	}
 }

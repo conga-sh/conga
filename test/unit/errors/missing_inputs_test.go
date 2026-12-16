@@ -11,6 +11,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type missingEverythingCLI struct {
@@ -643,15 +644,15 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 				err := app.RunContext(t.Context())
 
 				usage := assertUsageError(t, err)
-				assert.NoError(t, usage.Unwrap())
+				assertx.NoErrorCause(t, usage)
 				assert.Equal(t, form.line1, err.Error())
 
 				diagnostic := conga.DiagnosticOf(err)
 				assert.Equal(t, form.line1, diagnostic.Message())
 				assert.Equal(t, tokenCase.expectedNote, diagnostic.Note())
 				assert.Equal(t, tokenCase.expectedHint, diagnostic.Hint())
-				assert.False(t, strings.Contains(diagnostic.Note(), "\n"))
-				assert.False(t, strings.Contains(diagnostic.Hint(), "\n"))
+				assert.NotContains(t, diagnostic.Note(), "\n")
+				assert.NotContains(t, diagnostic.Hint(), "\n")
 
 				app.Exit(err)
 				assert.Equal(t, 2, exitCode)

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -81,9 +82,12 @@ func TestWrapperContract(t *testing.T) {
 	}
 
 	classificationType := containerNamedType(t, containerPackage, "Classification")
-	if _, ok := classificationType.Underlying().(*types.Struct); !ok {
-		t.Fatalf("container.Classification is %s, want a struct", classificationType.Underlying())
-	}
+	assertx.TypeAs[*types.Struct](
+		t,
+		classificationType.Underlying(),
+		"container.Classification is %s, want a struct",
+		classificationType.Underlying(),
+	)
 
 	assertClassificationFields(t, classificationType)
 
@@ -97,10 +101,13 @@ func TestWrapperContract(t *testing.T) {
 	for wrapperName, contract := range wrapperContainerContracts {
 		wrapper := congaPackage.Scope().Lookup(wrapperName)
 
-		named, ok := wrapper.Type().(*types.Named)
-		if !ok {
-			t.Fatalf("conga.%s is %s, want a named type", wrapperName, wrapper.Type())
-		}
+		named := assertx.TypeAs[*types.Named](
+			t,
+			wrapper.Type(),
+			"conga.%s is %s, want a named type",
+			wrapperName,
+			wrapper.Type(),
+		)
 
 		containerNamedType(t, containerPackage, contract.kind)
 
@@ -132,10 +139,12 @@ func TestWrapperContract(t *testing.T) {
 func assertClassificationFields(t *testing.T, classificationType *types.Named) {
 	t.Helper()
 
-	structType, ok := classificationType.Underlying().(*types.Struct)
-	if !ok {
-		t.Fatalf("container.Classification is %s, want a struct", classificationType.Underlying())
-	}
+	structType := assertx.TypeAs[*types.Struct](
+		t,
+		classificationType.Underlying(),
+		"container.Classification is %s, want a struct",
+		classificationType.Underlying(),
+	)
 
 	for _, fieldName := range []string{"Kind", "Required", "Target"} {
 		found := false
@@ -216,14 +225,15 @@ func containerNamedType(t *testing.T, containerPackage *types.Package, typeName 
 	t.Helper()
 
 	object := containerPackage.Scope().Lookup(typeName)
-	if object == nil {
-		t.Fatalf("container.%s missing from the runtime scope", typeName)
-	}
+	assertx.NotNil(t, object, "container.%s missing from the runtime scope", typeName)
 
-	named, ok := object.Type().(*types.Named)
-	if !ok {
-		t.Fatalf("container.%s is %s, want a named type", typeName, object.Type())
-	}
+	named := assertx.TypeAs[*types.Named](
+		t,
+		object.Type(),
+		"container.%s is %s, want a named type",
+		typeName,
+		object.Type(),
+	)
 
 	return named
 }

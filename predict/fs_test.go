@@ -3,7 +3,6 @@ package predict_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +10,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 )
@@ -42,16 +42,16 @@ func TestFiles_Extensions(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "app.yaml"), "expected app.yaml")
-	assert.True(t, slices.Contains(values, "config.yml"), "expected config.yml")
-	assert.True(t, slices.Contains(values, "build/"), "expected build/")
-	assert.True(t, slices.Contains(values, "dist/"), "expected dist/")
+	assert.SliceContains(t, values, "app.yaml", "expected app.yaml")
+	assert.SliceContains(t, values, "config.yml", "expected config.yml")
+	assert.SliceContains(t, values, "build/", "expected build/")
+	assert.SliceContains(t, values, "dist/", "expected dist/")
 
-	assert.False(t, slices.Contains(values, "readme.md"), "should not contain readme.md")
-	assert.False(t, slices.Contains(values, "data.json"), "should not contain data.json")
-	assert.False(t, slices.Contains(values, "archive.tar.gz"), "should not contain archive.tar.gz")
-	assert.False(t, slices.Contains(values, "main.go"), "should not contain main.go")
-	assert.False(t, slices.Contains(values, "*.yaml"), "must not contain literal glob")
+	assert.NotSliceContains(t, values, "readme.md", "should not contain readme.md")
+	assert.NotSliceContains(t, values, "data.json", "should not contain data.json")
+	assert.NotSliceContains(t, values, "archive.tar.gz", "should not contain archive.tar.gz")
+	assert.NotSliceContains(t, values, "main.go", "should not contain main.go")
+	assert.NotSliceContains(t, values, "*.yaml", "must not contain literal glob")
 
 	for _, item := range result.Items {
 		switch item.Value {
@@ -77,9 +77,9 @@ func TestFiles_NoExtensions(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "app.yaml"))
-	assert.True(t, slices.Contains(values, "readme.md"))
-	assert.True(t, slices.Contains(values, "build/"))
+	assert.SliceContains(t, values, "app.yaml")
+	assert.SliceContains(t, values, "readme.md")
+	assert.SliceContains(t, values, "build/")
 }
 
 func TestFiles_MultiDotExtension(t *testing.T) {
@@ -94,9 +94,9 @@ func TestFiles_MultiDotExtension(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "bundle.tar.gz"))
-	assert.True(t, slices.Contains(values, "src/"))
-	assert.False(t, slices.Contains(values, "app.yaml"))
+	assert.SliceContains(t, values, "bundle.tar.gz")
+	assert.SliceContains(t, values, "src/")
+	assert.NotSliceContains(t, values, "app.yaml")
 }
 
 func TestFiles_CaseInsensitivity(t *testing.T) {
@@ -107,7 +107,7 @@ func TestFiles_CaseInsensitivity(t *testing.T) {
 
 	result := predict.Files("*.yaml").Invoke(predict.Context{Dir: tmpDir})
 
-	assert.True(t, slices.Contains(itemValues(result.Items), "MANIFEST.YAML"))
+	assert.SliceContains(t, itemValues(result.Items), "MANIFEST.YAML")
 }
 
 func TestDirs(t *testing.T) {
@@ -122,9 +122,9 @@ func TestDirs(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "build/"))
-	assert.True(t, slices.Contains(values, "dist/"))
-	assert.False(t, slices.Contains(values, "app.go"))
+	assert.SliceContains(t, values, "build/")
+	assert.SliceContains(t, values, "dist/")
+	assert.NotSliceContains(t, values, "app.go")
 	assert.True(t, result.Directive.Has(predict.DirectiveNoSpace))
 	assert.True(t, result.Directive.Has(predict.DirectiveNoFileCompletion))
 }
@@ -237,9 +237,9 @@ func TestFiles_NestedTraversal(t *testing.T) {
 
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, "nested/sub/file.yaml"))
-		assert.True(t, slices.Contains(values, "nested/sub/child/"))
-		assert.False(t, slices.Contains(values, "nested/sub/data.json"))
+		assert.SliceContains(t, values, "nested/sub/file.yaml")
+		assert.SliceContains(t, values, "nested/sub/child/")
+		assert.NotSliceContains(t, values, "nested/sub/data.json")
 	})
 
 	t.Run("filter by filename prefix in subfolder", func(t *testing.T) {
@@ -252,9 +252,9 @@ func TestFiles_NestedTraversal(t *testing.T) {
 
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, "nested/sub/file.yaml"))
-		assert.False(t, slices.Contains(values, "nested/sub/child/"))
-		assert.False(t, slices.Contains(values, "nested/sub/data.json"))
+		assert.SliceContains(t, values, "nested/sub/file.yaml")
+		assert.NotSliceContains(t, values, "nested/sub/child/")
+		assert.NotSliceContains(t, values, "nested/sub/data.json")
 	})
 }
 
@@ -274,9 +274,9 @@ func TestFiles_HiddenFiles(t *testing.T) {
 		result := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: ""})
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, "normal.txt"))
-		assert.False(t, slices.Contains(values, ".env"))
-		assert.False(t, slices.Contains(values, ".github/"))
+		assert.SliceContains(t, values, "normal.txt")
+		assert.NotSliceContains(t, values, ".env")
+		assert.NotSliceContains(t, values, ".github/")
 	})
 
 	t.Run("includes hidden files when query starts with dot", func(t *testing.T) {
@@ -285,8 +285,8 @@ func TestFiles_HiddenFiles(t *testing.T) {
 		result := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "."})
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, ".env"))
-		assert.True(t, slices.Contains(values, ".github/"))
+		assert.SliceContains(t, values, ".env")
+		assert.SliceContains(t, values, ".github/")
 	})
 }
 
@@ -352,7 +352,7 @@ func TestFiles_DotWithoutHiddenEntriesOffersNothing(t *testing.T) {
 
 	result := predict.Files().Invoke(predict.Context{Dir: tmpDir, ToComplete: "."})
 
-	assert.Equal(t, 0, len(result.Items))
+	assert.Zero(t, result.Items)
 	assert.True(t, result.Directive.Has(predict.DirectiveNoFileCompletion), "the shell must not fall back to its own file completion")
 }
 
@@ -383,7 +383,7 @@ func TestFiles_AbsolutePath(t *testing.T) {
 	values := itemValues(result.Items)
 	expectedValue := absPrefix + "abs-test.yaml"
 
-	assert.True(t, slices.Contains(values, expectedValue), "expected "+expectedValue)
+	assert.SliceContains(t, values, expectedValue, "expected "+expectedValue)
 }
 
 func TestFiles_TildePath(t *testing.T) {
@@ -403,7 +403,7 @@ func TestFiles_TildePath(t *testing.T) {
 		})
 
 		values := itemValues(result.Items)
-		assert.True(t, slices.Contains(values, "~/home.yaml"))
+		assert.SliceContains(t, values, "~/home.yaml")
 	})
 
 	t.Run("bare tilde completion", func(t *testing.T) {
@@ -415,7 +415,7 @@ func TestFiles_TildePath(t *testing.T) {
 		})
 
 		values := itemValues(result.Items)
-		assert.True(t, slices.Contains(values, "~/"))
+		assert.SliceContains(t, values, "~/")
 	})
 }
 
@@ -436,7 +436,7 @@ func TestDirs_TildePath(t *testing.T) {
 		})
 
 		values := itemValues(result.Items)
-		assert.True(t, slices.Contains(values, "~/homework/"))
+		assert.SliceContains(t, values, "~/homework/")
 	})
 
 	t.Run("bare tilde offers tilde slash", func(t *testing.T) {
@@ -448,7 +448,7 @@ func TestDirs_TildePath(t *testing.T) {
 		})
 
 		values := itemValues(result.Items)
-		assert.True(t, slices.Contains(values, "~/"))
+		assert.SliceContains(t, values, "~/")
 	})
 }
 
@@ -478,7 +478,7 @@ func TestFiles_Symlink(t *testing.T) {
 	result := predict.Files("*.yaml").Invoke(predict.Context{Dir: tmpDir})
 
 	values := itemValues(result.Items)
-	assert.True(t, slices.Contains(values, "symlink-dir/"), "expected directory symlink to have trailing slash")
+	assert.SliceContains(t, values, "symlink-dir/", "expected directory symlink to have trailing slash")
 }
 
 func TestFilesFiltered(t *testing.T) {
@@ -499,10 +499,10 @@ func TestFilesFiltered(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "docker-compose.yml"))
-	assert.True(t, slices.Contains(values, "docker-compose.prod.yaml"))
-	assert.True(t, slices.Contains(values, "deploy/"), "directories must be kept for traversal")
-	assert.False(t, slices.Contains(values, "app.go"))
+	assert.SliceContains(t, values, "docker-compose.yml")
+	assert.SliceContains(t, values, "docker-compose.prod.yaml")
+	assert.SliceContains(t, values, "deploy/", "directories must be kept for traversal")
+	assert.NotSliceContains(t, values, "app.go")
 }
 
 func TestFilesGlob(t *testing.T) {
@@ -535,10 +535,10 @@ func TestFilesGlob(t *testing.T) {
 
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, "Makefile"))
-		assert.True(t, slices.Contains(values, "config.yaml"))
-		assert.False(t, slices.Contains(values, "config.yml"))
-		assert.False(t, slices.Contains(values, "app.go"))
+		assert.SliceContains(t, values, "Makefile")
+		assert.SliceContains(t, values, "config.yaml")
+		assert.NotSliceContains(t, values, "config.yml")
+		assert.NotSliceContains(t, values, "app.go")
 	})
 
 	t.Run("directories are retained for traversal", func(t *testing.T) {
@@ -581,9 +581,9 @@ func TestFilesGlob(t *testing.T) {
 
 		values := itemValues(result.Items)
 
-		assert.True(t, slices.Contains(values, "test1.go"))
-		assert.True(t, slices.Contains(values, "test2.go"))
-		assert.False(t, slices.Contains(values, "testX.go"))
+		assert.SliceContains(t, values, "test1.go")
+		assert.SliceContains(t, values, "test2.go")
+		assert.NotSliceContains(t, values, "testX.go")
 	})
 
 	t.Run("no matching files yields only directories", func(t *testing.T) {
@@ -636,10 +636,10 @@ func TestPathsFiltered(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "data.csv"))
-	assert.True(t, slices.Contains(values, "valid_dir/"))
-	assert.False(t, slices.Contains(values, "node_modules/"))
-	assert.False(t, slices.Contains(values, "ignore.txt"))
+	assert.SliceContains(t, values, "data.csv")
+	assert.SliceContains(t, values, "valid_dir/")
+	assert.NotSliceContains(t, values, "node_modules/")
+	assert.NotSliceContains(t, values, "ignore.txt")
 }
 
 func TestSymlinks(t *testing.T) {
@@ -659,14 +659,14 @@ func TestSymlinks(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "link.txt"))
-	assert.False(t, slices.Contains(values, "regular.txt"))
-	assert.False(t, slices.Contains(values, "actual.txt"))
+	assert.SliceContains(t, values, "link.txt")
+	assert.NotSliceContains(t, values, "regular.txt")
+	assert.NotSliceContains(t, values, "actual.txt")
 
 	for _, item := range result.Items {
 		if item.Value == "link.txt" {
 			assert.Equal(t, "symlinks", item.Tag)
-			assert.True(t, strings.HasPrefix(item.Description, "-> "))
+			assert.HasPrefix(t, item.Description, "-> ")
 		}
 	}
 }
@@ -718,11 +718,11 @@ func TestFileLines(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.Equal(t, 3, len(values))
-	assert.True(t, slices.Contains(values, "/bin/bash"))
-	assert.True(t, slices.Contains(values, "/usr/bin/zsh"))
-	assert.True(t, slices.Contains(values, "/bin/sh"))
-	assert.False(t, slices.Contains(values, "# Valid shells"))
+	assertx.Len(t, values, 3)
+	assert.SliceContains(t, values, "/bin/bash")
+	assert.SliceContains(t, values, "/usr/bin/zsh")
+	assert.SliceContains(t, values, "/bin/sh")
+	assert.NotSliceContains(t, values, "# Valid shells")
 }
 
 func TestFileContents(t *testing.T) {
@@ -751,8 +751,8 @@ func TestFileContents(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "alpha"))
-	assert.True(t, slices.Contains(values, "beta"))
+	assert.SliceContains(t, values, "alpha")
+	assert.SliceContains(t, values, "beta")
 }
 
 func itemStyles(items []predict.Item) map[string]string {

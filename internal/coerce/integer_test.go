@@ -10,6 +10,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/intx"
 )
@@ -174,7 +175,7 @@ func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 				assert.Error(t, err)
 				assert.Equal(t, "invalid "+width.invalidMessage+" value "+strconv.Quote(testCase.raw), err.Error())
 
-				intxErr, _ := errors.AsType[*intx.Error](err)
+				intxErr := assertx.ErrorAs[*intx.Error](t, err)
 				assert.Equal(t, testCase.note, intxNote(intxErr))
 			})
 		}

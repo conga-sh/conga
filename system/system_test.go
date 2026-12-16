@@ -2,18 +2,17 @@ package system_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
@@ -32,8 +31,8 @@ func TestEnvVars_ContextEnv(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "CONGA_TEST_ENV"))
-	assert.True(t, slices.Contains(values, "CONGA_TEST_PORT"))
+	assert.SliceContains(t, values, "CONGA_TEST_ENV")
+	assert.SliceContains(t, values, "CONGA_TEST_PORT")
 
 	for _, item := range result.Items {
 		switch item.Value {
@@ -59,8 +58,8 @@ func TestEnvVars_DollarPrefix(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "$CONGA_MODE"))
-	assert.False(t, slices.Contains(values, "CONGA_MODE"))
+	assert.SliceContains(t, values, "$CONGA_MODE")
+	assert.NotSliceContains(t, values, "CONGA_MODE")
 }
 
 func TestEnvVars_TruncateDescription(t *testing.T) {
@@ -72,12 +71,12 @@ func TestEnvVars_TruncateDescription(t *testing.T) {
 		},
 	})
 
-	assert.True(t, slices.Contains(itemValues(result.Items), "CONGA_LONG"), "env var candidate must be present")
+	assert.SliceContains(t, itemValues(result.Items), "CONGA_LONG", "env var candidate must be present")
 
 	for _, item := range result.Items {
 		if item.Value == "CONGA_LONG" {
-			assert.True(t, strings.HasSuffix(item.Description, "..."))
-			assert.Equal(t, 40, len(item.Description))
+			assert.HasSuffix(t, item.Description, "...")
+			assertx.Len(t, item.Description, 40)
 		}
 	}
 }
@@ -91,11 +90,11 @@ func TestEnvVars_MultiByteUTF8Truncation(t *testing.T) {
 		},
 	})
 
-	assert.True(t, slices.Contains(itemValues(result.Items), "CONGA_UTF8"), "env var candidate must be present")
+	assert.SliceContains(t, itemValues(result.Items), "CONGA_UTF8", "env var candidate must be present")
 
 	for _, item := range result.Items {
 		if item.Value == "CONGA_UTF8" {
-			assert.True(t, utf8.ValidString(item.Description), "description must be valid UTF-8 and not split multi-byte runes")
+			assertx.ValidUTF8(t, item.Description, "description must be valid UTF-8 and not split multi-byte runes")
 			assert.Equal(t, strings.Repeat("a", 36)+"€...", item.Description)
 		}
 	}
@@ -106,7 +105,7 @@ func TestUsers_Execution(t *testing.T) {
 
 	result := system.Users().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected at least one user candidate")
+	assert.NotZero(t, result.Items, "expected at least one user candidate")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "users", item.Tag)
@@ -120,7 +119,7 @@ func TestGroups_Execution(t *testing.T) {
 
 	result := system.Groups().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected at least one group candidate")
+	assert.NotZero(t, result.Items, "expected at least one group candidate")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "user groups", item.Tag)
@@ -136,15 +135,15 @@ func TestSignals_FullAndShortNames(t *testing.T) {
 
 	values := itemValues(result.Items)
 
-	assert.True(t, slices.Contains(values, "SIGTERM"))
-	assert.True(t, slices.Contains(values, "TERM"))
-	assert.True(t, slices.Contains(values, "15"))
-	assert.True(t, slices.Contains(values, "SIGKILL"))
-	assert.True(t, slices.Contains(values, "KILL"))
-	assert.True(t, slices.Contains(values, "9"))
-	assert.True(t, slices.Contains(values, "SIGINT"))
-	assert.True(t, slices.Contains(values, "INT"))
-	assert.True(t, slices.Contains(values, "2"))
+	assert.SliceContains(t, values, "SIGTERM")
+	assert.SliceContains(t, values, "TERM")
+	assert.SliceContains(t, values, "15")
+	assert.SliceContains(t, values, "SIGKILL")
+	assert.SliceContains(t, values, "KILL")
+	assert.SliceContains(t, values, "9")
+	assert.SliceContains(t, values, "SIGINT")
+	assert.SliceContains(t, values, "INT")
+	assert.SliceContains(t, values, "2")
 }
 
 func TestSignals_SeverityStyles(t *testing.T) {
@@ -175,13 +174,13 @@ func TestProcessNames_Scanning(t *testing.T) {
 
 	result := system.ProcessNames().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active processes to be returned")
+	assert.NotZero(t, result.Items, "expected active processes to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "processes", item.Tag)
 		assert.Equal(t, "green", item.Style)
 		assert.NotZero(t, item.Value)
-		assert.True(t, strings.Contains(item.Description, "instance"))
+		assert.Contains(t, item.Description, "instance")
 	}
 }
 
@@ -190,11 +189,11 @@ func TestProcessIDs_Scanning(t *testing.T) {
 
 	result := system.ProcessIDs().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active process IDs to be returned")
+	assert.NotZero(t, result.Items, "expected active process IDs to be returned")
 
 	currentPid := strconv.Itoa(os.Getpid())
 
-	assert.True(t, slices.Contains(itemValues(result.Items), currentPid), "expected current process PID")
+	assert.SliceContains(t, itemValues(result.Items), currentPid, "expected current process PID")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "pids", item.Tag)
@@ -208,7 +207,7 @@ func TestPIDs_Execution(t *testing.T) {
 
 	result := system.PIDs().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active process IDs to be returned")
+	assert.NotZero(t, result.Items, "expected active process IDs to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "pids", item.Tag)
@@ -222,7 +221,7 @@ func TestProcesses_Execution(t *testing.T) {
 
 	result := system.Processes().Invoke(predict.Context{})
 
-	assert.True(t, len(result.Items) > 0, "expected active processes to be returned")
+	assert.NotZero(t, result.Items, "expected active processes to be returned")
 
 	for _, item := range result.Items {
 		assert.Equal(t, "processes", item.Tag)
@@ -423,8 +422,7 @@ func TestDomainTypes_MarshalText(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			marshaler, ok := testCase.input.(interface{ MarshalText() ([]byte, error) })
-			assert.True(t, ok)
+			marshaler := assertx.TypeAs[interface{ MarshalText() ([]byte, error) }](t, testCase.input)
 
 			encoded, err := marshaler.MarshalText()
 			assert.NoError(t, err)
@@ -553,7 +551,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 				assert.Equal(t, testCase.emptyMsg, err.Error())
 				assert.Equal(t, "", errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			}
 
 			if testCase.zeroText != "" {
@@ -562,7 +560,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 				assert.Error(t, err)
 				assert.Equal(t, testCase.zeroMsg, err.Error())
 				assert.Equal(t, testCase.zeroNote, errlines.Note(err))
-				assert.Equal(t, nil, errors.Unwrap(err))
+				assertx.NoErrorCause(t, err)
 			}
 		})
 	}

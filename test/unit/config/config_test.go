@@ -18,6 +18,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -818,7 +819,7 @@ func TestConfigFiles_MultiFlag(t *testing.T) {
 	err = app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(cli.Configs.Paths()))
+	assertx.Len(t, cli.Configs.Paths(), 2)
 	assert.Equal(t, []string{basePath, overridePath}, cli.Configs.Paths())
 	assert.Equal(t, 9999, cli.Port.Get())
 	assert.Equal(t, "0.0.0.0", cli.Host.Get())
@@ -953,7 +954,7 @@ func TestConfigFiles_CommaSeparated(t *testing.T) {
 	err = app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(cli.Configs.Paths()))
+	assertx.Len(t, cli.Configs.Paths(), 2)
 	assert.Equal(t, []string{basePath, overridePath}, cli.Configs.Paths())
 	assert.Equal(t, 7777, cli.Port.Get())
 	assert.Equal(t, "0.0.0.0", cli.Host.Get())

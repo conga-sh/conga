@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestNew_EmptyDataCarriesNoValues(t *testing.T) {
@@ -58,8 +60,8 @@ func TestEnsureMap_SharedAcrossAliasKeys(t *testing.T) {
 	remote := data.Map("remote.pairs")
 	bare := data.Map("pairs")
 
-	assert.Equal(t, 1, len(remote))
-	assert.Equal(t, 1, len(bare))
+	assertx.Len(t, remote, 1)
+	assertx.Len(t, bare, 1)
 	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, remote["a"])
 	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, bare["a"])
 
@@ -67,8 +69,8 @@ func TestEnsureMap_SharedAcrossAliasKeys(t *testing.T) {
 	entries2 := data.EnsureMap(aliases)
 	entries2["b"] = Value{Raw: "2", Origin: "local.toml"}
 
-	assert.Equal(t, 2, len(data.Map("remote.pairs")))
-	assert.Equal(t, 2, len(data.Map("pairs")))
+	assertx.Len(t, data.Map("remote.pairs"), 2)
+	assertx.Len(t, data.Map("pairs"), 2)
 }
 
 func TestEnsureMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
@@ -87,7 +89,7 @@ func TestEnsureMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
 
 	tags := data.Map("tags")
 
-	assert.Equal(t, 3, len(tags))
+	assertx.Len(t, tags, 3)
 	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, tags["onlyLow"])
 	assert.Equal(t, Value{Raw: "local", Origin: "local.toml"}, tags["shared"])
 	assert.Equal(t, Value{Raw: "2", Origin: "local.toml"}, tags["onlyHigh"])
@@ -101,7 +103,7 @@ func TestEnsureMap_EmptyMapSectionSetsHasKeyTrue(t *testing.T) {
 	data.EnsureMap([]string{"tags"})
 
 	assert.True(t, data.HasKey("tags"))
-	assert.Equal(t, 0, len(data.Map("tags")))
+	assert.Zero(t, data.Map("tags"))
 }
 
 func TestSetScalarScoped_ReadsBackOriginAndScope(t *testing.T) {

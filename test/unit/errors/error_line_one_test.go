@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -189,7 +188,7 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 
 			assert.Error(t, err)
 			assert.Equal(t, testCase.expected, err.Error())
-			assert.False(t, strings.Contains(err.Error(), "\n"))
+			assert.NotContains(t, err.Error(), "\n")
 
 			resolved := conga.DiagnosticOf(err)
 

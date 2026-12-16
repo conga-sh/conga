@@ -21,6 +21,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
@@ -621,7 +622,7 @@ func TestConfigValueShapes_DashItemIsNotSplitOrTrimmed(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(cli.Inputs.Get()))
+	assertx.Len(t, cli.Inputs.Get(), 1)
 	assert.Equal(t, " - ", cli.Inputs.Get()[0].String())
 	assert.False(t, cli.Inputs.Get()[0].IsStdio())
 }
@@ -768,7 +769,7 @@ func TestConfigValueShapes_StdinItemFromListBindsStdin(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(cli.Inputs.Get()))
+	assertx.Len(t, cli.Inputs.Get(), 2)
 	assert.True(t, cli.Inputs.Get()[0].IsStdio())
 	assert.False(t, cli.Inputs.Get()[1].IsStdio())
 	assert.Equal(t, "a", cli.Inputs.Get()[1].String())

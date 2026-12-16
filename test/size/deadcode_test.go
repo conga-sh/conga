@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 const (
@@ -45,7 +47,7 @@ func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "internal/configengine.Resolver."), "linker must drop the config resolver: "+symbol)
+		assert.NotContains(t, symbol, "internal/configengine.Resolver.", "linker must drop the config resolver: "+symbol)
 	}
 }
 
@@ -59,9 +61,13 @@ func TestMinimalHello_DecoderPackageEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		if strings.HasPrefix(symbol, "github.com/conga-sh/conga/decoder.") {
-			t.Errorf("linker must drop the decoder package: %s", symbol)
-		}
+		assertx.NotHasPrefix(
+			t,
+			symbol,
+			"github.com/conga-sh/conga/decoder.",
+			"linker must drop the decoder package: %s",
+			symbol,
+		)
 	}
 }
 
@@ -73,8 +79,8 @@ func TestMinimalHello_BootstrapDocumentEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "ConfigDocument).validate"), "linker must drop bootstrap document validation: "+symbol)
-		assert.False(t, strings.Contains(symbol, "ConfigBuilder"), "linker must drop the bootstrap document builder: "+symbol)
+		assert.NotContains(t, symbol, "ConfigDocument).validate", "linker must drop bootstrap document validation: "+symbol)
+		assert.NotContains(t, symbol, "ConfigBuilder", "linker must drop the bootstrap document builder: "+symbol)
 	}
 }
 
@@ -86,8 +92,8 @@ func TestMinimalHello_WhyEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "internal/why."), "linker must drop the why report: "+symbol)
-		assert.False(t, strings.Contains(symbol, "lookupMapProvenance"), "linker must drop the map provenance lookup: "+symbol)
+		assert.NotContains(t, symbol, "internal/why.", "linker must drop the why report: "+symbol)
+		assert.NotContains(t, symbol, "lookupMapProvenance", "linker must drop the map provenance lookup: "+symbol)
 	}
 }
 
@@ -99,10 +105,10 @@ func TestMinimalHello_DiagnosticEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "conga.Diagnostic"), "linker must drop the Diagnostic methods: "+symbol)
-		assert.False(t, strings.Contains(symbol, "errlines.Plain"), "linker must drop the plain error renderer: "+symbol)
-		assert.False(t, strings.Contains(symbol, "errlines.AppendJSON"), "linker must drop the JSON error marshaler: "+symbol)
-		assert.False(t, strings.Contains(symbol, "errlines.AppendText"), "linker must drop the text error marshaler: "+symbol)
+		assert.NotContains(t, symbol, "conga.Diagnostic", "linker must drop the Diagnostic methods: "+symbol)
+		assert.NotContains(t, symbol, "errlines.Plain", "linker must drop the plain error renderer: "+symbol)
+		assert.NotContains(t, symbol, "errlines.AppendJSON", "linker must drop the JSON error marshaler: "+symbol)
+		assert.NotContains(t, symbol, "errlines.AppendText", "linker must drop the text error marshaler: "+symbol)
 	}
 }
 
@@ -115,8 +121,8 @@ func TestMinimalHello_ErrorBuilderEliminated(t *testing.T) {
 
 	// lookupMapProvenance is guarded in TestMinimalHello_WhyEliminated above.
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "conga.ErrorBuilder"), "linker must drop ErrorBuilder: "+symbol)
-		assert.False(t, strings.Contains(symbol, "inputValue"), "linker must drop Input markers: "+symbol)
+		assert.NotContains(t, symbol, "conga.ErrorBuilder", "linker must drop ErrorBuilder: "+symbol)
+		assert.NotContains(t, symbol, "inputValue", "linker must drop Input markers: "+symbol)
 	}
 }
 
@@ -141,8 +147,8 @@ func TestMinimalHello_UnusedReachableMethodsEliminated(t *testing.T) {
 	}
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, ").ConfigOptions"), "linker must prune unused App.ConfigOptions: "+symbol)
-		assert.False(t, strings.Contains(symbol, ").EnableFeatures"), "linker must prune unused App.EnableFeatures: "+symbol)
+		assert.NotContains(t, symbol, ").ConfigOptions", "linker must prune unused App.ConfigOptions: "+symbol)
+		assert.NotContains(t, symbol, ").EnableFeatures", "linker must prune unused App.EnableFeatures: "+symbol)
 	}
 }
 
@@ -287,9 +293,9 @@ func TestMinimalHello_FeatureResolutionPayloadEliminated(t *testing.T) {
 	}
 
 	for symbol := range symbols {
-		assert.False(t, strings.Contains(symbol, "resolveFeatures"), "linker must drop resolveFeatures: "+symbol)
-		assert.False(t, strings.Contains(symbol, "rejectPrunedConfig"), "linker must drop rejectPrunedConfig: "+symbol)
-		assert.False(t, strings.Contains(symbol, "pruneForCompletion"), "linker must drop pruneForCompletion: "+symbol)
+		assert.NotContains(t, symbol, "resolveFeatures", "linker must drop resolveFeatures: "+symbol)
+		assert.NotContains(t, symbol, "rejectPrunedConfig", "linker must drop rejectPrunedConfig: "+symbol)
+		assert.NotContains(t, symbol, "pruneForCompletion", "linker must drop pruneForCompletion: "+symbol)
 	}
 }
 

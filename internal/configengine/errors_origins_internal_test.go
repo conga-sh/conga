@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestConfigError_OriginsAndHint(t *testing.T) {
@@ -37,6 +39,6 @@ func TestConfigError_OriginsAndHint(t *testing.T) {
 
 		assert.Zero(t, err.Origins())
 		assert.Equal(t, "", err.Hint())
-		assert.Equal(t, cause, err.Unwrap())
+		assertx.ErrorCause(t, err, cause)
 	})
 }

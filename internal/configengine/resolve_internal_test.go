@@ -1,11 +1,11 @@
 package configengine
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -224,9 +224,7 @@ func TestEnvTargets(t *testing.T) {
 
 			assert.EqualError(t, err, testCase.wantMessage)
 
-			var configErr *configError
-
-			assert.False(t, errors.As(err, &configErr))
+			assertx.NotErrorAs[*configError](t, err)
 
 			resolverTargets, resolverKey, resolverErr := Resolver{EnvPrefix: testCase.prefix}.EnvTargets(testCase.cmd)
 			if testCase.cmd.ConfigFileFlag != nil {
@@ -248,9 +246,7 @@ func TestResolverResolve_EnvTargetsErrorIsRaw(t *testing.T) {
 
 	assert.EqualError(t, err, `empty item in "a.json,"`)
 
-	var configErr *configError
-
-	assert.False(t, errors.As(err, &configErr))
+	assertx.NotErrorAs[*configError](t, err)
 
 	assert.Equal(t, []string(nil), EnvCandidates("RAW_", cmd, true))
 	assert.Equal(t, []string(nil), resolver.SkippedTargets(nil, cmd))

@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -34,5 +35,5 @@ func TestCollectFlagGroups_PreservesDeclarationOrder(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"verbose", "yaml"}, memberNames)
-	assert.Equal(t, 1, len(groups.members["format"]))
+	assertx.Len(t, groups.members["format"], 1)
 }

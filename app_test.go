@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -411,7 +410,7 @@ func TestApp_ZeroValue_PredictorBeforeRun(t *testing.T) {
 
 	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
 
-	assert.True(t, slices.Contains(values, "red"))
+	assert.SliceContains(t, values, "red")
 }
 
 func TestApp_ZeroValue_UnknownTagRejected(t *testing.T) {
@@ -473,7 +472,7 @@ func TestApp_Complete(t *testing.T) {
 
 	invoked, formatted := conga.New[SimpleAppCLI]().CompleteForShell("fish", []string{"--ca"})
 
-	assert.Equal(t, 1, len(invoked.Items))
+	assertx.Len(t, invoked.Items, 1)
 	assert.Equal(t, "--cache", invoked.Items[0].Value)
 	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
 }
@@ -486,7 +485,7 @@ func TestApp_CompleteCompLine(t *testing.T) {
 
 	invoked, formatted := app.CompleteCompLineForShell("fish", "testapp --ca", 12)
 
-	assert.Equal(t, 1, len(invoked.Items))
+	assertx.Len(t, invoked.Items, 1)
 	assert.Equal(t, "--cache", invoked.Items[0].Value)
 	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
 }
@@ -500,7 +499,7 @@ func TestApp_CompleteCompLine_BashRedirectTarget(t *testing.T) {
 	line := "testapp --ca > "
 	invoked, formatted := app.CompleteCompLineForShell("bash", line, len(line))
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "D\tdefault", formatted)
 }
 

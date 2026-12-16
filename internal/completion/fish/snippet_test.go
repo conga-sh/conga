@@ -63,7 +63,7 @@ func TestSnippet_NoLegacyProtocolRemnants(t *testing.T) {
 	output := fish.Snippet("myapp", []string{"ma"}, "")
 
 	for _, remnant := range []string{"sed ", "xargs", "commandline -cp"} {
-		assert.False(t, strings.Contains(output, remnant), "snippet must not contain %q", remnant)
+		assert.NotContains(t, output, remnant, "snippet must not contain %q", remnant)
 	}
 }
 
@@ -126,7 +126,7 @@ func TestSnippet_IdentifierHygiene(t *testing.T) {
 				for line := range strings.SplitSeq(output, "\n") {
 					withoutQuoted := strings.ReplaceAll(line, "'"+testCase.name+"'", "")
 
-					assert.False(t, strings.Contains(withoutQuoted, testCase.name),
+					assert.NotContains(t, withoutQuoted, testCase.name,
 						"raw name must only appear inside quoted words: %q", line)
 				}
 			}

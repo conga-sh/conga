@@ -3,7 +3,6 @@ package system_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os/user"
 	"runtime"
@@ -13,6 +12,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/signals"
 	"github.com/conga-sh/conga/system"
@@ -42,8 +42,7 @@ func TestSignal_InvalidName(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.True(t, isUsage)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "NOTASIGNAL")
 }
 
@@ -130,8 +129,7 @@ func TestUser_UnknownUser(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.True(t, isUsage)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "no-such-user-conga-test")
 }
 
@@ -166,8 +164,7 @@ func TestGroup_UnknownGroup(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.True(t, isUsage)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "no-such-group-conga-test")
 }
 
@@ -251,7 +248,7 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 		assert.Equal(t, `invalid PID "abc"`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
-		assert.Equal(t, nil, errors.Unwrap(err))
+		assertx.NoErrorCause(t, err)
 	})
 
 	t.Run("not positive is a root error", func(t *testing.T) {
@@ -263,7 +260,7 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 
 		assert.Equal(t, `invalid PID "-4"`, err.Error())
 		assert.Equal(t, "must be a positive integer", errlines.Note(err))
-		assert.Equal(t, nil, errors.Unwrap(err))
+		assertx.NoErrorCause(t, err)
 	})
 
 	t.Run("leading zero is rejected", func(t *testing.T) {
@@ -277,7 +274,7 @@ func TestPID_UnmarshalText_Errors(t *testing.T) {
 			assert.Equal(t, `invalid PID "`+input+`"`, err.Error())
 			assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 		}
 	})
 
@@ -322,8 +319,7 @@ func TestRegisterBindings_EmptyTrimmingAndLookupErrors(t *testing.T) {
 				runErr := app.Run()
 
 				assert.Error(t, runErr)
-				_, isUsage := errors.AsType[*conga.UsageError](runErr)
-				assert.True(t, isUsage)
+				assertx.ErrorAs[*conga.UsageError](t, runErr)
 				assert.Equal(t, 2, app.ExitCode(runErr))
 				assert.Equal(t, testCase.want, runErr.Error())
 			}
@@ -356,8 +352,7 @@ func TestRegisterBindings_EmptyTrimmingAndLookupErrors(t *testing.T) {
 		runErr := app.Run()
 
 		assert.Error(t, runErr)
-		_, isUsage := errors.AsType[*conga.UsageError](runErr)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, runErr)
 		assert.Equal(t, 2, app.ExitCode(runErr))
 		assert.Equal(t, `unknown or invalid signal "SIGFOO" for flag --sig`, runErr.Error())
 	})
@@ -372,12 +367,10 @@ func TestRegisterBindings_EmptyTrimmingAndLookupErrors(t *testing.T) {
 		runErr := app.Run()
 
 		assert.Error(t, runErr)
-		_, isUsage := errors.AsType[*conga.UsageError](runErr)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, runErr)
 		assert.Equal(t, 2, app.ExitCode(runErr))
 		assert.Equal(t, `unknown user "no-such-user-conga-test" for flag --usr`, runErr.Error())
-		_, hasUnknownUser := errors.AsType[user.UnknownUserError](runErr)
-		assert.True(t, hasUnknownUser)
+		assertx.ErrorAs[user.UnknownUserError](t, runErr)
 	})
 
 	t.Run("unknown group keeps cause", func(t *testing.T) {
@@ -390,12 +383,10 @@ func TestRegisterBindings_EmptyTrimmingAndLookupErrors(t *testing.T) {
 		runErr := app.Run()
 
 		assert.Error(t, runErr)
-		_, isUsage := errors.AsType[*conga.UsageError](runErr)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, runErr)
 		assert.Equal(t, 2, app.ExitCode(runErr))
 		assert.Equal(t, `unknown group "no-such-group-conga-test" for flag --grp`, runErr.Error())
-		_, hasUnknownGroup := errors.AsType[user.UnknownGroupError](runErr)
-		assert.True(t, hasUnknownGroup)
+		assertx.ErrorAs[user.UnknownGroupError](t, runErr)
 	})
 }
 
@@ -431,8 +422,7 @@ func TestSignal_IntegerSyntax(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		_, isUsage := errors.AsType[*conga.UsageError](err)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid signal "015" for flag --signal`, err.Error())
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -448,8 +438,7 @@ func TestSignal_IntegerSyntax(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		_, isUsage := errors.AsType[*conga.UsageError](err)
-		assert.True(t, isUsage)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid signal "015" for flag --sig`, err.Error())
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))

@@ -3,7 +3,6 @@ package conga_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -497,7 +496,7 @@ func TestBootstrapper_DotenvErrorsReturnedAsIs(t *testing.T) {
 			assertNotUsageError(t, err)
 
 			if test.cause != nil {
-				assert.True(t, errors.Is(err, test.cause))
+				assert.IsError(t, err, test.cause)
 			}
 		})
 	}

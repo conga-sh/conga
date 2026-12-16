@@ -5,8 +5,6 @@ package shell_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -28,7 +26,7 @@ func TestZsh_Subcommands(t *testing.T) {
 	assert.Equal(t, "Deploy service to a cluster", desc)
 
 	// Verify group tag is commands
-	assert.True(t, len(result.GroupItems("commands")) > 0, "expected commands group to contain candidates")
+	assert.NotZero(t, result.GroupItems("commands"), "expected commands group to contain candidates")
 }
 
 func TestZsh_SubcommandPrefix(t *testing.T) {
@@ -64,7 +62,7 @@ func TestZsh_Flags(t *testing.T) {
 	assert.False(t, result.HasItem("--version"))
 
 	// Verify group tag is flags
-	assert.True(t, len(result.GroupItems("flags")) > 0, "expected flags group to contain candidates")
+	assert.NotZero(t, result.GroupItems("flags"), "expected flags group to contain candidates")
 
 	// Ensure files were not called by fallback
 	assert.Zero(t, result.FilesCalled, "expected no file completions for --")
@@ -289,7 +287,7 @@ func TestZsh_PositionalEnumSuppressesFlags(t *testing.T) {
 	assert.True(t, result.HasItem("billing"))
 	assert.True(t, result.HasItem("api"))
 	assert.True(t, result.HasItem("frontend"))
-	assert.True(t, len(result.GroupItems("arguments")) > 0, "expected arguments group")
+	assert.NotZero(t, result.GroupItems("arguments"), "expected arguments group")
 
 	// Flags are withheld at the bare space.
 	assert.False(t, result.HasItem("--env"))
@@ -350,7 +348,12 @@ func TestZsh_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 	result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy ")
 
 	// The active help hint still describes the unconstrained positional.
-	assert.True(t, slices.Contains(result.Messages, "<service>: Service name to deploy"), "expected active help message for service argument")
+	assert.SliceContains(
+		t,
+		result.Messages,
+		"<service>: Service name to deploy",
+		"expected active help message for service argument",
+	)
 
 	// Flags are withheld at the bare space.
 	assert.False(t, result.HasItem("--env"))
@@ -421,7 +424,7 @@ func TestZsh_SubcommandAlias(t *testing.T) {
 	result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion d ")
 
 	// Verify alias "d" completes arguments for DeployCmd and suppresses flags at a bare space.
-	assert.True(t, slices.Contains(result.Messages, "<service>: Service name to deploy"), "expected active help message on alias")
+	assert.SliceContains(t, result.Messages, "<service>: Service name to deploy", "expected active help message on alias")
 	assert.False(t, result.HasItem("--env"))
 	assert.False(t, result.HasItem("--cluster"))
 
@@ -463,7 +466,12 @@ func TestZsh_NestedSubcommands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion help ")
 
-		assert.True(t, slices.Contains(result.Messages, "<[<command>...]>: Subcommand to show help for"), "expected help command active help message")
+		assert.SliceContains(
+			t,
+			result.Messages,
+			"<[<command>...]>: Subcommand to show help for",
+			"expected help command active help message",
+		)
 		assert.False(t, result.HasItem("--help"))
 		assert.False(t, result.HasItem("--version"))
 	})
@@ -529,7 +537,7 @@ zstyle ':completion:*:descriptions' format '=== %d ==='
 
 	assert.True(t, result.HasItem("auth"))
 	assert.True(t, result.HasItem("billing"))
-	assert.True(t, len(result.GroupItems("arguments")) > 0, "expected arguments group")
+	assert.NotZero(t, result.GroupItems("arguments"), "expected arguments group")
 	assert.Zero(t, result.GroupItems("flags"), "flags are reserved for the dash prefix")
 }
 
@@ -544,8 +552,8 @@ func TestZsh_ListColorsAndANSIStyling(t *testing.T) {
 	assert.True(t, result.HasItem("logs"))
 
 	// Verify list-colors zstyle was configured
-	assert.True(t, strings.Contains(result.ListColors, "=(#b)"), "expected list-colors pattern in zstyle output")
-	assert.True(t, strings.Contains(result.ListColors, "deploy"), "expected deploy in list-colors")
+	assert.Contains(t, result.ListColors, "=(#b)", "expected list-colors pattern in zstyle output")
+	assert.Contains(t, result.ListColors, "deploy", "expected deploy in list-colors")
 }
 
 func TestZsh_AliasAndDescriptionSidebands(t *testing.T) {
@@ -651,7 +659,7 @@ func TestZsh_UserZstylesSurvive(t *testing.T) {
 
 		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion logs ", `zstyle ':completion:*' list-colors ''`)
 
-		assert.True(t, strings.Contains(result.ListColors, "=(#b)"), "expected engine list-colors when the user value is empty")
+		assert.Contains(t, result.ListColors, "=(#b)", "expected engine list-colors when the user value is empty")
 	})
 
 	t.Run("engine default group-name without user config", func(t *testing.T) {
@@ -1189,9 +1197,9 @@ func TestZsh_Sidebands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -", "CONGA_MERGE_FLAGS=false")
 
-		assert.True(t, len(result.GroupItems("longhand flags")) > 0, "expected longhand flags group")
-		assert.True(t, len(result.GroupItems("shorthand flags")) > 0, "expected shorthand flags group")
-		assert.Zero(t, len(result.GroupItems("flags")), "merged flags group must be empty when CONGA_MERGE_FLAGS=false")
+		assert.NotZero(t, result.GroupItems("longhand flags"), "expected longhand flags group")
+		assert.NotZero(t, result.GroupItems("shorthand flags"), "expected shorthand flags group")
+		assert.Zero(t, result.GroupItems("flags"), "merged flags group must be empty when CONGA_MERGE_FLAGS=false")
 	})
 
 	t.Run("merge flags default merges all flags into flags group", func(t *testing.T) {
@@ -1199,8 +1207,8 @@ func TestZsh_Sidebands(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -")
 
-		assert.True(t, len(result.GroupItems("flags")) > 0, "expected merged flags group")
-		assert.Zero(t, len(result.GroupItems("longhand flags")), "longhand flags group must be empty under default merge")
+		assert.NotZero(t, result.GroupItems("flags"), "expected merged flags group")
+		assert.Zero(t, result.GroupItems("longhand flags"), "longhand flags group must be empty under default merge")
 	})
 
 	t.Run("color disabled strips list colors", func(t *testing.T) {
@@ -1302,7 +1310,7 @@ func TestZsh_MapValueCompletesFromValueType(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
-		assert.Equal(t, 0, len(result.RawItems))
+		assert.Zero(t, result.RawItems)
 		assert.Equal(t, "shell-completion deploy --zones ap", result.BufferTab1)
 	})
 

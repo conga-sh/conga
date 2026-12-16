@@ -200,8 +200,8 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := powershell.Format("", wire.Directives{}, plainCandidates())
 
-		assert.False(t, strings.Contains(output, "`e["), "color-disabled output must not carry escape sequences")
-		assert.False(t, strings.Contains(output, `"sgr":`), "color-disabled output must not carry sgr fields")
+		assert.NotContains(t, output, "`e[", "color-disabled output must not carry escape sequences")
+		assert.NotContains(t, output, `"sgr":`, "color-disabled output must not carry sgr fields")
 	})
 
 	t.Run("NO_COLOR", func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := powershell.Format("", wire.Directives{}, plainCandidates())
 
-		assert.False(t, strings.Contains(output, "`e["))
+		assert.NotContains(t, output, "`e[")
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := powershell.Format("", wire.Directives{}, plainCandidates())
 
-		assert.False(t, strings.Contains(output, "`e["))
+		assert.NotContains(t, output, "`e[")
 	})
 }
 
@@ -268,7 +268,7 @@ func TestFormat_SgrVocabulary(t *testing.T) {
 
 	assert.Contains(t, output, `"sgr":"1;31"`)
 	assert.Contains(t, output, `"sgr":"38;2;255;0;0"`)
-	assert.False(t, strings.Contains(output, `"sgr":""`), "untranslatable styles must omit the sgr field")
+	assert.NotContains(t, output, `"sgr":""`, "untranslatable styles must omit the sgr field")
 }
 
 // extractCandidateField reports whether any candidate object in the payload

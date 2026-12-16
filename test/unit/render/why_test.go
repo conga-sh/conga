@@ -22,6 +22,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -544,7 +545,7 @@ func TestWhy_FieldEnvNoDetail(t *testing.T) {
 		if strings.Contains(line, "gentle-force") {
 			assert.Contains(t, line, "env")
 			assert.Contains(t, line, "CONGA_TEST_TASK_X_GENTLE_FORCE")
-			assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE"))
+			assert.HasSuffix(t, strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE")
 		}
 	}
 }
@@ -622,7 +623,7 @@ func TestWhy_BootstrapConfigPathDash(t *testing.T) {
 
 	assert.Contains(t, profileLine, "dev")
 	assert.Contains(t, profileLine, "default")
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(profileLine), "-"))
+	assert.HasSuffix(t, strings.TrimSpace(profileLine), "-")
 	assert.Contains(t, buffer.String(), "--port")
 }
 
@@ -645,8 +646,7 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	var profile map[string]any
 
@@ -657,12 +657,11 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 		}
 	}
 
-	assert.True(t, profile != nil)
+	assertx.NotNil(t, profile)
 	assert.Equal(t, "dev", profile["value"])
 	assert.Equal(t, "default", profile["source"])
 
-	_, hasConfigPath := profile["configPath"]
-	assert.False(t, hasConfigPath)
+	assertx.NotMapContainsKey(t, profile, "configPath")
 }
 
 func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
@@ -683,8 +682,7 @@ func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
 	assert.Equal(t, "it is read before config files load", errlines.Note(err))
@@ -716,8 +714,7 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.False(t, isUsage)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
 
@@ -725,21 +722,17 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	configSection, ok := raw["config"].(map[string]any)
-	assert.True(t, ok)
+	configSection := assertx.TypeAs[map[string]any](t, raw["config"])
 
-	paths, ok := configSection["paths"].([]any)
-	assert.True(t, ok)
-	assert.True(t, len(paths) > 0)
+	paths := assertx.TypeAs[[]any](t, configSection["paths"])
+	assert.NotZero(t, paths)
 
-	pathRow, ok := paths[0].(map[string]any)
-	assert.True(t, ok)
+	pathRow := assertx.TypeAs[map[string]any](t, paths[0])
 	assert.Equal(t, "probe.json", pathRow["path"])
 	assert.Equal(t, "invalid", pathRow["status"])
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
-	assert.True(t, len(flags) > 0)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
+	assert.NotZero(t, flags)
 }
 
 type whyFeatureEnvTagFeatures struct {
@@ -783,7 +776,7 @@ func TestWhy_FeatureFieldEnvTagsEnvColumnAndSurface(t *testing.T) {
 		}
 	}
 
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(betaLine), "-"))
+	assert.HasSuffix(t, strings.TrimSpace(betaLine), "-")
 }
 
 func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
@@ -806,21 +799,17 @@ func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
-	assert.Equal(t, 3, len(features))
+	features := assertx.TypeAs[[]any](t, raw["features"])
+	assertx.Len(t, features, 3)
 
 	for _, featureRaw := range features {
-		feature, featureOk := featureRaw.(map[string]any)
-		assert.True(t, featureOk)
-
-		_, hasEnv := feature["env"]
+		feature := assertx.TypeAs[map[string]any](t, featureRaw)
 
 		if feature["name"] == "alpha" {
-			assert.True(t, hasEnv)
+			assertx.MapContainsKey(t, feature, "env")
 			assert.Equal(t, "WHY_ALPHA_ENV", feature["env"])
 		} else {
-			assert.False(t, hasEnv)
+			assertx.NotMapContainsKey(t, feature, "env")
 		}
 	}
 
@@ -862,7 +851,7 @@ func TestWhy_UnsetRows(t *testing.T) {
 		}
 	}
 
-	assert.True(t, portRow != "", "report must contain the --port row")
+	assert.NotZero(t, portRow, "report must contain the --port row")
 	assert.Contains(t, portRow, " unset")
 }
 
@@ -928,9 +917,9 @@ func TestWhy_BoolAndCounterVisibleByDefault(t *testing.T) {
 		}
 	}
 
-	assert.True(t, verboseRow != "", "report must contain the --verbose row")
-	assert.True(t, loudRow != "", "report must contain the --loud row")
-	assert.True(t, tokenRow != "", "report must contain the --token row")
+	assert.NotZero(t, verboseRow, "report must contain the --verbose row")
+	assert.NotZero(t, loudRow, "report must contain the --loud row")
+	assert.NotZero(t, tokenRow, "report must contain the --token row")
 	assert.Contains(t, verboseRow, "true")
 	assert.Contains(t, loudRow, "2")
 	assert.Contains(t, tokenRow, "██████")
@@ -971,7 +960,7 @@ func TestWhy_BoolSafeFalseOverrideRedacts(t *testing.T) {
 		}
 	}
 
-	assert.True(t, telemetryRow != "", "report must contain the --telemetry row")
+	assert.NotZero(t, telemetryRow, "report must contain the --telemetry row")
 	assert.Contains(t, telemetryRow, "██████")
 
 	assert.Contains(t, output, `values shown as ██████ are hidden by the application`)
@@ -1035,7 +1024,7 @@ func TestWhy_NegatedBoolDisplaysFalse(t *testing.T) {
 		}
 	}
 
-	assert.True(t, colorRow != "", "report must contain the --color row")
+	assert.NotZero(t, colorRow, "report must contain the --color row")
 	assert.Contains(t, colorRow, "false")
 }
 
@@ -1407,7 +1396,7 @@ func TestWhy_ConfigFileRowUnset(t *testing.T) {
 		}
 	}
 
-	assert.True(t, configRow != "", "report must contain the config-file row")
+	assert.NotZero(t, configRow, "report must contain the config-file row")
 	assert.Contains(t, configRow, "unset")
 	assert.NotContains(t, configRow, "default")
 }
@@ -1665,7 +1654,7 @@ func TestWhy_OnSubcommands(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Contains(t, output, "--why")
-		assert.True(t, strings.Index(output, "--why") < strings.Index(output, "--help"), "--why must render before --help")
+		assertx.Less(t, strings.Index(output, "--why"), strings.Index(output, "--help"), "--why must render before --help")
 	})
 }
 
@@ -1900,7 +1889,13 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 			case inSection && strings.HasPrefix(strings.TrimSpace(line), tierPath):
 				found = true
 
-				assert.True(t, strings.HasSuffix(strings.TrimSpace(line), "directory does not exist"), "missing default tier must report the absence: %q", line)
+				assert.HasSuffix(
+					t,
+					strings.TrimSpace(line),
+					"directory does not exist",
+					"missing default tier must report the absence: %q",
+					line,
+				)
 			}
 		}
 
@@ -2388,8 +2383,8 @@ func TestBuiltinWhy_JSONFormat(t *testing.T) {
 	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", payload.Schema)
 	assert.Equal(t, 1, payload.SchemaVersion)
 	assert.Equal(t, "cloudctl", payload.Command)
-	assert.True(t, payload.Timestamp != "")
-	assert.True(t, payload.WorkingDirectory != "")
+	assert.NotZero(t, payload.Timestamp)
+	assert.NotZero(t, payload.WorkingDirectory)
 	assert.True(t, filepath.IsAbs(payload.WorkingDirectory))
 
 	var foundPort, foundShown, foundSecret bool
@@ -2400,7 +2395,7 @@ func TestBuiltinWhy_JSONFormat(t *testing.T) {
 			foundPort = true
 
 			assert.True(t, flag.Redacted)
-			assert.Zero(t, flag.Value)
+			assertx.Nil(t, flag.Value)
 			assert.Equal(t, "cli", flag.Source)
 			assert.Equal(t, "int", flag.Type)
 		case "shown":
@@ -2444,13 +2439,11 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	schemaVersion, versionOk := raw["schemaVersion"].(float64)
-	assert.True(t, versionOk)
+	schemaVersion := assertx.TypeAs[float64](t, raw["schemaVersion"])
 	assert.Equal(t, float64(1), schemaVersion)
 	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", raw["$schema"])
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	var foundHeaders, foundSecrets bool
 
@@ -2465,35 +2458,29 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 			foundHeaders = true
 
 			assert.Equal(t, "map", flagMap["type"])
-			entries, entriesOk := flagMap["entries"].([]any)
-			assert.True(t, entriesOk)
-			assert.Equal(t, 2, len(entries))
+			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
+			assertx.Len(t, entries, 2)
 		case "secrets":
 			foundSecrets = true
 
-			flagRedacted, flagRedactedOk := flagMap["redacted"].(bool)
-			assert.True(t, flagRedactedOk)
+			flagRedacted := assertx.TypeAs[bool](t, flagMap["redacted"])
 			assert.True(t, flagRedacted)
-			assert.Zero(t, flagMap["value"])
-			entries, entriesOk := flagMap["entries"].([]any)
-			assert.True(t, entriesOk)
-			assert.Equal(t, 1, len(entries))
-			entryMap, entryOk := entries[0].(map[string]any)
-			assert.True(t, entryOk)
+			assertx.Nil(t, flagMap["value"])
+			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
+			assertx.Len(t, entries, 1)
+			entryMap := assertx.TypeAs[map[string]any](t, entries[0])
 			assert.Equal(t, "api", entryMap["key"])
-			entryRedacted, entryRedactedOk := entryMap["redacted"].(bool)
-			assert.True(t, entryRedactedOk)
+			entryRedacted := assertx.TypeAs[bool](t, entryMap["redacted"])
 			assert.True(t, entryRedacted)
-			assert.Zero(t, entryMap["value"])
+			assertx.Nil(t, entryMap["value"])
 		}
 	}
 
 	assert.True(t, foundHeaders)
 	assert.True(t, foundSecrets)
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
-	assert.True(t, len(features) >= 2)
+	features := assertx.TypeAs[[]any](t, raw["features"])
+	assertx.GreaterOrEqual(t, len(features), 2)
 }
 
 // TestBuiltinWhy_FieldEnvJSONSource pins that the JSON why report attributes
@@ -2520,8 +2507,7 @@ func TestBuiltinWhy_FieldEnvJSONSource(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	features, ok := raw["features"].([]any)
-	assert.True(t, ok)
+	features := assertx.TypeAs[[]any](t, raw["features"])
 
 	found := false
 
@@ -2720,7 +2706,7 @@ func TestBuiltinWhy_DisabledJSONRejectsAttachedValues(t *testing.T) {
 			assert.Error(t, err)
 			assert.Equal(t, testCase.wantMessage, err.Error())
 			assert.Equal(t, 2, app.ExitCode(err))
-			assert.True(t, app.UsageBlock(err) != "")
+			assert.NotZero(t, app.UsageBlock(err))
 			assert.Equal(t, "", buffer.String())
 
 			usage := assertUsageError(t, err)
@@ -3137,8 +3123,7 @@ func (c *whyJSONTypesCLI) Run(_ context.Context, _ *conga.Session) error { retur
 func jsonValue[T any](t *testing.T, value any) T {
 	t.Helper()
 
-	typed, ok := value.(T)
-	assert.True(t, ok)
+	typed := assertx.TypeAs[T](t, value)
 
 	return typed
 }
@@ -3170,8 +3155,7 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	byName := make(map[string]map[string]any, len(flags))
 
@@ -3221,8 +3205,7 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 
 	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
 
-	flags, ok := raw["flags"].([]any)
-	assert.True(t, ok)
+	flags := assertx.TypeAs[[]any](t, raw["flags"])
 
 	for _, flagRaw := range flags {
 		flagMap, mapOk := flagRaw.(map[string]any)
@@ -3233,17 +3216,14 @@ func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
 
 	// The gated value still resolves through the Features table, and the
 	// declared surfaces surface as featureSurface.
-	features, featuresOk := raw["features"].([]any)
-	assert.True(t, featuresOk)
-	assert.True(t, len(features) > 0)
+	features := assertx.TypeAs[[]any](t, raw["features"])
+	assert.NotZero(t, features)
 
-	alpha, alphaOk := features[0].(map[string]any)
-	assert.True(t, alphaOk)
+	alpha := assertx.TypeAs[map[string]any](t, features[0])
 	assert.Equal(t, "alpha", alpha["name"])
 	assert.Equal(t, "true", alpha["value"])
 
-	_, hasEnv := alpha["env"]
-	assert.False(t, hasEnv)
+	assertx.NotMapContainsKey(t, alpha, "env")
 
 	assert.Equal(t, map[string]any{
 		"flag":          "feature-gates",
@@ -4485,8 +4465,7 @@ func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
 			assert.Equal(t, []string{fmt.Sprintf(test.origin, configPath)}, conga.DiagnosticOf(err).Origins())
 			assert.Equal(t, 1, app.ExitCode(err))
 
-			_, isUsage := errors.AsType[*conga.UsageError](err)
-			assert.False(t, isUsage)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "", buffer.String())
 		})
 	}

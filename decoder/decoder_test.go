@@ -1,34 +1,16 @@
 package decoder_test
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/decoder"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func at(line, column int) decoder.Pos {
 	return decoder.Pos{Line: line, Column: column}
-}
-
-func panicMessage(t *testing.T, call func()) string {
-	t.Helper()
-
-	var message string
-
-	func() {
-		defer func() {
-			message = fmt.Sprint(recover())
-		}()
-
-		call()
-
-		t.Fatal("expected a panic")
-	}()
-
-	return message
 }
 
 func TestKind_String(t *testing.T) {
@@ -108,7 +90,7 @@ func TestValueConstructors(t *testing.T) {
 		assert.Equal(t, testCase.text, testCase.value.Text(), testCase.name)
 		assert.Equal(t, decoder.Pos{}, testCase.value.Pos(), testCase.name)
 		assert.Zero(t, testCase.value.Items(), testCase.name)
-		assert.Zero(t, testCase.value.Object(), testCase.name)
+		assertx.Nil(t, testCase.value.Object(), testCase.name)
 	}
 }
 
@@ -123,7 +105,7 @@ func TestValue_ListAndObject(t *testing.T) {
 
 	empty := decoder.List()
 	assert.Equal(t, decoder.KindList, empty.Kind())
-	assert.Equal(t, 0, len(empty.Items()))
+	assert.Zero(t, empty.Items())
 
 	nested := decoder.NewObject()
 	nested.Set("k").String("v")
@@ -131,7 +113,7 @@ func TestValue_ListAndObject(t *testing.T) {
 	object := decoder.ObjectValue(nested)
 	assert.Equal(t, decoder.KindObject, object.Kind())
 	assert.Equal(t, "", object.Text())
-	assert.True(t, object.Object() == nested)
+	assertx.Same(t, nested, object.Object())
 
 	fromNil := decoder.ObjectValue(nil)
 	assert.Equal(t, decoder.KindObject, fromNil.Kind())
@@ -236,7 +218,7 @@ func TestObject_ObjectNilBecomesAnEmptyObject(t *testing.T) {
 	assert.Equal(t, 0, entry.Value.Object().Len())
 
 	section := object.Section("a")
-	assert.True(t, section == entry.Value.Object())
+	assertx.Same(t, entry.Value.Object(), section)
 }
 
 func TestObject_PositionsAndNonLeakage(t *testing.T) {
@@ -295,13 +277,13 @@ func TestObject_SectionCreatesAndKeepsEmptySections(t *testing.T) {
 	filled.Set("k").String("v")
 
 	entries := object.Entries()
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, decoder.KindObject, entries[0].Value.Kind())
-	assert.True(t, entries[0].Value.Object() == empty)
+	assertx.Same(t, empty, entries[0].Value.Object())
 	assert.Equal(t, 0, empty.Len())
 	assert.Equal(t, at(2, 1), entries[1].KeyPos)
 	assert.Equal(t, 1, entries[1].Value.Object().Len())
-	assert.True(t, object.Section("filled") == filled)
+	assertx.Same(t, filled, object.Section("filled"))
 
 	_, hasDuplicate := object.Duplicate()
 	assert.False(t, hasDuplicate)
@@ -314,8 +296,8 @@ func TestObject_SectionOnAnExistingObjectEntryIsNotARepeat(t *testing.T) {
 	object := decoder.NewObject()
 	object.Set("a").Object(nested)
 
-	assert.True(t, object.Section("a") == nested)
-	assert.True(t, object.Section("a") == nested)
+	assertx.Same(t, nested, object.Section("a"))
+	assertx.Same(t, nested, object.Section("a"))
 
 	_, hasDuplicate := object.Duplicate()
 	assert.False(t, hasDuplicate)
@@ -435,7 +417,7 @@ func TestObject_EntriesReturnsACopy(t *testing.T) {
 	entries[0] = decoder.Entry{Key: "changed"}
 	entries = append(entries, decoder.Entry{Key: "extra"})
 
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, 1, object.Len())
 	assert.Equal(t, "a", object.Entries()[0].Key)
 }
@@ -445,13 +427,33 @@ func TestBuilders_MisuseMessages(t *testing.T) {
 
 	var nilObject *decoder.Object
 
-	assert.Equal(t, "decoder: Object.At on a nil Object", panicMessage(t, func() { nilObject.At(at(1, 1)) }))
-	assert.Equal(t, "decoder: Object.Set on a nil Object", panicMessage(t, func() { nilObject.Set("a") }))
-	assert.Equal(t, "decoder: Object.Section on a nil Object", panicMessage(t, func() { nilObject.Section("a") }))
+	assertx.PanicsWithValue(t, "decoder: Object.At on a nil Object", func() { nilObject.At(at(1, 1)) })
+	assertx.PanicsWithValue(t, "decoder: Object.Set on a nil Object", func() { nilObject.Set("a") })
+	assertx.PanicsWithValue(t, "decoder: Object.Section on a nil Object", func() { nilObject.Section("a") })
 
-	assert.Equal(t, "decoder: zero EntryBuilder; obtain one from Object.Set", panicMessage(t, func() { decoder.EntryBuilder{}.String("x") }))
-	assert.Equal(t, "decoder: zero EntryBuilder; obtain one from Object.Set", panicMessage(t, func() { decoder.EntryBuilder{}.At(at(1, 1)).Int(1) }))
-	assert.Equal(t, "decoder: zero EntryBuilder; obtain one from Object.Set", panicMessage(t, func() { decoder.EntryBuilder{}.Null() }))
-	assert.Equal(t, "decoder: zero KeyBuilder.Set; obtain one from Object.At", panicMessage(t, func() { decoder.KeyBuilder{}.Set("a") }))
-	assert.Equal(t, "decoder: zero KeyBuilder.Section; obtain one from Object.At", panicMessage(t, func() { decoder.KeyBuilder{}.Section("a") }))
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.String("x") },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.At(at(1, 1)).Int(1) },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero EntryBuilder; obtain one from Object.Set",
+		func() { decoder.EntryBuilder{}.Null() },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero KeyBuilder.Set; obtain one from Object.At",
+		func() { decoder.KeyBuilder{}.Set("a") },
+	)
+	assertx.PanicsWithValue(
+		t,
+		"decoder: zero KeyBuilder.Section; obtain one from Object.At",
+		func() { decoder.KeyBuilder{}.Section("a") },
+	)
 }

@@ -10,6 +10,7 @@ import (
 
 	_ "embed"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -33,10 +34,10 @@ func TestDefaultLocales(t *testing.T) {
 
 	locales := fallbackLocales()
 
-	assert.True(t, len(locales) > 0)
-	assert.True(t, slices.Contains(locales, "en_US.UTF-8"))
-	assert.True(t, slices.Contains(locales, "C"))
-	assert.True(t, slices.Contains(locales, "POSIX"))
+	assert.NotZero(t, locales)
+	assert.SliceContains(t, locales, "en_US.UTF-8")
+	assert.SliceContains(t, locales, "C")
+	assert.SliceContains(t, locales, "POSIX")
 }
 
 func TestScanLocales_AllOfferedParse(t *testing.T) {
@@ -44,7 +45,7 @@ func TestScanLocales_AllOfferedParse(t *testing.T) {
 
 	items := scanLocales()
 
-	assert.True(t, len(items) > 0)
+	assert.NotZero(t, items)
 
 	for _, item := range items {
 		assert.NoError(t, parseLocale(item.Value), "offered locale %q", item.Value)
@@ -65,15 +66,15 @@ func TestParsePasswdReader(t *testing.T) {
 
 	items := parsePasswdReader(bytes.NewReader(fixturePasswd))
 
-	assert.Equal(t, 7, len(items))
+	assertx.Len(t, items, 7)
 
 	aliceIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "alice" })
-	assert.True(t, aliceIndex >= 0)
+	assertx.GreaterOrEqual(t, aliceIndex, 0)
 	assert.Equal(t, "Alice Smith", items[aliceIndex].Description)
 	assert.Equal(t, "users", items[aliceIndex].Tag)
 
 	charlieIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "charlie" })
-	assert.True(t, charlieIndex >= 0)
+	assertx.GreaterOrEqual(t, charlieIndex, 0)
 	assert.Equal(t, "/home/charlie", items[charlieIndex].Description)
 }
 
@@ -82,7 +83,7 @@ func TestParsePasswdReader_MalformedAndDuplicateLinesSkipped(t *testing.T) {
 
 	items := parsePasswdReader(bytes.NewReader(fixturePasswdMalformed))
 
-	assert.Equal(t, 1, len(items))
+	assertx.Len(t, items, 1)
 	assert.Equal(t, "root", items[0].Value)
 }
 
@@ -91,14 +92,14 @@ func TestParseGroupReader(t *testing.T) {
 
 	items := parseGroupReader(bytes.NewReader(fixtureGroup))
 
-	assert.Equal(t, 8, len(items))
+	assertx.Len(t, items, 8)
 
 	sudoIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "sudo" })
-	assert.True(t, sudoIndex >= 0)
+	assertx.GreaterOrEqual(t, sudoIndex, 0)
 	assert.Equal(t, "GID: 27 (alice,bob)", items[sudoIndex].Description)
 
 	dockerIndex := slices.IndexFunc(items, func(item predict.Item) bool { return item.Value == "docker" })
-	assert.True(t, dockerIndex >= 0)
+	assertx.GreaterOrEqual(t, dockerIndex, 0)
 	assert.Equal(t, "GID: 999 (alice)", items[dockerIndex].Description)
 }
 
@@ -107,7 +108,7 @@ func TestParseGroupReader_MalformedLinesSkipped(t *testing.T) {
 
 	items := parseGroupReader(bytes.NewReader(fixtureGroupMalformed))
 
-	assert.Equal(t, 2, len(items))
+	assertx.Len(t, items, 2)
 	assert.Equal(t, "root", items[0].Value)
 	assert.Equal(t, "GID: 0", items[0].Description)
 	assert.Equal(t, "wheel", items[1].Value)

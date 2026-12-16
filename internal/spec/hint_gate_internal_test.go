@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 // TestHintGate_ProductionHintsFollowTheMechanicalRules parses every production
@@ -44,7 +46,7 @@ func TestHintGate_ProductionHintsFollowTheMechanicalRules(t *testing.T) {
 
 	violations, checked := scanHintViolations(t, fileSet, files)
 
-	assert.True(t, checked > 20, "gate scanned %d hint literals", checked)
+	assertx.Greater(t, checked, 20, "gate scanned %d hint literals", checked)
 	assert.Equal(t, []string(nil), violations)
 }
 

@@ -2,7 +2,6 @@ package json_test
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"io"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -96,8 +96,7 @@ func TestDecode_InvalidSyntax(t *testing.T) {
 	assert.Equal(t, "", errlines.Note(err))
 	assert.IsError(t, err, io.ErrUnexpectedEOF)
 
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
+	syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err)
 	assert.Equal(t, int64(len(fixtureInvalidSyntax)), syntacticErr.ByteOffset)
 }
 
@@ -107,7 +106,7 @@ func TestDecode_InvalidArray(t *testing.T) {
 	_, err := json.Decode(fixtureInvalidArray)
 
 	assert.EqualError(t, err, "line 1, column 1: top-level JSON value must be an object")
-	assert.Zero(t, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestDecode_TopLevelScalarsAreRejected(t *testing.T) {
@@ -127,7 +126,7 @@ func TestDecode_TopLevelScalarsAreRejected(t *testing.T) {
 		_, err := json.Decode([]byte(testCase.input))
 
 		assert.EqualError(t, err, testCase.want, "input %q", testCase.input)
-		assert.Zero(t, errors.Unwrap(err), "input %q", testCase.input)
+		assertx.NoErrorCause(t, err, "input %q", testCase.input)
 	}
 }
 
@@ -138,8 +137,7 @@ func TestDecode_TrailingGarbage(t *testing.T) {
 
 	assert.EqualError(t, err, "line 1, column 23: invalid character 'a' in literal true (expecting 'u')")
 
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
+	syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err)
 	assert.Equal(t, int64(22), syntacticErr.ByteOffset)
 }
 
@@ -160,7 +158,7 @@ func TestDecode_TrailingValuesAreRejected(t *testing.T) {
 		_, err := json.Decode([]byte(testCase.input))
 
 		assert.EqualError(t, err, testCase.want, "input %q", testCase.input)
-		assert.Zero(t, errors.Unwrap(err), "input %q", testCase.input)
+		assertx.NoErrorCause(t, err, "input %q", testCase.input)
 	}
 }
 
@@ -172,8 +170,7 @@ func TestDecode_TruncatedLiteralKeepsItsSyntaxError(t *testing.T) {
 	assert.EqualError(t, err, "line 1, column 4: unexpected EOF")
 	assert.IsError(t, err, io.ErrUnexpectedEOF)
 
-	_, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
+	assertx.ErrorAs[*jsontext.SyntacticError](t, err)
 }
 
 func TestDecode_TrailingWhitespaceSucceeds(t *testing.T) {
@@ -222,8 +219,7 @@ func TestDecode_NonJSONWhitespaceIsSyntaxError(t *testing.T) {
 	for _, input := range []string{"\f", "\v", " ", " \f "} {
 		_, err := json.Decode([]byte(input))
 
-		_, ok := errors.AsType[*jsontext.SyntacticError](err)
-		assert.True(t, ok, "input %q", input)
+		assertx.ErrorAs[*jsontext.SyntacticError](t, err, "input %q", input)
 	}
 }
 
@@ -245,8 +241,7 @@ func TestDecode_DuplicateKeys(t *testing.T) {
 	assert.Equal(t, "", errlines.Note(err))
 	assert.IsError(t, err, jsontext.ErrDuplicateName)
 
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
+	syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err)
 	assert.Equal(t, jsontext.Pointer("/port"), syntacticErr.JSONPointer)
 }
 
@@ -280,8 +275,7 @@ func TestDecode_InvalidUTF8(t *testing.T) {
 
 	assert.EqualError(t, err, "line 1, column 11: invalid UTF-8")
 
-	syntacticErr, ok := errors.AsType[*jsontext.SyntacticError](err)
-	assert.True(t, ok)
+	syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err)
 	assert.Equal(t, jsontext.Pointer("/name"), syntacticErr.JSONPointer)
 	assert.Equal(t, int64(10), syntacticErr.ByteOffset)
 }

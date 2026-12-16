@@ -21,6 +21,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 const (
@@ -323,11 +324,9 @@ func (p *signalChildProcess) waitExit(t *testing.T) (int, syscall.WaitStatus, st
 		return 0, 0, p.stderrBuffer.String()
 	}
 
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	assert.True(t, ok, "expected *exec.ExitError, got %T: %v", err, err)
+	exitErr := assertx.ErrorAs[*exec.ExitError](t, err, "expected *exec.ExitError, got %T: %v", err, err)
 
-	status, ok := exitErr.Sys().(syscall.WaitStatus)
-	assert.True(t, ok)
+	status := assertx.TypeAs[syscall.WaitStatus](t, exitErr.Sys())
 
 	return exitErr.ExitCode(), status, p.stderrBuffer.String()
 }
@@ -395,7 +394,7 @@ func TestSignals_SecondSignalBehavior(t *testing.T) {
 
 			_, status, _ := proc.waitExit(t)
 
-			assert.True(t, time.Since(start) < 3*time.Second, "second signal took too long to terminate")
+			assertx.Less(t, time.Since(start), 3*time.Second, "second signal took too long to terminate")
 			assert.True(t, status.Signaled())
 			assert.Equal(t, sig, status.Signal())
 			assert.Equal(t, "", proc.markerContent(t))
@@ -438,7 +437,7 @@ func TestSignals_SecondSignalBehavior(t *testing.T) {
 
 		_, status, _ := proc.waitExit(t)
 
-		assert.True(t, time.Since(start) < 3*time.Second)
+		assertx.Less(t, time.Since(start), 3*time.Second)
 		assert.True(t, status.Signaled())
 		assert.Equal(t, syscall.SIGTERM, status.Signal())
 	})

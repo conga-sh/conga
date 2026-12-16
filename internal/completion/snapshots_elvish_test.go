@@ -9,6 +9,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/elvish"
 )
 
@@ -29,7 +30,7 @@ func TestSnapshotEquivalence_Elvish(t *testing.T) {
 	entries, err := fs.ReadDir(elvishSnapshotFixtures, "testdata/snapshots/elvish")
 	assert.NoError(t, err)
 
-	assert.True(t, len(entries) >= 12, "expected the full observation corpus")
+	assertx.GreaterOrEqual(t, len(entries), 12, "expected the full observation corpus")
 
 	for _, entry := range entries {
 		t.Run(entry.Name(), func(t *testing.T) {

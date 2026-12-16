@@ -6,6 +6,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/internal/termwidth"
 )
@@ -119,7 +120,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(shadow, 'h')
 
-		assert.True(t, applied == shadow)
+		assertx.Same(t, shadow, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 
@@ -130,7 +131,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(shadow, 'h')
 
-		assert.True(t, applied == shadow)
+		assertx.Same(t, shadow, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 
@@ -147,7 +148,7 @@ func TestWithBuiltinShort(t *testing.T) {
 
 		applied := withBuiltinShort(spec.BuiltinHelpFlag, 0)
 
-		assert.True(t, applied == spec.BuiltinHelpFlag)
+		assertx.Same(t, spec.BuiltinHelpFlag, applied)
 		assert.Equal(t, rune(0), applied.Short)
 	})
 }
@@ -219,11 +220,11 @@ func TestWrapLine(t *testing.T) {
 		line := "界 面 文 字 漢 語 日 本 中 華"
 		lines := wrapLine(line, 20)
 
-		assert.Equal(t, 2, len(lines))
+		assertx.Len(t, lines, 2)
 		assert.Equal(t, line, strings.Join(lines, " "))
 
 		for _, wrapped := range lines {
-			assert.True(t, cellWidth(wrapped) <= 20)
+			assertx.LessOrEqual(t, cellWidth(wrapped), 20)
 		}
 	})
 }

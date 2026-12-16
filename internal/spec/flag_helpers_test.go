@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -145,24 +146,24 @@ func TestResolveNegatedFlag(t *testing.T) {
 	t.Run("ignores name without prefix", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, spec.ResolveNegatedFlag("color", lookup))
+		assertx.Nil(t, spec.ResolveNegatedFlag("color", lookup))
 	})
 
 	t.Run("ignores missing positive flag", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, spec.ResolveNegatedFlag("no-missing", lookup))
+		assertx.Nil(t, spec.ResolveNegatedFlag("no-missing", lookup))
 	})
 
 	t.Run("ignores non-negatable flag", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, spec.ResolveNegatedFlag("no-file", lookup))
+		assertx.Nil(t, spec.ResolveNegatedFlag("no-file", lookup))
 	})
 
 	t.Run("ignores non-boolean flag", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Zero(t, spec.ResolveNegatedFlag("no-list", lookup))
+		assertx.Nil(t, spec.ResolveNegatedFlag("no-list", lookup))
 	})
 }

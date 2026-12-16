@@ -2,11 +2,11 @@ package network_test
 
 import (
 	"encoding"
-	"errors"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 )
@@ -163,7 +163,7 @@ func TestUnmarshalText_RejectionsAreRootErrors(t *testing.T) {
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
-			assert.Equal(t, nil, errors.Unwrap(err))
+			assertx.NoErrorCause(t, err)
 		})
 	}
 }

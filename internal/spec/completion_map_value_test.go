@@ -10,6 +10,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/predict"
 )
@@ -78,8 +79,8 @@ func TestMapValue_InferenceMarksValueTypePredictor(t *testing.T) {
 	assert.True(t, cmdSpec.FindFlag("registered").Predictor.MapValue)
 	assert.False(t, cmdSpec.FindFlag("named").Predictor.MapValue)
 	assert.False(t, cmdSpec.FindFlag("tagged").Predictor.MapValue)
-	assert.Zero(t, cmdSpec.FindFlag("toggles").Predictor)
-	assert.Zero(t, cmdSpec.FindFlag("plain").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("toggles").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("plain").Predictor)
 }
 
 func TestMapValue_RegisteredValuePredictorWithoutInferenceHook(t *testing.T) {
@@ -95,8 +96,8 @@ func TestMapValue_RegisteredValuePredictorWithoutInferenceHook(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, cmdSpec.FindFlag("registered").Predictor.MapValue)
-	assert.Zero(t, cmdSpec.FindFlag("stages").Predictor)
-	assert.Zero(t, cmdSpec.FindFlag("toggles").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("stages").Predictor)
+	assertx.Nil(t, cmdSpec.FindFlag("toggles").Predictor)
 }
 
 func TestMapValue_ValueTypeCompletesAfterKey(t *testing.T) {
@@ -121,7 +122,7 @@ func TestMapValue_NothingBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--stages", "ap"})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "Stage per service", invoked.Usage)
 }
 
@@ -130,7 +131,7 @@ func TestMapValue_EmptyKeyOffersNothing(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--stages", "="})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 }
 
 func TestMapValue_KeyValueHintWithoutHelp(t *testing.T) {
@@ -138,7 +139,7 @@ func TestMapValue_KeyValueHintWithoutHelp(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueCLI{}, []string{"--bare", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "<key>=<value>", invoked.Usage)
 }
 
@@ -187,7 +188,7 @@ func TestMapValue_PositionalUsageBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapValueArgCLI{}, []string{""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "<stages>: Stage per service", invoked.Usage)
 }
 
@@ -407,7 +408,7 @@ func TestMapValue_PathPredictorTagOffersNothingBeforeEquals(t *testing.T) {
 
 	invoked := completeMapValue(t, &MapPathTagCLI{}, []string{"--mounts", ""})
 
-	assert.Equal(t, 0, len(invoked.Items))
+	assert.Zero(t, invoked.Items)
 	assert.Equal(t, "Mounts", invoked.Usage)
 }
 

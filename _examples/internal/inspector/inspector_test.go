@@ -3,7 +3,6 @@ package inspector_test
 import (
 	"bytes"
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -130,7 +129,7 @@ func TestInspectorColorDisabled(t *testing.T) {
 	inspector.Fprint(nil, &buffer, cli)
 
 	output := buffer.String()
-	assert.False(t, strings.Contains(output, "\033["))
+	assert.NotContains(t, output, "\033[")
 	assert.Contains(t, output, "⚙  app")
 	assert.Contains(t, output, "● cli --name")
 }
@@ -151,7 +150,7 @@ func TestInspectorColorFalseDisables(t *testing.T) {
 	inspector.Fprint(nil, &buffer, cli)
 
 	output := buffer.String()
-	assert.False(t, strings.Contains(output, "\033["))
+	assert.NotContains(t, output, "\033[")
 	assert.Contains(t, output, "⚙  app")
 	assert.Contains(t, output, "● cli --name")
 }
@@ -172,7 +171,7 @@ func TestInspectorColorUnparseableDefersToWriter(t *testing.T) {
 	inspector.Fprint(nil, &buffer, cli)
 
 	output := buffer.String()
-	assert.False(t, strings.Contains(output, "\033["))
+	assert.NotContains(t, output, "\033[")
 	assert.Contains(t, output, "⚙  app")
 	assert.Contains(t, output, "● cli --name")
 }

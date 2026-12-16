@@ -3,8 +3,6 @@
 package shell_test
 
 import (
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -31,7 +29,13 @@ func TestZshUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 		assert.True(t, result.HasItem("completion"), "expected completion subcommand")
 
 		// Tab 2 (AutoMenu): Must cycle to subcommands first, NOT jump to --help
-		assert.True(t, strings.HasPrefix(result.BufferTab2, "shell-completion deploy"), "Tab 2 AutoMenu must select subcommands first, got %q", result.BufferTab2)
+		assert.HasPrefix(
+			t,
+			result.BufferTab2,
+			"shell-completion deploy",
+			"Tab 2 AutoMenu must select subcommands first, got %q",
+			result.BufferTab2,
+		)
 	})
 
 	t.Run("subcommand_prefix_tab1_expands_buffer", func(t *testing.T) {
@@ -70,7 +74,13 @@ func TestZshUserVisible_Suite2_PositionalArgumentsAndActiveHelp(t *testing.T) {
 		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert dash or flags")
 
 		// ActiveHelp usage hint must be rendered
-		assert.True(t, slices.Contains(result.Messages, "<service>: Service name to deploy"), "expected ActiveHelp message in %v", result.Messages)
+		assert.SliceContains(
+			t,
+			result.Messages,
+			"<service>: Service name to deploy",
+			"expected ActiveHelp message in %v",
+			result.Messages,
+		)
 
 		// Flags are withheld at a bare space, uniformly with every shell.
 		assert.False(t, result.HasItem("--env"), "flags must be suppressed on bare space in zsh")
@@ -173,7 +183,7 @@ func TestZshUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
 
 		// ActiveHelp flag help message displayed
-		assert.True(t, slices.Contains(result.Messages, "Target deployment environment"))
+		assert.SliceContains(t, result.Messages, "Target deployment environment")
 
 		// Enum values listed
 		assert.True(t, result.HasItem("staging"))

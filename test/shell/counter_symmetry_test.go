@@ -3,7 +3,6 @@
 package shell_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -38,7 +37,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
-		assert.Equal(t, 0, len(result.Items))
+		assert.Zero(t, result.Items)
 		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
@@ -57,8 +56,8 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
-		assert.Equal(t, 0, len(result.RawItems))
-		assert.False(t, slices.Contains(result.Messages, counterHelp), "a counter has no value to describe")
+		assert.Zero(t, result.RawItems)
+		assert.NotSliceContains(t, result.Messages, counterHelp, "a counter has no value to describe")
 		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
 	})
 
@@ -78,7 +77,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
-		assert.Equal(t, 0, len(result.Items))
+		assert.Zero(t, result.Items)
 		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
@@ -98,7 +97,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
-		assert.Equal(t, 0, len(result.Items))
+		assert.Zero(t, result.Items)
 		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 	})

@@ -127,7 +127,7 @@ func TestExecTarget(t *testing.T) {
 	t.Run("empty name resolves executable", func(t *testing.T) {
 		t.Parallel()
 
-		assert.True(t, wire.ExecTarget("") != "", "empty name must resolve to the running executable")
+		assert.NotZero(t, wire.ExecTarget(""), "empty name must resolve to the running executable")
 	})
 }
 

@@ -647,7 +647,7 @@ func TestNushell_AutoloadPersistence(t *testing.T) {
 	autoloadFile := filepath.Join(workspace.HomeDir, ".config", "nushell", "autoload", "shell-completion.nu")
 	data, err := os.ReadFile(autoloadFile)
 	assert.NoError(t, err)
-	assert.True(t, len(data) > 0, "autoload script should not be empty")
+	assert.NotZero(t, data, "autoload script should not be empty")
 
 	// Verify that sourcing the autoloaded script in a new Nushell session provides completions
 	testScript := fmt.Sprintf(`
@@ -936,7 +936,7 @@ func TestNushell_MapValueCompletesFromValueType(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
-		assert.Equal(t, 0, len(result.Candidates))
+		assert.Zero(t, result.Candidates)
 	})
 
 	t.Run("lists the value type's candidates after key=", func(t *testing.T) {

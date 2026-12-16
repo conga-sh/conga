@@ -914,7 +914,7 @@ func TestBash_MapValueCompletesFromValueType(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
-		assert.Equal(t, 0, len(result.Items))
+		assert.Zero(t, result.Items)
 		assert.Equal(t, "shell-completion deploy --zones ap", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 	})

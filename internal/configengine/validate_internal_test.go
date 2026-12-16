@@ -1,7 +1,6 @@
 package configengine
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/decoder"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
@@ -103,7 +103,7 @@ func TestValidateCommandConfig_MapMergesAcrossFiles(t *testing.T) {
 
 	entries := dest.Map("tags")
 
-	assert.Equal(t, 3, len(entries))
+	assertx.Len(t, entries, 3)
 	assert.Equal(t, configdata.Value{Raw: "1", Origin: "sys.toml"}, entries["a"])
 	assert.Equal(t, configdata.Value{Raw: "local", Origin: "local.toml"}, entries["shared"])
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "local.toml"}, entries["b"])
@@ -140,7 +140,7 @@ func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
 	for _, aliasKey := range []string{"remote.pairs", "pairs"} {
 		entries := dest.Map(aliasKey)
 
-		assert.Equal(t, 3, len(entries), aliasKey)
+		assertx.Len(t, entries, 3, aliasKey)
 		assert.Equal(t, configdata.Value{Raw: "1", Origin: "low.toml"}, entries["onlyLow"], aliasKey)
 		assert.Equal(t, configdata.Value{Raw: "high", Origin: "high.toml"}, entries["shared"], aliasKey)
 		assert.Equal(t, configdata.Value{Raw: "2", Origin: "high.toml"}, entries["onlyHigh"], aliasKey)
@@ -148,7 +148,7 @@ func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
 
 	tags := dest.Map("tags")
 
-	assert.Equal(t, 1, len(tags))
+	assertx.Len(t, tags, 1)
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "low.toml"}, tags["b"])
 }
 
@@ -167,7 +167,7 @@ func TestValidateCommandConfig_FlatStringFormStoresEntries(t *testing.T) {
 
 	entries := dest.Map("tags")
 
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, configdata.Value{Raw: "1", Origin: "app.toml"}, entries["a"])
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "app.toml"}, entries["b"])
 }
@@ -187,7 +187,7 @@ func TestValidateCommandConfig_ListFormStoresEntries(t *testing.T) {
 
 	entries := dest.Map("tags")
 
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, configdata.Value{Raw: "1", Origin: "app.toml"}, entries["a"])
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "app.toml"}, entries["b"])
 }
@@ -239,7 +239,7 @@ func TestValidateNamespaceConfig_MapFlagAtDottedConfigKey(t *testing.T) {
 
 	entries := dest.Map("remote.pairs")
 
-	assert.Equal(t, 1, len(entries))
+	assertx.Len(t, entries, 1)
 	assert.Equal(t, configdata.Value{Raw: "1", Origin: "remote.yaml"}, entries["a"])
 }
 
@@ -379,7 +379,7 @@ func TestValidateCommandConfig_ArrayFormSplitsPerElement(t *testing.T) {
 
 	entries := dest.Map("tags")
 
-	assert.Equal(t, 2, len(entries))
+	assertx.Len(t, entries, 2)
 	assert.Equal(t, configdata.Value{Raw: "1", Origin: "app.toml"}, entries["a"])
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "app.toml"}, entries["b"])
 }
@@ -418,7 +418,7 @@ func TestValidateDocument_StringMapSectionStoresOrigin(t *testing.T) {
 
 	entries := dest.Map("headers")
 
-	assert.Equal(t, 1, len(entries))
+	assertx.Len(t, entries, 1)
 	assert.Equal(t, configdata.Value{Raw: "eu", Origin: "taskrc", Document: true}, entries["Region"])
 }
 
@@ -1502,8 +1502,7 @@ func TestStoreMapEntries(t *testing.T) {
 					assert.Equal(t, value, got[key])
 				}
 
-				_, hasEmptyKey := entries[""]
-				assert.False(t, hasEmptyKey)
+				assertx.NotMapContainsKey(t, entries, "")
 
 				return
 			}
@@ -1512,9 +1511,7 @@ func TestStoreMapEntries(t *testing.T) {
 			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
 
-			var configErr *configError
-
-			assert.True(t, errors.As(err, &configErr))
+			assertx.ErrorAs[*configError](t, err)
 		})
 	}
 }

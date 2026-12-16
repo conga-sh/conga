@@ -3,13 +3,13 @@ package network_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"net"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/network"
 )
 
@@ -46,12 +46,10 @@ func TestInterface_UnknownName(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	_, isUsage := errors.AsType[*conga.UsageError](err)
-	assert.True(t, isUsage)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, `unknown network interface "no-such-interface-conga-test" for flag --iface`, err.Error())
-	_, hasOpErr := errors.AsType[*net.OpError](err)
-	assert.True(t, hasOpErr)
+	assertx.ErrorAs[*net.OpError](t, err)
 }
 
 func TestInterface_TrimmingAndEmptyInput(t *testing.T) {
@@ -100,12 +98,10 @@ func TestInterface_TrimmingAndEmptyInput(t *testing.T) {
 				err := app.Run()
 
 				assert.Error(t, err)
-				_, isUsage := errors.AsType[*conga.UsageError](err)
-				assert.True(t, isUsage)
+				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 2, app.ExitCode(err))
 				assert.Equal(t, `unknown network interface "no-such-interface-conga-test" for flag --iface`, err.Error())
-				_, hasOpErr := errors.AsType[*net.OpError](err)
-				assert.True(t, hasOpErr)
+				assertx.ErrorAs[*net.OpError](t, err)
 			})
 
 			for _, blank := range []string{"", "   "} {
@@ -119,8 +115,7 @@ func TestInterface_TrimmingAndEmptyInput(t *testing.T) {
 					err := app.Run()
 
 					assert.Error(t, err)
-					_, isUsage := errors.AsType[*conga.UsageError](err)
-					assert.True(t, isUsage)
+					assertx.ErrorAs[*conga.UsageError](t, err)
 					assert.Equal(t, 2, app.ExitCode(err))
 					assert.Equal(t, `invalid network interface "" for flag --iface`, err.Error())
 				})

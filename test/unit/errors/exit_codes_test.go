@@ -16,6 +16,7 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
@@ -368,7 +369,7 @@ func TestSession_UsageErrorf(t *testing.T) {
 	assert.Equal(t, "cannot deploy: backend refused", err.Error())
 	assert.Equal(t, "app deploy", usage.CommandPath())
 	assert.IsError(t, err, errSessionUsageBoom)
-	assert.Equal(t, errSessionUsageBoom, errors.Unwrap(usage))
+	assertx.ErrorCause(t, usage, errSessionUsageBoom)
 	assert.Equal(t, "app: error: cannot deploy: backend refused\n", result.stderr)
 	assert.Equal(t, 2, result.code)
 }
@@ -383,7 +384,7 @@ func TestSession_UsageErrorf_WithoutWrappedOperand(t *testing.T) {
 	usage := assertUsageError(t, err)
 	assert.Equal(t, "bad value 7", err.Error())
 	assert.Equal(t, "", usage.CommandPath())
-	assert.Equal(t, nil, errors.Unwrap(err))
+	assertx.NoErrorCause(t, err)
 }
 
 func TestValidate_Errors(t *testing.T) {
@@ -711,7 +712,7 @@ func exitBlock(t *testing.T, err error, stderr string) string {
 
 	lines := errlines.Render(errlines.Members(err), "app: ", false)
 
-	assert.True(t, strings.HasPrefix(stderr, lines), "stderr %q does not start with the lines %q", stderr, lines)
+	assert.HasPrefix(t, stderr, lines, "stderr %q does not start with the lines %q", stderr, lines)
 
 	rest := strings.TrimPrefix(stderr, lines)
 	if lines != "" {

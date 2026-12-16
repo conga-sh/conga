@@ -2,7 +2,6 @@ package render_test
 
 import (
 	"bytes"
-	"errors"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -351,8 +351,7 @@ func TestPredict_PanicFailsOnlyCompletion(t *testing.T) {
 		app.Exit(err)
 
 		assert.Error(t, err)
-		coder, isCoder := errors.AsType[conga.ExitCoder](err)
-		assert.True(t, isCoder)
+		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
 		assert.Equal(t, 2, exitCode)
 		assert.Equal(t, "", stdoutBuffer.String())

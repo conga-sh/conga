@@ -542,8 +542,7 @@ func envConstantValues(t *testing.T, path string, imported map[string]string) ma
 		}
 
 		for _, item := range general.Specs {
-			valueSpec, ok := item.(*ast.ValueSpec)
-			assert.True(t, ok, "const spec has unexpected type %T", item)
+			valueSpec := assertx.TypeAs[*ast.ValueSpec](t, item, "const spec has unexpected type %T", item)
 
 			for i, name := range valueSpec.Names {
 				if !strings.HasPrefix(name.Name, "Env") {
@@ -557,8 +556,15 @@ func envConstantValues(t *testing.T, path string, imported map[string]string) ma
 
 					values[name.Name] = unquoted
 				case *ast.SelectorExpr:
-					value, ok := imported[expression.Sel.Name]
-					assert.True(t, ok, "constant %s refers to unknown %s", name.Name, expression.Sel.Name)
+					assertx.MapContainsKey(
+						t,
+						imported,
+						expression.Sel.Name,
+						"constant %s refers to unknown %s",
+						name.Name,
+						expression.Sel.Name,
+					)
+					value := imported[expression.Sel.Name]
 
 					values[name.Name] = value
 				default:

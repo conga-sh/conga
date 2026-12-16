@@ -11,6 +11,8 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	_ "embed"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 //go:embed testdata/fixtures/zone1970_malformed.tab
@@ -21,7 +23,7 @@ func TestFallbackTimezones(t *testing.T) {
 
 	items := fallbackTimezones()
 
-	assert.True(t, len(items) > 0)
+	assert.NotZero(t, items)
 	assert.Equal(t, "timezones", items[0].Tag)
 
 	foundNY := false
@@ -42,7 +44,7 @@ func TestParseZoneTabReader_MalformedAndValid(t *testing.T) {
 
 	items := parseZoneTabReader(bytes.NewReader(fixtureZone1970Malformed))
 
-	assert.Equal(t, 2, len(items))
+	assertx.Len(t, items, 2)
 	assert.Equal(t, "America/New_York", items[0].Value)
 	assert.Equal(t, "Eastern Time", items[0].Description)
 	assert.Equal(t, "Europe/London", items[1].Value)
