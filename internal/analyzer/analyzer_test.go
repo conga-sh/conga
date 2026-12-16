@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
-	"github.com/conga-sh/conga/internal/assertx"
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/conga-sh/conga/internal/analyzer"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestAnalyzer(t *testing.T) {

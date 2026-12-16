@@ -58,7 +58,7 @@ func ErrorCause(tb testing.TB, err, cause error, msgAndArgs ...any) {
 		return
 	}
 
-	if reflect.TypeOf(actual).Comparable() && actual == cause {
+	if reflect.TypeOf(actual).Comparable() && actual == cause { //nolint:err113,errorlint // compares the direct cause only; errors.Is would also match a deeper cause
 		return
 	}
 

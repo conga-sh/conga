@@ -9,9 +9,10 @@ import (
 	"testing/iotest"
 
 	"github.com/alecthomas/assert/v2"
-	"github.com/conga-sh/conga/internal/assertx"
 
 	_ "embed"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 //go:embed testdata/fixtures/zone1970_malformed.tab

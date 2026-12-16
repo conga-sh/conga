@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/alecthomas/assert/v2"
-	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga/decoder"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"

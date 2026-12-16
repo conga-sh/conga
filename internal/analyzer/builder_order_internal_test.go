@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
-	"github.com/conga-sh/conga/internal/assertx"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestDefaultBuilderCallOrderCoversAllAppMethods(t *testing.T) {
