@@ -144,7 +144,7 @@ func TestDescribePathError(t *testing.T) {
 
 			describedPath := assertx.ErrorAs[*pathError](t, described)
 			assert.Equal(t, testCase.note, describedPath.Note())
-			assert.Equal(t, testCase.err, describedPath.Unwrap())
+			assertx.Same(t, testCase.err, assertx.ErrorCause(t, describedPath))
 		})
 	}
 }
