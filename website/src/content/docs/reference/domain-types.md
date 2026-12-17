@@ -30,11 +30,15 @@ All filesystem capability checks run during the validation phase on the final re
 | Type | Behavior |
 |------|-----------|
 | `conga.FileContent` | Reads the file into memory during parsing; accepts `-` for stdin; rejects an empty path; 16 MiB limit; a scalar flag can be given only once on the command line, and the type is rejected on `bootstrap` fields |
+| `conga.Bytes` | Copies text as written into `[]byte`, accepts empty text on optional flags, and omits default help text |
 | `conga.ByteSize` | Parses `"10MiB"`, `"1.5GB"`, `"500KiB"`, and exact bytes; `Bytes()` returns `int64`; strict case-sensitive units. See [Byte size parsing](#byte-size-parsing) and [Byte size rendering](#byte-size-rendering) |
+
+A field, slice element, or map value whose type is a plain `[]byte` (or a named `[]byte` without `encoding.TextUnmarshaler`) fails schema build because Go cannot distinguish text from a list of `uint8` numbers. Use `conga.Bytes` for raw text, `encoded.Hex` or `encoded.Base64` for encoded bytes, `conga.FileContent` for file contents, or a named element type (`type Octet uint8`) for a list of numbers.
 
 ```go
 type Upload struct {
 	Payload conga.FileContent
+	Token   conga.Bytes
 	Budget  conga.ByteSize `default:"10MiB"`
 }
 
@@ -43,6 +47,15 @@ func (u *Upload) Run(ctx context.Context, session *conga.Session) error {
 	...
 }
 ```
+
+### Encoded byte types (`encoded`)
+
+The `encoded` package provides `encoded.Hex` and `encoded.Base64` (`type Hex []byte` and `type Base64 []byte`). Keeping them in a separate package links `encoding/hex` and `encoding/base64` only into programs that import `encoded`.
+
+- `encoded.Hex` decodes lower-case and upper-case hexadecimal digits with an optional single `0x` or `0X` prefix. Bare `"0x"` and `"0X"` fail, empty input decodes to empty bytes, and `String` and `MarshalText` write lower-case hex without `0x`.
+- `encoded.Base64` strips `\r` and `\n` characters first, then picks the URL-safe alphabet when `-` or `_` appears (otherwise standard) and padded decoding when the stripped text ends in `=` (otherwise raw). It accepts non-canonical trailing bits leniently, rejects mixed standard and URL-safe alphabet characters, and writes standard padded Base64 in `String` and `MarshalText`.
+
+Both types leave the receiver unchanged when decoding fails. When the standard library decoder fails, the returned error's `Note()` carries its detail and `Unwrap()` returns its error (bare `"0x"` and `"0X"` fail with no note or wrapped cause).
 
 ### Byte size parsing
 
@@ -176,6 +189,8 @@ An explicit `help:"..."` tag replaces the type-derived description. Without one,
 | `conga.Dir` | – | `Path to a directory` |
 | `conga.Dir` | `existing:"true"` | `Path to an existing directory` |
 | `conga.FileContent` | – | `Path to a file (or '-' for stdin)` |
+| `encoded.Hex` | – | `Hex-encoded bytes (e.g. deadbeef, optional 0x prefix)` |
+| `encoded.Base64` | – | `Base64-encoded bytes (standard or URL-safe)` |
 | `conga.ByteSize` | – | `Byte size (e.g., 10MiB, 1.5GB, 500KiB)` |
 | `conga.ByteSize` | `units:"binary"` | `Byte size in binary units (e.g., 10KiB, 512MiB)` |
 | `conga.ByteSize` | `units:"decimal"` | `Byte size in decimal units (e.g., 10kB, 512MB)` |

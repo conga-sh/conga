@@ -97,6 +97,21 @@ func TestMinimalHello_WhyEliminated(t *testing.T) {
 	}
 }
 
+func TestMinimalHello_BytesAndEncodedEliminated(t *testing.T) {
+	t.Parallel()
+
+	symbols := buildAndListSymbols(t, minimalExamplePath)
+
+	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
+
+	for symbol := range symbols {
+		assert.NotContains(t, symbol, "conga.Bytes.", "linker must drop conga.Bytes value methods: "+symbol)
+		assert.NotContains(t, symbol, "conga.(*Bytes).", "linker must drop conga.Bytes pointer methods: "+symbol)
+		assertx.NotHasPrefix(t, symbol, "encoding/hex.", "linker must drop encoding/hex: %s", symbol)
+		assertx.NotHasPrefix(t, symbol, "encoding/base64.", "linker must drop encoding/base64: %s", symbol)
+	}
+}
+
 func TestMinimalHello_DiagnosticEliminated(t *testing.T) {
 	t.Parallel()
 

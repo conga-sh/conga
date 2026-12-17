@@ -15,20 +15,47 @@ import (
 // app's registry, collected once per schema build.
 func valueTypeValidator(parsers coerce.Registry) func(reflect.Type) error {
 	return func(targetType reflect.Type) error {
+		if spec.IsPlainByteSlice(targetType) {
+			return plainByteSliceError("type", targetType)
+		}
+
 		if !spec.IsCollection(targetType) {
 			return unsupportedValueTypeError("type", targetType, parsers)
 		}
 
 		if targetType.Kind() == reflect.Slice {
-			return unsupportedValueTypeError("element type", targetType.Elem(), parsers)
+			elem := targetType.Elem()
+			if spec.IsPlainByteSlice(elem) {
+				return plainByteSliceError("element type", elem)
+			}
+
+			return unsupportedValueTypeError("element type", elem, parsers)
 		}
 
 		if err := unsupportedValueTypeError("map key type", targetType.Key(), parsers); err != nil {
 			return err
 		}
 
-		return unsupportedValueTypeError("map value type", targetType.Elem(), parsers)
+		elem := targetType.Elem()
+		if spec.IsPlainByteSlice(elem) {
+			return plainByteSliceError("map value type", elem)
+		}
+
+		return unsupportedValueTypeError("map value type", elem, parsers)
 	}
+}
+
+// plainByteSliceError builds the schema error for an ambiguous plain byte
+// slice, keeping unnamed slices rendered as []byte and named types qualified.
+func plainByteSliceError(role string, targetType reflect.Type) error {
+	named := targetType.Name() != ""
+
+	typeName := "[]byte"
+	if named {
+		typeName = targetType.String()
+	}
+
+	return spec.PlainByteSliceError(role, typeName, named)
 }
 
 // unsupportedValueTypeError reports targetType, described by role, when no

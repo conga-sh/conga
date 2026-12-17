@@ -15,7 +15,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
@@ -175,5 +175,49 @@ func TestAnalyzer_AlreadyDeclaredNotesPointAtEarlierDeclaration(t *testing.T) {
 		"struct Child field Verbose: duplicate flag --verbose": {
 			"shadowlib.go:14:2 note: already declared by struct Root field Verbose on an ancestor command",
 		},
+	}, related)
+}
+
+func TestAnalyzer_PlainByteSliceDiagnosticsCarryNoteAndHint(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./plainbytes")
+
+	assertx.Len(t, results, 1)
+
+	related := map[string][]string{}
+
+	for _, diagnostic := range results[0].Diagnostics {
+		lines := make([]string, 0, len(diagnostic.Related))
+
+		for _, information := range diagnostic.Related {
+			lines = append(lines, information.Message)
+		}
+
+		related[diagnostic.Message] = lines
+	}
+
+	const (
+		note = "note: a []byte value could be text, a list of numbers, or encoded bytes"
+		docs = " (see https://docs.conga.sh/reference/domain-types/)"
+
+		topUnnamedHint    = "hint: use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named uint8 element type (type Octet uint8)" + docs
+		topNamedHint      = "hint: implement encoding.TextUnmarshaler on the named type, or use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named uint8 element type (type Octet uint8)" + docs
+		nestedUnnamedHint = "hint: use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named type implementing encoding.TextUnmarshaler" + docs
+		nestedNamedHint   = "hint: implement encoding.TextUnmarshaler on the named type, or use conga.Bytes, encoded.Hex, encoded.Base64, or conga.FileContent" + docs
+	)
+
+	assert.Equal(t, map[string][]string{
+		"struct RefusedFlags field Bytes: unsupported type []byte":                {note, topUnnamedHint},
+		"struct RefusedFlags field Uint8s: unsupported type []byte":               {note, topUnnamedHint},
+		"struct RefusedFlags field Aliased: unsupported type []byte":              {note, topUnnamedHint},
+		"struct RefusedFlags field Named: unsupported type bar.Blob":              {note, topNamedHint},
+		"struct RefusedFlags field Arg: unsupported type []byte":                  {note, topUnnamedHint},
+		"struct RefusedFlags field Nested: unsupported element type []byte":       {note, nestedUnnamedHint},
+		"struct RefusedFlags field NestedBlob: unsupported element type bar.Blob": {note, nestedNamedHint},
+		"struct RefusedFlags field MapBytes: unsupported map value type []byte":   {note, nestedUnnamedHint},
+		"struct RefusedFlags field MapBlob: unsupported map value type bar.Blob":  {note, nestedNamedHint},
+		"struct OrderingFlags field LenOverflow: unsupported type []byte":         {note, topUnnamedHint},
+		"struct OrderingFlags field RequiredDefault: unsupported type []byte":     {note, topUnnamedHint},
 	}, related)
 }

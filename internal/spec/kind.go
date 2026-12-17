@@ -58,6 +58,18 @@ func IsCollection(targetType reflect.Type) bool {
 	return !ParsesItself(targetType)
 }
 
+// IsPlainByteSlice reports whether targetType is a slice (named or unnamed)
+// whose element type is exactly uint8 (byte) and that does not parse itself
+// (see ParsesItself). A slice of a named uint8 type such as []Octet is not
+// plain and returns false.
+func IsPlainByteSlice(targetType reflect.Type) bool {
+	if targetType == nil || targetType.Kind() != reflect.Slice {
+		return false
+	}
+
+	return targetType.Elem() == reflect.TypeFor[uint8]() && !ParsesItself(targetType)
+}
+
 // contextAwareTextUnmarshaler mirrors conga.ContextAwareTextUnmarshaler.
 type contextAwareTextUnmarshaler interface {
 	UnmarshalTextWithContext(text []byte, decodeContext DecodeContext) error
