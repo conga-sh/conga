@@ -1606,12 +1606,12 @@ func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error
 // slice binds a slice argument from the remaining tokens, or from its default
 // when none remain.
 func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
+	if len(remaining) == 0 {
+		return resolver.emptySlice(arg)
+	}
+
 	decodeContext := resolver.decodeContext
 	decodeContext.Tags = arg.FieldTags
-
-	if len(remaining) == 0 {
-		return resolver.emptySlice(arg, decodeContext)
-	}
 
 	items, err := coerce.SliceItems(remaining, arg.Sep, arg.TargetType.Elem())
 	if err != nil {
@@ -1639,11 +1639,14 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 
 // emptySlice binds a slice argument that received no tokens from its default,
 // if it has one (resolve has already reported a required one without a
-// default). decodeContext is used as given.
-func (resolver argResolver) emptySlice(arg *spec.Arg, decodeContext coerce.DecodeContext) error {
+// default).
+func (resolver argResolver) emptySlice(arg *spec.Arg) error {
 	if arg.Default == "" {
 		return nil
 	}
+
+	decodeContext := resolver.decodeContext
+	decodeContext.Tags = arg.FieldTags
 
 	items, err := coerce.SliceItems([]string{arg.Default}, arg.Sep, arg.TargetType.Elem())
 	if err != nil {

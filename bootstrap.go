@@ -112,6 +112,159 @@ type selectionSnapshot struct {
 	selected bool
 }
 
+// bootstrapPass holds the shared inputs and accumulated snapshots for one
+// bootstrap field-binding pass.
+type bootstrapPass struct {
+	invocation parsedInvocation
+	state      *bindingState
+	resolver   argResolver
+	snapshots  []containerSnapshot
+	tolerate   bool
+}
+
+func (p *bootstrapPass) snapshot(handle any) containerSnapshot {
+	snap := snapshotContainer(handle)
+	p.snapshots = append(p.snapshots, snap)
+
+	return snap
+}
+
+func (p *bootstrapPass) tolerateError(snapshot containerSnapshot, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	snapshot.restore()
+
+	if p.tolerate {
+		return nil
+	}
+
+	return err
+}
+
+func (p *bootstrapPass) bindFlags() error {
+	for _, cmd := range p.invocation.cmdChain {
+		for _, flagSpec := range cmd.Flags {
+			if !flagSpec.Bootstrap || flagSpec.Handle == nil {
+				continue
+			}
+
+			snapshot := p.snapshot(flagSpec.Handle)
+			binding := flagBinding{
+				cmd:       cmd,
+				cmdChain:  p.invocation.cmdChain,
+				flagSpec:  flagSpec,
+				cliValues: p.invocation.flagValues,
+				state:     p.state,
+			}
+
+			if err := p.tolerateError(snapshot, applyFlagValue(binding)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// bindArgs maps positional tokens to the declared argument order and binds only
+// bootstrap-tagged arguments. Non-bootstrap arguments still advance the token
+// position so later tagged arguments resolve correctly.
+func (p *bootstrapPass) bindArgs() error {
+	leaf := p.invocation.leaf
+	if leaf == nil {
+		return nil
+	}
+
+	tokenIndex := 0
+
+	for _, arg := range leaf.Args {
+		if arg.IsSlice || arg.IsMap {
+			return p.bindTrailingArg(arg, tokenIndex)
+		}
+
+		if tokenIndex < len(p.invocation.posTokens) {
+			if err := p.bindTokenArg(arg, tokenIndex); err != nil {
+				return err
+			}
+
+			tokenIndex++
+
+			continue
+		}
+
+		if err := p.bindDefaultArg(arg, tokenIndex); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (p *bootstrapPass) bindTrailingArg(arg *spec.Arg, tokenIndex int) error {
+	if !arg.Bootstrap || arg.Handle == nil {
+		return nil
+	}
+
+	snapshot := p.snapshot(arg.Handle)
+	remaining := p.invocation.posTokens[tokenIndex:]
+
+	var err error
+	if arg.IsSlice {
+		err = p.resolver.slice(arg, remaining)
+	} else {
+		err = p.resolver.mapArg(arg, remaining)
+	}
+
+	return p.tolerateError(snapshot, err)
+}
+
+func (p *bootstrapPass) bindTokenArg(arg *spec.Arg, tokenIndex int) error {
+	if !arg.Bootstrap || arg.Handle == nil {
+		return nil
+	}
+
+	snapshot := p.snapshot(arg.Handle)
+	_, err := p.resolver.scalar(arg, p.invocation.posTokens, tokenIndex)
+
+	return p.tolerateError(snapshot, err)
+}
+
+func (p *bootstrapPass) bindDefaultArg(arg *spec.Arg, tokenIndex int) error {
+	if !arg.Bootstrap || arg.Handle == nil || arg.Default == "" {
+		return nil
+	}
+
+	snapshot := p.snapshot(arg.Handle)
+	_, err := p.resolver.scalar(arg, p.invocation.posTokens, tokenIndex)
+
+	return p.tolerateError(snapshot, err)
+}
+
+func (p *bootstrapPass) bindSpecialArgs() {
+	leaf := p.invocation.leaf
+	if leaf == nil {
+		return
+	}
+
+	if leaf.DashArgs != nil && leaf.DashArgs.Bootstrap && leaf.DashArgs.Handle != nil {
+		p.snapshot(leaf.DashArgs.Handle)
+
+		if p.invocation.dashTokens != nil {
+			argsStateOf(leaf.DashArgs.Handle).setArgs(p.invocation.dashTokens)
+		}
+	}
+
+	if leaf.RawArgs != nil && leaf.RawArgs.Bootstrap && leaf.RawArgs.Handle != nil {
+		p.snapshot(leaf.RawArgs.Handle)
+
+		if len(p.invocation.rawTokens) > 0 {
+			argsStateOf(leaf.RawArgs.Handle).setArgs(p.invocation.rawTokens)
+		}
+	}
+}
+
 // runBootstrap binds bootstrap-tagged fields and runs every [Bootstrapper] in
 // the selected command chain top-down, then validates the document supplied via
 // [Bootstrap.SetConfig]. It returns a zero result when no command in the chain
@@ -216,147 +369,24 @@ func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, envLookup
 		StdinClaim: &stdinClaim{},
 	}
 
-	var snapshots []containerSnapshot
-
-	for _, cmd := range invocation.cmdChain {
-		for _, flagSpec := range cmd.Flags {
-			if !flagSpec.Bootstrap || flagSpec.Handle == nil {
-				continue
-			}
-
-			snapshot := snapshotContainer(flagSpec.Handle)
-			snapshots = append(snapshots, snapshot)
-
-			binding := flagBinding{
-				cmd:       cmd,
-				cmdChain:  invocation.cmdChain,
-				flagSpec:  flagSpec,
-				cliValues: invocation.flagValues,
-				state:     state,
-			}
-			if err := applyFlagValue(binding); err != nil {
-				snapshot.restore()
-
-				if !tolerate {
-					return snapshots, err
-				}
-			}
-		}
+	pass := &bootstrapPass{
+		invocation: invocation,
+		state:      state,
+		resolver:   bootstrapArgResolver(invocation, state),
+		tolerate:   tolerate,
 	}
 
-	var err error
-
-	snapshots, err = a.bindBootstrapArgs(invocation, state, snapshots, tolerate)
-	if err != nil {
-		return snapshots, err
+	if err := pass.bindFlags(); err != nil {
+		return pass.snapshots, err
 	}
 
-	snapshots = bindBootstrapSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens, snapshots)
-
-	return snapshots, nil
-}
-
-// bindBootstrapArgs maps positional tokens to the declared argument order and
-// binds only bootstrap-tagged arguments. Non-bootstrap arguments still advance
-// the token position so later tagged arguments resolve correctly.
-func (a *appCore) bindBootstrapArgs(invocation parsedInvocation, state *bindingState, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
-	leaf := invocation.leaf
-	if leaf == nil {
-		return snapshots, nil
+	if err := pass.bindArgs(); err != nil {
+		return pass.snapshots, err
 	}
 
-	tokenIndex := 0
+	pass.bindSpecialArgs()
 
-	for _, arg := range leaf.Args {
-		if arg.IsSlice || arg.IsMap {
-			var err error
-
-			snapshots, err = a.bindBootstrapTrailingArg(invocation, state, arg, tokenIndex, snapshots, tolerate)
-			if err != nil {
-				return snapshots, err
-			}
-
-			return snapshots, nil
-		}
-
-		if tokenIndex < len(invocation.posTokens) {
-			var err error
-
-			snapshots, err = a.bindBootstrapTokenArg(invocation, state, arg, tokenIndex, snapshots, tolerate)
-			if err != nil {
-				return snapshots, err
-			}
-
-			tokenIndex++
-
-			continue
-		}
-
-		var err error
-
-		snapshots, err = a.bindBootstrapDefaultArg(invocation, state, arg, tokenIndex, snapshots, tolerate)
-		if err != nil {
-			return snapshots, err
-		}
-	}
-
-	return snapshots, nil
-}
-
-func (a *appCore) bindBootstrapTrailingArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
-	if !arg.Bootstrap || arg.Handle == nil {
-		return snapshots, nil
-	}
-
-	snapshot := snapshotContainer(arg.Handle)
-	snapshots = append(snapshots, snapshot)
-
-	resolver := bootstrapArgResolver(invocation, state)
-
-	var err error
-
-	switch {
-	case len(invocation.posTokens[tokenIndex:]) > 0:
-		if arg.IsSlice {
-			err = resolver.slice(arg, invocation.posTokens[tokenIndex:])
-		} else {
-			err = resolver.mapArg(arg, invocation.posTokens[tokenIndex:])
-		}
-	case arg.Default != "":
-		if arg.IsSlice {
-			err = resolver.emptySlice(arg, resolver.decodeContext)
-		} else {
-			err = resolver.mapArg(arg, nil)
-		}
-	}
-
-	return tolerateBootstrapError(snapshots, snapshot, err, tolerate)
-}
-
-func (a *appCore) bindBootstrapTokenArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
-	if !arg.Bootstrap || arg.Handle == nil {
-		return snapshots, nil
-	}
-
-	snapshot := snapshotContainer(arg.Handle)
-	snapshots = append(snapshots, snapshot)
-
-	_, err := bootstrapArgResolver(invocation, state).scalar(arg, invocation.posTokens, tokenIndex)
-
-	return tolerateBootstrapError(snapshots, snapshot, err, tolerate)
-}
-
-func (a *appCore) bindBootstrapDefaultArg(invocation parsedInvocation, state *bindingState, arg *spec.Arg, tokenIndex int, snapshots []containerSnapshot, tolerate bool) ([]containerSnapshot, error) {
-	if !arg.Bootstrap || arg.Handle == nil || arg.Default == "" {
-		return snapshots, nil
-	}
-
-	snapshot := snapshotContainer(arg.Handle)
-	snapshots = append(snapshots, snapshot)
-
-	_, err := bootstrapArgResolver(invocation, state).scalar(arg, invocation.posTokens, tokenIndex)
-
-	return tolerateBootstrapError(snapshots, snapshot, err, tolerate)
+	return pass.snapshots, nil
 }
 
 // overlayBootstrapDocument validates the document supplied via
@@ -426,44 +456,6 @@ func restoreSelection(snapshots []selectionSnapshot) {
 	for _, snapshot := range snapshots {
 		commandStateOf(snapshot.handle).setSelected(snapshot.selected)
 	}
-}
-
-func bindBootstrapSpecialArgs(leaf *spec.Command, dashTokens, rawTokens []string, snapshots []containerSnapshot) []containerSnapshot {
-	if leaf == nil {
-		return snapshots
-	}
-
-	if leaf.DashArgs != nil && leaf.DashArgs.Bootstrap && leaf.DashArgs.Handle != nil {
-		snapshots = append(snapshots, snapshotContainer(leaf.DashArgs.Handle))
-
-		if dashTokens != nil {
-			argsStateOf(leaf.DashArgs.Handle).setArgs(dashTokens)
-		}
-	}
-
-	if leaf.RawArgs != nil && leaf.RawArgs.Bootstrap && leaf.RawArgs.Handle != nil {
-		snapshots = append(snapshots, snapshotContainer(leaf.RawArgs.Handle))
-
-		if len(rawTokens) > 0 {
-			argsStateOf(leaf.RawArgs.Handle).setArgs(rawTokens)
-		}
-	}
-
-	return snapshots
-}
-
-func tolerateBootstrapError(snapshots []containerSnapshot, snapshot containerSnapshot, err error, tolerate bool) ([]containerSnapshot, error) {
-	if err == nil {
-		return snapshots, nil
-	}
-
-	snapshot.restore()
-
-	if tolerate {
-		return snapshots, nil
-	}
-
-	return snapshots, err
 }
 
 // bootstrapArgResolver is the argResolver for the bootstrap binding pass: the

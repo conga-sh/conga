@@ -5,8 +5,11 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -907,4 +910,302 @@ func TestBootstrapper_FileContentSliceFieldRejected(t *testing.T) {
 	assert.Equal(t, `struct bootstrapFileContentSliceCLI field Seeds: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
 	assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
 	assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+}
+
+type taggedBootstrapEnv string
+
+func (taggedBootstrapEnv) TagSpecs() []conga.TagSpec {
+	return []conga.TagSpec{{Name: "upper", Kind: conga.TagKindBool}}
+}
+
+func (e *taggedBootstrapEnv) UnmarshalText(text []byte) error {
+	*e = taggedBootstrapEnv("plain:" + string(text))
+
+	return nil
+}
+
+func (e *taggedBootstrapEnv) UnmarshalTextWithContext(text []byte, decodeContext conga.DecodeContext) error {
+	if decodeContext.Tags.Bool("upper") {
+		*e = taggedBootstrapEnv("UPPER:" + strings.ToUpper(string(text)))
+
+		return nil
+	}
+
+	*e = taggedBootstrapEnv("plain:" + string(text))
+
+	return nil
+}
+
+type bootstrapTaggedFlagsCLI struct {
+	Scalar conga.OptionalFlag[taggedBootstrapEnv]            `bootstrap:"true" default:"dev"   name:"scalar" upper:"true"`
+	Slice  conga.OptionalFlag[[]taggedBootstrapEnv]          `bootstrap:"true" default:"dev"   name:"slice"  upper:"true"`
+	Map    conga.OptionalFlag[map[string]taggedBootstrapEnv] `bootstrap:"true" default:"k=dev" name:"map"    upper:"true"`
+
+	bootScalar taggedBootstrapEnv
+	bootSlice  []taggedBootstrapEnv
+	bootMap    map[string]taggedBootstrapEnv
+	runScalar  taggedBootstrapEnv
+	runSlice   []taggedBootstrapEnv
+	runMap     map[string]taggedBootstrapEnv
+}
+
+func (c *bootstrapTaggedFlagsCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.bootScalar = c.Scalar.Get()
+	c.bootSlice = slices.Clone(c.Slice.Get())
+	c.bootMap = maps.Clone(c.Map.Get())
+
+	return nil
+}
+
+func (c *bootstrapTaggedFlagsCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.runScalar = c.Scalar.Get()
+	c.runSlice = slices.Clone(c.Slice.Get())
+	c.runMap = maps.Clone(c.Map.Get())
+
+	return nil
+}
+
+type bootstrapTaggedScalarArgCLI struct {
+	Item conga.OptionalArg[taggedBootstrapEnv] `bootstrap:"true" default:"dev" upper:"true"`
+
+	boot taggedBootstrapEnv
+	run  taggedBootstrapEnv
+}
+
+func (c *bootstrapTaggedScalarArgCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.boot = c.Item.Get()
+
+	return nil
+}
+
+func (c *bootstrapTaggedScalarArgCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.run = c.Item.Get()
+
+	return nil
+}
+
+type bootstrapTaggedSliceArgCLI struct {
+	Items conga.OptionalArg[[]taggedBootstrapEnv] `bootstrap:"true" default:"dev" upper:"true"`
+
+	boot []taggedBootstrapEnv
+	run  []taggedBootstrapEnv
+}
+
+func (c *bootstrapTaggedSliceArgCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.boot = slices.Clone(c.Items.Get())
+
+	return nil
+}
+
+func (c *bootstrapTaggedSliceArgCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.run = slices.Clone(c.Items.Get())
+
+	return nil
+}
+
+type bootstrapTaggedMapArgCLI struct {
+	Items conga.OptionalArg[map[string]taggedBootstrapEnv] `bootstrap:"true" default:"k=dev" upper:"true"`
+
+	boot map[string]taggedBootstrapEnv
+	run  map[string]taggedBootstrapEnv
+}
+
+func (c *bootstrapTaggedMapArgCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.boot = maps.Clone(c.Items.Get())
+
+	return nil
+}
+
+func (c *bootstrapTaggedMapArgCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.run = maps.Clone(c.Items.Get())
+
+	return nil
+}
+
+func TestBootstrapper_FieldTagsPreservedAcrossShapes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flags default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedFlagsCLI{}
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, taggedBootstrapEnv("UPPER:DEV"), cli.bootScalar)
+		assert.Equal(t, cli.runScalar, cli.bootScalar)
+		assert.Equal(t, []taggedBootstrapEnv{"UPPER:DEV"}, cli.bootSlice)
+		assert.Equal(t, cli.runSlice, cli.bootSlice)
+		assert.Equal(t, map[string]taggedBootstrapEnv{"k": "UPPER:DEV"}, cli.bootMap)
+		assert.Equal(t, cli.runMap, cli.bootMap)
+	})
+
+	t.Run("flags token", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedFlagsCLI{}
+		app := conga.New(cli).Args([]string{
+			"--scalar", "prod",
+			"--slice", "prod,qa",
+			"--map", "k=prod",
+		})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, taggedBootstrapEnv("UPPER:PROD"), cli.bootScalar)
+		assert.Equal(t, cli.runScalar, cli.bootScalar)
+		assert.Equal(t, []taggedBootstrapEnv{"UPPER:PROD", "UPPER:QA"}, cli.bootSlice)
+		assert.Equal(t, cli.runSlice, cli.bootSlice)
+		assert.Equal(t, map[string]taggedBootstrapEnv{"k": "UPPER:PROD"}, cli.bootMap)
+		assert.Equal(t, cli.runMap, cli.bootMap)
+	})
+
+	t.Run("scalar arg default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedScalarArgCLI{}
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, taggedBootstrapEnv("UPPER:DEV"), cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+
+	t.Run("scalar arg token", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedScalarArgCLI{}
+		app := conga.New(cli).Args([]string{"prod"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, taggedBootstrapEnv("UPPER:PROD"), cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+
+	t.Run("slice arg default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedSliceArgCLI{}
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []taggedBootstrapEnv{"UPPER:DEV"}, cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+
+	t.Run("slice arg token", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedSliceArgCLI{}
+		app := conga.New(cli).Args([]string{"prod", "qa"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []taggedBootstrapEnv{"UPPER:PROD", "UPPER:QA"}, cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+
+	t.Run("map arg default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedMapArgCLI{}
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]taggedBootstrapEnv{"k": "UPPER:DEV"}, cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+
+	t.Run("map arg token", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapTaggedMapArgCLI{}
+		app := conga.New(cli).Args([]string{"k=prod"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]taggedBootstrapEnv{"k": "UPPER:PROD"}, cli.boot)
+		assert.Equal(t, cli.run, cli.boot)
+	})
+}
+
+type bootstrapIntArgCLI struct {
+	Port conga.OptionalArg[int] `bootstrap:"true"`
+
+	bootstrapped bool
+}
+
+func (c *bootstrapIntArgCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.bootstrapped = true
+
+	return nil
+}
+
+func (c *bootstrapIntArgCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+type bootstrapIntArgDefaultCLI struct {
+	Count conga.OptionalArg[int] `bootstrap:"true" default:"x"`
+
+	bootstrapped bool
+}
+
+func (c *bootstrapIntArgDefaultCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.bootstrapped = true
+
+	return nil
+}
+
+func (c *bootstrapIntArgDefaultCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func TestBootstrapper_ArgConversionFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("token", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapIntArgCLI{}
+		app := conga.New(cli).Name("app").Args([]string{"abc"})
+
+		err := app.RunContext(t.Context())
+
+		usage := assertUsageError(t, err)
+		assert.Equal(t, `invalid integer value "abc" for argument <port>`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "app", usage.CommandPath())
+		assert.Equal(t, 2, usage.ExitCode())
+		assert.Equal(t, "", app.UsageBlock(err))
+		assert.False(t, cli.bootstrapped)
+	})
+
+	t.Run("default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapIntArgDefaultCLI{}
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertNotUsageError(t, err)
+		assert.Equal(t, `invalid integer value "x" for argument <count>`, err.Error())
+		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.False(t, cli.bootstrapped)
+	})
 }
