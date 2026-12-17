@@ -35,19 +35,28 @@ type Workspace struct {
 func NewWorkspace(t *testing.T) *Workspace {
 	t.Helper()
 
-	var baseDir string
+	var (
+		baseDir     string
+		rootEnvName string
+	)
 	if envRoot := os.Getenv("CONGA_TEST_ROOT"); envRoot != "" {
 		baseDir = filepath.Join(envRoot, sanitizeName(t.Name()))
-		if err := os.MkdirAll(baseDir, 0o700); err != nil {
-			t.Fatalf("failed to create CONGA_TEST_ROOT directory: %v", err)
-		}
+		rootEnvName = "CONGA_TEST_ROOT"
 	} else if bazelTmp := os.Getenv("TEST_TMPDIR"); bazelTmp != "" {
 		baseDir = filepath.Join(bazelTmp, sanitizeName(t.Name()))
-		if err := os.MkdirAll(baseDir, 0o700); err != nil {
-			t.Fatalf("failed to create TEST_TMPDIR directory: %v", err)
-		}
+		rootEnvName = "TEST_TMPDIR"
 	} else {
 		baseDir = t.TempDir()
+	}
+
+	if !ValidPath(baseDir) {
+		t.Fatalf("%s", workspacePathError(baseDir))
+	}
+
+	if rootEnvName != "" {
+		if err := os.MkdirAll(baseDir, 0o700); err != nil {
+			t.Fatalf("failed to create %s directory: %v", rootEnvName, err)
+		}
 	}
 
 	workspace := &Workspace{
@@ -139,6 +148,12 @@ func (ws *Workspace) Mkdir(t *testing.T, relPath string) string {
 	return fullPath
 }
 
+// ValidPath reports whether path may be used as a workspace path. It allows
+// only the characters in [A-Za-z0-9/._+-].
+func ValidPath(path string) bool {
+	return workspacePathError(path) == ""
+}
+
 // RunTests runs the suite with one temp root for the caches shared across
 // tests (compiled binaries, the zsh compinit dump, PTY shells' TMPDIR) and
 // removes it afterwards. Call it from TestMain: os.Exit(shell.RunTests(m)).
@@ -146,6 +161,14 @@ func RunTests(m *testing.M) int {
 	root, err := os.MkdirTemp("", "conga_shelltest_*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to create shell test temp root: %v\n", err)
+
+		return 1
+	}
+
+	if !ValidPath(root) {
+		fmt.Fprintf(os.Stderr, "%s\n", workspacePathError(root))
+
+		_ = os.RemoveAll(root) //nolint:errcheck // Best-effort cleanup. The rejected root is never used.
 
 		return 1
 	}
@@ -158,6 +181,34 @@ func RunTests(m *testing.M) int {
 	}
 
 	return code
+}
+
+// workspacePathError returns the rejection message for path when path is
+// empty or contains a character outside [A-Za-z0-9/._+-], or ""
+// when path is non-empty and every character is allowed.
+func workspacePathError(path string) string {
+	if path == "" {
+		return fmt.Sprintf("path %q: workspace paths must be non-empty and may contain only [A-Za-z0-9/._+-]", path)
+	}
+
+	for _, r := range path {
+		if !workspacePathRuneAllowed(r) {
+			return fmt.Sprintf("path %q contains %q; workspace paths may contain only [A-Za-z0-9/._+-]", path, string(r))
+		}
+	}
+
+	return ""
+}
+
+// workspacePathRuneAllowed reports whether r may appear in a workspace path.
+// It allows letters, digits, and the punctuation / . _ + -.
+func workspacePathRuneAllowed(r rune) bool {
+	switch {
+	case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		return true
+	}
+
+	return strings.ContainsRune("/._+-", r)
 }
 
 func sanitizeName(name string) string {

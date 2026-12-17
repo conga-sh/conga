@@ -21,18 +21,18 @@ import (
 )
 
 const (
-	ptyPrompt          = "CONGA> " // Sentinel prompt injected via PS1/PROMPT overrides.
+	ptyPrompt          = "CONGA> " // Sentinel prompt drawn by the shell itself after reading its startup config.
 	ptyPromptMarker    = "CONGA>"  // Trimmed sentinel as it appears in captured lines.
 	ptyPaneWidth       = 100       // Pane columns; wide enough that test buffers never wrap.
 	ptyPaneHeight      = 60        // Pane rows; tall enough that small candidate lists never page.
 	ptyStableInterval  = 120 * time.Millisecond
 	ptyStableRounds    = 3
 	ptyCaptureDeadline = 3 * time.Second
-	// Deadlines only bound broken sessions: healthy sessions proceed as soon
-	// as rendering settles or the prompt appears, so they must tolerate slow
-	// cold starts (pwsh/nu) running concurrently with the full shell suite.
-	ptyStartupDeadline = 45 * time.Second
-	ptyPromptDeadline  = 45 * time.Second
+	// Deadlines only bound broken sessions. Each shell reads its startup
+	// config (the rc/init file written by writeRC) before the line editor
+	// starts, so a healthy session reaches the sentinel prompt before
+	// accepting a keystroke. Startup waits only for the prompt.
+	ptyPromptDeadline = 45 * time.Second
 )
 
 //nolint:gochecknoglobals // Process-wide unique tmux server labels for concurrent PTY sessions.
@@ -131,12 +131,6 @@ func (s *PtySession) tmux(arguments ...string) string {
 	}
 
 	return string(output)
-}
-
-func (s *PtySession) sendBootstrap(bootstrap string) {
-	s.Type(bootstrap)
-	s.PressEnter()
-	s.waitForPrompt(ptyPromptDeadline)
 }
 
 func (s *PtySession) capturePlain() string {
@@ -245,9 +239,7 @@ func (ws *Workspace) StartPtySession(t *testing.T, binaryName, shellName string)
 	shellPath := ws.lookupPtyShell(t, shellSpec)
 	scriptPath := ws.writePtyCompletionScript(t, binaryName, shellName)
 
-	if shellSpec.writeRC != nil {
-		shellSpec.writeRC(t, ws, scriptPath)
-	}
+	launchArgs := shellSpec.writeRC(t, ws, shellPath, scriptPath)
 
 	socketDir := newTmuxSocketDir(t)
 
@@ -266,16 +258,10 @@ func (ws *Workspace) StartPtySession(t *testing.T, binaryName, shellName string)
 
 	t.Cleanup(session.killServer)
 
-	commandLine := strings.Join(append([]string{shellPath}, shellSpec.launch...), " ")
+	commandLine := strings.Join(append([]string{shellPath}, launchArgs...), " ")
 
 	session.tmux("new-session", "-d", "-x", strconv.Itoa(ptyPaneWidth), "-y", strconv.Itoa(ptyPaneHeight), "-s", session.sessionName, commandLine)
-	session.awaitStable(ptyStartupDeadline)
-
-	if shellSpec.bootstrap != nil {
-		session.sendBootstrap(shellSpec.bootstrap(t, shellPath, scriptPath))
-	} else {
-		session.waitForPrompt(ptyPromptDeadline)
-	}
+	session.waitForPrompt(ptyPromptDeadline)
 
 	return session
 }
