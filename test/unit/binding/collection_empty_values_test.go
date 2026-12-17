@@ -1336,7 +1336,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		assert.False(t, cli.bootstrapped)
 	})
 
-	// A help request tolerates the bootstrap pass's failure (tolerateBootstrapError).
+	// A help request tolerates the bootstrap pass's failure (bootstrapPass.tolerateError).
 	t.Run("help tolerates the failure", func(t *testing.T) {
 		t.Parallel()
 
