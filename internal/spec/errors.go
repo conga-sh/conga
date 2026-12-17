@@ -112,6 +112,28 @@ func UnsupportedValueTypeError(role, targetType, hint string) error {
 	return schemaErrorf("unsupported %s %s", role, targetType).withHint(hint)
 }
 
+// PlainByteSliceError reports a plain []byte / []uint8 type (or named slice of
+// uint8 without a text unmarshaler) used as a field value, slice element, or
+// map value.
+func PlainByteSliceError(role, typeName string, named bool) error {
+	var hint string
+
+	switch {
+	case role == "type" && named:
+		hint = "implement encoding.TextUnmarshaler on the named type, or use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named uint8 element type (type Octet uint8) (see https://docs.conga.sh/reference/domain-types/)"
+	case role == "type" && !named:
+		hint = "use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named uint8 element type (type Octet uint8) (see https://docs.conga.sh/reference/domain-types/)"
+	case named:
+		hint = "implement encoding.TextUnmarshaler on the named type, or use conga.Bytes, encoded.Hex, encoded.Base64, or conga.FileContent (see https://docs.conga.sh/reference/domain-types/)"
+	default:
+		hint = "use conga.Bytes, encoded.Hex, encoded.Base64, conga.FileContent, or a named type implementing encoding.TextUnmarshaler (see https://docs.conga.sh/reference/domain-types/)"
+	}
+
+	return schemaErrorf("unsupported %s %s", role, typeName).
+		withNote("a []byte value could be text, a list of numbers, or encoded bytes").
+		withHint(hint)
+}
+
 // RangeUnsupportedTypeError reports a range tag declared on an unsupported
 // value type.
 func RangeUnsupportedTypeError(typeName string) error {

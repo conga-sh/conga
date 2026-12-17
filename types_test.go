@@ -1733,6 +1733,18 @@ func TestDomainTypesJSONSerializationRoundtrip(t *testing.T) {
 	err = json.Unmarshal(fmt.Appendf(nil, "%q", filePath), &decodedContent)
 	assert.NoError(t, err)
 	assert.Equal(t, "payload", decodedContent.String())
+
+	// Bytes: Marshal outputs text rather than base64; Unmarshal copies text as written
+	encodedBytes, err := json.Marshal(conga.Bytes("raw text"))
+	assert.NoError(t, err)
+	assert.Equal(t, `"raw text"`, string(encodedBytes))
+
+	var decodedBytes conga.Bytes
+
+	err = json.Unmarshal([]byte(`"raw text"`), &decodedBytes)
+	assert.NoError(t, err)
+	assert.Equal(t, conga.Bytes("raw text"), decodedBytes)
+	assert.Equal(t, "raw text", decodedBytes.String())
 }
 
 func TestDomainTypesInterfaceAssertions(t *testing.T) {
@@ -1751,6 +1763,9 @@ func TestDomainTypesInterfaceAssertions(t *testing.T) {
 
 		_ fmt.Stringer           = conga.FileContent("")
 		_ encoding.TextMarshaler = conga.FileContent("")
+
+		_ fmt.Stringer           = conga.Bytes(nil)
+		_ encoding.TextMarshaler = conga.Bytes(nil)
 	)
 
 	// Assert pointer types satisfy encoding.TextUnmarshaler
@@ -1759,7 +1774,68 @@ func TestDomainTypesInterfaceAssertions(t *testing.T) {
 		_ encoding.TextUnmarshaler = (*conga.Dir)(nil)
 		_ encoding.TextUnmarshaler = (*conga.ByteSize)(nil)
 		_ encoding.TextUnmarshaler = (*conga.FileContent)(nil)
+		_ encoding.TextUnmarshaler = (*conga.Bytes)(nil)
 	)
+}
+
+func TestBytes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("round trip and String", func(t *testing.T) {
+		t.Parallel()
+
+		var value conga.Bytes
+		assert.NoError(t, value.UnmarshalText([]byte("hello\x00world")))
+		assert.Equal(t, "hello\x00world", value.String())
+
+		text, err := value.MarshalText()
+		assert.NoError(t, err)
+		assert.Equal(t, []byte("hello\x00world"), text)
+	})
+
+	t.Run("copy on decode", func(t *testing.T) {
+		t.Parallel()
+
+		input := []byte("secret")
+
+		var value conga.Bytes
+		assert.NoError(t, value.UnmarshalText(input))
+
+		input[0] = 'X'
+
+		assert.Equal(t, conga.Bytes("secret"), value)
+	})
+
+	t.Run("copy on marshal", func(t *testing.T) {
+		t.Parallel()
+
+		value := conga.Bytes("secret")
+
+		text, err := value.MarshalText()
+		assert.NoError(t, err)
+
+		text[0] = 'X'
+
+		assert.Equal(t, conga.Bytes("secret"), value)
+	})
+
+	t.Run("zero and nil behaviour", func(t *testing.T) {
+		t.Parallel()
+
+		var nilBytes conga.Bytes
+
+		text, err := nilBytes.MarshalText()
+		assert.NoError(t, err)
+		assert.Equal(t, "", string(text))
+		assert.Equal(t, "", nilBytes.String())
+
+		var target conga.Bytes
+		assert.NoError(t, target.UnmarshalText([]byte("")))
+		assert.Zero(t, target)
+
+		assert.NoError(t, target.UnmarshalText(nil))
+		assert.Zero(t, target)
+	})
 }
 
 type invalidByteSizeUnitsCLI struct {

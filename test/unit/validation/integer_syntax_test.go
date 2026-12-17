@@ -36,11 +36,13 @@ type integerSyntaxConfigCLI struct {
 	Mode conga.OptionalFlag[uint32] `help:"File mode"`
 }
 
+type octet uint8
+
 type integerSyntaxEnumCLI struct {
 	noopRunner
 
 	Pick  conga.OptionalFlag[int]     `enum:"0x10,20" help:"Pick"`
-	Sizes conga.OptionalFlag[[]uint8] `enum:"0b1,0o2" help:"Sizes"`
+	Sizes conga.OptionalFlag[[]octet] `enum:"0b1,0o2" help:"Sizes"`
 	Slot  conga.OptionalArg[uint16]   `enum:"0X1F,0"  help:"Slot"`
 }
 
@@ -447,7 +449,7 @@ func TestIntegerSyntax_EnumSliceElements(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Equal(t, []uint8{1, 2}, cli.Sizes.Get())
+		assert.Equal(t, []octet{1, 2}, cli.Sizes.Get())
 	})
 
 	t.Run("rejected element", func(t *testing.T) {
@@ -553,7 +555,7 @@ func TestIntegerSyntax_EnumSchemaErrors(t *testing.T) {
 		type CLI struct {
 			noopRunner
 
-			Pick conga.OptionalFlag[[]uint8] `enum:"0x100" help:"Pick"`
+			Pick conga.OptionalFlag[[]octet] `enum:"0x100" help:"Pick"`
 		}
 
 		app := conga.New[CLI]().Args([]string{})
@@ -1120,6 +1122,9 @@ func outOfTypeKinds() []outOfTypeKind {
 	aboveInt := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
 	belowInt := "-" + strconv.FormatUint(uint64(math.MaxInt)+2, 10)
 
+	uint8Kind := outOfTypeKindOf[uint8]("uint8", "[0..255]", "256", "")
+	uint8Kind.slice = outOfTypeSlice[octet]
+
 	return []outOfTypeKind{
 		outOfTypeKindOf[int]("int", "["+minInt+".."+maxInt+"]", aboveInt, belowInt),
 		outOfTypeKindOf[int8]("int8", "[-128..127]", "128", "-129"),
@@ -1127,7 +1132,7 @@ func outOfTypeKinds() []outOfTypeKind {
 		outOfTypeKindOf[int32]("int32", "[-2147483648..2147483647]", "2147483648", "-2147483649"),
 		outOfTypeKindOf[int64]("int64", "[-9223372036854775808..9223372036854775807]", "9223372036854775808", "-9223372036854775809"),
 		outOfTypeKindOf[uint]("uint", "[0.."+strconv.FormatUint(math.MaxUint, 10)+"]", "99999999999999999999", ""),
-		outOfTypeKindOf[uint8]("uint8", "[0..255]", "256", ""),
+		uint8Kind,
 		outOfTypeKindOf[uint16]("uint16", "[0..65535]", "65536", ""),
 		outOfTypeKindOf[uint32]("uint32", "[0..4294967295]", "4294967296", ""),
 		outOfTypeKindOf[uint64]("uint64", "[0..18446744073709551615]", "18446744073709551616", ""),

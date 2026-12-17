@@ -1,6 +1,7 @@
 package conga
 
 import (
+	"bytes"
 	"context"
 	"encoding"
 	"errors"
@@ -73,6 +74,10 @@ var (
 	_ encoding.TextMarshaler      = FileContent("")
 	_ encoding.TextUnmarshaler    = (*FileContent)(nil)
 	_ ContextAwareTextUnmarshaler = (*FileContent)(nil)
+
+	_ fmt.Stringer             = Bytes{}
+	_ encoding.TextMarshaler   = Bytes{}
+	_ encoding.TextUnmarshaler = (*Bytes)(nil)
 )
 
 // File represents a filesystem path with optional capability constraints declared
@@ -476,6 +481,42 @@ func (f *FileContent) UnmarshalTextWithContext(text []byte, decodeContext Decode
 	*f = FileContent(data)
 
 	return nil
+}
+
+// Bytes represents raw bytes decoded directly from text as written.
+//
+// Unlike plain []byte (which schema build refuses because Go cannot distinguish
+// text from a list of uint8 numbers), Bytes states that the input is raw text
+// bytes. For hex- or base64-encoded bytes, use encoded.Hex or encoded.Base64;
+// for bytes read from a file, use [FileContent].
+//
+//	type SignCLI struct {
+//		Key conga.OptionalFlag[conga.Bytes] `help:"Raw signing key"`
+//	}
+//
+//	func (s *SignCLI) Run(ctx context.Context, session *conga.Session) error {
+//		raw := s.Key.Get()
+//		return sign(raw)
+//	}
+//
+// See https://docs.conga.sh/reference/domain-types/.
+type Bytes []byte
+
+// UnmarshalText copies text into the receiver.
+func (b *Bytes) UnmarshalText(text []byte) error {
+	*b = bytes.Clone(text)
+
+	return nil
+}
+
+// MarshalText returns a copy of the bytes as text.
+func (b Bytes) MarshalText() ([]byte, error) {
+	return bytes.Clone(b), nil
+}
+
+// String returns the bytes as a string.
+func (b Bytes) String() string {
+	return string(b)
 }
 
 // Dir represents a filesystem directory path with an optional existence constraint

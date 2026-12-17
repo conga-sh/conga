@@ -166,7 +166,7 @@ func stringifyMap(reflected reflect.Value) string {
 }
 
 func stringifySlice(reflected reflect.Value) string {
-	if reflected.Type().Elem().Kind() == reflect.Uint8 {
+	if reflected.Type().Elem() == reflect.TypeFor[uint8]() {
 		return string(reflected.Bytes())
 	}
 

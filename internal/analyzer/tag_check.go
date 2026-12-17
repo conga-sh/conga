@@ -758,6 +758,12 @@ func (w *walker) valueTargetRejected(node *commandNode, fieldObject types.Object
 		return true
 	}
 
+	if err := staticPlainByteSliceError(targetType); err != nil {
+		w.reportFieldError(node, fieldObject, err)
+
+		return true
+	}
+
 	return false
 }
 
@@ -941,6 +947,73 @@ func (w *walker) containerInnerType(fieldType types.Type) types.Type {
 	}
 
 	return containerType
+}
+
+// staticPlainByteSliceError mirrors the plain-byte-slice refusal of
+// value_types.go valueTypeValidator over go/types.
+func staticPlainByteSliceError(targetType types.Type) error {
+	if targetType == nil {
+		return nil
+	}
+
+	targetType = types.Unalias(targetType)
+
+	if staticIsPlainByteSlice(targetType) {
+		return plainByteSliceError("type", targetType)
+	}
+
+	if !staticIsCollection(targetType) {
+		return nil
+	}
+
+	switch underlying := targetType.Underlying().(type) {
+	case *types.Slice:
+		elem := types.Unalias(underlying.Elem())
+		if staticIsPlainByteSlice(elem) {
+			return plainByteSliceError("element type", elem)
+		}
+	case *types.Map:
+		elem := types.Unalias(underlying.Elem())
+		if staticIsPlainByteSlice(elem) {
+			return plainByteSliceError("map value type", elem)
+		}
+	}
+
+	return nil
+}
+
+// staticIsPlainByteSlice mirrors spec.IsPlainByteSlice over go/types.
+func staticIsPlainByteSlice(targetType types.Type) bool {
+	if targetType == nil {
+		return false
+	}
+
+	targetType = types.Unalias(targetType)
+
+	slice, ok := targetType.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+
+	elem := types.Unalias(slice.Elem())
+
+	basic, ok := elem.(*types.Basic)
+	if !ok || basic.Kind() != types.Uint8 {
+		return false
+	}
+
+	return !staticParsesItself(targetType)
+}
+
+func plainByteSliceError(role string, targetType types.Type) error {
+	_, named := targetType.(*types.Named)
+
+	typeName := "[]byte"
+	if named {
+		typeName = types.TypeString(targetType, shortPackageQualifier)
+	}
+
+	return spec.PlainByteSliceError(role, typeName, named)
 }
 
 // staticValueTarget mirrors the runtime schemaBuilder.validateValueTarget

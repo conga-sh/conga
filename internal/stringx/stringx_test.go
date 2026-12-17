@@ -196,11 +196,14 @@ func TestStringify(t *testing.T) {
 	t.Run("slice formatting", func(t *testing.T) {
 		t.Parallel()
 
+		type octet uint8
+
 		assert.Equal(t, "[a, b, c]", stringx.Stringify([]string{"a", "b", "c"}))
 		assert.Equal(t, "[1, 2, 3]", stringx.Stringify([]int{1, 2, 3}))
 		assert.Equal(t, "[true, false]", stringx.Stringify([]bool{true, false}))
 		assert.Equal(t, "", stringx.Stringify([]string{}))
 		assert.Equal(t, "raw-bytes", stringx.Stringify([]byte("raw-bytes")))
+		assert.Equal(t, "[65, 66]", stringx.Stringify([]octet{65, 66}))
 	})
 
 	t.Run("unhandled fallback to fmt.Sprint", func(t *testing.T) {

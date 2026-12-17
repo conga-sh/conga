@@ -411,8 +411,10 @@ func TestUintRangeValidation(t *testing.T) {
 	t.Run("valid range on slice of uint8 accepted at build time", func(t *testing.T) {
 		t.Parallel()
 
+		type octet uint8
+
 		type ValidUintSliceRangeCLI struct {
-			Octets mockFlag[[]uint8] `range:"0..255"`
+			Octets mockFlag[[]octet] `range:"0..255"`
 		}
 
 		var cli ValidUintSliceRangeCLI
