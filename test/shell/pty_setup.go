@@ -3,7 +3,6 @@
 package shell
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,37 +17,32 @@ var ptyScriptExtensions = map[string]string{ //nolint:gochecknoglobals // Static
 	"elvish":     ".elv",
 }
 
-var ptyShellSpecs = map[string]ptyShellSpec{ //nolint:gochecknoglobals // Static launch and bootstrap registry for PTY-supported shells.
+var ptyShellSpecs = map[string]ptyShellSpec{ //nolint:gochecknoglobals // Static writeRC registry for PTY-supported shells.
 	"bash": {
 		lookups:     []string{"bash"},
 		envOverride: "CONGA_BASH_BIN",
-		launch:      []string{"--noprofile", "--norc"},
-		bootstrap:   ptyBashBootstrap,
+		writeRC:     ptyWriteBashRC,
 	},
 	"zsh": {
 		lookups:     []string{"zsh"},
 		envOverride: "CONGA_ZSH_BIN",
-		launch:      []string{"-f"},
-		bootstrap:   ptyZshBootstrap,
+		writeRC:     ptyWriteZshRC,
 	},
 	"fish": {
 		lookups:     []string{"fish"},
 		envOverride: "CONGA_FISH_BIN",
-		launch:      []string{"--no-config"},
-		bootstrap:   ptyFishBootstrap,
+		writeRC:     ptyWriteFishRC,
 	},
 	"powershell": {
 		lookups:     []string{"pwsh", "powershell"},
 		envOverride: "CONGA_PWSH_BIN",
-		launch:      []string{"-NoProfile"},
 		extraEnv:    []string{"POWERSHELL_UPDATECHECK=Off"},
-		bootstrap:   ptyPowerShellBootstrap,
+		writeRC:     ptyWritePowerShellRC,
 	},
 	"nushell": {
 		lookups:     []string{"nu", "nushell"},
 		envOverride: "CONGA_NU_BIN",
-		launch:      []string{"--no-config-file"},
-		bootstrap:   ptyNushellBootstrap,
+		writeRC:     ptyWriteNushellRC,
 	},
 	"elvish": {
 		lookups:     []string{"elvish"},
@@ -57,60 +51,103 @@ var ptyShellSpecs = map[string]ptyShellSpec{ //nolint:gochecknoglobals // Static
 	},
 }
 
-// ptyShellSpec describes how to launch one interactive shell inside a PTY and
-// how to register the CONGA completion driver plus a deterministic prompt in it.
+// ptyShellSpec describes how to launch one interactive shell inside a PTY
+// and how to register the CONGA completion driver plus a deterministic prompt in it.
 type ptyShellSpec struct {
 	lookups     []string
 	envOverride string
-	launch      []string
 	// extraEnv is appended to the pane environment for this shell only.
 	extraEnv []string
-	// bootstrap is typed at the first prompt to register completion and the
-	// sentinel prompt. Shells with no runtime-evaluable bootstrap (elvish)
-	// use writeRC instead and keep bootstrap nil.
-	bootstrap func(t *testing.T, shellPath, scriptPath string) string
-	writeRC   func(t *testing.T, workspace *Workspace, scriptPath string)
+	// writeRC registers the completion script and the sentinel prompt in a
+	// shell startup config file and returns the shell's launch arguments.
+	writeRC func(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string
 }
 
-func ptyBashBootstrap(t *testing.T, shellPath, scriptPath string) string {
+// ptyWriteBashRC registers the completion script and the sentinel prompt in
+// $HOME/.pty-bashrc, which bash loads through --rcfile. Do not add --norc:
+// bash ignores --rcfile when both are set. Without --norc bash also reads
+// /etc/bash.bashrc, whose prompt the rcfile's PS1 overrides.
+func ptyWriteBashRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
-	return fmt.Sprintf("source %s; PS1=%q", scriptPath, ptyPrompt)
+	rcPath := filepath.Join(workspace.HomeDir, ".pty-bashrc")
+	content := "source " + scriptPath + "\n" +
+		"PS1='" + ptyPrompt + "'\n"
+
+	writePtyRCFile(t, rcPath, content)
+
+	return []string{"--noprofile", "--rcfile", rcPath}
 }
 
-func ptyZshBootstrap(t *testing.T, shellPath, scriptPath string) string {
+// ptyWriteZshRC registers the completion script and the sentinel prompt in
+// $HOME/.zshrc, which zsh reads because ptyEnvironment sets no ZDOTDIR.
+func ptyWriteZshRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
 	dumpPath := getZshDumpFile(t, shellPath)
 
-	return fmt.Sprintf("autoload -Uz compinit; compinit -C -d %s; source %s; PROMPT=%q", dumpPath, scriptPath, ptyPrompt)
+	rcPath := filepath.Join(workspace.HomeDir, ".zshrc")
+	content := "autoload -Uz compinit\n" +
+		"compinit -C -d " + dumpPath + "\n" +
+		"source " + scriptPath + "\n" +
+		"PROMPT='" + ptyPrompt + "'\n"
+
+	writePtyRCFile(t, rcPath, content)
+
+	return []string{"-d"}
 }
 
-func ptyFishBootstrap(t *testing.T, shellPath, scriptPath string) string {
+// ptyWriteFishRC registers the completion script and the sentinel prompt in
+// $HOME/rc.fish, which fish loads through --init-command.
+func ptyWriteFishRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
-	return fmt.Sprintf("source %s; function fish_prompt; printf %q; end", scriptPath, ptyPrompt)
+	rcPath := filepath.Join(workspace.HomeDir, "rc.fish")
+	content := "source " + scriptPath + "\n" +
+		"function fish_prompt; printf '" + ptyPrompt + "'; end\n"
+
+	writePtyRCFile(t, rcPath, content)
+
+	// The init command is one launch argument that includes its single quotes,
+	// so the joined tmux command line passes "source <rc>" to fish as one
+	// argument.
+	return []string{"--no-config", "--init-command", "'source " + rcPath + "'"}
 }
 
-func ptyPowerShellBootstrap(t *testing.T, shellPath, scriptPath string) string {
+// ptyWritePowerShellRC registers the completion script and the sentinel
+// prompt in $HOME/rc.ps1, which pwsh runs through -File.
+func ptyWritePowerShellRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
-	return fmt.Sprintf(". %s; function prompt { %q }", scriptPath, ptyPrompt)
+	rcPath := filepath.Join(workspace.HomeDir, "rc.ps1")
+	content := ". " + scriptPath + "\n" +
+		"function prompt { '" + ptyPrompt + "' }\n"
+
+	writePtyRCFile(t, rcPath, content)
+
+	return []string{"-NoProfile", "-NoExit", "-File", rcPath}
 }
 
-func ptyNushellBootstrap(t *testing.T, shellPath, scriptPath string) string {
+// ptyWriteNushellRC registers the completion script and the sentinel prompt
+// in $HOME/config.nu, which nu loads through --config.
+func ptyWriteNushellRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
-	return fmt.Sprintf(
-		"source %s; $env.PROMPT_COMMAND = {|| %q }; $env.PROMPT_INDICATOR = ''; $env.PROMPT_COMMAND_RIGHT = {|| '' }",
-		scriptPath, ptyPrompt,
-	)
+	rcPath := filepath.Join(workspace.HomeDir, "config.nu")
+	content := "source " + scriptPath + "\n" +
+		"$env.PROMPT_COMMAND = {|| '" + ptyPrompt + "'}\n" +
+		"$env.PROMPT_INDICATOR = ''\n" +
+		"$env.PROMPT_COMMAND_RIGHT = {|| ''}\n"
+
+	writePtyRCFile(t, rcPath, content)
+
+	return []string{"--config", rcPath}
 }
 
 // ptyWriteElvishRC registers the completer and prompt via rc.elv: elvish has
 // no runtime source builtin, so the generated script content is baked into the
 // rc file before the shell starts.
-func ptyWriteElvishRC(t *testing.T, workspace *Workspace, scriptPath string) {
+func ptyWriteElvishRC(t *testing.T, workspace *Workspace, shellPath, scriptPath string) []string {
 	t.Helper()
 
 	content, err := os.ReadFile(filepath.Clean(scriptPath))
@@ -127,7 +164,16 @@ func ptyWriteElvishRC(t *testing.T, workspace *Workspace, scriptPath string) {
 		"\nset edit:prompt = { put '" + ptyPrompt + "' }\n" +
 		"set edit:rprompt = { }\n"
 
-	if err := os.WriteFile(filepath.Join(rcDir, "rc.elv"), []byte(rc), 0o600); err != nil {
-		t.Fatalf("failed to write elvish rc.elv: %v", err)
+	writePtyRCFile(t, filepath.Join(rcDir, "rc.elv"), rc)
+
+	return nil
+}
+
+// writePtyRCFile writes one shell startup config file.
+func writePtyRCFile(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("failed to write rc file %s: %v", path, err)
 	}
 }
