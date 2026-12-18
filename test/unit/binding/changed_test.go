@@ -7,6 +7,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type XorDefaultCLI struct {
@@ -164,7 +165,10 @@ func TestXor_ExplicitConflictStillDetected(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "mutually exclusive")
+		assert.Equal(t, "flags --graceful and --immediate are mutually exclusive", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
@@ -177,7 +181,10 @@ func TestXor_ExplicitConflictStillDetected(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "mutually exclusive")
+		assert.Equal(t, "flags --graceful and --immediate are mutually exclusive", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
@@ -199,7 +206,10 @@ func TestXor_EnvCountsAsChanged(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --graceful and --immediate are mutually exclusive", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --graceful: environment variable CONGA_TEST_XOR_GRACEFUL")
+	assert.Equal(t, []string{"--graceful: environment variable CONGA_TEST_XOR_GRACEFUL"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, "flags --graceful and --immediate are mutually exclusive\n  from: --graceful: environment variable CONGA_TEST_XOR_GRACEFUL", conga.DiagnosticOf(err).Render())
 	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
@@ -220,7 +230,10 @@ func TestAndGroup_EnvTriggersGroup(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flag --pass must be given together with --user", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --pass: environment variable CONGA_TEST_RT_PASS")
+	assert.Equal(t, []string{"--pass: environment variable CONGA_TEST_RT_PASS"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, "flag --pass must be given together with --user\n  from: --pass: environment variable CONGA_TEST_RT_PASS", conga.DiagnosticOf(err).Render())
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 

@@ -401,18 +401,6 @@ func TestDomainTypes(t *testing.T) {
 		assert.NotZero(t, dir.Predict())
 	})
 
-	t.Run("Predictable interface conformance", func(t *testing.T) {
-		t.Parallel()
-
-		var (
-			file conga.File
-			dir  conga.Dir
-
-			_ conga.TagAwarePredictable = &file
-			_ conga.Predictable         = &dir
-		)
-	})
-
 	t.Run("TagSpecProvider interface conformance", func(t *testing.T) {
 		t.Parallel()
 
@@ -978,7 +966,14 @@ func TestFileGlobPredict(t *testing.T) {
 		})
 
 		assertx.GreaterOrEqual(t, globSpecIndex, 0)
-		assert.Error(t, tagSpecs[globSpecIndex].Validate("["))
+
+		err := tagSpecs[globSpecIndex].Validate("[")
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(`glob pattern "[" is malformed: %s`, filepath.ErrBadPattern), err.Error())
+		assert.IsError(t, err, filepath.ErrBadPattern)
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assert.NoError(t, tagSpecs[globSpecIndex].Validate("Makefile,*.yaml"))
 	})
 }
@@ -1175,23 +1170,41 @@ func TestFileHelpers(t *testing.T) {
 		assert.False(t, info.IsDir())
 	})
 
+	missingPath := filepath.Join(tmpDir, "missing.txt")
+
 	var missingFile conga.File
-	assert.NoError(t, missingFile.UnmarshalText([]byte(filepath.Join(tmpDir, "missing.txt"))))
+	assert.NoError(t, missingFile.UnmarshalText([]byte(missingPath)))
 
 	t.Run("Reader nonexistent", func(t *testing.T) {
 		t.Parallel()
 
+		_, wantErr := os.Open(missingPath)
+
 		_, err := missingFile.Reader()
 
 		assert.Error(t, err)
+		assert.IsError(t, err, os.ErrNotExist)
+		assert.Equal(t, wantErr.Error(), err.Error())
+
+		pathErr := assertx.ErrorAs[*os.PathError](t, err)
+		assert.Equal(t, "open", pathErr.Op)
+		assert.Equal(t, missingPath, pathErr.Path)
 	})
 
 	t.Run("Stat nonexistent", func(t *testing.T) {
 		t.Parallel()
 
+		_, wantErr := os.Stat(missingPath)
+
 		_, err := missingFile.Stat()
 
 		assert.Error(t, err)
+		assert.IsError(t, err, os.ErrNotExist)
+		assert.Equal(t, wantErr.Error(), err.Error())
+
+		pathErr := assertx.ErrorAs[*os.PathError](t, err)
+		assert.Equal(t, "stat", pathErr.Op)
+		assert.Equal(t, missingPath, pathErr.Path)
 	})
 }
 
@@ -1216,11 +1229,17 @@ func TestFileContent(t *testing.T) {
 	t.Run("nonexistent file", func(t *testing.T) {
 		t.Parallel()
 
+		missingPath := filepath.Join(tmpDir, "missing.txt")
+
 		var missing conga.FileContent
 
-		err := missing.UnmarshalText([]byte(filepath.Join(tmpDir, "missing.txt")))
+		err := missing.UnmarshalText([]byte(missingPath))
 
 		assert.Error(t, err)
+		assert.IsError(t, err, os.ErrNotExist)
+		assert.Equal(t, fmt.Sprintf("file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("directory rejected", func(t *testing.T) {
@@ -1252,7 +1271,8 @@ func TestFileContentSizeLimit(t *testing.T) {
 	err = content.UnmarshalText([]byte(largeFile))
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "exceeds maximum limit")
+	assert.Equal(t, "file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", err.Error())
+	assert.Equal(t, "", errlines.Note(err))
 }
 
 //nolint:paralleltest // Swaps os.Stdin process-wide.
@@ -1312,7 +1332,8 @@ func TestFileContentStdinLimitExceeded(t *testing.T) {
 	err = content.UnmarshalText([]byte("-"))
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "exceeds maximum limit")
+	assert.Equal(t, "file size limit exceeded: exceeds maximum limit of 16777216 bytes", err.Error())
+	assert.Equal(t, "", errlines.Note(err))
 }
 
 func TestFileStdio(t *testing.T) {

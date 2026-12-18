@@ -174,7 +174,15 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--key=BYTES")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [flags]\n\n"+
+				"Flags:\n"+
+				"      --key=BYTES\n"+
+				"      --help       Show help\n"+
+				"      --version    Show version\n",
+			buffer.String(),
+		)
 	})
 
 	t.Run("why output", func(t *testing.T) {
@@ -187,7 +195,12 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "visible-bytes")
+		assert.Equal(t,
+			"Value provenance for \"app\":\n\n"+
+				"  FLAG    VALUE           SOURCE   ENV   CONFIG PATH\n"+
+				"  --key   visible-bytes   cli      -     key\n",
+			buffer.String(),
+		)
 	})
 
 	t.Run("valid len constraint", func(t *testing.T) {
@@ -420,8 +433,15 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--key=HEX")
-		assert.Contains(t, buffer.String(), "Hex-encoded bytes (e.g. deadbeef, optional 0x prefix)")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [flags]\n\n"+
+				"Flags:\n"+
+				"      --key=HEX  Hex-encoded bytes (e.g. deadbeef, optional 0x prefix)\n"+
+				"      --help     Show help\n"+
+				"      --version  Show version\n",
+			buffer.String(),
+		)
 	})
 }
 
@@ -601,8 +621,15 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--key=BASE64")
-		assert.Contains(t, buffer.String(), "Base64-encoded bytes (standard or URL-safe)")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [flags]\n\n"+
+				"Flags:\n"+
+				"      --key=BASE64  Base64-encoded bytes (standard or URL-safe)\n"+
+				"      --help        Show help\n"+
+				"      --version     Show version\n",
+			buffer.String(),
+		)
 	})
 }
 

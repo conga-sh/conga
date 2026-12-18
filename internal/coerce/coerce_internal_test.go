@@ -204,6 +204,10 @@ func TestNumError_Unwrap(t *testing.T) {
 		_, parseErr := strconv.ParseFloat("1.2.3", 64)
 		err := wrapParseNumError(parseErr, "1.2.3", reflect.TypeFor[float64](), "float")
 
+		assert.Error(t, err)
+		assert.Equal(t, `invalid float value "1.2.3"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+
 		numberError := assertx.ErrorAs[*strconv.NumError](t, err)
 		assert.Equal(t, "ParseFloat", numberError.Func)
 	})

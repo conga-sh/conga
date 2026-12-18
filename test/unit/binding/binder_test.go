@@ -130,6 +130,10 @@ func TestBinder_Constraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flags --tcp and --udp are mutually exclusive", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("and group violation", func(t *testing.T) {
@@ -142,6 +146,10 @@ func TestBinder_Constraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flag --user must be given together with --pass", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("invalid enum", func(t *testing.T) {
@@ -181,8 +189,15 @@ func TestBinder_ValidationAttribution_EnvEnum(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
+	assert.Equal(t, []string{"environment variable CONGA_TEST_ATTRIBUTION_MODE"}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_ATTRIBUTION_MODE`)
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"invalid value \"qa\" for flag --mode\n"+
+			"  from: environment variable CONGA_TEST_ATTRIBUTION_MODE\n"+
+			"  note: accepted values: dev, prod",
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 func TestBinder_ValidationAttribution_EnvSliceItem(t *testing.T) {
@@ -196,16 +211,24 @@ func TestBinder_ValidationAttribution_EnvSliceItem(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "green" for flag --tags`, err.Error())
+	assert.Equal(t, []string{"environment variable CONGA_TEST_ATTRIBUTION_TAGS"}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: red, blue`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_ATTRIBUTION_TAGS`)
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"invalid value \"green\" for flag --tags\n"+
+			"  from: environment variable CONGA_TEST_ATTRIBUTION_TAGS\n"+
+			"  note: accepted values: red, blue",
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 func TestBinder_ValidationAttribution_ConfigEnum(t *testing.T) {
 	t.Parallel()
 
+	configPath := writeConfigFile(t, `{"mode": "qa"}`)
 	app := conga.New[attributionCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"mode": "qa"}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
@@ -213,16 +236,22 @@ func TestBinder_ValidationAttribution_ConfigEnum(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "mode" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		fmt.Sprintf("invalid value \"qa\" for flag --mode\n  from: config key \"mode\" in config file %q, line 1, column 10\n  note: accepted values: dev, prod", configPath),
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 func TestBinder_ValidationAttribution_ConfigRange(t *testing.T) {
 	t.Parallel()
 
+	configPath := writeConfigFile(t, `{"workers": 12}`)
 	app := conga.New[attributionCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"workers": 12}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
@@ -230,7 +259,13 @@ func TestBinder_ValidationAttribution_ConfigRange(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `value 12 is out of range [1..8] for flag --workers`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "workers"`)
+	assert.Equal(t, []string{fmt.Sprintf(`config key "workers" in config file %q, line 1, column 13`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		fmt.Sprintf("value 12 is out of range [1..8] for flag --workers\n  from: config key \"workers\" in config file %q, line 1, column 13", configPath),
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 func TestBinder_ValidationAttribution_CLIUnattributed(t *testing.T) {
@@ -329,7 +364,7 @@ func TestDashArgs(t *testing.T) {
 		assert.Equal(t, "-run TestFoo -count=1", cli.Extra.String())
 	})
 
-	t.Run("failure with hint when unknown flag passed without double dash", func(t *testing.T) {
+	t.Run("failure when unknown flag passed without double dash", func(t *testing.T) {
 		t.Parallel()
 
 		app := conga.New[CLI]().
@@ -339,6 +374,9 @@ func TestDashArgs(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown flag "--run"`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "", errlines.Note(err))
 	})
 }
 
@@ -618,8 +656,10 @@ func TestBinder_MapFlagMergesTiers(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "for flag --sizes")
+		assert.Equal(t, `value for key "small": invalid integer value "notanint" for flag --sizes`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("no tier leaves map unset", func(t *testing.T) {
@@ -878,8 +918,10 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "invalid key-value pair")
+		assert.Equal(t, `invalid key-value pair "novalue" for flag --tags`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 
@@ -1187,7 +1229,14 @@ func TestBinder_CounterNegativeEnvRejected(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid unsigned integer value "-4" for flag --verbose`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_VERBOSE_NEGATIVE`)
+	assert.Equal(t, []string{"environment variable CONGA_TEST_VERBOSE_NEGATIVE"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"invalid unsigned integer value \"-4\" for flag --verbose\n"+
+			"  from: environment variable CONGA_TEST_VERBOSE_NEGATIVE",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 	assert.Equal(t, 0, cli.Verbose.Get())
 }
@@ -1201,17 +1250,24 @@ func TestBinder_CounterNegativeConfigRejected(t *testing.T) {
 		Verbose conga.Counter `help:"Verbosity level" short:"v"`
 	}
 
+	configPath := writeConfigFile(t, `{"verbose": -2}`)
 	cli := new(CLI)
 	app := conga.New(cli).
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"verbose": -2}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
 
 	err := app.Run()
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid unsigned integer value "-2" for flag --verbose`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "verbose"`)
+	assert.Equal(t, []string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		fmt.Sprintf("invalid unsigned integer value \"-2\" for flag --verbose\n  from: config key \"verbose\" in config file %q, line 1, column 13", configPath),
+		conga.DiagnosticOf(err).Render(),
+	)
 	assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
 	assert.Equal(t, 0, cli.Verbose.Get())
 }
@@ -1358,7 +1414,18 @@ func TestRouteSubcommands_HelpRequestBeforeUnknownCommandRendersHelp(t *testing.
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), "Usage:")
+			assert.Equal(t,
+				"Usage:\n"+
+					"  tool <command> [flags]\n\n"+
+					"Commands:\n"+
+					"  deploy\n\n"+
+					"Flags:\n"+
+					"  -v, --verbose\n"+
+					"  -q, --quiet\n"+
+					"  -h, --help     Show help\n"+
+					"      --version  Show version\n",
+				buffer.String(),
+			)
 		})
 	}
 }
@@ -1685,11 +1752,15 @@ func TestBinder_SubcommandRequired(t *testing.T) {
 		Subcommand conga.Command[SubcommandChildCLI] `name:"sub"`
 	}
 
-	app := conga.New[RequiredSubParentCLI]().Args([]string{})
+	app := conga.New[RequiredSubParentCLI]().Name("app").Args([]string{})
+
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `command "app" requires a subcommand`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestBinder_FlagMissingValue(t *testing.T) {
@@ -1708,6 +1779,9 @@ func TestBinder_FlagMissingValue(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flag --port=INT requires a value", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("long flag followed by another flag", func(t *testing.T) {
@@ -1718,6 +1792,9 @@ func TestBinder_FlagMissingValue(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flag --port=INT requires a value", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("short flag at end of args", func(t *testing.T) {
@@ -1728,6 +1805,9 @@ func TestBinder_FlagMissingValue(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flag -p INT requires a value", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("short flag cluster followed by terminator", func(t *testing.T) {
@@ -1738,6 +1818,9 @@ func TestBinder_FlagMissingValue(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flag -p INT requires a value", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("long flag followed by terminator", func(t *testing.T) {
@@ -1803,6 +1886,9 @@ func TestBinder_SliceValidationDelegation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 80 is out of range [1024..65535] for flag --ports", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("too many items", func(t *testing.T) {
@@ -1813,6 +1899,9 @@ func TestBinder_SliceValidationDelegation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "item count 4 is out of range [1..3] for flag --ports", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 
@@ -1828,6 +1917,9 @@ func TestBinder_ArgCoercionError(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `invalid integer value "not-a-number" for argument <count>`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestBinder_PositionalMap(t *testing.T) {
@@ -1904,6 +1996,9 @@ func TestBinder_ShortClusterAttachedValues(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid boolean value "notabool" for flag --verbose`, err.Error())
+		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("negated flag with attached value returns a usage error", func(t *testing.T) {
@@ -2068,16 +2163,24 @@ func TestBinder_CounterCoercionError(t *testing.T) {
 		Verbosity conga.Counter `name:"v" short:"v"`
 	}
 
+	configPath := writeConfigFile(t, `{"v": "not-a-number"}`)
 	app := conga.New[CounterCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"v": "not-a-number"}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
+
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid unsigned integer value "not-a-number" for flag --v`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "v"`)
+	assert.Equal(t, []string{fmt.Sprintf(`config key "v" in config file %q, line 1, column 7`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		fmt.Sprintf("invalid unsigned integer value \"not-a-number\" for flag --v\n  from: config key \"v\" in config file %q, line 1, column 7", configPath),
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 type repeatedScalarCLI struct {
@@ -2388,4 +2491,156 @@ func TestBinder_NoPrefixReservationRejected(t *testing.T) {
 
 func runSuggestionApp[T any](args []string) error {
 	return conga.New[T]().Args(args).Run()
+}
+
+func TestBinder_PlainStringMapConfigPreservesSpaces(t *testing.T) {
+	t.Parallel()
+
+	type plainMapCLI struct {
+		noopRunner
+
+		Tags conga.OptionalFlag[map[string]string] `name:"tags"`
+	}
+
+	configPath := writeConfigFile(t, `{"tags": {" a ": " b "}}`)
+	cli := new(plainMapCLI)
+	app := conga.New(cli).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args(nil)
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{" a ": " b "}, cli.Tags.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+}
+
+func TestBinder_ExplicitEnvTagIgnoresAppEnvPrefix(t *testing.T) {
+	t.Setenv("CONGA_TEST_APP_PORT", "9090")
+
+	type explicitEnvCLI struct {
+		noopRunner
+
+		Port conga.OptionalFlag[int] `env:"CONGA_TEST_EXPLICIT_PORT" name:"port"`
+	}
+
+	cli := new(explicitEnvCLI)
+	app := conga.New(cli).
+		EnvPrefix("CONGA_TEST_APP_").
+		Args(nil)
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.False(t, cli.Port.IsSet())
+	assert.Equal(t, 0, cli.Port.Get())
+	assert.Equal(t, conga.SourceNone, cli.Port.Source())
+}
+
+type trailingTerminatorChildCLI struct {
+	Extra conga.DashArgs
+	ran   bool
+}
+
+func (c *trailingTerminatorChildCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.ran = true
+
+	return nil
+}
+
+type trailingTerminatorRootCLI struct {
+	Verbose conga.OptionalFlag[bool]                  `short:"v"`
+	Child   conga.Command[trailingTerminatorChildCLI] `implicit:"true" name:"child"`
+	ran     bool
+}
+
+func (r *trailingTerminatorRootCLI) Run(_ context.Context, _ *conga.Session) error {
+	r.ran = true
+
+	return nil
+}
+
+func TestBinder_TrailingTerminatorWithoutOperandsRunsRoot(t *testing.T) {
+	t.Parallel()
+
+	cli := new(trailingTerminatorRootCLI)
+	app := conga.New(cli).Args([]string{"--"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.True(t, cli.ran)
+	assert.False(t, cli.Child.IsSelected())
+	assert.False(t, cli.Child.Get().ran)
+}
+
+func TestBinder_ShortFlagDoesNotEnterImplicitSubcommand(t *testing.T) {
+	t.Parallel()
+
+	cli := new(trailingTerminatorRootCLI)
+	app := conga.New(cli).Args([]string{"-v"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.True(t, cli.ran)
+	assert.True(t, cli.Verbose.Get())
+	assert.False(t, cli.Child.IsSelected())
+	assert.False(t, cli.Child.Get().ran)
+}
+
+func TestBinder_UnknownShortFlagDoesNotEnterImplicitSubcommand(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[trailingTerminatorRootCLI]().Name("app").Args([]string{"-z"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `unknown flag "-z"`, err.Error())
+	assert.Equal(t, "app", usageErr.CommandPath())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestBinder_UnknownShortFlagOnBranchCommand(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[unknownCommandBranchCLI]().Name("tool").Args([]string{"-z"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `unknown flag "-z"`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+}
+
+func TestBinder_StdinSecondClaimFromEnv(t *testing.T) {
+	t.Setenv("CONGA_TEST_STDIN_SECOND", "-")
+
+	type stdinConflictCLI struct {
+		noopRunner
+
+		First  conga.OptionalFlag[conga.FileContent] `name:"first"`
+		Second conga.OptionalFlag[conga.FileContent] `env:"CONGA_TEST_STDIN_SECOND" name:"second"`
+	}
+
+	app := conga.New[stdinConflictCLI]().
+		Stdin(strings.NewReader("payload")).
+		Args([]string{"--first", "-"})
+
+	result := runClassification(t, app)
+
+	assert.Error(t, result.err)
+	assertx.NotErrorAs[*conga.UsageError](t, result.err)
+	assert.Equal(t, "stdin can only be read once", result.err.Error())
+	assert.Equal(t, `--first and --second both use "-"`, errlines.Note(result.err))
+	assert.Equal(t, "", errlines.Hint(result.err))
+	assert.Zero(t, errlines.Origins(result.err))
+	assert.Equal(t, 1, result.exitCode)
+	assert.False(t, result.usageShown)
 }

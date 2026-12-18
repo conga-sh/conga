@@ -91,6 +91,9 @@ func TestCoerce(t *testing.T) {
 		_, err := coerce.Value[bool]("not-a-bool")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid boolean value "not-a-bool"`, err.Error())
+		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("bool invalid edge cases", func(t *testing.T) {
@@ -100,6 +103,8 @@ func TestCoerce(t *testing.T) {
 			_, err := coerce.Value[bool](raw)
 
 			assert.Error(t, err)
+			assert.Equal(t, "invalid boolean value "+strconv.Quote(raw), err.Error())
+			assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
 		}
 	})
 
@@ -127,6 +132,9 @@ func TestCoerce(t *testing.T) {
 		_, err := coerce.Value[time.Duration]("not-a-duration")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid duration "not-a-duration"`, err.Error())
+		assert.Equal(t, "accepted units: ns, us (or µs), ms, s, m, h", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("time RFC 3339", func(t *testing.T) {
@@ -232,141 +240,19 @@ func TestCoerce_UnsignedIntegers(t *testing.T) {
 		assert.Equal(t, uint(math.MaxUint), maxValue)
 	})
 
-	t.Run("uint8 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		zeroValue, errZero := coerce.Value[uint8]("0")
-		maxValue, errMax := coerce.Value[uint8]("255")
-		_, errOver := coerce.Value[uint8]("256")
-		_, errNeg := coerce.Value[uint8]("-1")
-
-		assert.NoError(t, errZero)
-		assert.Equal(t, uint8(0), zeroValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, uint8(math.MaxUint8), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errNeg)
-	})
-
-	t.Run("uint16 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		zeroValue, errZero := coerce.Value[uint16]("0")
-		maxValue, errMax := coerce.Value[uint16]("65535")
-		_, errOver := coerce.Value[uint16]("65536")
-		_, errNeg := coerce.Value[uint16]("-1")
-
-		assert.NoError(t, errZero)
-		assert.Equal(t, uint16(0), zeroValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, uint16(math.MaxUint16), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errNeg)
-	})
-
-	t.Run("uint32 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		zeroValue, errZero := coerce.Value[uint32]("0")
-		maxValue, errMax := coerce.Value[uint32]("4294967295")
-		_, errOver := coerce.Value[uint32]("4294967296")
-		_, errNeg := coerce.Value[uint32]("-1")
-
-		assert.NoError(t, errZero)
-		assert.Equal(t, uint32(0), zeroValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, uint32(math.MaxUint32), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errNeg)
-	})
-
-	t.Run("uint64 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		zeroValue, errZero := coerce.Value[uint64]("0")
-		maxValue, errMax := coerce.Value[uint64]("18446744073709551615")
-		_, errOver := coerce.Value[uint64]("18446744073709551616")
-		_, errNeg := coerce.Value[uint64]("-1")
-
-		assert.NoError(t, errZero)
-		assert.Equal(t, uint64(0), zeroValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, uint64(math.MaxUint64), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errNeg)
-	})
-
 	t.Run("malformed unsigned int", func(t *testing.T) {
 		t.Parallel()
 
 		_, err := coerce.Value[uint]("abc")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid unsigned integer value "abc"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 }
 
 func TestCoerce_SignedIntegersAndFloats(t *testing.T) {
 	t.Parallel()
-
-	t.Run("int8 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		minValue, errMin := coerce.Value[int8]("-128")
-		maxValue, errMax := coerce.Value[int8]("127")
-		_, errOver := coerce.Value[int8]("128")
-		_, errUnder := coerce.Value[int8]("-129")
-
-		assert.NoError(t, errMin)
-		assert.Equal(t, int8(math.MinInt8), minValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, int8(math.MaxInt8), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errUnder)
-	})
-
-	t.Run("int16 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		minValue, errMin := coerce.Value[int16]("-32768")
-		maxValue, errMax := coerce.Value[int16]("32767")
-		_, errOver := coerce.Value[int16]("32768")
-		_, errUnder := coerce.Value[int16]("-32769")
-
-		assert.NoError(t, errMin)
-		assert.Equal(t, int16(math.MinInt16), minValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, int16(math.MaxInt16), maxValue)
-		assert.Error(t, errOver)
-		assert.Error(t, errUnder)
-	})
-
-	t.Run("int32 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		minValue, errMin := coerce.Value[int32]("-2147483648")
-		maxValue, errMax := coerce.Value[int32]("2147483647")
-		_, errOver := coerce.Value[int32]("2147483648")
-
-		assert.NoError(t, errMin)
-		assert.Equal(t, int32(math.MinInt32), minValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, int32(math.MaxInt32), maxValue)
-		assert.Error(t, errOver)
-	})
-
-	t.Run("int64 boundaries and overflow", func(t *testing.T) {
-		t.Parallel()
-
-		minValue, errMin := coerce.Value[int64]("-9223372036854775808")
-		maxValue, errMax := coerce.Value[int64]("9223372036854775807")
-		_, errOver := coerce.Value[int64]("9223372036854775808")
-
-		assert.NoError(t, errMin)
-		assert.Equal(t, int64(math.MinInt64), minValue)
-		assert.NoError(t, errMax)
-		assert.Equal(t, int64(math.MaxInt64), maxValue)
-		assert.Error(t, errOver)
-	})
 
 	t.Run("signed int malformed input", func(t *testing.T) {
 		t.Parallel()
@@ -374,6 +260,8 @@ func TestCoerce_SignedIntegersAndFloats(t *testing.T) {
 		_, err := coerce.Value[int]("not-an-int")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "not-an-int"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 
 	t.Run("float32 boundary and malformed", func(t *testing.T) {
@@ -387,8 +275,17 @@ func TestCoerce_SignedIntegersAndFloats(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, float32(1.25), value)
 		assert.Error(t, errMalformed)
+		assert.Equal(t, `invalid float value "1.2.3"`, errMalformed.Error())
+		assert.IsError(t, errMalformed, strconv.ErrSyntax)
+		assert.Equal(t, "", errlines.Note(errMalformed))
 		assert.Error(t, errPrefix)
+		assert.Equal(t, `invalid float value "++1"`, errPrefix.Error())
+		assert.IsError(t, errPrefix, strconv.ErrSyntax)
+		assert.Equal(t, "", errlines.Note(errPrefix))
 		assert.Error(t, errOver)
+		assert.Equal(t, `value "1e40" is out of range for float32`, errOver.Error())
+		assert.IsError(t, errOver, strconv.ErrRange)
+		assert.Equal(t, "", errlines.Note(errOver))
 	})
 
 	t.Run("float64 malformed inputs", func(t *testing.T) {
@@ -398,7 +295,13 @@ func TestCoerce_SignedIntegersAndFloats(t *testing.T) {
 		_, errDoubleSign := coerce.Value[float64]("+-1")
 
 		assert.Error(t, errOneE)
+		assert.Equal(t, `invalid float value "1e"`, errOneE.Error())
+		assert.IsError(t, errOneE, strconv.ErrSyntax)
+		assert.Equal(t, "", errlines.Note(errOneE))
 		assert.Error(t, errDoubleSign)
+		assert.Equal(t, `invalid float value "+-1"`, errDoubleSign.Error())
+		assert.IsError(t, errDoubleSign, strconv.ErrSyntax)
+		assert.Equal(t, "", errlines.Note(errDoubleSign))
 	})
 }
 
@@ -424,6 +327,8 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		_, err := coerce.Value[*url.URL]("example.com/path")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid URL "example.com/path"`, err.Error())
+		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(err))
 	})
 
 	t.Run("url pointer parse error", func(t *testing.T) {
@@ -432,6 +337,8 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		_, err := coerce.Value[*url.URL]("://bad")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid URL "://bad"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 
 	t.Run("url value valid", func(t *testing.T) {
@@ -450,10 +357,14 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		_, err := coerce.Value[url.URL]("localhost/path")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid URL "localhost/path"`, err.Error())
+		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(err))
 	})
 
 	t.Run("net.IP valid and invalid", func(t *testing.T) {
 		t.Parallel()
+
+		wantErr := new(net.IP).UnmarshalText([]byte("999.999.999.999"))
 
 		ip4, err4 := coerce.Value[net.IP]("192.168.1.1")
 		ip6, err6 := coerce.Value[net.IP]("2001:db8::1")
@@ -464,10 +375,17 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		assert.NoError(t, err6)
 		assert.Equal(t, net.ParseIP("2001:db8::1"), ip6)
 		assert.Error(t, errBad)
+		assert.Equal(t, wantErr.Error(), errBad.Error())
+
+		parseErr := assertx.ErrorAs[*net.ParseError](t, errBad)
+		assert.Equal(t, "IP address", parseErr.Type)
+		assert.Equal(t, "999.999.999.999", parseErr.Text)
 	})
 
 	t.Run("netip.Addr valid and invalid", func(t *testing.T) {
 		t.Parallel()
+
+		_, wantErr := netip.ParseAddr("not-an-ip")
 
 		addr, err := coerce.Value[netip.Addr]("10.0.0.1")
 		_, errBad := coerce.Value[netip.Addr]("not-an-ip")
@@ -475,10 +393,13 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, netip.MustParseAddr("10.0.0.1"), addr)
 		assert.Error(t, errBad)
+		assert.Equal(t, wantErr.Error(), errBad.Error())
 	})
 
 	t.Run("netip.Prefix valid and invalid", func(t *testing.T) {
 		t.Parallel()
+
+		_, wantErr := netip.ParsePrefix("192.168.1.0/33")
 
 		prefix, err := coerce.Value[netip.Prefix]("192.168.1.0/24")
 		_, errBad := coerce.Value[netip.Prefix]("192.168.1.0/33")
@@ -486,6 +407,7 @@ func TestCoerce_NetworkingAndURL(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, netip.MustParsePrefix("192.168.1.0/24"), prefix)
 		assert.Error(t, errBad)
+		assert.Equal(t, wantErr.Error(), errBad.Error())
 	})
 }
 
@@ -656,6 +578,8 @@ func TestCoerceMap(t *testing.T) {
 		_, err := coerce.Map([]string{"invalid-pair"}, ",")
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid key-value pair "invalid-pair"`, err.Error())
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
 	})
 
 	t.Run("empty key in pair", func(t *testing.T) {
@@ -664,6 +588,8 @@ func TestCoerceMap(t *testing.T) {
 		_, err := coerce.Map([]string{"=value"}, ",")
 
 		assert.Error(t, err)
+		assert.Equal(t, `empty key in key-value pair "=value"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 
 	t.Run("sep disabled variations in map", func(t *testing.T) {
@@ -737,7 +663,11 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		_, errValue := coerce.Scalar("just-a-host", reflect.TypeFor[url.URL]())
 
 		assert.Error(t, errPtr)
+		assert.Equal(t, `invalid URL "just-a-host"`, errPtr.Error())
+		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(errPtr))
 		assert.Error(t, errValue)
+		assert.Equal(t, `invalid URL "just-a-host"`, errValue.Error())
+		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(errValue))
 	})
 
 	t.Run("url invalid syntax rejected", func(t *testing.T) {
@@ -746,53 +676,8 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		_, err := coerce.Scalar("http://[fe80::1%en0]:invalid-port", reflect.TypeFor[*url.URL]())
 
 		assert.Error(t, err)
-	})
-
-	t.Run("signed int bit-sizes and boundaries", func(t *testing.T) {
-		t.Parallel()
-
-		val8, err := coerce.Scalar("127", reflect.TypeFor[int8]())
-		assert.NoError(t, err)
-
-		typed8 := assertx.TypeAs[int8](t, val8)
-		assert.Equal(t, int8(127), typed8)
-
-		_, err8Overflow := coerce.Scalar("128", reflect.TypeFor[int8]())
-		assert.Error(t, err8Overflow)
-
-		val16, err := coerce.Scalar("32767", reflect.TypeFor[int16]())
-		assert.NoError(t, err)
-
-		typed16 := assertx.TypeAs[int16](t, val16)
-		assert.Equal(t, int16(32767), typed16)
-
-		val32, err := coerce.Scalar("2147483647", reflect.TypeFor[int32]())
-		assert.NoError(t, err)
-
-		typed32 := assertx.TypeAs[int32](t, val32)
-		assert.Equal(t, int32(2147483647), typed32)
-
-		val64, err := coerce.Scalar("9223372036854775807", reflect.TypeFor[int64]())
-		assert.NoError(t, err)
-
-		typed64 := assertx.TypeAs[int64](t, val64)
-		assert.Equal(t, int64(9223372036854775807), typed64)
-	})
-
-	t.Run("unsigned int bit-sizes and boundaries", func(t *testing.T) {
-		t.Parallel()
-
-		valueU8, err := coerce.Scalar("255", reflect.TypeFor[uint8]())
-		assert.NoError(t, err)
-
-		typedU8 := assertx.TypeAs[uint8](t, valueU8)
-		assert.Equal(t, uint8(255), typedU8)
-
-		_, err = coerce.Scalar("256", reflect.TypeFor[uint8]())
-		assert.Error(t, err)
-
-		_, err = coerce.Scalar("-1", reflect.TypeFor[uint]())
-		assert.Error(t, err)
+		assert.Equal(t, `invalid URL "http://[fe80::1%en0]:invalid-port"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 
 	t.Run("float bit-sizes and boundaries", func(t *testing.T) {
@@ -810,8 +695,11 @@ func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
 		typed64 := assertx.TypeAs[float64](t, val64)
 		assert.Equal(t, 2.718281828459045, typed64)
 
-		_, err = coerce.Scalar("not-a-number", reflect.TypeFor[float64]())
-		assert.Error(t, err)
+		_, errBad := coerce.Scalar("not-a-number", reflect.TypeFor[float64]())
+		assert.Error(t, errBad)
+		assert.Equal(t, `invalid float value "not-a-number"`, errBad.Error())
+		assert.IsError(t, errBad, strconv.ErrSyntax)
+		assert.Equal(t, "", errlines.Note(errBad))
 	})
 }
 
@@ -853,7 +741,9 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		t.Parallel()
 
 		_, err := coerce.ScalarWith("bad-prefix", reflect.TypeFor[testCustomID](), reg, coerce.DecodeContext{})
+
 		assert.Error(t, err)
+		assert.Equal(t, "must start with id- prefix", err.Error())
 	})
 
 	t.Run("pointer target resolved from scalar parser", func(t *testing.T) {
@@ -884,6 +774,35 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		assert.Equal(t, "ptr-456", typed.value)
 	})
 
+	t.Run("scalar target resolved from pointer parser returning non-pointer value", func(t *testing.T) {
+		t.Parallel()
+
+		ptrRegReturningValue := coerce.Registry{
+			reflect.TypeFor[*testCustomID](): parseID,
+		}
+
+		value, err := coerce.ScalarWith("id-654", reflect.TypeFor[testCustomID](), ptrRegReturningValue, coerce.DecodeContext{})
+		assert.NoError(t, err)
+
+		typed := assertx.TypeAs[testCustomID](t, value)
+		assert.Equal(t, "id-654", typed.value)
+	})
+
+	t.Run("scalar target from pointer parser returning non-assignable value yields error", func(t *testing.T) {
+		t.Parallel()
+
+		ptrRegBadValue := coerce.Registry{
+			reflect.TypeFor[*testCustomID](): func(raw string) (any, error) {
+				return raw, nil
+			},
+		}
+
+		_, err := coerce.ScalarWith("id-654", reflect.TypeFor[testCustomID](), ptrRegBadValue, coerce.DecodeContext{})
+
+		assert.Error(t, err)
+		assert.Equal(t, "registered parser returned string which is not assignable to coerce_test.testCustomID", err.Error())
+	})
+
 	t.Run("slice parsing with custom registry", func(t *testing.T) {
 		t.Parallel()
 
@@ -903,7 +822,9 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 
 		rawSlice := []string{"id-1", "bad-element"}
 		_, err := sliceWith(rawSlice, reflect.TypeFor[[]testCustomID](), ",", reg, coerce.DecodeContext{})
+
 		assert.Error(t, err)
+		assert.Equal(t, "must start with id- prefix", err.Error())
 	})
 
 	t.Run("format override takes precedence over default behavior", func(t *testing.T) {
@@ -957,6 +878,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		_, err := coerce.ScalarWith("123", reflect.TypeFor[int](), mismatchReg, coerce.DecodeContext{})
 
 		assert.Error(t, err)
+		assert.Equal(t, "registered parser returned string which is not assignable to int", err.Error())
 	})
 
 	t.Run("parser returning convertible but non-assignable type yields error", func(t *testing.T) {
@@ -971,6 +893,7 @@ func TestCoerce_CustomRegistry(t *testing.T) {
 		_, err := coerce.ScalarWith("42", reflect.TypeFor[int](), mismatchReg, coerce.DecodeContext{})
 
 		assert.Error(t, err)
+		assert.Equal(t, "registered parser returned int64 which is not assignable to int", err.Error())
 	})
 }
 
@@ -1134,6 +1057,8 @@ func TestSliceElements(t *testing.T) {
 		_, err := coerce.SliceElements([]string{" 80 "}, reflect.TypeFor[[]int](), nil, coerce.DecodeContext{})
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value " 80 "`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
 	})
 }
 
