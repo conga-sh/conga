@@ -20,6 +20,10 @@ import (
 type integerWidth struct {
 	targetType     reflect.Type
 	signed         bool
+	minRaw         string
+	minExpected    any
+	maxRaw         string
+	maxExpected    any
 	overflow       string
 	overflowHex    string
 	negativeBelow  string // first literal below the range (signed types only)
@@ -28,20 +32,20 @@ type integerWidth struct {
 	shownHex       string // overflowHex as the out-of-range message shows it
 }
 
-// integerWidths lists every integer target type with its first out-of-range
-// literals.
+// integerWidths lists every integer target type with its min/max accepted
+// boundaries and first out-of-range literals.
 func integerWidths() []integerWidth {
 	return []integerWidth{
 		platformIntWidth(),
-		{targetType: reflect.TypeFor[int8](), signed: true, overflow: "128", overflowHex: "0x80", negativeBelow: "-129", invalidMessage: "integer", interval: "[-128..127]", shownHex: "128"},
-		{targetType: reflect.TypeFor[int16](), signed: true, overflow: "32768", overflowHex: "0x8000", negativeBelow: "-32769", invalidMessage: "integer", interval: "[-32768..32767]", shownHex: "32768"},
-		{targetType: reflect.TypeFor[int32](), signed: true, overflow: "2147483648", overflowHex: "0x80000000", negativeBelow: "-2147483649", invalidMessage: "integer", interval: "[-2147483648..2147483647]", shownHex: "2147483648"},
-		{targetType: reflect.TypeFor[int64](), signed: true, overflow: "9223372036854775808", overflowHex: "0x8000000000000000", negativeBelow: "-9223372036854775809", invalidMessage: "integer", interval: "[-9223372036854775808..9223372036854775807]", shownHex: "0x8000000000000000"},
+		{targetType: reflect.TypeFor[int8](), signed: true, minRaw: "-128", minExpected: int8(math.MinInt8), maxRaw: "127", maxExpected: int8(math.MaxInt8), overflow: "128", overflowHex: "0x80", negativeBelow: "-129", invalidMessage: "integer", interval: "[-128..127]", shownHex: "128"},
+		{targetType: reflect.TypeFor[int16](), signed: true, minRaw: "-32768", minExpected: int16(math.MinInt16), maxRaw: "32767", maxExpected: int16(math.MaxInt16), overflow: "32768", overflowHex: "0x8000", negativeBelow: "-32769", invalidMessage: "integer", interval: "[-32768..32767]", shownHex: "32768"},
+		{targetType: reflect.TypeFor[int32](), signed: true, minRaw: "-2147483648", minExpected: int32(math.MinInt32), maxRaw: "2147483647", maxExpected: int32(math.MaxInt32), overflow: "2147483648", overflowHex: "0x80000000", negativeBelow: "-2147483649", invalidMessage: "integer", interval: "[-2147483648..2147483647]", shownHex: "2147483648"},
+		{targetType: reflect.TypeFor[int64](), signed: true, minRaw: "-9223372036854775808", minExpected: int64(math.MinInt64), maxRaw: "9223372036854775807", maxExpected: int64(math.MaxInt64), overflow: "9223372036854775808", overflowHex: "0x8000000000000000", negativeBelow: "-9223372036854775809", invalidMessage: "integer", interval: "[-9223372036854775808..9223372036854775807]", shownHex: "0x8000000000000000"},
 		platformUintWidth(),
-		{targetType: reflect.TypeFor[uint8](), overflow: "256", overflowHex: "0x100", invalidMessage: "unsigned integer", interval: "[0..255]", shownHex: "256"},
-		{targetType: reflect.TypeFor[uint16](), overflow: "65536", overflowHex: "0x10000", invalidMessage: "unsigned integer", interval: "[0..65535]", shownHex: "65536"},
-		{targetType: reflect.TypeFor[uint32](), overflow: "4294967296", overflowHex: "0x100000000", invalidMessage: "unsigned integer", interval: "[0..4294967295]", shownHex: "4294967296"},
-		{targetType: reflect.TypeFor[uint64](), overflow: "18446744073709551616", overflowHex: "0x10000000000000000", invalidMessage: "unsigned integer", interval: "[0..18446744073709551615]", shownHex: "0x10000000000000000"},
+		{targetType: reflect.TypeFor[uint8](), minRaw: "0", minExpected: uint8(0), maxRaw: "255", maxExpected: uint8(math.MaxUint8), overflow: "256", overflowHex: "0x100", invalidMessage: "unsigned integer", interval: "[0..255]", shownHex: "256"},
+		{targetType: reflect.TypeFor[uint16](), minRaw: "0", minExpected: uint16(0), maxRaw: "65535", maxExpected: uint16(math.MaxUint16), overflow: "65536", overflowHex: "0x10000", invalidMessage: "unsigned integer", interval: "[0..65535]", shownHex: "65536"},
+		{targetType: reflect.TypeFor[uint32](), minRaw: "0", minExpected: uint32(0), maxRaw: "4294967295", maxExpected: uint32(math.MaxUint32), overflow: "4294967296", overflowHex: "0x100000000", invalidMessage: "unsigned integer", interval: "[0..4294967295]", shownHex: "4294967296"},
+		{targetType: reflect.TypeFor[uint64](), minRaw: "0", minExpected: uint64(0), maxRaw: "18446744073709551615", maxExpected: uint64(math.MaxUint64), overflow: "18446744073709551616", overflowHex: "0x10000000000000000", invalidMessage: "unsigned integer", interval: "[0..18446744073709551615]", shownHex: "0x10000000000000000"},
 	}
 }
 
@@ -59,6 +63,10 @@ func platformIntWidth() integerWidth {
 	return integerWidth{
 		targetType:     reflect.TypeFor[int](),
 		signed:         true,
+		minRaw:         strconv.Itoa(math.MinInt),
+		minExpected:    int(math.MinInt),
+		maxRaw:         strconv.Itoa(math.MaxInt),
+		maxExpected:    int(math.MaxInt),
 		overflow:       strconv.FormatUint(overflow, 10),
 		overflowHex:    "0x" + strconv.FormatUint(overflow, 16),
 		negativeBelow:  "-" + strconv.FormatUint(overflow+1, 10),
@@ -82,6 +90,10 @@ func platformUintWidth() integerWidth {
 
 	return integerWidth{
 		targetType:     reflect.TypeFor[uint](),
+		minRaw:         "0",
+		minExpected:    uint(0),
+		maxRaw:         strconv.FormatUint(math.MaxUint, 10),
+		maxExpected:    uint(math.MaxUint),
 		overflow:       overflow,
 		overflowHex:    overflowHex,
 		invalidMessage: "unsigned integer",
@@ -134,6 +146,30 @@ func TestScalar_IntegerSyntaxAccepted(t *testing.T) {
 	}
 }
 
+func TestScalar_IntegerBoundariesAccepted(t *testing.T) {
+	t.Parallel()
+
+	for _, width := range integerWidths() {
+		for _, testCase := range []struct {
+			name     string
+			raw      string
+			expected any
+		}{
+			{name: "min", raw: width.minRaw, expected: width.minExpected},
+			{name: "max", raw: width.maxRaw, expected: width.maxExpected},
+		} {
+			t.Run(width.targetType.String()+"/"+testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				value, err := coerce.Scalar(testCase.raw, width.targetType)
+
+				assert.NoError(t, err)
+				assert.Equal(t, testCase.expected, value)
+			})
+		}
+	}
+}
+
 func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 	t.Parallel()
 
@@ -147,6 +183,7 @@ func TestScalar_IntegerSyntaxRejected(t *testing.T) {
 		{raw: "00", note: "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)"},
 		{raw: "-07", note: "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", signedOnly: true},
 		{raw: "-07", unsignedOnly: true},
+		{raw: "-1", unsignedOnly: true},
 		{raw: "-0", unsignedOnly: true},
 		{raw: "+5", unsignedOnly: true},
 		{raw: "0x"},
@@ -261,6 +298,8 @@ func TestAsIntegerOverflow(t *testing.T) {
 		_, ok := coerce.AsIntegerOverflow(err)
 
 		assert.Error(t, err)
+		assert.Equal(t, `value "1e39" is out of range for float32`, err.Error())
+		assert.IsError(t, err, strconv.ErrRange)
 		assert.False(t, ok)
 	})
 
@@ -271,6 +310,8 @@ func TestAsIntegerOverflow(t *testing.T) {
 
 		_, ok := coerce.AsIntegerOverflow(err)
 
+		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "abc"`, err.Error())
 		assert.False(t, ok)
 	})
 

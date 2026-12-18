@@ -242,9 +242,16 @@ func TestSelfParsingSliceType(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--ip=IP ")
-		assert.Contains(t, buffer.String(), "--peers=IP,...")
-		assert.NotContains(t, buffer.String(), "UINT8")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  ipcli [flags]\n\n"+
+				"Flags:\n"+
+				"      --ip=IP         Address\n"+
+				"      --peers=IP,...  Peer addresses\n"+
+				"      --help          Show help\n"+
+				"      --version       Show version\n",
+			buffer.String(),
+		)
 	})
 }
 
@@ -691,8 +698,18 @@ func TestWhy_TypedMapKeysKeepTheirSource(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "├─ api=1    cli\n")
-	assert.Contains(t, buffer.String(), "└─ web=80   config (config.json)\n")
+	assert.Equal(t,
+		"Value provenance for \"ports\":\n\n"+
+			"  FLAG            VALUE"+strings.Repeat(" ", len(configPath)-len("VALUE"))+"   SOURCE   ENV   CONFIG PATH\n"+
+			"  --config-file   "+configPath+"   cli      -     -\n"+
+			"  --ports         (2 keys)"+strings.Repeat(" ", len(configPath)+4)+"-     ports\n"+
+			"                  ├─ api=1    cli\n"+
+			"                  └─ web=80   config (config.json)\n\n"+
+			"Config decoders: .json\n\n"+
+			"Config paths:\n"+
+			"  "+configPath+"   loaded\n",
+		buffer.String(),
+	)
 }
 
 // hostList is a slice-kind type with its own grammar and a pointer-receiver
@@ -727,7 +744,12 @@ func TestWhy_SelfParsingSliceUsesItsString(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--hosts   a+b     cli")
+	assert.Equal(t,
+		"Value provenance for \"hosts\":\n\n"+
+			"  FLAG      VALUE   SOURCE   ENV   CONFIG PATH\n"+
+			"  --hosts   a+b     cli      -     hosts\n",
+		buffer.String(),
+	)
 }
 
 // contextHosts is a slice-kind type that decodes itself through

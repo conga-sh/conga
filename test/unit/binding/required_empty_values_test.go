@@ -1234,19 +1234,18 @@ func TestRequiredEmptyValue_Completion(t *testing.T) {
 		Name conga.RequiredFlag[string] `name:"name" predictor:"names"`
 	}
 
-	var output strings.Builder
+	var builder strings.Builder
 
 	app := conga.New[cli]().
 		EnableCompletion().
 		Predictor("names", predict.Values("alpha", "beta")).
-		Stdout(&output).
+		Stdout(&builder).
 		Args([]string{"__complete", "fish", "--name", ""})
+
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, output.String(), "alpha")
-	assert.Contains(t, output.String(), "beta")
-	assert.NotContains(t, output.String(), "empty value")
+	assert.Equal(t, "alpha\nbeta", builder.String())
 }
 
 func TestOptionalEmptyValue_Groups(t *testing.T) {

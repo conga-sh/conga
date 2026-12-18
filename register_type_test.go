@@ -11,6 +11,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 	"github.com/conga-sh/conga/timezone"
 )
@@ -120,11 +121,16 @@ func TestRegisterType_CoercionError_InvalidScalar(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "for flag --id")
+	assert.Equal(t, "must start with uuid- prefix for flag --id", err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Zero(t, errlines.Origins(err))
 }
 
 func TestRegisterType_CoercionError_InvalidPointer(t *testing.T) {
 	t.Parallel()
+
+	_, wantErr := time.LoadLocation("Mars/Crater")
 
 	app := conga.New[registeredTypeCLI]().
 		Args([]string{"-u", "uuid-valid", "-z", "Mars/Crater"})
@@ -136,8 +142,10 @@ func TestRegisterType_CoercionError_InvalidPointer(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "Mars/Crater")
-	assert.Contains(t, err.Error(), "for flag --tz")
+	assert.Equal(t, wantErr.Error()+" for flag --tz", err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Zero(t, errlines.Origins(err))
 }
 
 func TestRegisterType_CoercionError_InvalidSliceElement(t *testing.T) {
@@ -153,7 +161,10 @@ func TestRegisterType_CoercionError_InvalidSliceElement(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "for flag --ids")
+	assert.Equal(t, "must start with uuid- prefix for flag --ids", err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Zero(t, errlines.Origins(err))
 }
 
 func TestRegisterType_NilGuards(t *testing.T) {
@@ -163,11 +174,11 @@ func TestRegisterType_NilGuards(t *testing.T) {
 
 	var nilApp *conga.App[registeredTypeCLI]
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: RegisterType requires a non-nil app", func() {
 		nilApp.RegisterType(func(s string) (string, error) { return s, nil })
 	})
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: RegisterType requires a non-nil parser", func() {
 		app.RegisterType[string](nil)
 	})
 }
@@ -337,6 +348,10 @@ func TestTypedMaps_FlagsAndArgs(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid key-value pair "bad_entry" for flag --counts`, err.Error())
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("invalid value coercion returns coercion error", func(t *testing.T) {

@@ -1341,14 +1341,23 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 	t.Run("help tolerates the failure", func(t *testing.T) {
 		t.Parallel()
 
-		var stdout bytes.Buffer
+		var buffer bytes.Buffer
 
-		app := conga.New[collectionBootstrapSliceCLI]().Stdout(&stdout).Args([]string{"--help", ""})
+		app := conga.New[collectionBootstrapSliceCLI]().Name("app").Stdout(&buffer).Args([]string{"--help", ""})
 
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, stdout.String(), "Usage")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [<files...>]\n\n"+
+				"Arguments:\n"+
+				"  [<files...>]\n\n"+
+				"Flags:\n"+
+				"      --help     Show help\n"+
+				"      --version  Show version\n",
+			buffer.String(),
+		)
 	})
 }
 
