@@ -11,26 +11,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
-	"github.com/conga-sh/conga/internal/assertx"
 )
-
-func assertUsageError(t *testing.T, err error) *conga.UsageError {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
-
-	return usage
-}
-
-func assertNotUsageError(t *testing.T, err error) {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	assertx.NotErrorAs[*conga.UsageError](t, err, "expected no *conga.UsageError, got %T: %v", err, err)
-}
 
 func writeConfigFixture(t *testing.T, name string, content []byte) string {
 	t.Helper()

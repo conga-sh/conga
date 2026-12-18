@@ -8,6 +8,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type implicitRunCmd struct {
@@ -560,7 +561,7 @@ func TestImplicitCommand_ChildFlagOnExplicitSiblingIsUnknown(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.False(t, cli.Install.Get().executed)
 }
 
@@ -839,10 +840,10 @@ func TestImplicitCommand_ChildFlagMissingRequiredArgument(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "argument <file> is required", err.Error())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "tool run", usage.CommandPath())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -930,7 +931,7 @@ func TestImplicitCommand_SiblingFlagDoesNotSelectImplicit(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--frozen"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -947,10 +948,10 @@ func TestImplicitCommand_SiblingValueFlagBeforeNameSelectsImplicitChild(t *testi
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown flag "--env"`, err.Error())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "tool run", usage.CommandPath())
 		assert.False(t, cli.Deploy.Get().executed)
 		assert.False(t, cli.Exec.Get().executed)
@@ -1041,7 +1042,7 @@ func TestImplicitCommand_ChildFlagBeforeVersionStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1121,7 +1122,7 @@ func TestImplicitCommand_VersionBeforeChildFlagStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1140,7 +1141,7 @@ func TestImplicitCommand_ChildFlagVersionShortInClusterStaysUnknown(t *testing.T
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown shorthand flag 'V' in "-Vn"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1159,7 +1160,7 @@ func TestImplicitCommand_ChildFlagVersionShortStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "-V"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1277,7 +1278,7 @@ func TestImplicitCommand_DisabledVersionStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1292,9 +1293,9 @@ func TestImplicitCommand_OperandBeforeVersionStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "tool mid run", usage.CommandPath())
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.Mid.Get().Run.Get().executed)
@@ -1343,7 +1344,7 @@ func TestImplicitCommand_ExplicitNameBeforeVersionStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1439,10 +1440,10 @@ func TestImplicitCommand_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "argument <file> is required", err.Error())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "tool mid run", usage.CommandPath())
 		assert.False(t, cli.Mid.Get().executed)
 	})
@@ -1456,10 +1457,10 @@ func TestImplicitCommand_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "argument <file> is required", err.Error())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "tool mid run", usage.CommandPath())
 		assert.False(t, cli.Mid.Get().executed)
 	})
@@ -1516,7 +1517,7 @@ func TestImplicitCommand_VersionBeforeExplicitNameStaysUnknown(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--version"`, err.Error())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
@@ -1636,10 +1637,10 @@ func TestImplicitCommand_ExplicitSiblingRoutingIgnoresImplicitFlagArity(t *testi
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--format"`, err.Error())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "tool admin purge", usage.CommandPath())
 }
 
@@ -1696,7 +1697,7 @@ func TestImplicitCommand_HelpUnknownSubcommandSuggests(t *testing.T) {
 
 	err := app.Run()
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown command "instal"`, err.Error())
 	assert.Equal(t, `did you mean "install"?`, usage.Hint())
 	assert.Equal(t, 2, usage.ExitCode())

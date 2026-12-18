@@ -10,6 +10,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -112,7 +113,7 @@ func TestDocClaims_ValidateFailureSkipsFinally(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "invalid state", err.Error())
 	assert.Equal(t, "", buffer.String())
 

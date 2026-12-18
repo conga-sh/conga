@@ -537,7 +537,7 @@ func TestDomainTypes(t *testing.T) {
 		err := exec.Validate(t.Context())
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("%q is a directory, but an executable file was expected", tmpDir), err.Error())
 	})
 
@@ -597,7 +597,7 @@ func TestDomainTypes(t *testing.T) {
 		err := symlink.Validate(t.Context())
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("%q is not a symbolic link", target), err.Error())
 	})
 
@@ -676,7 +676,7 @@ func TestDomainTypes(t *testing.T) {
 				err := byteSize.UnmarshalText([]byte(testCase.input))
 
 				if testCase.errorMessage != "" {
-					assertNotUsageError(t, err)
+					assertx.NotErrorAs[*conga.UsageError](t, err)
 					assert.Equal(t, testCase.errorMessage, errlines.Plain([]error{err}))
 					assert.Equal(t, int64(0), byteSize.Bytes())
 
@@ -755,7 +755,7 @@ func TestFileExecutableTagDotSlashNotExecutableFailsValidation(t *testing.T) {
 
 	err := tool.Validate(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `"./noexec" is not executable`, err.Error())
 }
 
@@ -843,7 +843,7 @@ func TestFileExecutableTagValidateNotExecutable(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, fmt.Sprintf("%q is not executable", progPath), err.Error())
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 // TestDomainTypeHelp verifies that every built-in domain type contributes a
@@ -1231,7 +1231,7 @@ func TestFileContent(t *testing.T) {
 		err := dir.UnmarshalText([]byte(tmpDir))
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("%q is a directory, but a file was expected", tmpDir), err.Error())
 	})
 }
@@ -1931,7 +1931,7 @@ func TestByteSizeUnitsTagRestrictsAcceptedFamilies(t *testing.T) {
 		err := byteSize.UnmarshalTextWithContext([]byte("10MB"), conga.DecodeContext{Tags: conga.FieldTags{"units": "binary"}})
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size unit "MB" in "10MB" is not allowed`, err.Error())
 		assert.Equal(t, `the field accepts binary units only`, errlines.Note(err))
 	})
@@ -1944,7 +1944,7 @@ func TestByteSizeUnitsTagRestrictsAcceptedFamilies(t *testing.T) {
 		err := byteSize.UnmarshalTextWithContext([]byte("10MiB"), conga.DecodeContext{Tags: conga.FieldTags{"units": "decimal"}})
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size unit "MiB" in "10MiB" is not allowed`, err.Error())
 		assert.Equal(t, `the field accepts decimal units only`, errlines.Note(err))
 	})
@@ -2135,7 +2135,7 @@ func TestByteSize_UnknownUnitHintFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown byte size unit "G" in "10G" for flag --binary`, err.Error())
 		assert.Equal(t, `accepted units: B, KiB, MiB, GiB, TiB, PiB, EiB`, errlines.Note(err))
 	})
@@ -2147,7 +2147,7 @@ func TestByteSize_UnknownUnitHintFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown byte size unit "G" in "10G" for flag --decimal`, err.Error())
 		assert.Equal(t, `accepted units: B, kB, MB, GB, TB, PB, EB`, errlines.Note(err))
 	})
@@ -2163,7 +2163,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "10000PiB" is out of range for flag --binary`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
 	})
@@ -2175,7 +2175,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "10000PB" is out of range for flag --decimal`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
 	})
@@ -2187,7 +2187,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --decimal`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (~9.22EB)`, errlines.Note(err))
 	})
@@ -2199,7 +2199,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --binary`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
 	})
@@ -2211,7 +2211,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "10000PB" is out of range for flag --both`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
 	})
@@ -2223,7 +2223,7 @@ func TestByteSize_OutOfRangeNoteFollowsUnitsTag(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `byte size "9223372036854775808" is out of range for flag --plain`, err.Error())
 		assert.Equal(t, `max 9223372036854775807B (under 8EiB)`, errlines.Note(err))
 	})

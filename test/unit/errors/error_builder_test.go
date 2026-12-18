@@ -610,7 +610,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until must not be before --since", err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
@@ -646,7 +646,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid date "2026/02/01" for --since`, err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -670,7 +670,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "bad date", err.Error())
 		assert.Equal(t, "", app.UsageBlock(err))
 	})
@@ -682,7 +682,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until must not be before --since", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -699,7 +699,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until is required with --since", err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
@@ -713,7 +713,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "unsupported file extension", err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -734,7 +734,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 
 		diagnostic := conga.DiagnosticOf(err)
@@ -751,7 +751,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 
 		diagnostic := conga.DiagnosticOf(err)
@@ -768,7 +768,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "labels are required in strict mode", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Zero(t, conga.DiagnosticOf(err).Origins())
@@ -788,7 +788,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + configPath + `", line 1, column 32`}, conga.DiagnosticOf(err).Origins())
 	})
@@ -807,7 +807,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
 		assert.Zero(t, conga.DiagnosticOf(err).Origins())
@@ -820,7 +820,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
 		assert.Equal(t, []string{"--format: default value"}, conga.DiagnosticOf(err).Origins())
@@ -833,7 +833,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Zero(t, conga.DiagnosticOf(err).Origins())
 	})
@@ -845,7 +845,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
 		assert.Equal(t, []string{"--format: default value"}, conga.DiagnosticOf(err).Origins())
@@ -858,7 +858,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Zero(t, conga.DiagnosticOf(err).Origins())
 	})
@@ -870,7 +870,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "not logged in", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -888,7 +888,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "global and local disagree", err.Error())
 		assert.Equal(t, []string{"--global: default value"}, conga.DiagnosticOf(err).Origins())
 	})
@@ -911,7 +911,7 @@ func TestSessionError_EnvironmentOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until must not be before --since", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -947,7 +947,7 @@ func TestSessionError_EnvironmentOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until must not be before --since", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "2026-02-01", capturedEnv["CONGA_TEST_ERRBUILDER_DOTENV_SINCE"])
@@ -967,7 +967,7 @@ func TestSessionError_EnvironmentOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, []string{"--count: environment variable EXPORT_COUNT"}, conga.DiagnosticOf(err).Origins())
 	})
@@ -979,7 +979,7 @@ func TestSessionError_EnvironmentOrigins(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "file extension does not match --format", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, []string{
@@ -999,7 +999,7 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usageErr := assertUsageError(t, err)
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "missing date range", usageErr.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
@@ -1013,7 +1013,7 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
 	})
@@ -1025,7 +1025,7 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.NotEqual(t, "", app.UsageBlock(err))
 		assert.Equal(t, []string{"--since: default value"}, conga.DiagnosticOf(err).Origins())
@@ -1038,7 +1038,7 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "endpoint unreachable", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -1052,7 +1052,7 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "connection refused", err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -1104,7 +1104,7 @@ func TestSessionError_Terminals(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "dial tcp: timeout", err.Error())
 		assert.IsError(t, err, errBuilderWrapInner)
 
@@ -1121,7 +1121,7 @@ func TestSessionError_Terminals(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, errBuilderWrapInner)
 
 		diagnostic := conga.DiagnosticOf(err)
@@ -1170,7 +1170,7 @@ func TestSessionError_JoinPreservedThroughValidate(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, app.ExitCode(err))
 
 	members := conga.DiagnosticOf(err).Members()
@@ -1234,7 +1234,7 @@ func TestSessionError_NilAndUninitializedSessions(t *testing.T) {
 
 		err := session.Error().For(&since).Note("hint detail").New("missing")
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "missing", err.Error())
 		assert.Zero(t, conga.DiagnosticOf(err).Origins())
 		assert.Equal(t, "hint detail", conga.DiagnosticOf(err).Note())
@@ -1251,7 +1251,7 @@ func TestSessionError_NilAndUninitializedSessions(t *testing.T) {
 
 		err := cmd.validateDirect(t.Context(), nil)
 
-		usageErr := assertUsageError(t, err)
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "bad cli", usageErr.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -1271,10 +1271,10 @@ func TestSessionError_NilAndUninitializedSessions(t *testing.T) {
 		errFromZeroBuilder := zeroBuilder.For(&dash).New("zero builder")
 		errFromEmptySession := emptySession.Error().For(&dash).Usage(true).New("empty session")
 
-		assertNotUsageError(t, errFromZeroBuilder)
+		assertx.NotErrorAs[*conga.UsageError](t, errFromZeroBuilder)
 		assert.Equal(t, "zero builder", errFromZeroBuilder.Error())
 
-		usageErr := assertUsageError(t, errFromEmptySession)
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, errFromEmptySession)
 		assert.Equal(t, "empty session", usageErr.Error())
 		assert.Equal(t, "", usageErr.CommandPath())
 		assert.Equal(t, "", conga.New[struct{}]().UsageBlock(usageErr))
@@ -1288,7 +1288,7 @@ func TestSessionError_BuilderReuse(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 
 	members := conga.DiagnosticOf(err).Members()
 	assertx.Len(t, members, 2)

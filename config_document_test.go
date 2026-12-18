@@ -341,7 +341,7 @@ func TestBootstrapper_PlainErrorExitsOneWithoutPrefix(t *testing.T) {
 
 	err := app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "taskrc unreadable", err.Error())
 
 	app.Exit(err)
@@ -363,7 +363,7 @@ func TestBootstrapper_UnknownKeyFailsWithSuggestion(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
 	assert.Equal(t, `did you mean "host"?`, errlines.Hint(err))
 	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
@@ -383,7 +383,7 @@ func TestBootstrapper_ExcludedFlagRejected(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `key "secret" is excluded from config files in command "app"`)
 }
 
@@ -435,7 +435,7 @@ func TestBootstrapper_EnumViolationMatchesFileMessageShape(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "staging" for flag --mode`, err.Error())
 	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
@@ -462,7 +462,7 @@ func TestBootstrapper_RangeViolationMatchesFileMessageShape(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "for flag --workers")
 }
 
@@ -480,7 +480,7 @@ func TestBootstrapper_CoercionViolationAttributesToConfig(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `for flag --port`)
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "port"`)
 }
@@ -723,7 +723,7 @@ func TestBootstrapper_FeatureGateOffPrunesFlag(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestBootstrapper_FeatureEnvChannelExcluded(t *testing.T) {
@@ -739,7 +739,7 @@ func TestBootstrapper_FeatureEnvChannelExcluded(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestBootstrapper_FeatureInvalidValueIsNotAUsageError(t *testing.T) {
@@ -756,7 +756,7 @@ func TestBootstrapper_FeatureInvalidValueIsNotAUsageError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "maybe" for feature "force-all"`, err.Error())
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
 	assert.Equal(t, []string{`config key "experiments.force-all" set by taskrc`}, errlines.Origins(err))
@@ -1081,7 +1081,7 @@ func TestConfigDocument_UnknownSectionIsNotAUsageError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown section "header" in command "app"`, err.Error())
 	assert.Equal(t, `did you mean "headers"?`, errlines.Hint(err))
 	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
@@ -1151,7 +1151,7 @@ func TestConfigDocument_SectionOnScalarFlagReportsGotAMap(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Equal(t, []string{`config key "port" set by taskrc`}, errlines.Origins(err))
@@ -1253,7 +1253,7 @@ func TestConfigDocument_MapForScalarFlagIsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --host`, err.Error())
 	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Equal(t, []string{`config key "host" set by taskrc`}, errlines.Origins(err))
@@ -1270,7 +1270,7 @@ func TestConfigDocument_ListForScalarFlagWithoutOriginNamesOnlyTheKey(t *testing
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{`config key "port"`}, errlines.Origins(err))
@@ -1287,7 +1287,7 @@ func TestConfigDocument_MapForSliceFlagIsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --tags`, err.Error())
 	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Equal(t, []string{`config key "tags" set by taskrc`}, errlines.Origins(err))
@@ -1304,7 +1304,7 @@ func TestConfigDocument_ListForFeatureEntryIsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value for feature "force-all"`, err.Error())
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{`config key "experiments.force-all" set by taskrc`}, errlines.Origins(err))
@@ -1321,7 +1321,7 @@ func TestConfigDocument_ShapeErrorNamesTheScopedOrigin(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --host`, err.Error())
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{`config key "host" set by pipeline.yaml › deploy step`}, errlines.Origins(err))
@@ -1516,7 +1516,7 @@ func TestConfigDocument_BuildersAreValues(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "other" in command "app"`, err.Error())
 	assert.Equal(t, []string{`set by f.yaml`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
@@ -1635,7 +1635,7 @@ func TestConfigDocument_PathsWithDotsDoNotCollide(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --headers`, err.Error())
 	assert.Equal(t, `entry "a.b" is a map`, errlines.Note(err))
 	assert.Equal(t, []string{`config key "headers" set by one`}, errlines.Origins(err))
@@ -1802,7 +1802,7 @@ func TestConfigDocument_TextMarshalErrorIsReportedOnValidate(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.origins, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
@@ -1941,7 +1941,7 @@ func TestConfigDocument_MapEntriesAreWrittenInSortedKeyOrder(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "alpha" in namespace "network"`, err.Error())
 	assert.Equal(t, []string{`set by taskrc`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Hint(err))
@@ -1989,7 +1989,7 @@ func TestConfigDocument_ListInsideMapEntryIsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --headers`, err.Error())
 	assert.Equal(t, `entry "api" is a list`, errlines.Note(err))
 	assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))
@@ -2018,7 +2018,7 @@ func TestConfigDocument_EmptyStringFollowsTheFieldParser(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
 	assert.Equal(t, []string{`config key "port" set by taskrc`}, errlines.Origins(err))
 }
@@ -2055,7 +2055,7 @@ func TestConfigDocument_ListOfNilOnMapFlagIsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "empty value for flag --headers", err.Error())
 	assert.Equal(t, "a map merges with lower sources, so [] changes nothing", errlines.Note(err))
 	assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))
@@ -2084,7 +2084,7 @@ func TestConfigDocument_EmptyStructuredKeysAreRejected(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid string key for flag --headers`, err.Error())
 			assert.Equal(t, "key is empty", errlines.Note(err))
 			assert.Equal(t, []string{`config key "headers" set by taskrc`}, errlines.Origins(err))

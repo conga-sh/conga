@@ -8,6 +8,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type GroupXorEnvCLI struct {
@@ -51,7 +52,7 @@ func TestGroupErrors_XorBothFromEnv(t *testing.T) {
 	assert.Equal(t, "flags --gzip and --zstd are mutually exclusive", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --gzip: environment variable CONGA_TEST_GROUP_GZIP")
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --zstd: environment variable CONGA_TEST_GROUP_ZSTD")
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_XorBothFromConfig(t *testing.T) {
@@ -68,7 +69,7 @@ func TestGroupErrors_XorBothFromConfig(t *testing.T) {
 	assert.Equal(t, `flags --gzip and --zstd are mutually exclusive`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --gzip: config key "gzip"`)
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --zstd: config key "zstd"`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_OneOfEnvAndConfig(t *testing.T) {
@@ -85,7 +86,7 @@ func TestGroupErrors_OneOfEnvAndConfig(t *testing.T) {
 	assert.Equal(t, `flags --to-file and --to-url are mutually exclusive`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-file: environment variable CONGA_TEST_GROUP_TO_FILE`)
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-url: config key "to-url"`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_OneOfConfigAndCLI(t *testing.T) {
@@ -101,7 +102,7 @@ func TestGroupErrors_OneOfConfigAndCLI(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `flags --to-file and --to-url are mutually exclusive`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-url: config key "to-url"`)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_AndPartialFromConfig(t *testing.T) {
@@ -117,7 +118,7 @@ func TestGroupErrors_AndPartialFromConfig(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `flag --user must be given together with --password and --host`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --user: config key "user"`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_AndCLIWithEnvPartner(t *testing.T) {
@@ -130,7 +131,7 @@ func TestGroupErrors_AndCLIWithEnvPartner(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, "flags -u and --password must be given together with --host", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --password: environment variable CONGA_TEST_GROUP_PASS")
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_AndSatisfiedAcrossSources(t *testing.T) {
@@ -153,7 +154,7 @@ func TestGroupErrors_ShortSpelling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags -j and -y are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_AliasSpelling(t *testing.T) {
@@ -165,7 +166,7 @@ func TestGroupErrors_AliasSpelling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --as-json and --yaml are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_LastSpellingWins(t *testing.T) {
@@ -177,7 +178,7 @@ func TestGroupErrors_LastSpellingWins(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags -j and --yaml are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestGroupErrors_WhyRendersOnEnvConflict(t *testing.T) {
@@ -219,5 +220,5 @@ func TestGroupErrors_WhyStillFailsOnValueConstraint(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "value 12 is out of range [1..9] for flag --level", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }

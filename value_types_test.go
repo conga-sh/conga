@@ -94,7 +94,7 @@ func TestTypedMap_RegisteredValueParser(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value for key "db": unknown level "1" for flag --levels`, err.Error())
 	})
 

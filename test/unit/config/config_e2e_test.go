@@ -466,7 +466,7 @@ func TestConfigFile_DecoderlessExplicitTargetErrors(t *testing.T) {
 
 	err = app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "flag --config requires a registered config decoder", err.Error())
 	assert.Equal(t, "call App.RegisterDecoder with a format decoder (e.g. decoder/json)", errlines.Hint(err))
 }
@@ -527,7 +527,7 @@ func TestConfig_EnvConfigVar_ConfigFileWithoutDecoderStillRequiresDecoder(t *tes
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "environment variable CONGA_TEST_CFGNODEC_CONFIG requires a registered config decoder", err.Error())
 	assert.Equal(t, "call App.RegisterDecoder with a format decoder (e.g. decoder/json)", errlines.Hint(err))
 }
@@ -1091,7 +1091,7 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 			}
 
 			assert.EqualError(t, err, message)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, []string{"environment variable PROBE_CONFIG"}, errlines.Origins(err))
 			assert.Equal(t, 1, conga.New[configTargetSingleCLI]().ExitCode(err))
 		})
@@ -1108,7 +1108,7 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 		err := app.Run()
 
 		assert.EqualError(t, err, "empty value for environment variable PROBE_CONFIG")
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 	})
 
@@ -1134,7 +1134,7 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 			err := app.Run()
 
 			assert.EqualError(t, err, row.message)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, []string{"environment variable PROBE_CONFIG"}, errlines.Origins(err))
 
 			// With no decoder the same split error comes before the decoder-required one.
@@ -1410,7 +1410,7 @@ func TestConfigTargets_Flag(t *testing.T) {
 			err := testCase.run()
 
 			assert.EqualError(t, err, testCase.message)
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, []string(nil), errlines.Origins(err))
 		})
 	}
@@ -1484,7 +1484,7 @@ func TestConfig_SignalAndLocaleBounds(t *testing.T) {
 		_, cfgPath, err := runBounds(t, "sig = \"99\"\n")
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid signal "99" for flag --sig`, err.Error())
 		assert.Equal(t, fmt.Sprintf("must be between 1 and %d", signals.Max()), errlines.Note(err))
 		assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "sig", cfgPath)}, errlines.Origins(err))
@@ -1497,7 +1497,7 @@ func TestConfig_SignalAndLocaleBounds(t *testing.T) {
 			_, cfgPath, err := runBounds(t, "locale = \""+value+"\"\n")
 
 			assert.Error(t, err)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid locale "`+value+`" for flag --locale`, err.Error())
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "locale", cfgPath)}, errlines.Origins(err))

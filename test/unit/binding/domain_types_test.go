@@ -12,6 +12,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -97,7 +98,7 @@ func TestEmptyPathCommandLine(t *testing.T) {
 				result := runClassification(t, app)
 
 				assert.Equal(t, "empty path for flag --"+flag, result.err.Error())
-				assertUsageError(t, result.err)
+				assertx.ErrorAs[*conga.UsageError](t, result.err)
 				assert.Equal(t, 2, result.exitCode)
 				assert.Equal(t, "app: error: empty path for flag --"+flag+"\n", result.output)
 				assert.Equal(t, make([]conga.ValueSource, 10), emptyPathSources(cli))
@@ -115,7 +116,7 @@ func TestEmptyPathRequiredDirFlag(t *testing.T) {
 	result := runClassification(t, app)
 
 	assert.Equal(t, "empty path for flag --out-dir", result.err.Error())
-	assertUsageError(t, result.err)
+	assertx.ErrorAs[*conga.UsageError](t, result.err)
 	assert.Equal(t, 2, result.exitCode)
 	assert.Equal(t, conga.SourceNone, cli.OutDir.Source())
 }
@@ -132,7 +133,7 @@ func TestEmptyPathPositional(t *testing.T) {
 		result := runClassification(t, app)
 
 		assert.Equal(t, "empty path for argument [src]", result.err.Error())
-		assertUsageError(t, result.err)
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, conga.SourceNone, cli.Source.Source())
 	})
@@ -146,7 +147,7 @@ func TestEmptyPathPositional(t *testing.T) {
 		result := runClassification(t, app)
 
 		assert.Equal(t, "empty path for argument <dst>", result.err.Error())
-		assertUsageError(t, result.err)
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, conga.SourceNone, cli.Destination.Source())
 	})
@@ -206,7 +207,7 @@ func TestEmptyPathConfig(t *testing.T) {
 
 			assert.Equal(t, `empty path for flag --`+value.key, result.err.Error())
 			assert.Equal(t, []string{origin}, errlines.Origins(result.err))
-			assertNotUsageError(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
 			assert.Equal(t, 1, result.exitCode)
 			assert.Equal(t, "app: error: empty path for flag --"+value.key+"\n  from: "+origin+"\n", result.output)
 			assert.Equal(t, make([]conga.ValueSource, 10), emptyPathSources(cli))
@@ -236,7 +237,7 @@ func TestEmptyPathConfigEmptyStringReachesTheParser(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, `empty path for flag --`+key, err.Error())
 			assert.Equal(t, []string{origin}, errlines.Origins(err))
@@ -270,7 +271,7 @@ func TestEmptyPathUnmarshalText(t *testing.T) {
 		err := file.UnmarshalText([]byte(""))
 
 		assert.Equal(t, "empty path", err.Error())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "", file.String())
 	})
 
@@ -282,7 +283,7 @@ func TestEmptyPathUnmarshalText(t *testing.T) {
 		err := dir.UnmarshalText([]byte(""))
 
 		assert.Equal(t, "empty path", err.Error())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "", dir.String())
 	})
 
@@ -294,7 +295,7 @@ func TestEmptyPathUnmarshalText(t *testing.T) {
 		err := content.UnmarshalText([]byte(""))
 
 		assert.Equal(t, "empty path", err.Error())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "", content.String())
 	})
 }

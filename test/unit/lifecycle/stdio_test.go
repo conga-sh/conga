@@ -389,7 +389,7 @@ func TestStdio_SecondStdinConsumerRejected(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
 		})
@@ -423,7 +423,7 @@ func TestStdio_PointerSecondStdinConsumerRejected(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
 
@@ -443,7 +443,7 @@ func TestStdio_EnvStdinConsumerConflictsWithPositional(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--first and argument <input> both use "-"`, errlines.Note(err))
 }
@@ -459,7 +459,7 @@ func TestStdio_ConfigStdinConsumerConflictsWithPositional(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--first and argument <input> both use "-"`, errlines.Note(err))
 }
@@ -473,7 +473,7 @@ func TestStdio_PointerEnvStdinConsumerConflictsWithPositional(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--data and argument <input> both use "-"`, errlines.Note(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -491,7 +491,7 @@ func TestStdio_PointerConfigStdinConsumerConflictsWithPositional(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `stdin can only be read once`, err.Error())
 	assert.Equal(t, `--data and argument <input> both use "-"`, errlines.Note(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -537,7 +537,7 @@ func TestStdio_RepeatedFileContentFlagRejectedBeforeReading(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "flag --first can only be given once", err.Error())
 			assert.Equal(t, conga.SourceNone, cli.First.Source())
 			assert.Equal(t, len("payload"), stdin.Len())
@@ -569,7 +569,7 @@ func TestStdio_PointerRepeatedFileContentFlagRejectedBeforeReading(t *testing.T)
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "flag --data can only be given once", err.Error())
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, conga.SourceNone, cli.Data.Source())

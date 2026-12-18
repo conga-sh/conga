@@ -9,6 +9,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -180,7 +181,7 @@ func TestOneOf_MissingGroupOmitsDeprecatedMember(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flag --count is required", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_MissingGroupNamesEveryMemberWhenAllDeprecated(t *testing.T) {
@@ -192,7 +193,7 @@ func TestOneOf_MissingGroupNamesEveryMemberWhenAllDeprecated(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "one of --replicas or --count is required", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_MissingGroupNamesOnlyDeprecatedMemberWhenReplacementHidden(t *testing.T) {
@@ -223,7 +224,7 @@ func TestOneOf_MissingGroup(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "one of --json or --yaml is required", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_OneSupplied(t *testing.T) {
@@ -250,7 +251,7 @@ func TestOneOf_Conflict(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_ThreeMemberConflict(t *testing.T) {
@@ -262,7 +263,7 @@ func TestOneOf_ThreeMemberConflict(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_GatedMembers(t *testing.T) {
@@ -332,7 +333,7 @@ func TestOneOf_SingleMemberCounterRequiresOccurrence(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "flag --verbose is required", err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("supplied counter runs", func(t *testing.T) {
@@ -383,7 +384,7 @@ func TestOneOf_EnvAndCLIConflict(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --yaml: environment variable CONGA_TEST_ONEOF_YAML")
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_ConfigCounts(t *testing.T) {
@@ -454,7 +455,7 @@ func TestOneOf_AncestorGroupEnforced(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "one of --json or --yaml is required", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_AncestorGroupSatisfied(t *testing.T) {
@@ -580,7 +581,7 @@ func TestOneOf_ExplicitFalseConflictsWithSibling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_CounterZeroSatisfiesGroup(t *testing.T) {
@@ -609,7 +610,7 @@ func TestOneOf_CounterZeroConflictsWithSibling(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `flags --json and --yaml are mutually exclusive`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --json: config key "json"`)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_EmptyStringSatisfiesGroup(t *testing.T) {
@@ -631,7 +632,7 @@ func TestOneOf_EmptyStringConflictsWithSibling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --format and --mode are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestOneOf_NegatedBoolSatisfiesGroup(t *testing.T) {
@@ -653,5 +654,5 @@ func TestOneOf_NegatedBoolConflictsWithSibling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --no-color and --plain are mutually exclusive", err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }

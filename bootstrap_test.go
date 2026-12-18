@@ -16,6 +16,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -191,7 +192,7 @@ func TestBootstrapper_CLIBindingErrorKeepsUsageClassification(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "not-a-number" for flag --count`, err.Error())
 }
 
@@ -496,7 +497,7 @@ func TestBootstrapper_DotenvErrorsReturnedAsIs(t *testing.T) {
 
 			assert.Error(t, err)
 			assert.Equal(t, test.message, err.Error())
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 
 			if test.cause != nil {
 				assert.IsError(t, err, test.cause)
@@ -729,7 +730,7 @@ func TestBootstrapper_BootstrapConfigKeyRejected(t *testing.T) {
 			exitCode, err := test.run(t)
 
 			assert.Error(t, err)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, exitCode)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, "it is read before config files load", errlines.Note(err))
@@ -764,7 +765,7 @@ func TestBootstrapper_BootstrapConfigKeyRejectedOnSubcommand(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "deploy.profile" can't be set in a config file`, err.Error())
 	assert.Equal(t, "it is read before config files load", errlines.Note(err))
@@ -788,7 +789,7 @@ func TestBootstrapper_BootstrapConfigFileKeyRejected(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
 	assert.Equal(t, "it is read before config files load", errlines.Note(err))
@@ -808,7 +809,7 @@ func TestBootstrapper_BootstrapNearMissKeySuggestsNothing(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "profil" in command "app"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -1181,7 +1182,7 @@ func TestBootstrapper_ArgConversionFailure(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value "abc" for argument <port>`, err.Error())
 		assert.Zero(t, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
@@ -1200,7 +1201,7 @@ func TestBootstrapper_ArgConversionFailure(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value "x" for argument <count>`, err.Error())
 		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))

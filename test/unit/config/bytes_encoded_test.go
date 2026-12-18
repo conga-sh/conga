@@ -10,6 +10,7 @@ import (
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/encoded"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -197,7 +198,7 @@ func TestConfig_BytesBindingMatrix(t *testing.T) {
 				cli := new(configBytesCLI)
 				err := runConfigWithDecoders(t, cli, testCase.fileName, testCase.content)
 
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, testCase.message, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, testCase.hint, errlines.Hint(err))
@@ -363,7 +364,7 @@ func TestConfig_EncodedHexBindingMatrix(t *testing.T) {
 				cli := new(configHexCLI)
 				err := runConfigWithDecoders(t, cli, testCase.fileName, testCase.content)
 
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, testCase.message, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, testCase.hint, errlines.Hint(err))
@@ -508,7 +509,7 @@ func TestConfig_EncodedBase64BindingMatrix(t *testing.T) {
 				cli := new(configBase64CLI)
 				err := runConfigWithDecoders(t, cli, testCase.fileName, testCase.content)
 
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, testCase.message, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, testCase.hint, errlines.Hint(err))

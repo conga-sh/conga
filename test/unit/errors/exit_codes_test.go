@@ -352,7 +352,7 @@ func TestSession_UsageError(t *testing.T) {
 
 			result, err := runSessionUsage(t, testCase.fail, testCase.mode)
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "app deploy", usage.CommandPath())
 			assert.Equal(t, 2, result.code)
 			assert.Equal(t, testCase.stderr, result.stderr)
@@ -365,7 +365,7 @@ func TestSession_UsageErrorf(t *testing.T) {
 
 	result, err := runSessionUsage(t, "usagef", conga.UsageSilence)
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "cannot deploy: backend refused", err.Error())
 	assert.Equal(t, "app deploy", usage.CommandPath())
 	assert.IsError(t, err, errSessionUsageBoom)
@@ -381,7 +381,7 @@ func TestSession_UsageErrorf_WithoutWrappedOperand(t *testing.T) {
 
 	err := session.UsageErrorf("bad value %d", 7)
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "bad value 7", err.Error())
 	assert.Equal(t, "", usage.CommandPath())
 	assertx.NoErrorCause(t, err)
@@ -395,7 +395,7 @@ func TestValidate_Errors(t *testing.T) {
 
 		result, err := runSessionUsage(t, "plain", conga.UsageFull)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, errSessionUsageBoom)
 		assert.Equal(t, "app: error: backend refused\n", result.stderr)
 		assert.Equal(t, 1, result.code)
@@ -406,7 +406,7 @@ func TestValidate_Errors(t *testing.T) {
 
 		result, err := runSessionUsage(t, "wrapped-plain", conga.UsageFull)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, errSessionUsageBoom)
 		assert.Equal(t, "app: error: deploy check: backend refused\n", result.stderr)
 		assert.Equal(t, 1, result.code)
@@ -417,7 +417,7 @@ func TestValidate_Errors(t *testing.T) {
 
 		result, err := runSessionUsage(t, "coder", conga.UsageFull)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "app: error: deploy refused\n", result.stderr)
 		assert.Equal(t, 7, result.code)
 	})
@@ -427,7 +427,7 @@ func TestValidate_Errors(t *testing.T) {
 
 		result, err := runSessionUsage(t, "coder-over-usage", conga.UsageFull)
 
-		usage := assertUsageError(t, errors.Unwrap(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, errors.Unwrap(err))
 		assert.Equal(t, "app deploy", usage.CommandPath())
 		assert.Equal(t, "app: error: deploy wrapped\n", result.stderr)
 		assert.Equal(t, 9, result.code)
@@ -438,7 +438,7 @@ func TestValidate_Errors(t *testing.T) {
 
 		result, err := runSessionUsage(t, "wrapped-coder", conga.UsageFull)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "app: error: deploy check: deploy refused\n", result.stderr)
 		assert.Equal(t, 7, result.code)
 	})
@@ -513,7 +513,7 @@ func TestValidate_ContextErrors(t *testing.T) {
 
 			err := app.RunContext(context.WithValue(testCase.context(t), wrapContextKey{}, testCase.wrap))
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.IsError(t, err, testCase.cause)
 
 			app.Exit(err)
@@ -569,7 +569,7 @@ func TestBootstrap_Errors(t *testing.T) {
 
 			err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, testCase.err))
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.IsError(t, err, testCase.err)
 			assert.Equal(t, testCase.err.Error(), err.Error())
 
@@ -602,7 +602,7 @@ func TestBootstrap_NestedAppUsageErrorExitsTwo(t *testing.T) {
 
 	err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, nested))
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 
 	app.Exit(err)
 
@@ -648,7 +648,7 @@ func TestApp_Exit_UsageShapesByMode(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		app.Exit(err)
 
@@ -824,7 +824,7 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 
 			run := runForBlock[shapeCLI](t, mode.mode, "--port", "abc", "cluster")
 
-			assertUsageError(t, run.err)
+			assertx.ErrorAs[*conga.UsageError](t, run.err)
 			assert.Equal(t, "", run.block)
 			assert.Equal(t, "app: error: invalid integer value \"abc\" for flag --port\n", run.stderr)
 		})
@@ -920,7 +920,7 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 			app := newBlockApp[shapeCLI](mode.mode, &stderrBuffer, "--bogus")
 
 			usageErr := app.RunContext(t.Context())
-			assertUsageError(t, usageErr)
+			assertx.ErrorAs[*conga.UsageError](t, usageErr)
 
 			joined := errors.Join(&exitCodeError{code: 7, message: "refused"}, usageErr)
 
@@ -954,7 +954,7 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 
 			app := newBlockApp[shapeCLI](mode.mode, &joinedBuffer, "--bogus")
 			usageErr := app.RunContext(t.Context())
-			assertUsageError(t, usageErr)
+			assertx.ErrorAs[*conga.UsageError](t, usageErr)
 
 			joined := errors.Join(usageErr, completionErr)
 
@@ -980,14 +980,14 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 				Args([]string{"--bogus"})
 
 			nested := nestedApp.RunContext(t.Context())
-			assertUsageError(t, nested)
+			assertx.ErrorAs[*conga.UsageError](t, nested)
 
 			var stderrBuffer bytes.Buffer
 
 			app := newBlockApp[bootstrapFailureCLI](mode.mode, &stderrBuffer)
 
 			err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, nested))
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			app.Exit(err)
 
 			want := map[conga.UsageOnErrorMode]string{

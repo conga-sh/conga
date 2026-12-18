@@ -6,6 +6,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type XorDefaultCLI struct {
@@ -164,7 +165,7 @@ func TestXor_ExplicitConflictStillDetected(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "mutually exclusive")
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("explicit false flag still counts as provided", func(t *testing.T) {
@@ -177,7 +178,7 @@ func TestXor_ExplicitConflictStillDetected(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "mutually exclusive")
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -199,7 +200,7 @@ func TestXor_EnvCountsAsChanged(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, "flags --graceful and --immediate are mutually exclusive", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --graceful: environment variable CONGA_TEST_XOR_GRACEFUL")
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestAndGroup_EnvTriggersGroup(t *testing.T) {
@@ -220,7 +221,7 @@ func TestAndGroup_EnvTriggersGroup(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, "flag --pass must be given together with --user", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --pass: environment variable CONGA_TEST_RT_PASS")
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestAndGroup_DefaultDoesNotTriggerGroup(t *testing.T) {

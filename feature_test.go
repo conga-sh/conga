@@ -307,7 +307,7 @@ func TestFeature_MergesSourcesPerKey(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown feature "GNTLE_FORCCE" in section "experiments"`, err.Error())
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
@@ -524,7 +524,7 @@ func TestFeature_CascadingConfigRestrictsPrunedConfigKey(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "requires feature")
 }
 
@@ -672,7 +672,7 @@ func TestFeature_FlagGating_Disabled(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
 }
@@ -758,7 +758,7 @@ func TestFeature_AppEnvPrefixNeverTouchesFeatures(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.False(t, cli.ForceAll.IsSet())
 	assert.False(t, cli.ForceAll.Get())
@@ -1063,7 +1063,7 @@ func TestFeature_EnvSurfaceAbsentByDefault(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.False(t, cli.ForceAll.Get())
 }
@@ -1335,7 +1335,7 @@ func TestFeature_FieldEnv_InvalidValueError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `invalid value "3" for feature "syntax"`)
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_TASK_X_SYNTAX`)
@@ -1356,7 +1356,7 @@ func TestFeature_CombinedEnv_InvalidValueError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `invalid value "3" for feature "syntax"`)
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_TASK_X_FEATURES`)
@@ -1378,7 +1378,7 @@ func TestFeature_CombinedEnv_InvalidValueErrorUnderWhy(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `invalid value "3" for feature "syntax"`)
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_TASK_X_FEATURES`)
@@ -1401,7 +1401,7 @@ func TestFeature_CombinedEnv_InvalidValueNamesWinningVariable(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `invalid value "3" for feature "syntax"`)
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_GATES_B`)
@@ -1695,7 +1695,7 @@ func TestFeature_Config_TypoRejection(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "GNTLE_FORCCE" in section "experiments"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
@@ -1845,7 +1845,7 @@ func TestFeature_Config_InvalidValue(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "3" for feature "syntax"`, err.Error())
 	assert.Equal(t, `accepted values: 0, 1, 2`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "experiments.syntax"`)
@@ -1863,7 +1863,7 @@ func TestFeature_CLI_UnknownFeature(t *testing.T) {
 
 	err := app.Run()
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `unknown feature "gentle-forse"`)
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 }
@@ -1880,7 +1880,7 @@ func TestFeature_CLI_InvalidValue(t *testing.T) {
 
 	err := app.Run()
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `invalid value "9" for feature "syntax"`)
 }
 
@@ -1896,7 +1896,7 @@ func TestFeature_SubcommandGating_Disabled(t *testing.T) {
 
 	err := app.Run()
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `command "package" requires feature "packages"`)
 }
 
@@ -2534,7 +2534,7 @@ func TestFeature_SubcommandHelp_Disabled(t *testing.T) {
 
 	err := app.Run()
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `command "package" requires feature "packages"`)
 }
 
@@ -2558,7 +2558,7 @@ func TestFeature_FlagGating_HelpRejected(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), `flag --force-all requires feature "gentle-force"`)
 	assert.NotContains(t, buffer.String(), "Usage:")
 }
@@ -2665,7 +2665,7 @@ func TestFeature_ConfigFile_InactiveFlagRejection(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
@@ -2717,7 +2717,7 @@ func TestFeature_ConfigFile_InactiveScopedFlagRejection(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `flag --beta requires feature "syntax"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
@@ -2741,7 +2741,7 @@ func TestFeature_ConfigFile_InactiveSubcommandSubtreeRejection(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `flag --name requires feature "packages"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
@@ -2900,7 +2900,7 @@ func TestFeature_ConfigFile_PrunedSubcommandScopedConfigKeyRejection(t *testing.
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `flag --beta requires feature "packages"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
@@ -3004,7 +3004,7 @@ func TestFeature_ConfigErrorPrecedenceOverFeatureGate(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 
 	wantMessage := fmt.Sprintf("cannot parse config file %q: %s", configPath, decodeErr.Error())
 	assert.Equal(t, wantMessage, err.Error())
@@ -3090,7 +3090,7 @@ func TestFeature_ConfigOtherSpellingRejected(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, fmt.Sprintf(`unknown key %q in section "experiments"`, testCase.key), err.Error())
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
@@ -3118,7 +3118,7 @@ func TestFeature_ConfigOtherSpellingRejectedDeterministically(t *testing.T) {
 
 		err := app.Run()
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown key "gentle_force" in section "experiments"`, err.Error())
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q, line 1, column 18", cfgPath))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
@@ -3192,7 +3192,7 @@ func TestFeature_ConfigFile_PrunedCommandLocalKeyRejection(t *testing.T) {
 
 	err = app.Run()
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `flag --wait requires feature "experimental"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 }
@@ -3223,7 +3223,7 @@ func TestFeature_EnvUnknownNameNamesVariable(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "gentle-forse"`, err.Error())
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_TASK_X_FEATURES`)
@@ -3249,7 +3249,7 @@ func TestFeature_ConfigUnknownNameSuggestsConfigKeyCase(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "gntle_force" in section "experiments"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 	assert.Equal(t, `did you mean "gentle_force"?`, errlines.Hint(err))
@@ -3271,7 +3271,7 @@ func TestFeature_CLIUnknownNameSuggestsKebabCase(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "gntle_force"`, err.Error())
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3344,7 +3344,7 @@ func TestFeature_GateDescribedOnCLI(t *testing.T) {
 
 			err := app.Run()
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.False(t, cli.Ran)
 		})
@@ -3386,7 +3386,7 @@ func TestFeature_GateDescribedForConfigKey(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", configPath))
 			assert.False(t, cli.Ran)
@@ -3481,7 +3481,7 @@ func TestFeature_UnknownFlagHintDroppedForGatedOffFlag(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3501,7 +3501,7 @@ func TestFeature_UnknownFlagHintKeptForGatedOnFlag(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
 	assert.Equal(t, `did you mean "--force-all"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3526,7 +3526,7 @@ func TestFeature_NegationTypoHintDroppedForGatedOffFlag(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--no-force-al"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3542,7 +3542,7 @@ func TestFeature_NegationTypoHintKeptForGatedOnFlag(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--no-force-al"`, err.Error())
 	assert.Equal(t, `did you mean "--no-force-all"?`, errlines.Hint(err))
 }
@@ -3561,7 +3561,7 @@ func TestFeature_UnknownFlagHintIgnoresLaterGates(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3580,7 +3580,7 @@ func TestFeature_UnknownCommandHintDroppedForGatedOffCommand(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown command "packag"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3599,7 +3599,7 @@ func TestFeature_UnknownCommandHintKeptForGatedOnCommand(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown command "packag"`, err.Error())
 	assert.Equal(t, `did you mean "package"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3621,7 +3621,7 @@ func TestFeature_UnknownFlagHintKeptWhenConfigFails(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
 	assert.Equal(t, `did you mean "--force-all"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3742,7 +3742,7 @@ func TestFeature_UnknownCommandHintKeptForCLIGatedOnCommand(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown command "packag"`, err.Error())
 	assert.Equal(t, `did you mean "package"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3764,7 +3764,7 @@ func TestFeature_UnknownFlagHintDroppedWithoutConfigFile(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3819,7 +3819,7 @@ func TestFeature_NegationTypoHintGatingInSubcommands(t *testing.T) {
 
 			err := test.run([]string{"deploy", typo})
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
 			assert.Equal(t, "", errlines.Hint(err))
 		})
@@ -3829,7 +3829,7 @@ func TestFeature_NegationTypoHintGatingInSubcommands(t *testing.T) {
 
 			err := test.run([]string{"--feature-gates", "gentle-force=true", "deploy", typo})
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
 			assert.Equal(t, `did you mean "--no-force"?`, errlines.Hint(err))
 		})
@@ -3942,7 +3942,7 @@ func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate(t *testing.T) {
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown flag "--featur"`, err.Error())
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -3959,7 +3959,7 @@ func TestFeature_NoCLIContainerDoesNotMaskDescendantFlagGate_Sequential(t *testi
 
 		err := app.Run()
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown flag "--featur"`, err.Error())
 		assert.Equal(t, `did you mean "--features"?`, errlines.Hint(err))
 	})
@@ -4012,7 +4012,7 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, test.message, err.Error())
 			assert.Equal(t, test.note, errlines.Note(err))
 		})
@@ -4027,7 +4027,7 @@ func TestFeature_LevelBeyondItsTypeFromTheCombinedEnvironment(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "300" for feature "signed"`, err.Error())
 	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_LEVELS_FEATURES`)
@@ -4041,7 +4041,7 @@ func TestFeature_LevelBeyondItsTypeFromAFeatureVariable(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "300" for feature "unsigned"`, err.Error())
 	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_LEVELS_UNSIGNED`)
@@ -4063,7 +4063,7 @@ func TestFeature_LevelBeyondItsTypeFromConfig(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "300" for feature "signed"`, err.Error())
 	assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "experiments.signed"`)
@@ -4119,7 +4119,7 @@ func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `struct featureNegativeSignedEnum field Level: feature "level" enum value "-2" is below the off level 0`, err.Error())
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
@@ -4280,7 +4280,7 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 2, app.ExitCode(err))
 			assertRendered(t, err, testCase.message, "", testCase.note)
 		})
@@ -4296,7 +4296,7 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assertRendered(t, err, testCase.message, "environment variable CONGA_TEST_MATRIX_FEATURES", testCase.note)
 		})
@@ -4314,7 +4314,7 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 				err := app.RunContext(t.Context())
 
 				assert.Error(t, err)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, app.ExitCode(err))
 				assertRendered(t, err, testCase.message, "environment variable "+envVar, testCase.note)
 			})
@@ -4335,7 +4335,7 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assert.Error(t, err)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assertRendered(t, err, testCase.message, origin, testCase.note)
 		})

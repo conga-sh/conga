@@ -9,6 +9,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -324,7 +325,7 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
@@ -425,7 +426,7 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
@@ -514,7 +515,7 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("bare completion omits version when version is disabled", func(t *testing.T) {

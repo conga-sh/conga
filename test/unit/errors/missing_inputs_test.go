@@ -46,7 +46,7 @@ func TestMissingInputs_ReportsEveryCategoryInOneRun(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, usage.ExitCode())
 	assert.Equal(t, strings.Join([]string{
 		"flags --host, --user, --database and --verbose are required",
@@ -122,7 +122,7 @@ func TestMissingInputs_SingularAndPluralForms(t *testing.T) {
 
 			err := testCase.run()
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 2, usage.ExitCode())
 			assert.Equal(t, testCase.expected, err.Error())
 		})
@@ -202,7 +202,7 @@ func TestMissingInputs_ValueAndGroupErrorsComeFirst(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.expected, err.Error())
 		})
 	}
@@ -235,7 +235,7 @@ func TestMissingInputs_NoStdinIsReadWhileFlagsAreMissing(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "flag --host is required", err.Error())
 	assert.Equal(t, 0, reader.reads)
 }
@@ -303,7 +303,7 @@ func TestMissingInputs_FlagValueNamesTheTypedFlagAndPlaceholder(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.expected, err.Error())
 			assert.Equal(t, "", usage.Hint())
 		})
@@ -341,7 +341,7 @@ func TestMissingInputs_ValuelessFlagsNameTheTypedFlag(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.expected, err.Error())
 			assert.Equal(t, "", usage.Hint())
 		})
@@ -399,7 +399,7 @@ func TestMissingInputs_OperandAfterTerminatorNeverSuggestsACommand(t *testing.T)
 
 			err := app.RunContext(t.Context())
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.expected, err.Error())
 			assert.Equal(t, "", usage.Hint())
 		})
@@ -429,7 +429,7 @@ func TestMissingInputs_EnvironmentValueErrorComesBeforeMissingFlag(t *testing.T)
 
 	err := app.RunContext(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "value 500 is out of range [1..100] for flag --port", err.Error())
 
 	app.Exit(err)
@@ -643,7 +643,7 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 
 				err := app.RunContext(t.Context())
 
-				usage := assertUsageError(t, err)
+				usage := assertx.ErrorAs[*conga.UsageError](t, err)
 				assertx.NoErrorCause(t, usage)
 				assert.Equal(t, form.line1, err.Error())
 
@@ -671,7 +671,7 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, "flag --ns=NAMESPACE requires a value", diagnostic.Message())
@@ -734,7 +734,7 @@ func TestMissingInputs_DashLedFlagValuesWithBuiltinShorts(t *testing.T) {
 
 			err := app.RunContext(t.Context())
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 
 			diagnostic := conga.DiagnosticOf(err)
 			assert.Equal(t, testCase.expectedLine, diagnostic.Message())
