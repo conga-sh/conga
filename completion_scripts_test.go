@@ -317,7 +317,7 @@ func TestApp_Completion_Fluent(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("unknown flag when completion is not enabled", func(t *testing.T) {
@@ -330,7 +330,7 @@ func TestApp_Completion_Fluent(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -462,7 +462,7 @@ func TestCompletionCommand_Errors(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -786,7 +786,7 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -1136,7 +1136,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		app.Exit(err)
 
@@ -1163,7 +1163,7 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		app.Exit(err)
 

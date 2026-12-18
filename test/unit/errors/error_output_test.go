@@ -313,7 +313,7 @@ func TestUsageError_GroupConflictWithCommandLineAndEnvironmentMembers(t *testing
 
 	err := app.RunContext(t.Context())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 	assert.Equal(t, "flags --to-file and --to-url are mutually exclusive", err.Error())
 	assert.Equal(t, []string{"--to-file: environment variable TOOL_TO_FILE"}, usage.Origins())
@@ -478,7 +478,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		app.Exit(err)
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, `--limit: unknown byte size unit "XB" in "5XB"`, err.Error())
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
@@ -507,7 +507,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		app.Exit(err)
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, "pass --limit", usage.Hint())
 		assert.HasPrefix(t, buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
@@ -520,7 +520,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, `unknown command "deplo"`, err.Error())
 		assert.Equal(t, `did you mean "deploy"?`, usage.Hint())
@@ -534,7 +534,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, `unknown flag "--timeot"`, err.Error())
 		assert.Equal(t, `did you mean "--timeout"?`, usage.Hint())
@@ -547,7 +547,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
 		assertSamePieces(t, err, usage)
@@ -566,7 +566,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, []string{"the manifest"}, usage.Origins())
 		assert.Equal(t, "detail", usage.Note())
@@ -585,7 +585,7 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		usage := assertUsageError(t, err)
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 		assert.Equal(t, []string{"the manifest"}, usage.Origins())
 		assert.Equal(t, "detail", usage.Note())
@@ -895,7 +895,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assertx.TypeAs[*conga.UsageError](t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("a dotenv load failure is returned directly", func(t *testing.T) {
@@ -923,7 +923,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", path), err.Error())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
 	})
@@ -1400,7 +1400,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 			app := bootstrapApp(&devValidateCLI{validate: validate}).Args([]string{})
 
 			err := app.RunContext(t.Context())
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 			hinter := assertx.ErrorAs[conga.Hinter](t, err, name)
 			assert.Equal(t, "run login", usage.Hint(), name)
@@ -1721,7 +1721,7 @@ func assertCauseSurfaces(t *testing.T, err error, wantLines string, wantNote str
 
 	assert.Equal(t, wantLines, result.output)
 	assert.Equal(t, 1, result.code)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 
 	diagnostic := conga.DiagnosticOf(err)
 

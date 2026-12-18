@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -107,7 +108,7 @@ func TestRegression_MapArgConstraintEnforced(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "item count 1 is out of range [2..4] for argument <pairs>", err.Error())
 }
 
@@ -141,7 +142,7 @@ func TestRegression_ConfigFileEmptyValueErrors(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "empty value for flag --config-file", err.Error())
 }
 
@@ -158,7 +159,7 @@ func TestRegression_ConfigFileMultiBlankEntryErrors(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "empty value for flag --config-file", err.Error())
 }
 
@@ -420,7 +421,7 @@ func TestRegression_SelfValidatingMapType(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "header name cannot contain spaces for flag --headers", err.Error())
 	})
 }
@@ -469,7 +470,7 @@ func TestRegression_SelfValidatingMapEntryValues(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `port 99999 is out of range 1..65535 for flag --ports entry "bad"`, err.Error())
 	})
 }
@@ -486,7 +487,7 @@ func TestRegression_SelfValidatingMapEntryFromEnv(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `port 99999 is out of range 1..65535 for flag --ports entry "bad"`, err.Error())
 	assert.Equal(t, []string{`environment variable REGRESSION_PORTS`}, errlines.Origins(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -526,7 +527,7 @@ func TestRegression_SelfValidatingMapArg(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "header name cannot contain spaces for argument <headers>", err.Error())
 	})
 }

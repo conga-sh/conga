@@ -12,6 +12,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -777,7 +778,7 @@ func TestErrorOutput_CompletionBadShellKeepsTheNote(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 
 	assert.Equal(t, `unknown shell "bogus"`, err.Error())
 	assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", usage.Note())
@@ -820,7 +821,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, []string{`--labels: config key "labels" in config file "` + path + `", line 1, column 20`}, errlines.Origins(err))
 	})
 
@@ -835,7 +836,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, []string{`--labels: config key "labels" set by profiles.yaml › dev`}, errlines.Origins(err))
 	})
 
@@ -860,7 +861,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, []string{`--labels: config key "labels"`}, errlines.Origins(err))
 	})
 
@@ -928,7 +929,7 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Equal(t, `map policy rejected for flag --limits`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Zero(t, errlines.Origins(err))
 	})
 }
@@ -1294,7 +1295,7 @@ func TestErrorOrigins_MapEntryNamedStringKeys(t *testing.T) {
 
 		assert.Equal(t, `score 999 must be between 0 and 100 for flag --plain entry "b"`, err.Error())
 		assert.Equal(t, []string{`config key "plain" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("named string key with a String method", func(t *testing.T) {
@@ -1311,7 +1312,7 @@ func TestErrorOrigins_MapEntryNamedStringKeys(t *testing.T) {
 
 		assert.Equal(t, `score 999 must be between 0 and 100 for flag --shown entry "b"`, err.Error())
 		assert.Equal(t, []string{`config key "shown" in config file "` + path + `", line 1, column 17`}, errlines.Origins(err))
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -1339,7 +1340,7 @@ func TestErrorOrigins_MapEntryCascadingConfig(t *testing.T) {
 
 	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
 	assert.Equal(t, []string{`config key "scores" in config file "` + second + `", line 1, column 18`}, errlines.Origins(err))
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 type mapEntryDefaultCLI struct {
@@ -1359,5 +1360,5 @@ func TestErrorOrigins_MapEntryFromDefault(t *testing.T) {
 
 	assert.Equal(t, `score 999 must be between 0 and 100 for flag --scores entry "b"`, err.Error())
 	assert.Equal(t, []string{"default value"}, errlines.Origins(err))
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }

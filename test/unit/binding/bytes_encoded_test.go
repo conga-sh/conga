@@ -10,6 +10,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/encoded"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -77,7 +78,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "empty value for flag --key", err.Error())
 	})
 
@@ -157,7 +158,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "invalid bytes value for flag --key", err.Error())
 		assert.Equal(t, "got a list", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -220,7 +221,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value "abcdef" length 6 is out of range [1..5] for flag --key`, err.Error())
 	})
 
@@ -255,7 +256,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid value "gamma" for flag --key`, err.Error())
 		assert.Equal(t, "accepted values: alpha, beta", errlines.Note(err))
 	})
@@ -305,7 +306,7 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid hex value "zz" for flag --key`, err.Error())
 		assert.Equal(t, "encoding/hex: invalid byte: U+007A 'z'", errlines.Note(err))
 		assert.IsError(t, err, hex.InvalidByteError('z'))
@@ -343,7 +344,7 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid hex value "zz" for flag --key`, err.Error())
 		assert.Equal(t, "encoding/hex: invalid byte: U+007A 'z'", errlines.Note(err))
 	})
@@ -388,7 +389,7 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid hex value "true" for flag --key`, err.Error())
 		assert.Equal(t, "encoding/hex: invalid byte: U+0074 't'", errlines.Note(err))
 	})
@@ -403,7 +404,7 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "invalid hex value for flag --key", err.Error())
 		assert.Equal(t, "got a list", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -457,7 +458,7 @@ func TestBinding_EncodedHexNonFileSources_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid hex value "zz" for flag --key`, err.Error())
 		assert.Equal(t, "encoding/hex: invalid byte: U+007A 'z'", errlines.Note(err))
 	})
@@ -486,7 +487,7 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid base64 value "a$" for flag --key`, err.Error())
 		assert.Equal(t, "illegal base64 data at input byte 1", errlines.Note(err))
 		assert.IsError(t, err, base64.CorruptInputError(1))
@@ -524,7 +525,7 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid base64 value "a$" for flag --key`, err.Error())
 		assert.Equal(t, "illegal base64 data at input byte 1", errlines.Note(err))
 	})
@@ -584,7 +585,7 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "invalid base64 value for flag --key", err.Error())
 		assert.Equal(t, "got a list", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -638,7 +639,7 @@ func TestBinding_EncodedBase64NonFileSources_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid base64 value "a$" for flag --key`, err.Error())
 		assert.Equal(t, "illegal base64 data at input byte 1", errlines.Note(err))
 	})

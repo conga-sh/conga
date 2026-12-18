@@ -139,7 +139,7 @@ func TestIntegerSyntax_FlagLeadingZero(t *testing.T) {
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, result.err.Error())
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(result.err))
 	assert.Equal(t, ``, errlines.Hint(result.err))
-	assertUsageError(t, result.err)
+	assertx.ErrorAs[*conga.UsageError](t, result.err)
 	assert.Equal(t, 2, result.exitCode)
 }
 
@@ -154,7 +154,7 @@ func TestIntegerSyntax_NegativeFlagLeadingZero(t *testing.T) {
 	assert.Equal(t, `invalid integer value "-0755" for flag --offset`, err.Error())
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_LeadingZeroWithNonOctalDigits(t *testing.T) {
@@ -168,7 +168,7 @@ func TestIntegerSyntax_LeadingZeroWithNonOctalDigits(t *testing.T) {
 	assert.Equal(t, `invalid integer value "0089" for flag --offset`, err.Error())
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_UnderscoreRejected(t *testing.T) {
@@ -180,7 +180,7 @@ func TestIntegerSyntax_UnderscoreRejected(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "1_000" for flag --offset`, err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_PrefixWithoutDigits(t *testing.T) {
@@ -192,7 +192,7 @@ func TestIntegerSyntax_PrefixWithoutDigits(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid integer value "0x" for flag --offset`, err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_PositionalPrefixed(t *testing.T) {
@@ -218,7 +218,7 @@ func TestIntegerSyntax_PositionalLeadingZero(t *testing.T) {
 	assert.Equal(t, `invalid integer value "07" for argument <count>`, err.Error())
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_PositionalPrefixedOutOfRange(t *testing.T) {
@@ -230,7 +230,7 @@ func TestIntegerSyntax_PositionalPrefixedOutOfRange(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `value 128 is out of range [-128..127] for argument <count>`, err.Error())
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnvLeadingZero(t *testing.T) {
@@ -245,7 +245,7 @@ func TestIntegerSyntax_EnvLeadingZero(t *testing.T) {
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_MODE`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnvPrefixed(t *testing.T) {
@@ -276,7 +276,7 @@ func TestIntegerSyntax_ConfigStringLeadingZero(t *testing.T) {
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_ConfigStringPrefixed(t *testing.T) {
@@ -333,7 +333,7 @@ func TestIntegerSyntax_DefaultTag(t *testing.T) {
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(result.err))
 		assert.Equal(t, ``, errlines.Hint(result.err))
 		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 	})
 }
@@ -377,7 +377,7 @@ func TestIntegerSyntax_EnumRejectsOtherNumber(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x11" for flag --pick`, err.Error())
 	assert.Equal(t, `accepted values: 0x10, 20`, errlines.Note(err))
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnumRejectsLastRepeatedValue(t *testing.T) {
@@ -394,7 +394,7 @@ func TestIntegerSyntax_EnumRejectsLastRepeatedValue(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0o21" for flag --pick`, err.Error())
 	assert.Equal(t, `accepted values: 0x10, 20`, errlines.Note(err))
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnumEnvSpelling(t *testing.T) {
@@ -414,7 +414,7 @@ func TestIntegerSyntax_EnumEnvSpelling(t *testing.T) {
 	assert.Equal(t, `invalid value "0x11" for flag --pick`, err.Error())
 	assert.Equal(t, `accepted values: 0x10, 20`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_PICK`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnumDefaultSpelling(t *testing.T) {
@@ -434,7 +434,7 @@ func TestIntegerSyntax_EnumDefaultSpelling(t *testing.T) {
 	assert.Equal(t, `invalid value "0x7" for argument <slot>`, err.Error())
 	assert.Equal(t, `accepted values: 0X1F, 0`, errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: default value`)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
 func TestIntegerSyntax_EnumSliceElements(t *testing.T) {
@@ -462,7 +462,7 @@ func TestIntegerSyntax_EnumSliceElements(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `invalid value "0x3" for flag --sizes`, err.Error())
 		assert.Equal(t, `accepted values: 0b1, 0o2`, errlines.Note(err))
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -491,7 +491,7 @@ func TestIntegerSyntax_EnumPositional(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `invalid value "0b101" for argument <slot>`, err.Error())
 		assert.Equal(t, `accepted values: 0X1F, 0`, errlines.Note(err))
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -611,7 +611,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `value 15 is out of range [0x10..0x20] for flag --width`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("value above the prefixed bound", func(t *testing.T) {
@@ -623,7 +623,7 @@ func TestIntegerSyntax_RangeBounds(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `value 9 is out of range [0b1..0o10] for flag --size`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("leading zero bound", func(t *testing.T) {
@@ -703,7 +703,7 @@ func TestIntegerSyntax_FeatureLevels(t *testing.T) {
 		assert.Equal(t, `invalid integer value "02" for feature "depth"`, err.Error())
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 		assert.Equal(t, ``, errlines.Hint(err))
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("leading zero enum level", func(t *testing.T) {
@@ -755,7 +755,7 @@ func TestIntegerSyntax_CounterEnv(t *testing.T) {
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 		assert.Equal(t, ``, errlines.Hint(err))
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE`)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -795,7 +795,7 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `value "europe" length 6 is out of range [0x2..0x4] for flag --region`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("prefixed items bound", func(t *testing.T) {
@@ -813,7 +813,7 @@ func TestIntegerSyntax_CountBounds(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `item count 3 must be exactly 0b10 for flag --hosts`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("leading zero len bound", func(t *testing.T) {
@@ -896,7 +896,7 @@ func TestIntegerSyntax_CountMessagesKeepBoundSpelling(t *testing.T) {
 
 			assert.Error(t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 		})
 	}
 }
@@ -953,7 +953,7 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, fmt.Sprintf(`value -0x8000000000000001 is out of range [%d..%d] for flag --offset`, math.MinInt, math.MaxInt), err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("positional", func(t *testing.T) {
@@ -965,7 +965,7 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `value -129 is out of range [-128..127] for argument <count>`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("positional beyond int64", func(t *testing.T) {
@@ -977,7 +977,7 @@ func TestIntegerSyntax_NegativePrefixedOutOfRange(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `value -0x8000000000000001 is out of range [-128..127] for argument <count>`, err.Error())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 }
 
@@ -1163,13 +1163,13 @@ func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
 	rendered := diagnostic.Render()
 
 	if source == "cli" {
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, err.Error(), rendered)
 
 		return
 	}
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 
 	lines := strings.Split(rendered, "\n")
 	assertx.Len(t, lines, 2)
@@ -1246,7 +1246,7 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				err := kind.arg(t, "cli", kind.high)
 
 				assert.Error(t, err)
-				assertUsageError(t, err)
+				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for argument <level>`, err.Error())
 			},
 		}, outOfTypeCase{
@@ -1257,7 +1257,7 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				err := kind.defaultFlag(t)
 
 				assert.Error(t, err)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for flag --level`, err.Error())
 				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
 			},
@@ -1269,7 +1269,7 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				err := kind.defaultArg(t)
 
 				assert.Error(t, err)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for argument <level>`, err.Error())
 				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
 			},
@@ -1320,7 +1320,7 @@ func TestIntegerSyntax_OutOfTypeNumericConfigLiteral(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "value 300 is out of range [-128..127] for flag --level", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "level"`)
 }
@@ -1441,7 +1441,7 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				err := kind.arg(t, "cli", raw)
 
 				assert.Error(t, err)
-				assertUsageError(t, err)
+				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, message+` for argument <level>`, err.Error())
 			},
 		}, outOfTypeCase{
@@ -1452,7 +1452,7 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				err := kind.defaultFlag(t)
 
 				assert.Error(t, err)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for flag --level`, err.Error())
 				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
 			},
@@ -1464,7 +1464,7 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				err := kind.defaultArg(t)
 
 				assert.Error(t, err)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for argument <level>`, err.Error())
 				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
 			},

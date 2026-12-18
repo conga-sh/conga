@@ -307,7 +307,7 @@ func TestVersionCommand_JSONInvalidValue(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "banana" for flag --json`, err.Error())
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
 	assert.Equal(t, "", buffer.String())
@@ -326,7 +326,7 @@ func TestVersionCommand_JSONEmptyValueRejected(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "" for flag --json`, err.Error())
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
 	assert.Equal(t, "", buffer.String())
@@ -552,7 +552,7 @@ func TestVersionFlag_UserVersionFlagGetsNoPrecedence(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown flag "--bogus"`, err.Error())
 }
 
@@ -601,7 +601,7 @@ func TestVersionFlag_InvalidValueFails(t *testing.T) {
 
 	err := app.Run()
 
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "maybe" for flag --version`, err.Error())
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
 }

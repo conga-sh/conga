@@ -62,7 +62,7 @@ func TestConfigKeyCase_CamelCaseRejectsKebabKey(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "api-endpoint" in command "app"`, err.Error())
 	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, `did you mean "apiEndpoint"?`, errlines.Hint(err))
@@ -84,7 +84,7 @@ func TestConfigKeyCase_CoercionErrorNamesCasedKey(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "many" for flag --max-conns`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "deploy_app.max_conns"`)
 	assert.Equal(t, conga.SourceNone, cli.DeployApp.Get().MaxConns.Source())

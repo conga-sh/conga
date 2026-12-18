@@ -15,6 +15,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -147,7 +148,7 @@ func TestFileExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), " for flag --input")
 	})
 
@@ -197,7 +198,7 @@ func TestFileExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `"-" is not allowed for flag --input`, err.Error())
 	})
 
@@ -233,7 +234,7 @@ func TestFileExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
@@ -249,7 +250,7 @@ func TestFileExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), " for flag --input")
 	})
 }
@@ -279,7 +280,7 @@ func TestFileArgExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), " for argument <input>")
 	})
 }
@@ -305,7 +306,7 @@ func TestDirExistingValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), "is a file, but a directory was expected")
 	})
 }
@@ -478,7 +479,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
@@ -680,7 +681,7 @@ func TestUserDefinedTaggedDomainType(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `token is missing the declared prefix for flag --token`, err.Error())
 	})
 
@@ -786,7 +787,7 @@ func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), `secret must start with prefix "sk-"`)
 	})
 
@@ -812,7 +813,7 @@ func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Contains(t, err.Error(), "reading from stdin is not enabled for this field")
 	})
 }

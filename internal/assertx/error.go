@@ -15,16 +15,22 @@ func ErrorAs[T error](tb testing.TB, err error, msgAndArgs ...any) T {
 		return target
 	}
 
-	failf(tb, msgAndArgs, "Expected error to match type:\nError:       %v\nTarget type: %s", err, reflect.TypeFor[T]().String())
+	failf(tb, msgAndArgs, "Expected error to match type:\nError:       %v\nActual type: %T\nTarget type: %s", err, err, reflect.TypeFor[T]().String())
 
 	var zero T
 
 	return zero
 }
 
-// NotErrorAs asserts that no error in err's tree has type T.
+// NotErrorAs asserts that err is non-nil and no error in err's tree has type T.
 func NotErrorAs[T error](tb testing.TB, err error, msgAndArgs ...any) {
 	tb.Helper()
+
+	if err == nil {
+		failf(tb, msgAndArgs, "Expected error not to match type:\nError:       <nil>\nTarget type: %s", reflect.TypeFor[T]().String())
+
+		return
+	}
 
 	target, ok := errors.AsType[T](err)
 	if !ok {

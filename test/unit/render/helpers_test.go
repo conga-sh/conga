@@ -12,7 +12,6 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
-	"github.com/conga-sh/conga/internal/assertx"
 )
 
 var (
@@ -71,16 +70,6 @@ func writeConfigFile(t *testing.T, content string) string {
 	assert.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 
 	return cfgPath
-}
-
-func assertUsageError(t *testing.T, err error) *conga.UsageError {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
-
-	return usage
 }
 
 func normalizeWhyGolden(output string, replacements ...string) string {

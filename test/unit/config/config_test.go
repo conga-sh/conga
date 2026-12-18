@@ -171,7 +171,7 @@ func TestConfig_UnregisteredDecoderRejection(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, fmt.Sprintf("unsupported config file format \".customext\" for %q", cfgPath), err.Error())
 }
 
@@ -290,7 +290,7 @@ func TestConfig_StrictUnknownKeyRejection(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "unknown key \"clstr_name\" in command \"app\"", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 	assert.Equal(t, `did you mean "cluster-name"?`, errlines.Hint(err))
@@ -311,7 +311,7 @@ func TestConfig_ExcludedFieldRejection(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "unknown key \"internal_key\" in command \"app\"", err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 }
@@ -873,7 +873,7 @@ func TestConfig_NamespacedFlagAliasRejected(t *testing.T) {
 
 	err = app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "listen-port" in namespace "network"`, err.Error())
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
 	assert.False(t, cli.Port.IsSet())
@@ -897,7 +897,7 @@ func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 
 	err = app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config key %q in config file %q", "network.port", cfgPath))
@@ -926,7 +926,7 @@ func TestConfig_OtherSpellingRejectedDeterministically(t *testing.T) {
 
 		err := app.Run()
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown key "dry_run" in command "app"`, err.Error())
 		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q, line 1, column 19", cfgPath))
 		assert.Equal(t, `did you mean "dry-run"?`, errlines.Hint(err))
@@ -1035,7 +1035,7 @@ func TestConfig_MultiFormatConflict_Directory(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "multiple conflicting config files found")
 	assert.Contains(t, err.Error(), "server.json, server.toml")
 }
@@ -1060,7 +1060,7 @@ func TestConfig_MultiFormatConflict_Stem(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "multiple conflicting config files found")
 	assert.Contains(t, err.Error(), "config.hcl, config.toml")
 }
@@ -1247,7 +1247,7 @@ func TestConfig_FileSizeLimitExceeded(t *testing.T) {
 	err = app.Run()
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Contains(t, err.Error(), "exceeds")
 }
 
@@ -1679,7 +1679,7 @@ func TestConfig_EnvConfigVar_MultiValueMissingEntryFails(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "config file \""+missingPath+"\" does not exist", err.Error())
 	assert.Equal(t, conga.SourceNone, cli.ConfigFile.Source())
 	assert.Equal(t, []string(nil), cli.ConfigFile.Paths())
@@ -1728,7 +1728,7 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 
 		err := run(t, path)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("cannot access config file %q", path), err.Error())
 		assert.Equal(t, "permission denied", errlines.Note(err))
 	})
@@ -1746,7 +1746,7 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 
 		err := run(t, path)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("cannot read config file %q", path), err.Error())
 		assert.Equal(t, "permission denied", errlines.Note(err))
 	})
@@ -1758,7 +1758,7 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 
 		err := run(t, dir)
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, fmt.Sprintf("cannot read config file %q", dir), err.Error())
 		assert.Equal(t, "is a directory", errlines.Note(err))
 	})

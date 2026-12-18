@@ -366,7 +366,7 @@ func TestLifecycle_ValidationFailure_ZeroSideEffects(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "root validation failed", err.Error())
 	assert.Equal(t, []string{"Root.Validate"}, cli.Logs)
 }
@@ -383,7 +383,7 @@ func TestLifecycle_IncompleteSubcommand_ZeroSideEffects(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Zero(t, cli.Logs)
 }
 

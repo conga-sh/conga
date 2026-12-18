@@ -1691,7 +1691,7 @@ func TestWhy_SynthesizedCompletionSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("help lists --why when why is enabled", func(t *testing.T) {
@@ -2709,7 +2709,7 @@ func TestBuiltinWhy_DisabledJSONRejectsAttachedValues(t *testing.T) {
 			assert.NotZero(t, app.UsageBlock(err))
 			assert.Equal(t, "", buffer.String())
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.wantCommand, usage.CommandPath())
 
 			diagnostic := conga.DiagnosticOf(err)
@@ -2834,7 +2834,7 @@ func TestBuiltinWhy_EnabledJSONRejectsInvalidValues(t *testing.T) {
 			assert.Equal(t, "", app.UsageBlock(err))
 			assert.Equal(t, "", buffer.String())
 
-			usage := assertUsageError(t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.wantCommand, usage.CommandPath())
 
 			diagnostic := conga.DiagnosticOf(err)
@@ -3001,7 +3001,7 @@ func TestBuiltinWhy_EnabledJSONInvalidBeforeBootstrapAndConfig(t *testing.T) {
 	assert.Equal(t, "", app.UsageBlock(err))
 	assert.Equal(t, "", buffer.String())
 
-	usage := assertUsageError(t, err)
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "cloudctl", usage.CommandPath())
 
 	diagnostic := conga.DiagnosticOf(err)

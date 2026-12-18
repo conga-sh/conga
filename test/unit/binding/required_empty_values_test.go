@@ -37,9 +37,9 @@ func checkEmptyError(t *testing.T, err error, msg string, origins []string, want
 	assert.Equal(t, "", diagnostic.Hint())
 
 	if wantUsage {
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	} else {
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 	}
 
 	assert.Equal(t, wantExit, appExitCode(err))
@@ -328,7 +328,7 @@ func TestRequiredEmptyValue_ParserMessageKept(t *testing.T) {
 		assert.Equal(t, []string(nil), diagnostic.Origins())
 		assert.Equal(t, `missing scheme, e.g. https://`, diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
@@ -504,7 +504,7 @@ func TestRequiredEmptyValue_Constraints(t *testing.T) {
 		assert.Equal(t, []string(nil), diagnostic.Origins())
 		assert.Equal(t, `accepted values: a, b`, diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
@@ -627,7 +627,7 @@ func TestRequiredEmptyValue_Argument(t *testing.T) {
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, `accepted values: a, b`, diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
@@ -648,7 +648,7 @@ func TestRequiredEmptyValue_Argument(t *testing.T) {
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
@@ -821,7 +821,7 @@ func TestRequiredEmptyValue_List(t *testing.T) {
 		assert.Equal(t, []string{`config key "tags" set by doc`}, diagnostic.Origins())
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
@@ -848,7 +848,7 @@ func TestRequiredEmptyValue_List(t *testing.T) {
 		assert.Equal(t, []string{`config key "tags" set by doc`}, diagnostic.Origins())
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
@@ -925,7 +925,7 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		assert.NotContains(t, origins[0], lowerPath, "origin %q names lower", origins[0])
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
@@ -991,7 +991,7 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		assert.Contains(t, origins[0], higherPath, "origin %q names higher", origins[0])
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
@@ -1098,7 +1098,7 @@ func TestRequiredEmptyValue_Why(t *testing.T) {
 		assert.Contains(t, diagnostic.Origins()[0], `config key "tags"`, "origin %q", diagnostic.Origins()[0])
 		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 

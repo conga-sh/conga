@@ -20,6 +20,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 )
@@ -116,7 +117,7 @@ func TestConfigValues_JSONNumberForTextFails(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid string value for flag --count`, err.Error())
 			assert.Equal(t, "got a number", errlines.Note(err))
 			assert.Equal(t, "quote the value", errlines.Hint(err))
@@ -154,7 +155,7 @@ func TestConfigValues_JSONBoolForTextFails(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --count`, err.Error())
 	assert.Equal(t, "got a boolean", errlines.Note(err))
 	assert.Equal(t, "quote the value", errlines.Hint(err))
@@ -217,7 +218,7 @@ func TestConfigValues_NumericLiteralsAreParsedAsText(t *testing.T) {
 				return
 			}
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
@@ -237,7 +238,7 @@ func TestConfigValues_HCLIntegerBeyond64BitsRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, fmt.Sprintf(`cannot parse config file %q: line 1, column 1: attribute "count": number 999999999999999999999999999999 out of range`, cfgPath), err.Error())
 	assert.Equal(t, conga.SourceNone, cli.Count.Source())
 	assert.Equal(t, "", cli.Count.Get())
@@ -254,7 +255,7 @@ func TestConfigValues_YAMLTagRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, fmt.Sprintf(`cannot parse config file %q: line 1, column 11: YAML tag "!secret" is not supported`, cfgPath), err.Error())
 	assert.Equal(t, "values are read as written, without resolving tags", conga.DiagnosticOf(err).Note())
 	assert.Equal(t, "", conga.DiagnosticOf(err).Hint())
@@ -272,7 +273,7 @@ func TestConfigValues_HCLNumberObjectKeyRejected(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, fmt.Sprintf(`cannot parse config file %q: line 1, column 12: object key 1.10 must be a name or a quoted string`, cfgPath), err.Error())
 	assert.Equal(t, `HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")`, conga.DiagnosticOf(err).Note())
 	assert.Equal(t, "", conga.DiagnosticOf(err).Hint())
@@ -307,7 +308,7 @@ func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid time value for flag --when`, err.Error())
 			assert.Equal(t, "got a date or time, but this setting takes a string", errlines.Note(err))
 			assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
@@ -328,7 +329,7 @@ func TestConfigValues_TOMLNumberRejectedForTime(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid time value for flag --when`, err.Error())
 	assert.Equal(t, "got an integer, but this setting takes a string", errlines.Note(err))
 	assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
@@ -407,7 +408,7 @@ func TestConfigPositions_FirstBadKeyInFileOrder(t *testing.T) {
 
 			cfgPath, app, err := runPositionApp(t, testCase.name, testCase.content)
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -436,7 +437,7 @@ func TestConfigPositions_ValueErrorNamesTheValueInEveryFormat(t *testing.T) {
 
 			cfgPath, app, err := runPositionApp(t, testCase.name, testCase.content)
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 			assert.Equal(t, "got a list", errlines.Note(err))
 			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
@@ -451,7 +452,7 @@ func TestConfigPositions_CoercionErrorNamesTheValue(t *testing.T) {
 
 	cfgPath, app, err := runPositionApp(t, "shop.yaml", "name: shop\nport: abc\n")
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
 	assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 2, column 7`, cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -498,7 +499,7 @@ func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
 
 		err := app.Run()
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value for flag --replicas`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 2, column 20`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
@@ -517,7 +518,7 @@ func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
 
 		err := app.Run()
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 3, column 9`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
@@ -536,7 +537,7 @@ func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
 
 		err := app.Run()
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --limits`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 4, column 3`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
@@ -576,7 +577,7 @@ func TestConfigPositions_MapErrorsKeepOnlyASharedPosition(t *testing.T) {
 
 			err := app.Run()
 
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, "flags --labels and --target are mutually exclusive", err.Error())
 			assert.Equal(t, "Usage:\n  app [flags]\n\nRun 'app --help' for more information.", app.UsageBlock(err))
 			assert.Equal(t, []string{fmt.Sprintf(`--labels: config key "labels" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
@@ -622,7 +623,7 @@ func TestConfigPositions_GatedFlagNamesTheKeyOnlyWhenItIsUnambiguous(t *testing.
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `flag --labels requires feature "alpha"`, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -652,7 +653,7 @@ func TestConfigPositions_GatedMapFromSeveralFilesNamesNoOrigin(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `flag --labels requires feature "alpha"`, err.Error())
 	assert.Equal(t, []string(nil), errlines.Origins(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -671,7 +672,7 @@ func TestConfigPositions_UnknownFeatureKeyNamesTheKey(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "alpa" in section "features"`, err.Error())
 	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, `did you mean "alpha"?`, errlines.Hint(err))
@@ -750,7 +751,7 @@ func TestConfigPositions_CustomDecoderRepeatedKey(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
@@ -777,7 +778,7 @@ func TestConfigPositions_CustomDecoderWithoutPositionsNamesTheFile(t *testing.T)
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q`, cfgPath)}, errlines.Origins(err))
@@ -841,7 +842,7 @@ func TestConfigPositions_CustomDecoderNumberForTextFieldFails(t *testing.T) {
 
 	err := app.Run()
 
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string value for flag --name`, err.Error())
 	assert.Equal(t, "got a float", errlines.Note(err))
 	assert.Equal(t, "quote the value", errlines.Hint(err))
@@ -945,7 +946,7 @@ func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 
 			err := app.Run()
 
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.key, cfgPath, len(testCase.key)+6)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -1029,7 +1030,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		// The higher "" does not hide the lower value silently; the empty string
 		// binds and fails in the parser.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
 	})
@@ -1047,7 +1048,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 		err := app.Run()
 
 		// The empty string reaches the collection check.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `empty value for flag --tags`, err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, higher)}, errlines.Origins(err))
 	})
@@ -1066,7 +1067,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		// Structural errors fail when the file loads, for every file, even when a
 		// higher file overrides the key.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, lower)}, errlines.Origins(err))
@@ -1118,7 +1119,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 		err := app.Run()
 
 		// The command line cannot rescue a load-time failure.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 7`, cfgPath)}, errlines.Origins(err))
@@ -1139,7 +1140,7 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 
 		// An empty map fails when the file loads, even with a higher file and the
 		// command line to override it.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `empty value for flag --labels`, err.Error())
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 9`, lower)}, errlines.Origins(err))

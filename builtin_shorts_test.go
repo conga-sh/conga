@@ -10,6 +10,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 // TestBuiltinShort_HelpScreens pins the rendered short runes of the injected
@@ -118,7 +119,7 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("unconfigured short stays an unknown flag", func(t *testing.T) {
@@ -129,7 +130,7 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 	})
 
 	t.Run("user flag keeps its rune when no built-in short is assigned", func(t *testing.T) {
@@ -284,7 +285,7 @@ func TestBuiltinShort_UserShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown flag "-h"`, err.Error())
 	})
 }
@@ -328,7 +329,7 @@ func TestBuiltinShort_EngineOwnedShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown flag "-h"`, err.Error())
 	})
 

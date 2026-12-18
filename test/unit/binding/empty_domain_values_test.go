@@ -12,6 +12,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
 	"github.com/conga-sh/conga/timezone"
@@ -271,7 +272,7 @@ func TestEmptyDomainRequiredFlags(t *testing.T) {
 				err := testCase.run(blank)
 
 				assert.Error(t, err)
-				assertUsageError(t, err)
+				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 2, appForExit.ExitCode(err))
 				assert.Equal(t, testCase.want, err.Error())
 			}
@@ -325,7 +326,7 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 
 			result := runClassification(t, app)
 
-			assertUsageError(t, result.err)
+			assertx.ErrorAs[*conga.UsageError](t, result.err)
 			assert.Equal(t, 2, result.exitCode)
 			assert.Equal(t, message, result.err.Error())
 		}
@@ -341,7 +342,7 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 		assert.Equal(t, `invalid port "" for flag --ports`, result.err.Error())
 	})
@@ -353,7 +354,7 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertUsageError(t, result.err)
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, `value for key "a": invalid host "" for flag --hosts`, result.err.Error())
 	})
@@ -368,7 +369,7 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 		assert.Equal(t, `value for key "a": invalid host "" for flag --hosts`, result.err.Error())
 	})
@@ -380,7 +381,7 @@ func TestEmptyDomainSlicesMapsAndPositionals(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertUsageError(t, result.err)
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 2, result.exitCode)
 		assert.Equal(t, `invalid port "" for argument <port>`, result.err.Error())
 	})
@@ -406,7 +407,7 @@ func TestEmptyDomainConfig(t *testing.T) {
 
 		result := runClassification(t, appUser)
 
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 		assert.Equal(t, `invalid user "" for flag --user`, result.err.Error())
 		assert.Equal(t, "", appUser.UsageBlock(result.err))
@@ -425,7 +426,7 @@ func TestEmptyDomainConfig(t *testing.T) {
 
 		// The empty string reaches the field's parser, which rejects it,
 		// instead of skipping silently to the default.
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid port "" for flag --port`, err.Error())
 		assert.Equal(t, network.Port(0), cli.Port.Get())
@@ -446,7 +447,7 @@ func TestEmptyDomainEnvironment(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 		assert.Equal(t, `empty item in "80," for flag --ports`, result.err.Error())
 	})
@@ -508,7 +509,7 @@ func TestEmptyDomainEnvironment(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertNotUsageError(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 		assert.Equal(t, `invalid port "" for flag --port`, result.err.Error())
 		assert.Equal(t, []string{"environment variable P_PORT"}, conga.DiagnosticOf(result.err).Origins())
@@ -726,7 +727,7 @@ func TestByteSize_IntegerSyntaxAndBasePrefix(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid byte size "010MB" for flag --size`, err.Error())
 		assert.Equal(t, "a leading zero is not allowed", conga.DiagnosticOf(err).Note())
 	})
@@ -746,7 +747,7 @@ func TestByteSize_FlagEnvConfigSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid byte size "0x10MB" for flag --size`, err.Error())
 		assert.Equal(t, "a base prefix (0b, 0o, 0x) is only valid for a byte count without a unit", conga.DiagnosticOf(err).Note())
 	})
@@ -761,7 +762,7 @@ func TestByteSize_FlagEnvConfigSources(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid byte size "0755" for flag --size`, err.Error())
 		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", conga.DiagnosticOf(err).Note())
 	})

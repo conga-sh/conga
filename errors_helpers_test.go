@@ -13,7 +13,6 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
-	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type noopRunner struct{}
@@ -27,28 +26,6 @@ func writeConfigFile(t *testing.T, content string) string {
 	assert.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 
 	return cfgPath
-}
-
-// assertUsageError fails the test unless err carries a *conga.UsageError, and
-// returns it.
-func assertUsageError(t *testing.T, err error) *conga.UsageError {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	usage := assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
-
-	return usage
-}
-
-// assertNotUsageError fails the test unless err is non-nil and carries no
-// *conga.UsageError.
-func assertNotUsageError(t *testing.T, err error) {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	assertx.NotErrorAs[*conga.UsageError](t, err, "expected no *conga.UsageError, got %T: %v", err, err)
 }
 
 type XorDefaultCLI struct {

@@ -41,27 +41,11 @@ func skipIfFileModesBypassed(t *testing.T, path string) {
 	}
 }
 
-func assertUsageError(t *testing.T, err error) {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	assertx.ErrorAs[*conga.UsageError](t, err, "expected a *conga.UsageError, got %T: %v", err, err)
-}
-
-func assertNotUsageError(t *testing.T, err error) {
-	t.Helper()
-
-	assert.Error(t, err)
-
-	assertx.NotErrorAs[*conga.UsageError](t, err, "expected no *conga.UsageError, got %T: %v", err, err)
-}
-
 func assertCollectionExit1(t *testing.T, err error, message, origin string) {
 	t.Helper()
 
 	assert.EqualError(t, err, message)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, conga.New[struct{}]().ExitCode(err))
 	assert.Equal(t, []string{origin}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))

@@ -16,6 +16,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 )
@@ -595,14 +596,14 @@ func assertCollectionOutcome(
 	assert.Equal(t, "", diagnostic.Hint())
 
 	if source.args != nil {
-		assertUsageError(t, outcome.err)
+		assertx.ErrorAs[*conga.UsageError](t, outcome.err)
 		assert.Equal(t, 2, outcome.exitCode)
 		assert.Equal(t, []string(nil), diagnostic.Origins())
 
 		return
 	}
 
-	assertNotUsageError(t, outcome.err)
+	assertx.NotErrorAs[*conga.UsageError](t, outcome.err)
 	assert.Equal(t, 1, outcome.exitCode)
 	assert.Equal(t, []string{origin}, diagnostic.Origins())
 }
@@ -648,7 +649,7 @@ func TestCollectionEmptyValue_MatrixDefaults(t *testing.T) {
 					}
 
 					assert.EqualError(t, outcome.err, want.message)
-					assertNotUsageError(t, outcome.err)
+					assertx.NotErrorAs[*conga.UsageError](t, outcome.err)
 					assert.Equal(t, 1, outcome.exitCode)
 					assert.Equal(t, []string{"default value"}, conga.DiagnosticOf(outcome.err).Origins())
 					assert.Equal(t, want.note, conga.DiagnosticOf(outcome.err).Note())
@@ -681,7 +682,7 @@ func TestCollectionEmptyValue_RepeatedFlags(t *testing.T) {
 			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
-			assertUsageError(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 2, conga.New[collectionCLI]().ExitCode(err))
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
@@ -748,7 +749,7 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, []string{`config key "` + testCase.origin + `" set by doc`}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
@@ -775,7 +776,7 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 			err := app.Run()
 
 			assert.EqualError(t, err, row.message)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, []string{`config key "tags" set by doc`}, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
@@ -794,7 +795,7 @@ func TestCollectionEmptyValue_Document(t *testing.T) {
 		err := app.Run()
 
 		assert.EqualError(t, err, "empty value for flag --tags")
-		assertNotUsageError(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, []string{`config key "tags" set by doc`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
@@ -838,7 +839,7 @@ func TestCollectionEmptyValue_ConfigListString(t *testing.T) {
 			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
-			assertNotUsageError(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, []string{`config key "tags" in config file "` + path + `"` + testCase.position}, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
@@ -943,7 +944,7 @@ func assertCollectionUsage(t *testing.T, err error, message string) {
 	t.Helper()
 
 	assert.EqualError(t, err, message)
-	assertUsageError(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, conga.New[collectionCLI]().ExitCode(err))
 	assert.Equal(t, []string(nil), errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
@@ -957,7 +958,7 @@ func assertCollectionExit1(t *testing.T, err error, message, origin string) {
 	t.Helper()
 
 	assert.EqualError(t, err, message)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, conga.New[collectionCLI]().ExitCode(err))
 	assert.Equal(t, []string{origin}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
@@ -970,7 +971,7 @@ func assertCollectionDefault(t *testing.T, err error, message string) {
 	t.Helper()
 
 	assert.EqualError(t, err, message)
-	assertNotUsageError(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, conga.New[collectionCLI]().ExitCode(err))
 	assert.Equal(t, []string{"default value"}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
@@ -1436,7 +1437,7 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 				err := cli(path)
 
 				assert.EqualError(t, err, row.message)
-				assertNotUsageError(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, conga.New[collectionCLI]().ExitCode(err))
 				assert.Equal(t, []string{`config key "features" in config file "` + path + `"` + row.origin}, errlines.Origins(err))
 				assert.Equal(t, row.note, errlines.Note(err))

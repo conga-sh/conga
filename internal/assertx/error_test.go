@@ -26,8 +26,8 @@ func TestErrorAs(t *testing.T) {
 		{name: "a %w cause matches", err: fmt.Errorf("context: %w", inner), wantResult: inner},
 		{name: "a member of errors.Join matches", err: errors.Join(errPlain, inner), wantResult: inner},
 		{name: "a typed nil pointer matches", err: (*customError)(nil), wantResult: nil},
-		{name: "nil fails and returns nil", err: nil, want: []string{"Expected error to match type:\nError:       <nil>\nTarget type: *assertx_test.customError"}},
-		{name: "another type fails and returns nil", err: errPlain, want: []string{"Expected error to match type:\nError:       plain\nTarget type: *assertx_test.customError"}},
+		{name: "nil fails and returns nil", err: nil, want: []string{"Expected error to match type:\nError:       <nil>\nActual type: <nil>\nTarget type: *assertx_test.customError"}},
+		{name: "another type fails and returns nil", err: errPlain, want: []string{"Expected error to match type:\nError:       plain\nActual type: *errors.errorString\nTarget type: *assertx_test.customError"}},
 	}
 
 	for _, testCase := range cases {
@@ -66,7 +66,7 @@ func TestErrorAs_OtherTargetKinds(t *testing.T) {
 
 		result := assertx.ErrorAs[timeoutError](mock, errPlain)
 
-		assert.Equal(t, []string{"Expected error to match type:\nError:       plain\nTarget type: assertx_test.timeoutError"}, mock.messages)
+		assert.Equal(t, []string{"Expected error to match type:\nError:       plain\nActual type: *errors.errorString\nTarget type: assertx_test.timeoutError"}, mock.messages)
 		assert.Zero(t, result)
 	})
 
@@ -88,7 +88,7 @@ func TestErrorAs_OtherTargetKinds(t *testing.T) {
 
 		result := assertx.ErrorAs[sliceError](mock, errPlain)
 
-		assert.Equal(t, []string{"Expected error to match type:\nError:       plain\nTarget type: assertx_test.sliceError"}, mock.messages)
+		assert.Equal(t, []string{"Expected error to match type:\nError:       plain\nActual type: *errors.errorString\nTarget type: assertx_test.sliceError"}, mock.messages)
 		assert.True(t, result == nil)
 	})
 }
@@ -103,7 +103,7 @@ func TestNotErrorAs(t *testing.T) {
 		err  error
 		want []string
 	}{
-		{name: "nil passes", err: nil},
+		{name: "nil fails", err: nil, want: []string{"Expected error not to match type:\nError:       <nil>\nTarget type: *assertx_test.customError"}},
 		{name: "another type passes", err: errPlain},
 		{name: "the error itself fails", err: inner, want: []string{"Expected error not to match type:\nError:       inner\nMatched:     inner\nTarget type: *assertx_test.customError"}},
 		{name: "a wrapped cause fails", err: &wrappedError{msg: "outer", cause: inner}, want: []string{"Expected error not to match type:\nError:       outer\nMatched:     inner\nTarget type: *assertx_test.customError"}},
