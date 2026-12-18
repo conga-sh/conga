@@ -197,6 +197,10 @@ func TestBuildSchema(t *testing.T) {
 		_, err := buildSchema("not-a-struct", "app", spec.Options{})
 
 		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, "target must be a pointer to a struct, got string", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("duplicate flag names reject", func(t *testing.T) {
@@ -229,6 +233,9 @@ func TestBuildSchema(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, "struct DuplicateShortFlagCLI field Port2: duplicate short flag -p", err.Error())
+		assert.Equal(t, "already declared by field Port1", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("duplicate subcommand names reject", func(t *testing.T) {
@@ -1507,7 +1514,9 @@ func TestConfigFile_ConfigTagRejected(t *testing.T) {
 	_, err := spec.Build(&cli, "app", spec.Options{ClassifyContainer: classifyTestContainer})
 
 	assert.True(t, spec.IsSchemaError(err))
-	assert.Contains(t, err.Error(), "struct RootCLI field Config")
+	assert.Equal(t, `struct RootCLI field Config: tag "config" on config file flag must be "-", got "server"`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestFlag_EmptyConstraintTagRejected(t *testing.T) {
@@ -2013,7 +2022,9 @@ func TestFeaturesContainer_EnvCollisions(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Contains(t, err.Error(), `environment variable "SHARED_VAR" is bound by both feature "first" and feature "second"`)
+		assert.Equal(t, `struct (root) field Features: environment variable "SHARED_VAR" is bound by both feature "first" and feature "second"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("field variable collides with a flag variable", func(t *testing.T) {
@@ -2030,7 +2041,9 @@ func TestFeaturesContainer_EnvCollisions(t *testing.T) {
 		_, err := buildSchema(&cli, "app", spec.Options{})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Contains(t, err.Error(), `environment variable "SHARED_VAR" is bound by both feature "enabled" and flag --port`)
+		assert.Equal(t, `struct (root) field Features: environment variable "SHARED_VAR" is bound by both feature "enabled" and flag --port`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("no collision across distinct variables", func(t *testing.T) {
@@ -2195,6 +2208,9 @@ func TestFeaturesContainer_TaggedNameCollidesWithUserFlag(t *testing.T) {
 	_, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, "struct featureTaggedCollisionCLI field Gates: duplicate flag --gates", err.Error())
+	assert.Equal(t, "already declared by field Features", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestFeaturesContainer_PredictorReceivesFlagName(t *testing.T) {
@@ -2932,7 +2948,9 @@ func TestFeatureTag_ValueComparisonSyntaxRejected(t *testing.T) {
 	_, err := buildSchema(&cli, "app", spec.Options{})
 
 	assert.True(t, spec.IsSchemaError(err))
-	assert.Contains(t, err.Error(), `invalid feature tag syntax "parallel=3"`)
+	assert.Equal(t, `struct featureValueCLI field Mode: invalid feature tag syntax "parallel=3"`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestMatchFeature(t *testing.T) {
@@ -2997,7 +3015,11 @@ func TestFeatureTag_InvalidSyntaxRejection(t *testing.T) {
 			t.Parallel()
 
 			err := spec.ValidateFeatureExpression(invalidTag)
+
 			assert.True(t, spec.IsSchemaError(err))
+			assert.Equal(t, `invalid feature tag syntax "`+invalidTag+`"`, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
 }
@@ -3021,7 +3043,9 @@ func TestFeatures_DisabledWithoutEnableFeatures(t *testing.T) {
 		_, err := spec.Build(&cli, "app", spec.Options{ClassifyContainer: classifyTestContainer})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Contains(t, err.Error(), "conga.Features declared on root command requires app.EnableFeatures()")
+		assert.Equal(t, "struct featureDisabledContainerCLI field Features: conga.Features declared on root command requires app.EnableFeatures()", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("feature struct tag rejected", func(t *testing.T) {
@@ -3032,7 +3056,9 @@ func TestFeatures_DisabledWithoutEnableFeatures(t *testing.T) {
 		_, err := spec.Build(&cli, "app", spec.Options{ClassifyContainer: classifyTestContainer})
 
 		assert.True(t, spec.IsSchemaError(err))
-		assert.Contains(t, err.Error(), "feature struct tag requires app.EnableFeatures()")
+		assert.Equal(t, "struct featureDisabledTagCLI field Verbose: feature struct tag requires app.EnableFeatures()", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 

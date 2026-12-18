@@ -242,9 +242,15 @@ func TestIntegerSyntax_EnvLeadingZero(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
+	assert.Equal(t, []string{`environment variable CONGA_TEST_INTEGER_SYNTAX_MODE`}, errlines.Origins(err))
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_MODE`)
+	assert.Equal(t,
+		"invalid unsigned integer value \"0755\" for flag --mode\n"+
+			"  from: environment variable CONGA_TEST_INTEGER_SYNTAX_MODE\n"+
+			"  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
@@ -264,18 +270,27 @@ func TestIntegerSyntax_EnvPrefixed(t *testing.T) {
 func TestIntegerSyntax_ConfigStringLeadingZero(t *testing.T) {
 	t.Parallel()
 
+	configPath := writeConfigFile(t, `{"mode": "0755"}`)
 	app := conga.New[integerSyntaxConfigCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"mode": "0755"}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
 
+	wantOrigin := fmt.Sprintf(`config key "mode" in config file %q, line 1, column 10`, configPath)
+
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
+	assert.Equal(t, []string{wantOrigin}, errlines.Origins(err))
 	assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "mode"`)
+	assert.Equal(t,
+		"invalid unsigned integer value \"0755\" for flag --mode\n"+
+			"  from: "+wantOrigin+"\n"+
+			"  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
@@ -330,9 +345,15 @@ func TestIntegerSyntax_DefaultTag(t *testing.T) {
 
 		assert.Error(t, result.err)
 		assert.Equal(t, `invalid unsigned integer value "0644" for flag --mode`, result.err.Error())
+		assert.Equal(t, []string{`default value`}, errlines.Origins(result.err))
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(result.err))
 		assert.Equal(t, ``, errlines.Hint(result.err))
-		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
+		assert.Equal(t,
+			"invalid unsigned integer value \"0644\" for flag --mode\n"+
+				"  from: default value\n"+
+				"  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+			conga.DiagnosticOf(result.err).Render(),
+		)
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 	})
@@ -412,8 +433,15 @@ func TestIntegerSyntax_EnumEnvSpelling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x11" for flag --pick`, err.Error())
+	assert.Equal(t, []string{`environment variable CONGA_TEST_INTEGER_SYNTAX_PICK`}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: 0x10, 20`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_PICK`)
+	assert.Equal(t, ``, errlines.Hint(err))
+	assert.Equal(t,
+		"invalid value \"0x11\" for flag --pick\n"+
+			"  from: environment variable CONGA_TEST_INTEGER_SYNTAX_PICK\n"+
+			"  note: accepted values: 0x10, 20",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
@@ -432,8 +460,15 @@ func TestIntegerSyntax_EnumDefaultSpelling(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid value "0x7" for argument <slot>`, err.Error())
+	assert.Equal(t, []string{`default value`}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: 0X1F, 0`, errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: default value`)
+	assert.Equal(t, ``, errlines.Hint(err))
+	assert.Equal(t,
+		"invalid value \"0x7\" for argument <slot>\n"+
+			"  from: default value\n"+
+			"  note: accepted values: 0X1F, 0",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
@@ -505,8 +540,18 @@ func TestIntegerSyntax_EnumHelpKeepsSpelling(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Pick [enum: 0x10, 20]")
-	assert.Contains(t, buffer.String(), "Sizes [enum: 0b1, 0o2]")
+	assert.Equal(t,
+		"Usage:\n"+
+			"  app [flags] [<slot>]\n\n"+
+			"Arguments:\n"+
+			"  [<slot>]  Slot [enum: 0X1F, 0]\n\n"+
+			"Flags:\n"+
+			"      --pick=INT         Pick [enum: 0x10, 20]\n"+
+			"      --sizes=OCTET,...  Sizes [enum: 0b1, 0o2]\n"+
+			"      --help             Show help\n"+
+			"      --version          Show version\n",
+		buffer.String(),
+	)
 	assert.NotContains(t, buffer.String(), "enum: 16")
 }
 
@@ -752,9 +797,15 @@ func TestIntegerSyntax_CounterEnv(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid unsigned integer value "02" for flag --verbose`, err.Error())
+		assert.Equal(t, []string{`environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE`}, errlines.Origins(err))
 		assert.Equal(t, `a leading zero is only valid as part of a base prefix (0b, 0o, 0x)`, errlines.Note(err))
 		assert.Equal(t, ``, errlines.Hint(err))
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE`)
+		assert.Equal(t,
+			"invalid unsigned integer value \"02\" for flag --verbose\n"+
+				"  from: environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE\n"+
+				"  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
+			conga.DiagnosticOf(err).Render(),
+		)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 	})
 }
@@ -1021,60 +1072,82 @@ type outOfTypeDefaultArgCLI[T any] struct {
 }
 
 // outOfTypeShape runs one shape of field for the type T with raw as its value
-// from source ("cli", "env" or "config") and returns what the run returned.
-type outOfTypeShape func(t *testing.T, source, raw string) error
+// from source ("cli", "env" or "config") and returns the origins its error must
+// name (nil for "cli") and what the run returned.
+type outOfTypeShape func(t *testing.T, source, raw string) ([]string, error)
 
-func outOfTypeRun[C any](t *testing.T, source, cliArgs string, envName, configKey, raw string) error {
+func outOfTypeRun[C any](t *testing.T, source, cliArgs string, envName, configKey, raw string) ([]string, error) {
 	t.Helper()
 
 	app := conga.New[C]().Name("app").RegisterDecoder(".json", json.Decode)
+
+	var origins []string
 
 	switch source {
 	case "cli":
 		app.Args(strings.Fields(strings.ReplaceAll(cliArgs, "{raw}", raw)))
 	case "env":
 		t.Setenv(envName, raw)
+		origins = []string{"environment variable " + envName}
+
 		app.Args([]string{})
 	case "config":
-		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"`+configKey+`": `+strconv.Quote(raw)+`}`)))
+		prefix := `{"` + configKey + `": `
+		configPath := writeConfigFile(t, prefix+strconv.Quote(raw)+`}`)
+		origins = []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, configKey, configPath, len(prefix)+1)}
+
+		app.ConfigOptions(conga.ConfigExplicit(configPath))
 		app.Args([]string{})
 	}
 
-	return app.RunContext(t.Context())
+	err := app.RunContext(t.Context())
+
+	return origins, err
 }
 
-func outOfTypeFlag[T any](t *testing.T, source, raw string) error {
+func outOfTypeFlag[T any](t *testing.T, source, raw string) ([]string, error) {
 	t.Helper()
 
 	return outOfTypeRun[outOfTypeFlagCLI[T]](t, source, "--level {raw}", "CONGA_TEST_OUT_OF_TYPE_LEVEL", "level", raw)
 }
 
-func outOfTypeSlice[T any](t *testing.T, source, raw string) error {
+func outOfTypeSlice[T any](t *testing.T, source, raw string) ([]string, error) {
 	t.Helper()
 
 	return outOfTypeRun[outOfTypeSliceCLI[T]](t, source, "--levels {raw}", "CONGA_TEST_OUT_OF_TYPE_LEVELS", "levels", raw)
 }
 
-func outOfTypeMap[T any](t *testing.T, source, raw string) error {
+func outOfTypeMap[T any](t *testing.T, source, raw string) ([]string, error) {
 	t.Helper()
 
 	app := conga.New[outOfTypeMapCLI[T]]().Name("app").RegisterDecoder(".json", json.Decode)
+
+	var origins []string
 
 	switch source {
 	case "cli":
 		app.Args([]string{"--levels", "key=" + raw})
 	case "env":
 		t.Setenv("CONGA_TEST_OUT_OF_TYPE_LEVELS", "key="+raw)
+
+		origins = []string{"environment variable CONGA_TEST_OUT_OF_TYPE_LEVELS"}
+
 		app.Args([]string{})
 	case "config":
-		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"levels": {"key": `+strconv.Quote(raw)+`}}`)))
+		prefix := `{"levels": {"key": `
+		configPath := writeConfigFile(t, prefix+strconv.Quote(raw)+`}}`)
+		origins = []string{fmt.Sprintf(`config key "levels" in config file %q, line 1, column %d`, configPath, len(prefix)+1)}
+
+		app.ConfigOptions(conga.ConfigExplicit(configPath))
 		app.Args([]string{})
 	}
 
-	return app.RunContext(t.Context())
+	err := app.RunContext(t.Context())
+
+	return origins, err
 }
 
-func outOfTypeArg[T any](t *testing.T, source, raw string) error {
+func outOfTypeArg[T any](t *testing.T, source, raw string) ([]string, error) {
 	t.Helper()
 
 	return outOfTypeRun[outOfTypeArgCLI[T]](t, source, "-- {raw}", "", "", raw)
@@ -1140,41 +1213,21 @@ func outOfTypeKinds() []outOfTypeKind {
 	}
 }
 
-func outOfTypeOrigin(source, field string) string {
-	switch source {
-	case "env":
-		return "from: environment variable CONGA_TEST_OUT_OF_TYPE_" + strings.ToUpper(field)
-	case "config":
-		return `from: config key "` + field + `"`
-	default:
-		return ""
-	}
-}
-
-// assertOutOfTypeSource checks the usage classification of err and the from:
-// line it prints for a value from source.
-func assertOutOfTypeSource(t *testing.T, err error, source, field string) {
+// assertValueErrorSource checks the exact origins of err, that it has no note or
+// hint, and its usage classification: only a command-line value, which has no
+// origin, is a usage error.
+func assertValueErrorSource(t *testing.T, err error, origins []string) {
 	t.Helper()
 
-	diagnostic := conga.DiagnosticOf(err)
-	assert.Zero(t, diagnostic.Note())
-	assert.Zero(t, diagnostic.Hint())
+	assert.Equal(t, origins, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 
-	rendered := diagnostic.Render()
-
-	if source == "cli" {
+	if len(origins) == 0 {
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, err.Error(), rendered)
-
-		return
+	} else {
+		assertx.NotErrorAs[*conga.UsageError](t, err)
 	}
-
-	assertx.NotErrorAs[*conga.UsageError](t, err)
-
-	lines := strings.Split(rendered, "\n")
-	assertx.Len(t, lines, 2)
-	assert.Equal(t, err.Error(), lines[0])
-	assert.HasPrefix(t, lines[1], "  "+outOfTypeOrigin(source, field), "origin line %q", lines[1])
 }
 
 type outOfTypeCase struct {
@@ -1200,13 +1253,13 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 					run: func(t *testing.T) {
 						t.Helper()
 
-						err := kind.flag(t, source, raw)
+						origins, err := kind.flag(t, source, raw)
 
 						assert.Error(t, err)
 						assert.Equal(t, `value `+raw+` is out of range `+kind.interval+` for flag --level`, err.Error())
 						assert.IsError(t, err, strconv.ErrRange)
 
-						assertOutOfTypeSource(t, err, source, "level")
+						assertValueErrorSource(t, err, origins)
 					},
 				})
 			}
@@ -1217,11 +1270,11 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				run: func(t *testing.T) {
 					t.Helper()
 
-					err := kind.slice(t, source, "1,"+kind.high)
+					origins, err := kind.slice(t, source, "1,"+kind.high)
 
 					assert.Error(t, err)
 					assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
-					assertOutOfTypeSource(t, err, source, "levels")
+					assertValueErrorSource(t, err, origins)
 				},
 			}, outOfTypeCase{
 				name:       kind.name + "/" + source + "/map value",
@@ -1229,11 +1282,11 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				run: func(t *testing.T) {
 					t.Helper()
 
-					err := kind.mapped(t, source, kind.high)
+					origins, err := kind.mapped(t, source, kind.high)
 
 					assert.Error(t, err)
 					assert.Equal(t, `value for key "key": value `+kind.high+` is out of range `+kind.interval+` for flag --levels`, err.Error())
-					assertOutOfTypeSource(t, err, source, "levels")
+					assertValueErrorSource(t, err, origins)
 				},
 			})
 		}
@@ -1243,11 +1296,11 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := kind.arg(t, "cli", kind.high)
+				origins, err := kind.arg(t, "cli", kind.high)
 
 				assert.Error(t, err)
-				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value `+kind.high+` is out of range `+kind.interval+` for argument <level>`, err.Error())
+				assertValueErrorSource(t, err, origins)
 			},
 		}, outOfTypeCase{
 			name: kind.name + "/default flag",
@@ -1257,9 +1310,8 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				err := kind.defaultFlag(t)
 
 				assert.Error(t, err)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for flag --level`, err.Error())
-				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+				assertValueErrorSource(t, err, []string{"default value"})
 			},
 		}, outOfTypeCase{
 			name: kind.name + "/default argument",
@@ -1269,9 +1321,8 @@ func outOfTypeIntervalCases() []outOfTypeCase {
 				err := kind.defaultArg(t)
 
 				assert.Error(t, err)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value 99999999999999999999 is out of range `+kind.interval+` for argument <level>`, err.Error())
-				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+				assertValueErrorSource(t, err, []string{"default value"})
 			},
 		})
 	}
@@ -1311,18 +1362,28 @@ func TestIntegerSyntax_OutOfTypeStatesTheTypeInterval_Sequential(t *testing.T) {
 func TestIntegerSyntax_OutOfTypeNumericConfigLiteral(t *testing.T) {
 	t.Parallel()
 
+	configPath := writeConfigFile(t, `{"level": 300}`)
 	app := conga.New[outOfTypeFlagCLI[int8]]().
 		Name("app").
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"level": 300}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
 
+	wantOrigin := fmt.Sprintf(`config key "level" in config file %q, line 1, column 11`, configPath)
+
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "value 300 is out of range [-128..127] for flag --level", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "level"`)
+	assert.Equal(t, []string{wantOrigin}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"value 300 is out of range [-128..127] for flag --level\n"+
+			"  from: "+wantOrigin,
+		conga.DiagnosticOf(err).Render(),
+	)
 }
 
 type outOfTypeFloatDefaultFlagCLI[T any] struct {
@@ -1400,11 +1461,11 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				run: func(t *testing.T) {
 					t.Helper()
 
-					err := kind.flag(t, source, raw)
+					origins, err := kind.flag(t, source, raw)
 
 					assert.Error(t, err)
 					assert.Equal(t, message+` for flag --level`, err.Error())
-					assertOutOfTypeSource(t, err, source, "level")
+					assertValueErrorSource(t, err, origins)
 				},
 			}, outOfTypeCase{
 				name:       kind.name + "/" + source + "/slice element",
@@ -1412,11 +1473,11 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				run: func(t *testing.T) {
 					t.Helper()
 
-					err := kind.slice(t, source, "1,"+raw)
+					origins, err := kind.slice(t, source, "1,"+raw)
 
 					assert.Error(t, err)
 					assert.Equal(t, message+` for flag --levels`, err.Error())
-					assertOutOfTypeSource(t, err, source, "levels")
+					assertValueErrorSource(t, err, origins)
 				},
 			}, outOfTypeCase{
 				name:       kind.name + "/" + source + "/map value",
@@ -1424,11 +1485,11 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				run: func(t *testing.T) {
 					t.Helper()
 
-					err := kind.mapped(t, source, raw)
+					origins, err := kind.mapped(t, source, raw)
 
 					assert.Error(t, err)
 					assert.Equal(t, `value for key "key": `+message+` for flag --levels`, err.Error())
-					assertOutOfTypeSource(t, err, source, "levels")
+					assertValueErrorSource(t, err, origins)
 				},
 			})
 		}
@@ -1438,11 +1499,11 @@ func outOfTypeFloatCases() []outOfTypeCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := kind.arg(t, "cli", raw)
+				origins, err := kind.arg(t, "cli", raw)
 
 				assert.Error(t, err)
-				assertx.ErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, message+` for argument <level>`, err.Error())
+				assertValueErrorSource(t, err, origins)
 			},
 		}, outOfTypeCase{
 			name: kind.name + "/default flag",
@@ -1452,9 +1513,8 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				err := kind.defaultFlag(t)
 
 				assert.Error(t, err)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for flag --level`, err.Error())
-				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+				assertValueErrorSource(t, err, []string{"default value"})
 			},
 		}, outOfTypeCase{
 			name: kind.name + "/default argument",
@@ -1464,9 +1524,8 @@ func outOfTypeFloatCases() []outOfTypeCase {
 				err := kind.defaultArg(t)
 
 				assert.Error(t, err)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, `value "1e999" is out of range for `+kind.name+` for argument <level>`, err.Error())
-				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+				assertValueErrorSource(t, err, []string{"default value"})
 			},
 		})
 	}
@@ -1501,4 +1560,43 @@ func TestIntegerSyntax_OutOfFloatTypeNamesTheType_Sequential(t *testing.T) {
 			testCase.run(t)
 		})
 	}
+}
+
+type integerSyntaxSliceArgEnumCLI struct {
+	noopRunner
+
+	Ports conga.OptionalArg[[]int] `enum:"0x10,20" name:"[ports...]"`
+}
+
+func TestIntegerSyntax_EnumSlicePositionalKeepsSpelling(t *testing.T) {
+	t.Parallel()
+
+	t.Run("accepted", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(integerSyntaxSliceArgEnumCLI)
+		app := conga.New(cli).Args([]string{"0x10", "20"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []int{16, 20}, cli.Ports.Get())
+	})
+
+	t.Run("rejected keeps input spelling", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[integerSyntaxSliceArgEnumCLI]().Args([]string{"0x10", "0x11"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `invalid value "0x11" for argument [ports...]`, result.err.Error())
+		assert.Zero(t, errlines.Origins(result.err))
+		assert.Equal(t, `accepted values: 0x10, 20`, errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 2, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
 }

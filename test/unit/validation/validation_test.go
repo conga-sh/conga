@@ -17,6 +17,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/network"
 )
 
@@ -264,6 +265,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 0 is out of range [1..10] for flag --count", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("out of range above max", func(t *testing.T) {
@@ -275,6 +280,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 11 is out of range [1..10] for flag --count", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("min only range valid at lower bound", func(t *testing.T) {
@@ -306,6 +315,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 4 must be >= 5 for flag --min-only", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("max only range valid", func(t *testing.T) {
@@ -327,6 +340,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 51 must be <= 50 for flag --max-only", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("negative numbers in range valid", func(t *testing.T) {
@@ -350,6 +367,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value -30 is out of range [-20..-5] for flag --offset", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("negative numbers in range invalid above max", func(t *testing.T) {
@@ -361,6 +382,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 0 is out of range [-20..-5] for flag --offset", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("float range valid", func(t *testing.T) {
@@ -382,6 +407,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 1.5 is out of range [0.0..1.0] for flag --float-val", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("float range invalid below min", func(t *testing.T) {
@@ -393,6 +422,10 @@ func TestNumericRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value -0.1 is out of range [0.0..1.0] for flag --float-val", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -420,6 +453,10 @@ func TestUnitsRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 50ms is out of range [100ms..5m] for flag --timeout", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("duration range above max", func(t *testing.T) {
@@ -431,6 +468,10 @@ func TestUnitsRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 10m0s is out of range [100ms..5m] for flag --timeout", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("bytesize range valid", func(t *testing.T) {
@@ -450,6 +491,10 @@ func TestUnitsRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 500kB is out of range [1MB..10GB] for flag --memory", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("bytesize range above max", func(t *testing.T) {
@@ -461,6 +506,10 @@ func TestUnitsRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 20GB is out of range [1MB..10GB] for flag --memory", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("bytesize bound violating units tag rejected at schema build", func(t *testing.T) {
@@ -513,6 +562,10 @@ func TestTextDialectRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 5 is out of range [10C..30C] for flag --temperature", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("value above dialect max", func(t *testing.T) {
@@ -524,6 +577,10 @@ func TestTextDialectRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 50 is out of range [10C..30C] for flag --temperature", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("unparseable dialect bound rejected at schema build", func(t *testing.T) {
@@ -534,7 +591,11 @@ func TestTextDialectRangeValidation(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `struct BadRangeTextDialectCLI field Temperature: invalid value min bound "bananaC"`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, strconv.ErrSyntax)
+		assert.Equal(t, `struct BadRangeTextDialectCLI field Temperature: invalid value min bound "bananaC"`, err.Error())
+		assert.Equal(t, `invalid temperature "bananaC": strconv.ParseInt: parsing "banana": invalid syntax`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("unsigned dialect value above int64 max accepted", func(t *testing.T) {
@@ -558,6 +619,10 @@ func TestTextDialectRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 5 is out of range [9223372036854775808x..9223372036854775809x] for flag --threshold", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("float dialect value within bounds", func(t *testing.T) {
@@ -579,6 +644,10 @@ func TestTextDialectRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 95 is out of range [10%..90%] for flag --ratio", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice dialect validates each element", func(t *testing.T) {
@@ -600,6 +669,30 @@ func TestTextDialectRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 50 is out of range [10C..30C] for flag --temperatures", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
+	})
+
+	t.Run("enum on duration and text dialect skips builtin integer parsing", func(t *testing.T) {
+		t.Parallel()
+
+		type EnumNonBuiltinIntCLI struct {
+			noopRunner
+
+			Timeout conga.OptionalFlag[time.Duration]  `enum:"1s,5s"   name:"timeout"`
+			Size    conga.OptionalFlag[conga.ByteSize] `enum:"1MB,2MB" name:"size"`
+		}
+
+		cli := new(EnumNonBuiltinIntCLI)
+		app := conga.New(cli).Args([]string{"--timeout", "1s", "--size", "1MB"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, time.Second, cli.Timeout.Get())
+		assert.Equal(t, "1MB", cli.Size.Get().String())
 	})
 }
 
@@ -748,6 +841,11 @@ func TestUintRangeValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assertx.ErrorAs[*intx.Error](t, err)
+		assert.Equal(t, `invalid unsigned integer value "-1" for flag --port`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -771,6 +869,10 @@ func TestStringLengthValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "ab" length 2 is out of range [3..16] for flag --user`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("closed string length above max", func(t *testing.T) {
@@ -782,6 +884,10 @@ func TestStringLengthValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "thisusernameiswaytoolongtobeallowed" length 35 is out of range [3..16] for flag --user`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("exact string length valid", func(t *testing.T) {
@@ -801,6 +907,10 @@ func TestStringLengthValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "123" length 3 must be exactly 4 for flag --pin`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("min only string length valid", func(t *testing.T) {
@@ -820,6 +930,10 @@ func TestStringLengthValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "short" length 5 must be >= 8 for flag --pass`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("max only string length valid", func(t *testing.T) {
@@ -839,6 +953,10 @@ func TestStringLengthValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, fmt.Sprintf("value %q length 55 must be <= 50 for flag --bio", strings.Repeat("x", 50)+"…"), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -862,6 +980,10 @@ func TestSliceConstraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "item count 4 is out of range [1..3] for flag --ports", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice element range violation above max", func(t *testing.T) {
@@ -873,6 +995,10 @@ func TestSliceConstraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 15 is out of range [1..10] for flag --ports", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice string length validation valid", func(t *testing.T) {
@@ -892,6 +1018,10 @@ func TestSliceConstraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "a" length 1 is out of range [2..6] for flag --tags`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice too few items", func(t *testing.T) {
@@ -903,6 +1033,10 @@ func TestSliceConstraints(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "item count 1 is out of range [2..4] for flag --tags", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -1038,6 +1172,10 @@ func TestCustomTypesAndAliases(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 150 is out of range [1..100] for flag --alias-num", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("Type Alias with len tag valid", func(t *testing.T) {
@@ -1057,6 +1195,10 @@ func TestCustomTypesAndAliases(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "hi" length 2 is out of range [3..10] for flag --alias-str`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("Type Alias with negative number parsing valid", func(t *testing.T) {
@@ -1078,6 +1220,10 @@ func TestCustomTypesAndAliases(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 10 is out of range [-50..-1] for flag --neg-alias", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("Type Alias with negative number below min", func(t *testing.T) {
@@ -1089,6 +1235,10 @@ func TestCustomTypesAndAliases(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value -60 is out of range [-50..-1] for flag --neg-alias", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -1115,6 +1265,10 @@ func TestPositionalValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 10 is out of range [1..5] for argument retries", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("scalar positional name length violation", func(t *testing.T) {
@@ -1126,6 +1280,10 @@ func TestPositionalValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `value "ab" length 2 is out of range [3..10] for argument name`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice positional valid", func(t *testing.T) {
@@ -1145,6 +1303,10 @@ func TestPositionalValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "item count 1 is out of range [2..4] for argument items", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("slice positional item out of range", func(t *testing.T) {
@@ -1156,6 +1318,10 @@ func TestPositionalValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "value 20 is out of range [1..10] for argument items", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -1173,10 +1339,19 @@ func TestHelpConstraintHints(t *testing.T) {
 	assert.NoError(t, err)
 
 	helpText := buffer.String()
-	assert.Contains(t, helpText, "[1..10]")
-	assert.Contains(t, helpText, "[>= 5]")
-	assert.Contains(t, helpText, "[<= 50]")
-	assert.Contains(t, helpText, "[-20..-5]")
+	assert.Equal(t,
+		"Usage:\n"+
+			"  app [flags]\n\n"+
+			"Flags:\n"+
+			"      --count=INT          [1..10]\n"+
+			"      --min-only=INT       [>= 5]\n"+
+			"      --max-only=INT       [<= 50]\n"+
+			"      --offset=INT         [-20..-5]\n"+
+			"      --float-val=FLOAT64  [0.0..1.0]\n"+
+			"      --help               Show help\n"+
+			"      --version            Show version\n",
+		helpText,
+	)
 }
 
 type float32RangeCLI struct {
@@ -1380,36 +1555,57 @@ func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
 		})
 
 		t.Run("env/"+test.name, func(t *testing.T) {
-			t.Setenv("CONGA_TEST_TAGS_"+strings.ToUpper(test.field), test.value)
+			envName := "CONGA_TEST_TAGS_" + strings.ToUpper(test.field)
+			t.Setenv(envName, test.value)
 
 			app := conga.New[outOfTypeTagsCLI]().Args([]string{})
 
 			err := app.RunContext(t.Context())
 
+			wantOrigin := "environment variable " + envName
+
+			wantRender := test.message + "\n  from: " + wantOrigin
+			if test.note != "" {
+				wantRender += "\n  note: " + test.note
+			}
+
 			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, []string{wantOrigin}, errlines.Origins(err))
 			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 			assertx.NoErrorCause(t, err)
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: environment variable CONGA_TEST_TAGS_"+strings.ToUpper(test.field))
+			assert.Equal(t, wantRender, conga.DiagnosticOf(err).Render())
 		})
 
 		t.Run("config/"+test.name, func(t *testing.T) {
 			content := `{"` + test.field + `": ` + strconv.Quote(test.value) + `}`
+			configPath := writeConfigFile(t, content)
 
 			app := conga.New[outOfTypeTagsCLI]().
 				RegisterDecoder(".json", json.Decode).
-				ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, content))).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
 				Args([]string{})
 
 			err := app.RunContext(t.Context())
 
+			column := len(`{"`+test.field+`": `) + 1
+			wantOrigin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, test.field, configPath, column)
+
+			wantRender := test.message + "\n  from: " + wantOrigin
+			if test.note != "" {
+				wantRender += "\n  note: " + test.note
+			}
+
 			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, []string{wantOrigin}, errlines.Origins(err))
 			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 			assertx.NoErrorCause(t, err)
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "`+test.field+`"`)
+			assert.Equal(t, wantRender, conga.DiagnosticOf(err).Render())
 		})
 	}
 }
@@ -1583,12 +1779,19 @@ func TestValidation_OutOfTypeDefaultDefersToTheFieldsTag(t *testing.T) {
 
 			err := test.run()
 
+			wantRender := test.message + "\n  from: default value"
+			if test.note != "" {
+				wantRender += "\n  note: " + test.note
+			}
+
 			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, []string{"default value"}, errlines.Origins(err))
 			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 			assertx.NoErrorCause(t, err)
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: default value")
+			assert.Equal(t, wantRender, conga.DiagnosticOf(err).Render())
 		})
 	}
 }
@@ -1670,18 +1873,30 @@ type counterOverflowBothCLI struct {
 	Verbose conga.Counter `config:"verbose" env:"CONGA_TEST_COUNTER_VERBOSE" help:"Verbosity" range:"1..5" short:"v"`
 }
 
-func runCounterOverflow[C any](t *testing.T, source, raw string) error {
+// runCounterOverflow runs C with raw as the counter's value from source ("env"
+// or "config") and returns the origins its error must name and what the run
+// returned.
+func runCounterOverflow[C any](t *testing.T, source, raw string) ([]string, error) {
 	t.Helper()
 
-	app := conga.New[C]().RegisterDecoder(".json", json.Decode)
+	app := conga.New[C]().RegisterDecoder(".json", json.Decode).Args([]string{})
+
+	var origins []string
 
 	if source == "env" {
 		t.Setenv("CONGA_TEST_COUNTER_VERBOSE", raw)
+
+		origins = []string{"environment variable CONGA_TEST_COUNTER_VERBOSE"}
 	} else {
-		app.ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"verbose": "`+raw+`"}`)))
+		configPath := writeConfigFile(t, `{"verbose": "`+raw+`"}`)
+		origins = []string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)}
+
+		app.ConfigOptions(conga.ConfigExplicit(configPath))
 	}
 
-	return app.Args([]string{}).RunContext(t.Context())
+	err := app.RunContext(t.Context())
+
+	return origins, err
 }
 
 type counterOverflowCase struct {
@@ -1696,25 +1911,18 @@ func counterOverflowCases() []counterOverflowCase {
 	cases := make([]counterOverflowCase, 0, 12)
 
 	for _, source := range []string{"env", "config"} {
-		origin := "environment variable CONGA_TEST_COUNTER_VERBOSE"
-		if source == "config" {
-			origin = `config key "verbose"`
-		}
-
 		cases = append(cases, counterOverflowCase{
 			name:       source + "/no range tag",
 			sequential: source == "env",
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowCLI](t, source, "99999999999999999999")
+				origins, err := runCounterOverflow[counterOverflowCLI](t, source, "99999999999999999999")
 
 				assert.Error(t, err)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
 				assert.IsError(t, err, strconv.ErrRange)
-				assert.Zero(t, conga.DiagnosticOf(err).Note())
-				assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: "+origin)
+				assertValueErrorSource(t, err, origins)
 			},
 		}, counterOverflowCase{
 			name:       source + "/fits 64 bits but not an int",
@@ -1722,10 +1930,11 @@ func counterOverflowCases() []counterOverflowCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowCLI](t, source, strconv.FormatUint(uint64(math.MaxInt)+1, 10))
+				origins, err := runCounterOverflow[counterOverflowCLI](t, source, strconv.FormatUint(uint64(math.MaxInt)+1, 10))
 
 				assert.Error(t, err)
 				assert.Equal(t, "value "+strconv.FormatUint(uint64(math.MaxInt)+1, 10)+" is out of range [0.."+maxInt+"] for flag --verbose", err.Error())
+				assertValueErrorSource(t, err, origins)
 			},
 		}, counterOverflowCase{
 			name:       source + "/max-only tag",
@@ -1733,11 +1942,12 @@ func counterOverflowCases() []counterOverflowCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowClosedCLI](t, source, "99999999999999999999")
+				origins, err := runCounterOverflow[counterOverflowClosedCLI](t, source, "99999999999999999999")
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [0..5] for flag --verbose", err.Error())
 				assertx.NoErrorCause(t, err)
+				assertValueErrorSource(t, err, origins)
 			},
 		}, counterOverflowCase{
 			name:       source + "/min-only tag",
@@ -1745,11 +1955,12 @@ func counterOverflowCases() []counterOverflowCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowOpenCLI](t, source, "99999999999999999999")
+				origins, err := runCounterOverflow[counterOverflowOpenCLI](t, source, "99999999999999999999")
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [3.."+maxInt+"] for flag --verbose", err.Error())
 				assertx.NoErrorCause(t, err)
+				assertValueErrorSource(t, err, origins)
 			},
 		}, counterOverflowCase{
 			name:       source + "/two-sided tag",
@@ -1757,11 +1968,12 @@ func counterOverflowCases() []counterOverflowCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowBothCLI](t, source, "99999999999999999999")
+				origins, err := runCounterOverflow[counterOverflowBothCLI](t, source, "99999999999999999999")
 
 				assert.Error(t, err)
 				assert.Equal(t, "value 99999999999999999999 is out of range [1..5] for flag --verbose", err.Error())
 				assertx.NoErrorCause(t, err)
+				assertValueErrorSource(t, err, origins)
 			},
 		}, counterOverflowCase{
 			name:       source + "/negative keeps its wording",
@@ -1769,10 +1981,11 @@ func counterOverflowCases() []counterOverflowCase {
 			run: func(t *testing.T) {
 				t.Helper()
 
-				err := runCounterOverflow[counterOverflowCLI](t, source, "-1")
+				origins, err := runCounterOverflow[counterOverflowCLI](t, source, "-1")
 
 				assert.Error(t, err)
 				assert.Equal(t, `invalid unsigned integer value "-1" for flag --verbose`, err.Error())
+				assertValueErrorSource(t, err, origins)
 			},
 		})
 	}

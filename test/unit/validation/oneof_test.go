@@ -3,6 +3,7 @@ package validation_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -199,20 +200,35 @@ func TestOneOf_MissingGroupNamesEveryMemberWhenAllDeprecated(t *testing.T) {
 func TestOneOf_MissingGroupNamesOnlyDeprecatedMemberWhenReplacementHidden(t *testing.T) {
 	t.Parallel()
 
-	var buffer bytes.Buffer
+	var (
+		buffer   bytes.Buffer
+		exitCode = -1
+	)
 
 	app := conga.New[OneOfHiddenCurrentCLI]().
 		Name("app").
 		Args([]string{}).
 		Stderr(&buffer).
-		ExitFunc(func(int) {})
+		ExitFunc(func(code int) { exitCode = code })
 
 	err := app.RunContext(t.Context())
 	app.Exit(err)
 
 	assert.Error(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "flag --legacy is required", err.Error())
-	assert.Contains(t, buffer.String(), "Usage:\n  app --legacy\n")
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 2, exitCode)
+	assert.Equal(t,
+		"app: error: flag --legacy is required\n\n"+
+			"Usage:\n"+
+			"  app --legacy\n\n"+
+			"Run 'app --help' for more information.\n",
+		buffer.String(),
+	)
+	assert.NotContains(t, buffer.String(), "--secret")
 }
 
 func TestOneOf_MissingGroup(t *testing.T) {
@@ -383,7 +399,14 @@ func TestOneOf_EnvAndCLIConflict(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --yaml: environment variable CONGA_TEST_ONEOF_YAML")
+	assert.Equal(t, []string{"--yaml: environment variable CONGA_TEST_ONEOF_YAML"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"flags --json and --yaml are mutually exclusive\n"+
+			"  from: --yaml: environment variable CONGA_TEST_ONEOF_YAML",
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
@@ -539,9 +562,13 @@ func TestOneOf_WhySkipsMissingGroup(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Value provenance")
-	assert.Contains(t, buffer.String(), "--json")
-	assert.Contains(t, buffer.String(), "--yaml")
+	assert.Equal(t,
+		"Value provenance for \"app\":\n\n"+
+			"  FLAG     VALUE   SOURCE   ENV   CONFIG PATH\n"+
+			"  --json           unset    -     json\n"+
+			"  --yaml           unset    -     yaml\n",
+		buffer.String(),
+	)
 }
 
 func TestOneOf_WhyRendersOnConflict(t *testing.T) {
@@ -557,9 +584,13 @@ func TestOneOf_WhyRendersOnConflict(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Value provenance")
-	assert.Contains(t, buffer.String(), "--json")
-	assert.Contains(t, buffer.String(), "--yaml")
+	assert.Equal(t,
+		"Value provenance for \"app\":\n\n"+
+			"  FLAG     VALUE   SOURCE   ENV   CONFIG PATH\n"+
+			"  --json   true    cli      -     json\n"+
+			"  --yaml   true    cli      -     yaml\n",
+		buffer.String(),
+	)
 }
 
 func TestOneOf_ExplicitFalseSatisfiesGroup(t *testing.T) {
@@ -600,16 +631,26 @@ func TestOneOf_CounterZeroSatisfiesGroup(t *testing.T) {
 func TestOneOf_CounterZeroConflictsWithSibling(t *testing.T) {
 	t.Parallel()
 
+	configPath := writeConfigFile(t, `{"json": 0}`)
 	app := conga.New[OneOfCounterCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"json": 0}`))).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
 		Args([]string{"--yaml"})
 
 	err := app.RunContext(t.Context())
 
+	wantOrigin := fmt.Sprintf(`--json: config key "json" in config file %q, line 1, column 10`, configPath)
+
 	assert.Error(t, err)
 	assert.Equal(t, `flags --json and --yaml are mutually exclusive`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --json: config key "json"`)
+	assert.Equal(t, []string{wantOrigin}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t,
+		"flags --json and --yaml are mutually exclusive\n"+
+			"  from: "+wantOrigin,
+		conga.DiagnosticOf(err).Render(),
+	)
 	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 

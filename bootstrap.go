@@ -162,6 +162,10 @@ func (p *bootstrapPass) bindFlags() error {
 			if err := p.tolerateError(snapshot, applyFlagValue(binding)); err != nil {
 				return err
 			}
+
+			if err := p.tolerateError(snapshot, validateFlagValueConstraint(flagSpec, p.state)); err != nil {
+				return err
+			}
 		}
 	}
 

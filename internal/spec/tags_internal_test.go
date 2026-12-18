@@ -169,6 +169,14 @@ func TestTextRangeDomain(t *testing.T) {
 
 		assert.False(t, ok)
 	})
+
+	t.Run("nil type rejected", func(t *testing.T) {
+		t.Parallel()
+
+		_, _, ok := TextRangeDomain(nil)
+
+		assert.False(t, ok)
+	})
 }
 
 func TestValidateRangeSpec_TextDialects(t *testing.T) {
@@ -417,6 +425,33 @@ func TestProjectTextValue(t *testing.T) {
 
 		assert.False(t, ok)
 	})
+
+	t.Run("typed nil pointer returns false", func(t *testing.T) {
+		t.Parallel()
+
+		_, ok := ProjectTextValue[int64](reflect.TypeFor[ByteSize](), reflect.ValueOf((*ByteSize)(nil)))
+
+		assert.False(t, ok)
+	})
+
+	t.Run("TextRangeParser rejects non-text type even for signed int64 domain", func(t *testing.T) {
+		t.Parallel()
+
+		parser, ok := TextRangeParser[int64](reflect.TypeFor[int]())
+
+		assert.False(t, ok)
+		assertx.Nil(t, parser)
+	})
+
+	t.Run("projectTextBound rejects non-float value under RangeFloat", func(t *testing.T) {
+		t.Parallel()
+
+		nonFloat := 7
+
+		_, ok := projectTextBound(reflect.ValueOf(&nonFloat), RangeFloat)
+
+		assert.False(t, ok)
+	})
 }
 
 func TestParseRangeSpec_Valid(t *testing.T) {
@@ -517,6 +552,36 @@ func TestParseRangeSpec_Valid(t *testing.T) {
 			},
 		},
 		{
+			tag: " 1 .. 10 ",
+			expected: Range{
+				MinStr: "1",
+				MaxStr: "10",
+				HasMin: true,
+				HasMax: true,
+				Exact:  false,
+			},
+		},
+		{
+			tag: "-10..-1",
+			expected: Range{
+				MinStr: "-10",
+				MaxStr: "-1",
+				HasMin: true,
+				HasMax: true,
+				Exact:  false,
+			},
+		},
+		{
+			tag: "-9223372036854775808..9223372036854775807",
+			expected: Range{
+				MinStr: "-9223372036854775808",
+				MaxStr: "9223372036854775807",
+				HasMin: true,
+				HasMax: true,
+				Exact:  false,
+			},
+		},
+		{
 			tag: "8080",
 			expected: Range{
 				MinStr: "8080",
@@ -547,21 +612,59 @@ func TestParseRangeSpec_Valid(t *testing.T) {
 func TestParseRangeSpec_Invalid(t *testing.T) {
 	t.Parallel()
 
-	invalidTags := []string{
-		"",
-		"   ",
-		"..",
-		"1..2..3",
+	testCases := []struct {
+		name     string
+		tag      string
+		expected string
+		note     string
+	}{
+		{
+			name:     "empty",
+			tag:      "",
+			expected: "range tag cannot be empty",
+		},
+		{
+			name:     "whitespace only",
+			tag:      "   ",
+			expected: "range tag cannot be empty",
+		},
+		{
+			name:     "double dot without bounds",
+			tag:      "..",
+			expected: `invalid range syntax ".."`,
+			note:     "at least one bound required",
+		},
+		{
+			name:     "three bounds",
+			tag:      "1..2..3",
+			expected: `invalid range syntax "1..2..3"`,
+			note:     "expected min..max, min.., or ..max",
+		},
+		{
+			name:     "quadruple dot",
+			tag:      "1....10",
+			expected: `invalid range syntax "1....10"`,
+			note:     "expected min..max, min.., or ..max",
+		},
+		{
+			name:     "trailing double dot",
+			tag:      "1..10..",
+			expected: `invalid range syntax "1..10.."`,
+			note:     "expected min..max, min.., or ..max",
+		},
 	}
 
-	for _, tag := range invalidTags {
-		t.Run("invalid_"+tag, func(t *testing.T) {
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := ParseRangeSpec(tag)
+			_, err := ParseRangeSpec(testCase.tag)
 
 			assert.Error(t, err)
 			assert.True(t, IsSchemaError(err))
+			assert.Equal(t, testCase.expected, err.Error())
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
 }
@@ -1236,6 +1339,7 @@ func TestSchemaError_PiecesReachTheCause(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			assert.Equal(t, "bad", test.err.Error())
 			assert.Equal(t, test.wantNote, test.err.Note())
 			assert.Equal(t, test.wantHint, test.err.Hint())
 
@@ -1480,7 +1584,7 @@ func TestIntegerEnumDecimal_NamesTheBasicType(t *testing.T) {
 func TestDurationOverflow(t *testing.T) {
 	t.Parallel()
 
-	overflowing := []string{"9999999999h", "-9999999999h", "+9999999999h", "9999999999h30m", "1h9999999999h", "9223372036854775808ns", "99999999999999999999.s", "99999999999999999999µs", "99999999999999999999μs", "9999999999.5h"}
+	overflowing := []string{"9999999999h", "-9999999999h", "+9999999999h", "9999999999h30m", "1h9999999999h", "9223372036854775808ns", "99999999999999999999.s", "99999999999999999999µs", "99999999999999999999μs", "9999999999.5h", "10000000.12345678h"}
 	for _, raw := range overflowing {
 		t.Run("overflow "+raw, func(t *testing.T) {
 			t.Parallel()
@@ -1584,4 +1688,36 @@ func findFlag(command *Command, name string) *Flag {
 	}
 
 	return nil
+}
+
+func TestValidateRangeSpec_EqualBoundsAndNilTarget(t *testing.T) {
+	t.Parallel()
+
+	t.Run("equal min and max bounds accepted", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateRangeSpec(&Range{MinStr: "5", MaxStr: "5", HasMin: true, HasMax: true}, reflect.TypeFor[int](), nil, nil)
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("nil target type returns nil", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateRangeSpec(&Range{MinStr: "1", HasMin: true}, nil, nil, nil)
+
+		assert.NoError(t, err)
+	})
+}
+
+func TestParseStructTagKeys_MissingValueQuote(t *testing.T) {
+	t.Parallel()
+
+	_, err := parseStructTagKeys(reflect.StructTag("name:"))
+
+	assert.Error(t, err)
+	assert.True(t, IsSchemaError(err))
+	assert.Equal(t, `malformed struct tag "name:"`, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }

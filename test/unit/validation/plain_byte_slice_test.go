@@ -306,9 +306,14 @@ func TestSchema_NamedOctetSliceAcceptedAndRendered(t *testing.T) {
 	assert.NoError(t, whyErr)
 
 	output := whyBuffer.String()
-	assert.Contains(t, output, "(2 values)")
-	assert.Contains(t, output, "├─ 65")
-	assert.Contains(t, output, "└─ 66")
+	assert.Equal(t,
+		"Value provenance for \"app\":\n\n"+
+			"  FLAG     VALUE        SOURCE   ENV   CONFIG PATH\n"+
+			"  --data   (2 values)   cli      -     data\n"+
+			"           ├─ 65\n"+
+			"           └─ 66\n",
+		output,
+	)
 }
 
 func TestSchema_ByteSliceAlternativesAccepted(t *testing.T) {
