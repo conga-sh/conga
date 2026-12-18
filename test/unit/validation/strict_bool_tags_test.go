@@ -156,10 +156,18 @@ func TestSchema_StrictBoolTagValues(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
+		assert.Equal(t,
+			"Usage:\n"+
+				"  tool [flags]\n\n"+
+				"Flags:\n"+
+				"      --false     False\n"+
+				"      --untagged  Untagged\n"+
+				"      --help      Show help\n"+
+				"      --version   Show version\n",
+			buffer.String(),
+		)
 		assert.NotContains(t, buffer.String(), "--bare")
 		assert.NotContains(t, buffer.String(), "--true")
-		assert.Contains(t, buffer.String(), "--false")
-		assert.Contains(t, buffer.String(), "--untagged")
 	})
 
 	t.Run("negatable accepts bare and true", func(t *testing.T) {
@@ -333,9 +341,18 @@ func TestSchema_HiddenFalseKeepsCommandsShown(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--config-file")
-	assert.Contains(t, buffer.String(), "  sub ")
-	assert.Contains(t, buffer.String(), "  help ")
+	assert.Equal(t,
+		"Usage:\n"+
+			"  tool [<command>] [flags]\n\n"+
+			"Commands:\n"+
+			"  sub   Sub command\n"+
+			"  help  Show help for a command\n\n"+
+			"Flags:\n"+
+			"      --config-file=PATH  Config file (no configuration decoder registered)\n"+
+			"      --help              Show help\n"+
+			"      --version           Show version\n",
+		buffer.String(),
+	)
 }
 
 // bootstrapSplitCLI records what its bootstrap pass saw: Early is a bootstrap

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,7 +150,11 @@ func TestFileExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), " for flag --input")
+		assert.IsError(t, err, fs.ErrNotExist)
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("help wins over validation failure", func(t *testing.T) {
@@ -235,6 +240,7 @@ func TestFileExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, fs.ErrNotExist)
 		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
@@ -251,7 +257,11 @@ func TestFileExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), " for flag --input")
+		assert.IsError(t, err, fs.ErrNotExist)
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -281,7 +291,11 @@ func TestFileArgExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), " for argument <input>")
+		assert.IsError(t, err, fs.ErrNotExist)
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for argument <input>", missing), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -301,13 +315,17 @@ func TestDirExistingValidation(t *testing.T) {
 	t.Run("regular file fails", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[DirExistingCLI]().Args([]string{"--workdir", writeFileForTest(t, "not-a-dir.txt")})
+		regularFile := writeFileForTest(t, "not-a-dir.txt")
+		app := conga.New[DirExistingCLI]().Args([]string{"--workdir", regularFile})
 
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "is a file, but a directory was expected")
+		assert.Equal(t, fmt.Sprintf("%q is a file, but a directory was expected for flag --workdir", regularFile), err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 
@@ -355,7 +373,10 @@ func TestFileTagSchemaErrors(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `unknown struct tag "existing"`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `struct FileUnknownTagCLI field Name: unknown struct tag "existing"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `use app.AllowTags("existing") to permit external tags`, errlines.Hint(err))
 	})
 }
 
@@ -385,7 +406,15 @@ func TestFileGlobTag(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Path to a file matching 'Makefile,Dockerfile'")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [flags]\n\n"+
+				"Flags:\n"+
+				"      --input=FILE  Path to a file matching 'Makefile,Dockerfile'\n"+
+				"      --help        Show help\n"+
+				"      --version     Show version\n",
+			buffer.String(),
+		)
 	})
 }
 
@@ -480,6 +509,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, fs.ErrNotExist)
 		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
 		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
 	})
@@ -507,11 +537,19 @@ func TestFileTagAwareHelp(t *testing.T) {
 	assert.NoError(t, err)
 
 	output := buffer.String()
-	assert.Contains(t, output, "Path to a file")
-	assert.Contains(t, output, "Path to an existing file")
-	assert.Contains(t, output, "Path to an existing file or '-' for stdin")
-	assert.Contains(t, output, "Path to a file or '-' for stdout")
-	assert.Contains(t, output, "Path to an existing directory")
+	assert.Equal(t,
+		"Usage:\n"+
+			"  app [flags]\n\n"+
+			"Flags:\n"+
+			"      --plain=FILE   Path to a file\n"+
+			"      --strict=FILE  Path to an existing file\n"+
+			"      --from=FILE    Path to an existing file or '-' for stdin\n"+
+			"      --to=FILE      Path to a file or '-' for stdout\n"+
+			"      --dirpath=DIR  Path to an existing directory\n"+
+			"      --help         Show help\n"+
+			"      --version      Show version\n",
+		output,
+	)
 }
 
 // TaggedToken demonstrates a user-defined domain type that registers its own
@@ -728,7 +766,15 @@ func TestUserDefinedTaggedDomainType(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "API token (prefixed automatically)")
+		assert.Equal(t,
+			"Usage:\n"+
+				"  app [flags]\n\n"+
+				"Flags:\n"+
+				"      --token=TAGGED-TOKEN  API token (prefixed automatically)\n"+
+				"      --help                Show help\n"+
+				"      --version             Show version\n",
+			buffer.String(),
+		)
 	})
 }
 
@@ -748,7 +794,16 @@ func TestDomainTypeArgDefaultHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Byte size (e.g., 10MiB, 1.5GB, 500KiB)")
+	assert.Equal(t,
+		"Usage:\n"+
+			"  app limit\n\n"+
+			"Arguments:\n"+
+			"  limit  Byte size (e.g., 10MiB, 1.5GB, 500KiB)\n\n"+
+			"Flags:\n"+
+			"      --help     Show help\n"+
+			"      --version  Show version\n",
+		buffer.String(),
+	)
 }
 
 func TestFlagCandidateDescriptionFromDomainType(t *testing.T) {
@@ -761,7 +816,10 @@ func TestFlagCandidateDescriptionFromDomainType(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Path to an existing file or '-' for stdin")
+	assert.Equal(t,
+		`{"candidates":[{"value":"--input","display":"--input","description":"Path to an existing file or '-' for stdin","style":"blue","tag":"longhand flags"},{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"},{"value":"--version","display":"--version","description":"Show version","tag":"longhand flags"},{"value":"--completion","display":"--completion","description":"Generate shell completion script","style":"blue","tag":"longhand flags"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+		buffer.String(),
+	)
 }
 
 func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
@@ -788,7 +846,10 @@ func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), `secret must start with prefix "sk-"`)
+		assert.Equal(t, `secret must start with prefix "sk-" for flag --token`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 
 	t.Run("token read from stdin when stdin tag is enabled", func(t *testing.T) {
@@ -814,7 +875,10 @@ func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "reading from stdin is not enabled for this field")
+		assert.Equal(t, "reading from stdin is not enabled for this field for flag --token", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Zero(t, errlines.Origins(err))
 	})
 }
 

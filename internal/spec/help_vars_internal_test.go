@@ -163,11 +163,40 @@ func TestInterpolateHelp_UnknownVariable(t *testing.T) {
 func TestInterpolateHelp_MalformedReferenceRejected(t *testing.T) {
 	t.Parallel()
 
-	for _, helpText := range []string{"Port ({{ra-nge}})", "Port ({{default:8080}})", "Port ({{}})"} {
-		_, _, err := interpolateHelp(helpText, helpVarValues{rangeText: "1..10"})
+	testCases := []struct {
+		name     string
+		helpText string
+		expected string
+	}{
+		{
+			name:     "hyphenated name",
+			helpText: "Port ({{ra-nge}})",
+			expected: `tag "help" references unknown variable {{ra-nge}}`,
+		},
+		{
+			name:     "colon argument",
+			helpText: "Port ({{default:8080}})",
+			expected: `tag "help" references unknown variable {{default:8080}}`,
+		},
+		{
+			name:     "empty reference",
+			helpText: "Port ({{}})",
+			expected: `tag "help" references unknown variable {{}}`,
+		},
+	}
 
-		assert.Error(t, err)
-		assert.True(t, IsSchemaError(err))
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := interpolateHelp(testCase.helpText, helpVarValues{rangeText: "1..10"})
+
+			assert.Error(t, err)
+			assert.True(t, IsSchemaError(err))
+			assert.Equal(t, testCase.expected, err.Error())
+			assert.Equal(t, `supported variables are {{range}}, {{len}}, {{items}}, {{enum}}, {{default}}, {{env}}`, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
 	}
 }
 

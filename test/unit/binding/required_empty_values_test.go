@@ -682,7 +682,7 @@ func TestRequiredEmptyValue_Argument(t *testing.T) {
 		checkEmptyError(t, err, `empty value for argument <name>`, nil, true, 2, app.ExitCode)
 	})
 
-	t.Run("bootstrap flag fails in normal pass", func(t *testing.T) {
+	t.Run("bootstrap flag fails in bootstrap pass", func(t *testing.T) {
 		t.Parallel()
 
 		checkBootstrapFlagEmpty(t, false)
@@ -707,16 +707,10 @@ func checkBootstrapFlagEmpty(t *testing.T, withWhy bool) {
 
 	cli := new(bootstrapFlagCLI)
 
-	var (
-		bootstrapValue  string
-		bootstrapSource conga.ValueSource
-		bootstrapSet    bool
-	)
+	var hookCalled bool
 
 	cli.onBootstrap = func(_ *conga.Bootstrap) error {
-		bootstrapValue = cli.Name.Get()
-		bootstrapSource = cli.Name.Source()
-		bootstrapSet = cli.Name.IsSet()
+		hookCalled = true
 
 		return nil
 	}
@@ -733,11 +727,9 @@ func checkBootstrapFlagEmpty(t *testing.T, withWhy bool) {
 
 	err := app.RunContext(t.Context())
 
-	// The bootstrap pass binds ""; the empty check rejects it in the normal
-	// pass (and, with --why, before any report renders).
-	assert.True(t, bootstrapSet, "bootstrap hook saw no value")
-	assert.Equal(t, "", bootstrapValue)
-	assert.Equal(t, conga.SourceCLI, bootstrapSource)
+	// The bootstrap pass rejects "" before the hook runs (and, with --why,
+	// before any report renders).
+	assert.False(t, hookCalled, "bootstrap hook ran unexpectedly")
 	checkEmptyError(t, err, `empty value for flag --name`, nil, true, 2, app.ExitCode)
 }
 
