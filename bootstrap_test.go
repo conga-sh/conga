@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -30,20 +31,21 @@ func (c *bootstrapSubcommand) Run(_ context.Context, _ *conga.Session) error { r
 // bootstrapObservation records bootstrapCLI's bootstrap-time state for
 // assertions after the run.
 type bootstrapObservation struct {
-	dir         string
-	taskfile    string
-	verbose     bool
-	tags        []string
-	count       int
-	tasks       []string
-	other       string
-	otherSet    bool
-	profile     string
-	subOther    string
-	subOtherSet bool
-	self        *bootstrapCLI
-	compLine    string
-	compLineOK  bool
+	dir          string
+	taskfile     string
+	verbose      bool
+	tags         []string
+	count        int
+	tasks        []string
+	other        string
+	otherSet     bool
+	profile      string
+	subOther     string
+	subOtherSet  bool
+	self         *bootstrapCLI
+	compLine     string
+	compLineOK   bool
+	contextValue string
 }
 
 type bootstrapCLI struct {
@@ -69,20 +71,23 @@ type bootstrapTaskCLI struct {
 // Run is the no-op task execution hook.
 func (c *bootstrapTaskCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
-func (c *bootstrapCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+func (c *bootstrapCLI) Bootstrap(ctx context.Context, handle *conga.Bootstrap) error {
+	contextValue, _ := ctx.Value(ctxKey{}).(string)
+
 	c.obs = bootstrapObservation{
-		dir:         c.Dir.Get(),
-		taskfile:    c.Taskfile.Get(),
-		verbose:     c.Verbose.Get(),
-		tags:        c.Tags.Get(),
-		count:       c.Count.Get(),
-		tasks:       c.Task.Get().Tasks.Get(),
-		other:       c.Other.Get(),
-		otherSet:    c.Other.IsSet(),
-		profile:     c.Deploy.Get().Profile.Get(),
-		subOther:    c.Deploy.Get().SubOther.Get(),
-		subOtherSet: c.Deploy.Get().SubOther.IsSet(),
-		self:        c,
+		dir:          c.Dir.Get(),
+		taskfile:     c.Taskfile.Get(),
+		verbose:      c.Verbose.Get(),
+		tags:         c.Tags.Get(),
+		count:        c.Count.Get(),
+		tasks:        c.Task.Get().Tasks.Get(),
+		other:        c.Other.Get(),
+		otherSet:     c.Other.IsSet(),
+		profile:      c.Deploy.Get().Profile.Get(),
+		subOther:     c.Deploy.Get().SubOther.Get(),
+		subOtherSet:  c.Deploy.Get().SubOther.IsSet(),
+		self:         c,
+		contextValue: contextValue,
 	}
 	c.obs.compLine, c.obs.compLineOK = handle.LookupEnv("COMP_LINE")
 
@@ -90,6 +95,24 @@ func (c *bootstrapCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) err
 }
 
 func (c *bootstrapCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func TestBootstrapper_CompletionReceivesCallerContext(t *testing.T) {
+	t.Parallel()
+
+	root := &bootstrapCLI{}
+
+	app := conga.New(root).
+		EnableCompletion().
+		Args([]string{"__complete", "zsh", ""}).
+		Stdout(io.Discard)
+
+	ctx := context.WithValue(t.Context(), ctxKey{}, "injected-value")
+
+	err := app.RunContext(ctx)
+
+	assert.NoError(t, err)
+	assert.Equal(t, "injected-value", root.obs.contextValue)
+}
 
 func TestBootstrapper_BootstrapFlags(t *testing.T) {
 	t.Setenv("CONGA_TEST_BOOTSTRAP_DIR", "env-dir-overridden")

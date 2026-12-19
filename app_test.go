@@ -292,6 +292,21 @@ func TestApp_RunContext_NilContext(t *testing.T) {
 	})
 }
 
+func TestApp_RunContext_CompletionNilContextPanics(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[SimpleAppCLI]().
+		EnableCompletion().
+		Args([]string{"__complete", "bash", "--"}).
+		Stdout(io.Discard)
+
+	var nilCtx context.Context
+
+	assertx.PanicsWithValue(t, "conga: nil Context", func() {
+		_ = app.RunContext(nilCtx)
+	})
+}
+
 func TestApp_RunContext_DoubleExecutionPanics(t *testing.T) {
 	t.Parallel()
 

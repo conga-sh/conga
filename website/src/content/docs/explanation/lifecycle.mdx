@@ -232,7 +232,7 @@ A command counts as initialized once its `PreRun` returns nil, or immediately wh
 
 ## Context and cancellation
 
-The invocation's context flows through every stage, reaching `SelfValidator`, `Validator`, `PreRunner`, `Runner`, `PostRunner`, and `Finalizer`. Each receives `ctx context.Context` as its first parameter, so commands can observe cancellation, deadlines, and context values.
+The invocation's context flows through every stage, reaching `Bootstrapper`, `SelfValidator`, `Validator`, `PreRunner`, `Runner`, `PostRunner`, and `Finalizer`. Each receives `ctx context.Context` as its first parameter, so commands can observe cancellation, deadlines, and context values.
 
 ### Default signal context versus custom context
 
