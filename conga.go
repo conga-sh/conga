@@ -990,7 +990,7 @@ type appCore struct {
 	whyHooks                   *whyHooks
 	defaultPredictors          func(app *appCore)
 	mountCompletion            func(app *appCore, cmd *spec.Command)
-	handleCompletionInvocation func(app *appCore) error
+	handleCompletionInvocation func(app *appCore, ctx context.Context) error
 	completionHelp             func(app *appCore, cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error)
 	renderCompletionScript     func(app *appCore, cmdChain []*spec.Command, shell string) (bool, error)
 	featurePreparer            func(app *appCore, ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
@@ -1092,8 +1092,12 @@ func (a *appCore) runContext(ctx context.Context) error {
 	// Pin the wrap width so every screen this run renders shares it.
 	a.helpOptions = a.resolvedHelpOptions()
 
+	if ctx == nil {
+		panic("conga: nil Context")
+	}
+
 	if a.handleCompletionInvocation != nil && a.isCompletionInvocation() {
-		return a.handleCompletionInvocation(a)
+		return a.handleCompletionInvocation(a, ctx)
 	}
 
 	if a.executed {
@@ -1101,10 +1105,6 @@ func (a *appCore) runContext(ctx context.Context) error {
 	}
 
 	a.executed = true
-
-	if ctx == nil {
-		panic("conga: nil Context")
-	}
 
 	if a.dotenvLoader != nil {
 		if err := a.dotenvLoader(a.setenvFunc, a.dotenvOriginMap(), len(a.dotenvPaths) > 0, a.dotenvPaths...); err != nil {
@@ -1248,11 +1248,11 @@ func (a *appCore) configurationView(cmd *spec.Command) configView {
 	return a.configEngine(a.name, a.envPrefix, a.configRegistry, cmd)
 }
 
-func (a *appCore) completeForShell(targetShell string, args []string) (predict.Result, string) {
-	return a.completeForShellWithEnv(targetShell, args, nil)
+func (a *appCore) completeForShell(ctx context.Context, targetShell string, args []string) (predict.Result, string) {
+	return a.completeForShellWithEnv(ctx, targetShell, args, nil)
 }
 
-func (a *appCore) completeForShellWithEnv(targetShell string, args []string, lookup completion.EnvLookup) (predict.Result, string) {
+func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell string, args []string, lookup completion.EnvLookup) (predict.Result, string) {
 	a.initDefaults()
 
 	// Completion shares the normal run's environment view: .env files load
@@ -1312,7 +1312,7 @@ func (a *appCore) completeForShellWithEnv(targetShell string, args []string, loo
 	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
 	// every Bootstrapper, then restore container snapshots before candidate
 	// generation. Errors are tolerated because the real run surfaces them.
-	bootResult := a.runBootstrap(context.Background(), configRequest{
+	bootResult := a.runBootstrap(ctx, configRequest{
 		invocation:        invocation,
 		envLookup:         lookup,
 		tolerateBootstrap: true,
@@ -1365,7 +1365,7 @@ func (a *appCore) completeCompLineForShell(targetShell string, compLine string, 
 		}
 	}
 
-	return a.completeForShellWithEnv(targetShell, words, lookup)
+	return a.completeForShellWithEnv(context.Background(), targetShell, words, lookup)
 }
 
 // configDataForCompletion loads the configuration data used to prune gated
@@ -2234,7 +2234,7 @@ func (a *appCore) isCompletionInvocation() bool {
 	return len(a.args) > 0 && a.args[0] == "__complete"
 }
 
-func (a *appCore) handleComplete() (err error) {
+func (a *appCore) handleComplete(ctx context.Context) (err error) {
 	defer func() {
 		// A panic mid-completion previously tore through the caller and
 		// corrupted the user's terminal line; recover into the documented
@@ -2268,7 +2268,7 @@ func (a *appCore) handleComplete() (err error) {
 		}
 	}
 
-	_, formatted := a.completeForShell(targetShell, wordsToComplete)
+	_, formatted := a.completeForShell(ctx, targetShell, wordsToComplete)
 
 	if _, err := fmt.Fprint(stdout, formatted); err != nil {
 		return &completionError{cause: err.Error()}

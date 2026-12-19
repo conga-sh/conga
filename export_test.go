@@ -1,6 +1,7 @@
 package conga
 
 import (
+	"context"
 	"reflect"
 
 	"github.com/conga-sh/conga/internal/spec"
@@ -207,7 +208,7 @@ func TruncateForDisplay(s string) string {
 func (a *App[T]) CompleteForShell(targetShell string, args []string) (predict.Result, string) {
 	a.ensureRoot()
 
-	return a.completeForShell(targetShell, args)
+	return a.completeForShell(context.Background(), targetShell, args)
 }
 
 // CompleteCompLineForShell exposes unexported completeCompLineForShell for black-box unit tests in package conga_test.
