@@ -55,50 +55,6 @@ func runClassification[T any](t *testing.T, app *conga.App[T]) classificationRun
 	}
 }
 
-type documentBootstrapper struct {
-	doc         *conga.ConfigDocument
-	err         error
-	onBootstrap func(handle *conga.Bootstrap) error
-}
-
-func (c *documentBootstrapper) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	if c.onBootstrap != nil {
-		return c.onBootstrap(handle)
-	}
-
-	if c.err != nil {
-		return c.err
-	}
-
-	if c.doc != nil {
-		handle.SetConfig(c.doc)
-	}
-
-	return nil
-}
-
-type documentMapCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Headers conga.OptionalFlag[map[string]string]
-}
-
-func documentWith(entries ...func(document *conga.ConfigDocument)) *conga.ConfigDocument {
-	document := &conga.ConfigDocument{}
-	for _, entry := range entries {
-		entry(document)
-	}
-
-	return document
-}
-
-func bootstrapApp[T any](cli *T) *conga.App[T] {
-	_ = cli
-
-	return conga.New(cli)
-}
-
 type SubcommandChildCLI struct {
 	Action conga.OptionalFlag[string] `name:"action"`
 }

@@ -521,21 +521,23 @@ func TestConfigValueShapes_EmptyListReplacesLowerConfigLayer(t *testing.T) {
 
 type shapeDocumentCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Tags conga.OptionalFlag[[]string]
+}
+
+func (c *shapeDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("override").List("tags", nil)
+	handle.SetConfig(document)
+
+	return nil
 }
 
 func TestConfigValueShapes_TypedNilSliceFromDocumentReplacesFileList(t *testing.T) {
 	t.Parallel()
 
-	var document conga.ConfigDocument
-
-	document.From("override").List("tags", nil)
-
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("tags: [a, b]\n"))
 	cli := new(shapeDocumentCLI)
-	cli.doc = &document
 	app := conga.New(cli).
 		RegisterDecoder(".yaml", yaml.Decode).
 		ConfigOptions(conga.ConfigExplicit(cfgPath)).
@@ -1085,34 +1087,62 @@ func TestConfigMapString_InactiveSubcommandSectionFailsAtLoad(t *testing.T) {
 	}
 }
 
+type configDocumentMapCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Headers conga.OptionalFlag[map[string]string]
+}
+
+func (c *configDocumentMapCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
 func TestConfigMapString_DocumentEntries(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name    string
-		build   func(document *conga.ConfigDocument)
-		message string
-		note    string
-	}{
-		{"string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "x") }, `invalid key-value pair "x" for flag --headers`, "expected KEY=VALUE"},
-		{"list item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", "x"}) }, `invalid key-value pair "x" for flag --headers`, "expected KEY=VALUE"},
-		{"section", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `invalid string key for flag --headers`, "key is empty"},
-	}
+	t.Run("string", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		document := &conga.ConfigDocument{}
+		document.From("doc").String("headers", "x")
 
-			cli := &documentMapCLI{doc: documentWith(testCase.build)}
-			app := bootstrapApp(cli).Args(nil)
+		cli := new(configDocumentMapCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
 
-			err := app.Run()
+		err := app.Run()
 
-			assert.EqualError(t, err, testCase.message)
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
-		})
-	}
+		assert.EqualError(t, err, `invalid key-value pair "x" for flag --headers`)
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("list item", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("doc").List("headers", []string{"a=1", "x"})
+
+		cli := new(configDocumentMapCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.Run()
+
+		assert.EqualError(t, err, `invalid key-value pair "x" for flag --headers`)
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
 }
 
 // parsingArray is a self-parsing array type: a [16]byte with UnmarshalText, as

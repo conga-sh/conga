@@ -46,9 +46,9 @@ func checkEmptyError(t *testing.T, err error, msg string, origins []string, want
 }
 
 // checkRequiredEmptyField checks an empty value against one required
-// single-value field named x, from every matrix source. plain builds the
-// field's command; doc builds the same command with a Bootstrapper document.
-func checkRequiredEmptyField[T any, TDoc any](t *testing.T, typeName string, plain func() *T, doc func(document *conga.ConfigDocument) *TDoc) {
+// single-value field named x of type T, from every matrix source. The
+// ConfigDocument source runs requiredEmptyDocumentCLI, whose hook writes x as "".
+func checkRequiredEmptyField[T any](t *testing.T, typeName string) {
 	t.Helper()
 
 	const msg = "empty value for flag --x"
@@ -59,7 +59,6 @@ func checkRequiredEmptyField[T any, TDoc any](t *testing.T, typeName string, pla
 		ext     string
 		content string
 		decode  conga.ConfigDecoder
-		doc     func(document *conga.ConfigDocument)
 		isCLI   bool
 		isDoc   bool
 	}{
@@ -69,14 +68,15 @@ func checkRequiredEmptyField[T any, TDoc any](t *testing.T, typeName string, pla
 		{name: "YAML", ext: ".yaml", content: `x: ""`, decode: yaml.Decode},
 		{name: "TOML", ext: ".toml", content: `x = ""`, decode: toml.Decode},
 		{name: "HCL", ext: ".hcl", content: `x = ""`, decode: hcl.Decode},
-		{name: "ConfigDocument", doc: func(document *conga.ConfigDocument) { document.From("doc").String("x", "") }, isDoc: true},
+		{name: "ConfigDocument", isDoc: true},
 	} {
 		t.Run(typeName+"/"+source.name, func(t *testing.T) {
 			t.Parallel()
 
 			if source.isCLI {
-				cli := plain()
+				cli := new(requiredEmptyCLI[T])
 				app := conga.New(cli).Args(source.argv)
+
 				err := app.RunContext(t.Context())
 
 				checkEmptyError(t, err, msg, nil, true, 2, app.ExitCode)
@@ -85,9 +85,9 @@ func checkRequiredEmptyField[T any, TDoc any](t *testing.T, typeName string, pla
 			}
 
 			if source.isDoc {
-				document := documentWith(source.doc)
-				cli := doc(document)
+				cli := new(requiredEmptyDocumentCLI[T])
 				app := conga.New(cli).Args([]string{})
+
 				err := app.RunContext(t.Context())
 
 				checkEmptyError(t, err, msg, []string{`config key "x" set by doc`}, false, 1, app.ExitCode)
@@ -96,11 +96,12 @@ func checkRequiredEmptyField[T any, TDoc any](t *testing.T, typeName string, pla
 			}
 
 			cfgPath := writeConfigFixture(t, "cfg"+source.ext, []byte(source.content))
-			cli := plain()
+			cli := new(requiredEmptyCLI[T])
 			app := conga.New(cli).
 				RegisterDecoder(source.ext, source.decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
 				Args([]string{})
+
 			err := app.RunContext(t.Context())
 
 			var origin string
@@ -151,138 +152,55 @@ func (s rejectingSelfValidator) Validate(_ context.Context) error {
 	return nil
 }
 
-type reqEmptyStringCLI struct {
+type requiredEmptyCLI[T any] struct {
 	noopRunner
 
-	X conga.RequiredFlag[string] `name:"x"`
+	X conga.RequiredFlag[T] `name:"x"`
 }
 
-type reqEmptyStringDocCLI struct {
+type requiredEmptyDocumentCLI[T any] struct {
 	noopRunner
-	documentBootstrapper
 
-	X conga.RequiredFlag[string] `name:"x"`
+	X conga.RequiredFlag[T] `name:"x"`
 }
 
-type reqEmptyNamedCLI struct {
-	noopRunner
+func (c *requiredEmptyDocumentCLI[T]) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("doc").String("x", "")
+	handle.SetConfig(document)
 
-	X conga.RequiredFlag[Env] `name:"x"`
+	return nil
 }
 
-type reqEmptyNamedDocCLI struct {
+type requiredEmptyAddressDocumentCLI struct {
 	noopRunner
-	documentBootstrapper
 
-	X conga.RequiredFlag[Env] `name:"x"`
+	Addr conga.RequiredFlag[netip.Addr] `name:"addr"`
 }
 
-type reqEmptyNetipCLI struct {
-	noopRunner
+func (c *requiredEmptyAddressDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("doc").Text("addr", netip.Addr{})
+	handle.SetConfig(document)
 
-	X conga.RequiredFlag[netip.Addr] `name:"x"`
-}
-
-type reqEmptyNetipDocCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	X conga.RequiredFlag[netip.Addr] `name:"x"`
-}
-
-type reqEmptyNetIPCLI struct {
-	noopRunner
-
-	X conga.RequiredFlag[net.IP] `name:"x"`
-}
-
-type reqEmptyNetIPDocCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	X conga.RequiredFlag[net.IP] `name:"x"`
-}
-
-type reqEmptyAcceptCLI struct {
-	noopRunner
-
-	X conga.RequiredFlag[acceptEmptyText] `name:"x"`
-}
-
-type reqEmptyAcceptDocCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	X conga.RequiredFlag[acceptEmptyText] `name:"x"`
-}
-
-type reqEmptySelfValidatorCLI struct {
-	noopRunner
-
-	X conga.RequiredFlag[rejectingSelfValidator] `name:"x"`
-}
-
-type reqEmptySelfValidatorDocCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	X conga.RequiredFlag[rejectingSelfValidator] `name:"x"`
+	return nil
 }
 
 func TestRequiredEmptyValue_Matrix(t *testing.T) {
 	t.Parallel()
 
-	checkRequiredEmptyField(t, "RequiredFlag[string]",
-		func() *reqEmptyStringCLI { return new(reqEmptyStringCLI) },
-		func(document *conga.ConfigDocument) *reqEmptyStringDocCLI {
-			return &reqEmptyStringDocCLI{doc: document}
-		})
-
-	checkRequiredEmptyField(t, "RequiredFlag[Env]",
-		func() *reqEmptyNamedCLI { return new(reqEmptyNamedCLI) },
-		func(document *conga.ConfigDocument) *reqEmptyNamedDocCLI {
-			return &reqEmptyNamedDocCLI{doc: document}
-		})
-
-	checkRequiredEmptyField(t, "RequiredFlag[netip.Addr]",
-		func() *reqEmptyNetipCLI { return new(reqEmptyNetipCLI) },
-		func(document *conga.ConfigDocument) *reqEmptyNetipDocCLI {
-			return &reqEmptyNetipDocCLI{doc: document}
-		})
-
-	checkRequiredEmptyField(t, "RequiredFlag[net.IP]",
-		func() *reqEmptyNetIPCLI { return new(reqEmptyNetIPCLI) },
-		func(document *conga.ConfigDocument) *reqEmptyNetIPDocCLI {
-			return &reqEmptyNetIPDocCLI{doc: document}
-		})
-
-	checkRequiredEmptyField(t, "RequiredFlag[developer]",
-		func() *reqEmptyAcceptCLI { return new(reqEmptyAcceptCLI) },
-		func(document *conga.ConfigDocument) *reqEmptyAcceptDocCLI {
-			return &reqEmptyAcceptDocCLI{doc: document}
-		})
-
-	checkRequiredEmptyField(t, "RequiredFlag[SelfValidator]",
-		func() *reqEmptySelfValidatorCLI { return new(reqEmptySelfValidatorCLI) },
-		func(document *conga.ConfigDocument) *reqEmptySelfValidatorDocCLI {
-			return &reqEmptySelfValidatorDocCLI{doc: document}
-		})
+	checkRequiredEmptyField[string](t, "RequiredFlag[string]")
+	checkRequiredEmptyField[Env](t, "RequiredFlag[Env]")
+	checkRequiredEmptyField[netip.Addr](t, "RequiredFlag[netip.Addr]")
+	checkRequiredEmptyField[net.IP](t, "RequiredFlag[net.IP]")
+	checkRequiredEmptyField[acceptEmptyText](t, "RequiredFlag[developer]")
+	checkRequiredEmptyField[rejectingSelfValidator](t, "RequiredFlag[SelfValidator]")
 
 	t.Run("ConfigDocument Text netip.Addr zero", func(t *testing.T) {
 		t.Parallel()
 
-		document := documentWith(func(document *conga.ConfigDocument) { document.From("doc").Text("addr", netip.Addr{}) })
+		app := conga.New[requiredEmptyAddressDocumentCLI]().Args([]string{})
 
-		type cli struct {
-			noopRunner
-			documentBootstrapper
-
-			Addr conga.RequiredFlag[netip.Addr] `name:"addr"`
-		}
-
-		c := new(cli)
-		c.doc = document
-		app := conga.New(c).Args([]string{})
 		err := app.RunContext(t.Context())
 
 		checkEmptyError(t, err,
@@ -544,6 +462,20 @@ func TestRequiredEmptyValue_Constraints(t *testing.T) {
 	})
 }
 
+type requiredEmptyBootstrapFlagCLI struct {
+	noopRunner
+
+	hookCalled bool
+
+	Name conga.RequiredFlag[string] `bootstrap:"true" name:"name"`
+}
+
+func (c *requiredEmptyBootstrapFlagCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.hookCalled = true
+
+	return nil
+}
+
 func TestRequiredEmptyValue_Argument(t *testing.T) {
 	t.Parallel()
 
@@ -685,52 +617,43 @@ func TestRequiredEmptyValue_Argument(t *testing.T) {
 	t.Run("bootstrap flag fails in bootstrap pass", func(t *testing.T) {
 		t.Parallel()
 
-		checkBootstrapFlagEmpty(t, false)
+		cli := new(requiredEmptyBootstrapFlagCLI)
+		app := conga.New(cli).Args([]string{"--name", ""})
+
+		err := app.RunContext(t.Context())
+
+		// The bootstrap pass rejects "" before the hook runs.
+		assert.False(t, cli.hookCalled, "bootstrap hook ran unexpectedly")
+		checkEmptyError(t, err, `empty value for flag --name`, nil, true, 2, app.ExitCode)
 	})
 
 	t.Run("bootstrap flag with why fails", func(t *testing.T) {
 		t.Parallel()
 
-		checkBootstrapFlagEmpty(t, true)
+		cli := new(requiredEmptyBootstrapFlagCLI)
+		app := conga.New(cli).EnableWhy().Args([]string{"--name", "", "--why"})
+
+		err := app.RunContext(t.Context())
+
+		// The bootstrap pass rejects "" before the hook runs and before any
+		// report renders.
+		assert.False(t, cli.hookCalled, "bootstrap hook ran unexpectedly")
+		checkEmptyError(t, err, `empty value for flag --name`, nil, true, 2, app.ExitCode)
 	})
 }
 
-func checkBootstrapFlagEmpty(t *testing.T, withWhy bool) {
-	t.Helper()
+type requiredEmptyListDocumentCLI[T any] struct {
+	noopRunner
 
-	type bootstrapFlagCLI struct {
-		noopRunner
-		documentBootstrapper
+	Tags conga.RequiredFlag[T] `name:"tags"`
+}
 
-		Name conga.RequiredFlag[string] `bootstrap:"true" name:"name"`
-	}
+func (c *requiredEmptyListDocumentCLI[T]) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("doc").List("tags", nil)
+	handle.SetConfig(document)
 
-	cli := new(bootstrapFlagCLI)
-
-	var hookCalled bool
-
-	cli.onBootstrap = func(_ *conga.Bootstrap) error {
-		hookCalled = true
-
-		return nil
-	}
-
-	args := []string{"--name", ""}
-	if withWhy {
-		args = append(args, "--why")
-	}
-
-	app := conga.New(cli).Args(args)
-	if withWhy {
-		app = app.EnableWhy()
-	}
-
-	err := app.RunContext(t.Context())
-
-	// The bootstrap pass rejects "" before the hook runs (and, with --why,
-	// before any report renders).
-	assert.False(t, hookCalled, "bootstrap hook ran unexpectedly")
-	checkEmptyError(t, err, `empty value for flag --name`, nil, true, 2, app.ExitCode)
+	return nil
 }
 
 func TestRequiredEmptyValue_List(t *testing.T) {
@@ -793,18 +716,9 @@ func TestRequiredEmptyValue_List(t *testing.T) {
 	t.Run("ConfigDocument List nil", func(t *testing.T) {
 		t.Parallel()
 
-		document := documentWith(func(document *conga.ConfigDocument) { document.From("doc").List("tags", nil) })
+		cli := new(requiredEmptyListDocumentCLI[[]string])
+		app := conga.New(cli).Args([]string{})
 
-		type cli struct {
-			noopRunner
-			documentBootstrapper
-
-			Tags conga.RequiredFlag[[]string] `name:"tags"`
-		}
-
-		c := new(cli)
-		c.doc = document
-		app := conga.New(c).Args([]string{})
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
@@ -820,18 +734,9 @@ func TestRequiredEmptyValue_List(t *testing.T) {
 	t.Run("ConfigDocument List nil on RequiredFlag[[]int]", func(t *testing.T) {
 		t.Parallel()
 
-		document := documentWith(func(document *conga.ConfigDocument) { document.From("doc").List("tags", nil) })
+		cli := new(requiredEmptyListDocumentCLI[[]int])
+		app := conga.New(cli).Args([]string{})
 
-		type cli struct {
-			noopRunner
-			documentBootstrapper
-
-			Tags conga.RequiredFlag[[]int] `name:"tags"`
-		}
-
-		c := new(cli)
-		c.doc = document
-		app := conga.New(c).Args([]string{})
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
@@ -1133,9 +1038,12 @@ func TestRequiredEmptyValue_Why(t *testing.T) {
 
 type bootstrapArgCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Target conga.RequiredArg[string] `bootstrap:"true" name:"<target>"`
+}
+
+func (c *bootstrapArgCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
 }
 
 func TestRequiredEmptyValue_Env(t *testing.T) {

@@ -14,21 +14,10 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
-type matrixDocumentBootstrapper struct {
-	doc *conga.ConfigDocument
-}
-
-func (b *matrixDocumentBootstrapper) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	if b.doc != nil {
-		handle.SetConfig(b.doc)
-	}
-
-	return nil
-}
+const matrixEnumNote = "accepted values: low, high"
 
 type matrixFlagsCLI struct {
 	noopRunner
-	matrixDocumentBootstrapper
 
 	Size   conga.OptionalFlag[int]               `env:"MATRIX_SIZE"   name:"size"        range:"2..5"  short:"s"`
 	Label  conga.OptionalFlag[string]            `env:"MATRIX_LABEL"  len:"2..4"         name:"label"  short:"l"`
@@ -192,14 +181,10 @@ type matrixSubScalarCLI struct {
 }
 
 type matrixSubRootCLI struct {
-	matrixDocumentBootstrapper
-
 	Sub conga.Command[matrixSubScalarCLI] `name:"sub"`
 }
 
 type matrixImplicitRootCLI struct {
-	matrixDocumentBootstrapper
-
 	Run conga.Command[matrixSubScalarCLI] `implicit:"true" name:"run"`
 }
 
@@ -319,21 +304,6 @@ func matrixFlagsJSONRunner(content, key string, col int) func(t *testing.T) (cla
 	}
 }
 
-func matrixFlagsDocRunner(setup func(doc *conga.ConfigDocument)) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		var doc conga.ConfigDocument
-		setup(&doc)
-
-		cli := new(matrixFlagsCLI)
-		cli.doc = &doc
-		app := conga.New(cli).Args(nil)
-
-		return runClassification(t, app), ""
-	}
-}
-
 type bootstrapObserver interface {
 	isBootstrapped() bool
 }
@@ -391,8 +361,12 @@ func matrixSubJSONRunner[T any](content, key string, col int, args ...string) fu
 // matrixCases covers constraint (range, len, items, enum) x shape (scalar flag,
 // slice flag element, slice flag items, map flag items, required arg, optional
 // arg, slice arg element, slice arg items, map arg items) x source (CLI
-// separate, CLI attached, CLI short, env, JSON config, ConfigDocument, default),
-// plus subcommand, implicit subcommand, and bootstrap-tagged scalar flags.
+// separate, CLI attached, CLI short, env, JSON config, default), plus
+// subcommand, implicit subcommand, and bootstrap-tagged scalar flags.
+//
+// The ConfigDocument cells (8 root flag, 3 subcommand, 3 implicit subcommand)
+// live in TestConstraintMatrix_ConfigDocument: each subtest builds its document,
+// and the command's Bootstrap hook passes it to SetConfig.
 //
 // Skipped cells already covered by test/unit/errors/error_sources_test.go (13):
 //   - scalar flag range: CLI separate, env, JSON config, default
@@ -408,8 +382,6 @@ func matrixSubJSONRunner[T any](content, key string, col int, args ...string) fu
 //   - CLI attached, CLI short, env, JSON config, ConfigDocument on positionals (required/optional/slice/map args)
 //   - JSON config, ConfigDocument on bootstrap-tagged flags (bootstrap runs before config resolution)
 func matrixCases() []matrixCase {
-	const enumNote = "accepted values: low, high"
-
 	return []matrixCase{
 		// Accepting boundary rows: both endpoints of every constraint.
 		{
@@ -478,13 +450,6 @@ func matrixCases() []matrixCase {
 			usage:    true,
 			exitCode: 2,
 		},
-		{
-			name:     "scalar flag/range/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").Int("size", 6) }),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     `config key "size" set by profile dev`,
-			exitCode: 1,
-		},
 
 		// Scalar flag: len (CLI separate, env in error_sources_test.go).
 		{
@@ -508,13 +473,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name:     "scalar flag/len/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").String("label", "a") }),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     `config key "label" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "scalar flag/len/default",
 			run:      matrixRunner[matrixDefaultFlagsCLI]("--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"),
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
@@ -527,7 +485,7 @@ func matrixCases() []matrixCase {
 			name:     "scalar flag/enum/cli attached",
 			run:      matrixFlagsRunner("--level=mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -535,24 +493,16 @@ func matrixCases() []matrixCase {
 			name:     "scalar flag/enum/cli short",
 			run:      matrixFlagsRunner("-e", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/enum/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").String("level", "mid") }),
-			message:  `invalid value "mid" for flag --level`,
-			from:     `config key "level" set by profile dev`,
-			note:     enumNote,
-			exitCode: 1,
 		},
 		{
 			name:     "scalar flag/enum/default",
 			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -590,13 +540,6 @@ func matrixCases() []matrixCase {
 			name:     "slice flag element/range/json config",
 			run:      matrixFlagsJSONRunner(`{"nums": [2, 6]}`, "nums", 10),
 			message:  "value 6 is out of range [2..5] for flag --nums",
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/range/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").List("nums", []string{"2", "6"}) }),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			from:     `config key "nums" set by profile dev`,
 			exitCode: 1,
 		},
 		{
@@ -644,13 +587,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name:     "slice flag element/len/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").List("words", []string{"ab", "a"}) }),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			from:     `config key "words" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "slice flag element/len/default",
 			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--modes", "low,high", "--zones", "a,b"),
 			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
@@ -663,7 +599,7 @@ func matrixCases() []matrixCase {
 			name:     "slice flag element/enum/cli separate",
 			run:      matrixFlagsRunner("--modes", "low,mid"),
 			message:  `invalid value "mid" for flag --modes`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -671,7 +607,7 @@ func matrixCases() []matrixCase {
 			name:     "slice flag element/enum/cli attached",
 			run:      matrixFlagsRunner("--modes=low,mid"),
 			message:  `invalid value "mid" for flag --modes`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -679,7 +615,7 @@ func matrixCases() []matrixCase {
 			name:     "slice flag element/enum/cli short",
 			run:      matrixFlagsRunner("-o", "low,mid"),
 			message:  `invalid value "mid" for flag --modes`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -689,22 +625,14 @@ func matrixCases() []matrixCase {
 			run:      matrixFlagsRunner(),
 			message:  `invalid value "mid" for flag --modes`,
 			from:     "environment variable MATRIX_MODES",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
 			name:     "slice flag element/enum/json config",
 			run:      matrixFlagsJSONRunner(`{"modes": ["low", "mid"]}`, "modes", 11),
 			message:  `invalid value "mid" for flag --modes`,
-			note:     enumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/enum/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").List("modes", []string{"low", "mid"}) }),
-			message:  `invalid value "mid" for flag --modes`,
-			from:     `config key "modes" set by profile dev`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
@@ -712,7 +640,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--zones", "a,b"),
 			message:  `invalid value "mid" for flag --modes`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -740,13 +668,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name:     "slice flag items/items/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").List("zones", []string{"a"}) }),
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			from:     `config key "zones" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "slice flag items/items/default",
 			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high"),
 			message:  "item count 1 is out of range [2..3] for flag --zones",
@@ -754,9 +675,9 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 
-		// Map flag items (default in error_sources_test.go; env, JSON config,
-		// and ConfigDocument intentionally report empty Origins() because a map
-		// merges keys across tiers).
+		// Map flag items (default in error_sources_test.go; env and JSON config
+		// intentionally report empty Origins() because a map merges keys across
+		// tiers).
 		{
 			name:     "map flag items/items/cli separate",
 			run:      matrixFlagsRunner("--labels", "a=1"),
@@ -788,12 +709,6 @@ func matrixCases() []matrixCase {
 		{
 			name:     "map flag items/items/json config",
 			run:      matrixFlagsJSONRunner(`{"labels": {"a": "1"}}`, "labels", 0),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			exitCode: 1,
-		},
-		{
-			name:     "map flag items/items/config document",
-			run:      matrixFlagsDocRunner(func(doc *conga.ConfigDocument) { doc.From("profile dev").Map("labels", map[string]string{"a": "1"}) }),
 			message:  "item count 1 is out of range [2..3] for flag --labels",
 			exitCode: 1,
 		},
@@ -834,7 +749,7 @@ func matrixCases() []matrixCase {
 			name:     "required arg/enum/cli separate",
 			run:      matrixRunner[matrixReqEnumArgCLI]("mid"),
 			message:  `invalid value "mid" for argument <val>`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -843,7 +758,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixReqEnumArgDefaultCLI](),
 			message:  `invalid value "mid" for argument <val>`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -880,7 +795,7 @@ func matrixCases() []matrixCase {
 			name:     "optional arg/enum/cli separate",
 			run:      matrixRunner[matrixOptEnumArgCLI]("mid"),
 			message:  `invalid value "mid" for argument [val]`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -889,7 +804,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixOptEnumArgDefaultCLI](),
 			message:  `invalid value "mid" for argument [val]`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -926,7 +841,7 @@ func matrixCases() []matrixCase {
 			name:     "slice arg element/enum/cli separate",
 			run:      matrixRunner[matrixSliceEnumArgCLI]("low", "mid"),
 			message:  `invalid value "mid" for argument [vals...]`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -935,7 +850,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixSliceEnumArgDefaultCLI](),
 			message:  `invalid value "mid" for argument [vals...]`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -1033,23 +948,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name: "subcommand scalar/range/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("sub").Int("size", 6)
-
-				cli := new(matrixSubRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args([]string{"sub"})), ""
-			},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     `config key "sub.size" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "subcommand scalar/range/default",
 			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--label", "ab", "--level", "low"),
 			message:  "value 6 is out of range [2..5] for flag --size",
@@ -1092,23 +990,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name: "subcommand scalar/len/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("sub").String("label", "a")
-
-				cli := new(matrixSubRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args([]string{"sub"})), ""
-			},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     `config key "sub.label" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "subcommand scalar/len/default",
 			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--size", "2", "--level", "low"),
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
@@ -1119,7 +1000,7 @@ func matrixCases() []matrixCase {
 			name:     "subcommand scalar/enum/cli separate",
 			run:      matrixRunner[matrixSubRootCLI]("sub", "--level", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1127,7 +1008,7 @@ func matrixCases() []matrixCase {
 			name:     "subcommand scalar/enum/cli attached",
 			run:      matrixRunner[matrixSubRootCLI]("sub", "--level=mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1135,7 +1016,7 @@ func matrixCases() []matrixCase {
 			name:     "subcommand scalar/enum/cli short",
 			run:      matrixRunner[matrixSubRootCLI]("sub", "-e", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1145,32 +1026,14 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixSubRootCLI]("sub"),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "environment variable MATRIX_SUB_LEVEL",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
 			name:     "subcommand scalar/enum/json config",
 			run:      matrixSubJSONRunner[matrixSubRootCLI](`{"sub": {"level": "mid"}}`, "sub.level", 19, "sub"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
-			exitCode: 1,
-		},
-		{
-			name: "subcommand scalar/enum/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("sub").String("level", "mid")
-
-				cli := new(matrixSubRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args([]string{"sub"})), ""
-			},
-			message:  `invalid value "mid" for flag --level`,
-			from:     `config key "sub.level" set by profile dev`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
@@ -1178,7 +1041,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--size", "2", "--label", "ab"),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -1224,23 +1087,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name: "implicit subcommand scalar/range/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("run").Int("size", 6)
-
-				cli := new(matrixImplicitRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args(nil)), ""
-			},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     `config key "run.size" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "implicit subcommand scalar/range/default",
 			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--label", "ab", "--level", "low"),
 			message:  "value 6 is out of range [2..5] for flag --size",
@@ -1283,23 +1129,6 @@ func matrixCases() []matrixCase {
 			exitCode: 1,
 		},
 		{
-			name: "implicit subcommand scalar/len/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("run").String("label", "a")
-
-				cli := new(matrixImplicitRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args(nil)), ""
-			},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     `config key "run.label" set by profile dev`,
-			exitCode: 1,
-		},
-		{
 			name:     "implicit subcommand scalar/len/default",
 			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--size", "2", "--level", "low"),
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
@@ -1310,7 +1139,7 @@ func matrixCases() []matrixCase {
 			name:     "implicit subcommand scalar/enum/cli separate",
 			run:      matrixRunner[matrixImplicitRootCLI]("--level", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1318,7 +1147,7 @@ func matrixCases() []matrixCase {
 			name:     "implicit subcommand scalar/enum/cli attached",
 			run:      matrixRunner[matrixImplicitRootCLI]("--level=mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1326,7 +1155,7 @@ func matrixCases() []matrixCase {
 			name:     "implicit subcommand scalar/enum/cli short",
 			run:      matrixRunner[matrixImplicitRootCLI]("-e", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1336,32 +1165,14 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixImplicitRootCLI](),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "environment variable MATRIX_SUB_LEVEL",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
 			name:     "implicit subcommand scalar/enum/json config",
 			run:      matrixSubJSONRunner[matrixImplicitRootCLI](`{"run": {"level": "mid"}}`, "run.level", 19),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
-			exitCode: 1,
-		},
-		{
-			name: "implicit subcommand scalar/enum/config document",
-			run: func(t *testing.T) (classificationRunResult, string) {
-				t.Helper()
-
-				var doc conga.ConfigDocument
-				doc.From("profile dev").Section("run").String("level", "mid")
-
-				cli := new(matrixImplicitRootCLI)
-				cli.doc = &doc
-
-				return runClassification(t, conga.New(cli).Args(nil)), ""
-			},
-			message:  `invalid value "mid" for flag --level`,
-			from:     `config key "run.level" set by profile dev`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
@@ -1369,7 +1180,7 @@ func matrixCases() []matrixCase {
 			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--size", "2", "--label", "ab"),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 
@@ -1456,7 +1267,7 @@ func matrixCases() []matrixCase {
 			name:     "bootstrap scalar/enum/cli separate",
 			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--level", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1464,7 +1275,7 @@ func matrixCases() []matrixCase {
 			name:     "bootstrap scalar/enum/cli attached",
 			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--level=mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1472,7 +1283,7 @@ func matrixCases() []matrixCase {
 			name:     "bootstrap scalar/enum/cli short",
 			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "-e", "mid"),
 			message:  `invalid value "mid" for flag --level`,
-			note:     enumNote,
+			note:     matrixEnumNote,
 			usage:    true,
 			exitCode: 2,
 		},
@@ -1482,7 +1293,7 @@ func matrixCases() []matrixCase {
 			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "environment variable MATRIX_BOOT_LEVEL",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 		{
@@ -1490,7 +1301,7 @@ func matrixCases() []matrixCase {
 			run:      matrixBootstrapRunner[matrixBootstrapDefaultEnumCLI](false),
 			message:  `invalid value "mid" for flag --level`,
 			from:     "default value",
-			note:     enumNote,
+			note:     matrixEnumNote,
 			exitCode: 1,
 		},
 	}
@@ -1509,46 +1320,394 @@ func assertMatrixCase(t *testing.T, testCase matrixCase) {
 		return
 	}
 
-	assert.Error(t, result.err)
-	assert.Equal(t, testCase.message, result.err.Error())
-
-	if testCase.usage {
-		assertx.ErrorAs[*conga.UsageError](t, result.err)
-	} else {
-		assertx.NotErrorAs[*conga.UsageError](t, result.err)
-	}
-
 	wantFrom := testCase.from
 	if dynamicOrigin != "" {
 		wantFrom = dynamicOrigin
 	}
 
-	if wantFrom != "" {
-		assert.Equal(t, []string{wantFrom}, errlines.Origins(result.err))
+	want := matrixRejection{
+		message:  testCase.message,
+		from:     wantFrom,
+		note:     testCase.note,
+		hint:     testCase.hint,
+		usage:    testCase.usage,
+		exitCode: testCase.exitCode,
+	}
+
+	assertMatrixRejection(t, result, want)
+}
+
+// matrixRejection is what a rejected row must show: line 1, the origin, note
+// and hint lines, whether the error is a usage error, and the exit code.
+type matrixRejection struct {
+	message  string
+	from     string
+	note     string
+	hint     string
+	usage    bool
+	exitCode int
+}
+
+func assertMatrixRejection(t *testing.T, result classificationRunResult, want matrixRejection) {
+	t.Helper()
+
+	assert.Error(t, result.err)
+	assert.Equal(t, want.message, result.err.Error())
+
+	if want.usage {
+		assertx.ErrorAs[*conga.UsageError](t, result.err)
+	} else {
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+	}
+
+	if want.from != "" {
+		assert.Equal(t, []string{want.from}, errlines.Origins(result.err))
 	} else {
 		assert.Zero(t, errlines.Origins(result.err))
 	}
 
-	assert.Equal(t, testCase.note, errlines.Note(result.err))
-	assert.Equal(t, testCase.hint, errlines.Hint(result.err))
-	assert.Equal(t, testCase.exitCode, result.exitCode)
+	assert.Equal(t, want.note, errlines.Note(result.err))
+	assert.Equal(t, want.hint, errlines.Hint(result.err))
+	assert.Equal(t, want.exitCode, result.exitCode)
 	assert.False(t, result.usageShown)
 
-	expectedOutput := "app: error: " + testCase.message + "\n"
-	if wantFrom != "" {
-		expectedOutput += "  from: " + wantFrom + "\n"
+	expectedOutput := "app: error: " + want.message + "\n"
+	if want.from != "" {
+		expectedOutput += "  from: " + want.from + "\n"
 	}
 
-	if testCase.note != "" {
-		expectedOutput += "  note: " + testCase.note + "\n"
+	if want.note != "" {
+		expectedOutput += "  note: " + want.note + "\n"
 	}
 
-	if testCase.hint != "" {
-		expectedOutput += "  hint: " + testCase.hint + "\n"
+	if want.hint != "" {
+		expectedOutput += "  hint: " + want.hint + "\n"
 	}
 
 	assert.Equal(t, expectedOutput, result.output)
 	assert.NotContains(t, result.output, "\nUsage:\n")
+}
+
+type matrixDocumentFlagsCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Size   conga.OptionalFlag[int]               `name:"size"     range:"2..5"`
+	Label  conga.OptionalFlag[string]            `len:"2..4"      name:"label"`
+	Level  conga.OptionalFlag[string]            `enum:"low,high" name:"level"`
+	Nums   conga.OptionalFlag[[]int]             `name:"nums"     range:"2..5"`
+	Words  conga.OptionalFlag[[]string]          `len:"2..4"      name:"words"`
+	Modes  conga.OptionalFlag[[]string]          `enum:"low,high" name:"modes"`
+	Zones  conga.OptionalFlag[[]string]          `items:"2..3"    name:"zones"`
+	Labels conga.OptionalFlag[map[string]string] `items:"2..3"    name:"labels"`
+}
+
+func (c *matrixDocumentFlagsCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+type matrixDocumentSubRootCLI struct {
+	document *conga.ConfigDocument
+
+	Sub conga.Command[matrixSubScalarCLI] `name:"sub"`
+}
+
+func (c *matrixDocumentSubRootCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+type matrixDocumentImplicitRootCLI struct {
+	document *conga.ConfigDocument
+
+	Run conga.Command[matrixSubScalarCLI] `implicit:"true" name:"run"`
+}
+
+func (c *matrixDocumentImplicitRootCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+// TestConstraintMatrix_ConfigDocument has one t.Run per constraint and shape
+// cell whose value comes from a ConfigDocument that the subtest builds and the
+// command's Bootstrap hook passes to SetConfig.
+func TestConstraintMatrix_ConfigDocument(t *testing.T) {
+	t.Parallel()
+
+	t.Run("scalar flag/range", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Int("size", 6)
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     `config key "size" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("scalar flag/len", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").String("label", "a")
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     `config key "label" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("scalar flag/enum", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").String("level", "mid")
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `invalid value "mid" for flag --level`,
+			from:     `config key "level" set by profile dev`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("slice flag element/range", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").List("nums", []string{"2", "6"})
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			from:     `config key "nums" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("slice flag element/len", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").List("words", []string{"ab", "a"})
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			from:     `config key "words" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("slice flag element/enum", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").List("modes", []string{"low", "mid"})
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `invalid value "mid" for flag --modes`,
+			from:     `config key "modes" set by profile dev`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("slice flag items/items", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").List("zones", []string{"a"})
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "item count 1 is out of range [2..3] for flag --zones",
+			from:     `config key "zones" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("map flag items/items", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Map("labels", map[string]string{"a": "1"})
+
+		cli := new(matrixDocumentFlagsCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		// A map merges keys across tiers, so the error names no origin.
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			exitCode: 1,
+		})
+	})
+
+	t.Run("subcommand scalar/range", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("sub").Int("size", 6)
+
+		cli := new(matrixDocumentSubRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args([]string{"sub"})
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     `config key "sub.size" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("subcommand scalar/len", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("sub").String("label", "a")
+
+		cli := new(matrixDocumentSubRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args([]string{"sub"})
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     `config key "sub.label" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("subcommand scalar/enum", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("sub").String("level", "mid")
+
+		cli := new(matrixDocumentSubRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args([]string{"sub"})
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `invalid value "mid" for flag --level`,
+			from:     `config key "sub.level" set by profile dev`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("implicit subcommand scalar/range", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("run").Int("size", 6)
+
+		cli := new(matrixDocumentImplicitRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     `config key "run.size" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("implicit subcommand scalar/len", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("run").String("label", "a")
+
+		cli := new(matrixDocumentImplicitRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     `config key "run.label" set by profile dev`,
+			exitCode: 1,
+		})
+	})
+
+	t.Run("implicit subcommand scalar/enum", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profile dev").Section("run").String("level", "mid")
+
+		cli := new(matrixDocumentImplicitRootCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		result := runClassification(t, app)
+
+		assertMatrixRejection(t, result, matrixRejection{
+			message:  `invalid value "mid" for flag --level`,
+			from:     `config key "run.level" set by profile dev`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		})
+	})
 }
 
 func TestConstraintMatrix(t *testing.T) {
