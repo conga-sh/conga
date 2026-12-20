@@ -19,50 +19,6 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
-// documentBootstrapper is embedded by test CLIs to implement conga.Bootstrapper.
-// The zero value supplies no document (the tier stays inactive); tests set doc,
-// err, or onBootstrap before constructing the app.
-type documentBootstrapper struct {
-	doc         *conga.ConfigDocument
-	err         error
-	onBootstrap func(handle *conga.Bootstrap) error
-}
-
-func (c *documentBootstrapper) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	if c.onBootstrap != nil {
-		return c.onBootstrap(handle)
-	}
-
-	if c.err != nil {
-		return c.err
-	}
-
-	if c.doc != nil {
-		handle.SetConfig(c.doc)
-	}
-
-	return nil
-}
-
-func documentWith(entries ...func(document *conga.ConfigDocument)) *conga.ConfigDocument {
-	document := &conga.ConfigDocument{}
-	for _, entry := range entries {
-		entry(document)
-	}
-
-	return document
-}
-
-// bootstrapApp builds the app around a caller-owned root so tests can install
-// their document, error, or hook on the CLI before the run. The extra cli
-// reference keeps conga-lint's single-use-root check from treating the shared
-// helper parameter as a throwaway root.
-func bootstrapApp[T any](cli *T) *conga.App[T] {
-	_ = cli
-
-	return conga.New(cli)
-}
-
 type documentPrecedenceCLI struct {
 	noopRunner
 

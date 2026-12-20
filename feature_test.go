@@ -2272,9 +2272,20 @@ func TestFeature_Completion_FieldEnvUnprunesGates(t *testing.T) {
 
 type completionSetConfigNoFeaturesCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Port conga.OptionalFlag[int] `default:"8080"`
+
+	bootstraps int
+}
+
+func (c *completionSetConfigNoFeaturesCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	c.bootstraps++
+
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Int("port", 7000)
+	handle.SetConfig(document)
+
+	return nil
 }
 
 // TestFeature_Completion_SetConfigWithoutFeaturesLoadsNoConfig pins that
@@ -2295,11 +2306,9 @@ func TestFeature_Completion_SetConfigWithoutFeaturesLoadsNoConfig(t *testing.T) 
 		return json.Decode(data)
 	}
 
-	cli := &completionSetConfigNoFeaturesCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.From("embedded").Int("port", 7000)
-	})}
+	cli := &completionSetConfigNoFeaturesCLI{}
 
-	app := bootstrapApp(cli).
+	app := conga.New(cli).
 		Name("task").
 		EnableCompletion().
 		RegisterDecoder(".json", decode).
@@ -2309,45 +2318,56 @@ func TestFeature_Completion_SetConfigWithoutFeaturesLoadsNoConfig(t *testing.T) 
 
 	assert.Contains(t, formatted, "--port")
 	assert.Equal(t, int64(0), loads.Load())
+	assert.Equal(t, 1, cli.bootstraps)
 }
 
 type completionSetConfigFeatureCLI struct {
 	noopRunner
-	documentBootstrapper
 
+	Preview  conga.OptionalFlag[bool]            `bootstrap:"true"`
 	Features conga.Features[fieldEnvExperiments] `config:"experiments" flag:"feature-gates"`
 
 	ForceAll conga.OptionalFlag[bool] `feature:"gentle-force" help:"Forces all dependent tasks"`
 }
 
+func (c *completionSetConfigFeatureCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Section("experiments").Bool("gentle-force", c.Preview.Get())
+	handle.SetConfig(document)
+
+	return nil
+}
+
 func TestFeature_Completion_SetConfigEnablesFeature(t *testing.T) {
 	t.Parallel()
 
-	cli := &completionSetConfigFeatureCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.From("embedded").Section("experiments").Bool("gentle-force", true)
-	})}
+	t.Run("enabled", func(t *testing.T) {
+		t.Parallel()
 
-	app := bootstrapApp(cli).
-		Name("task").
-		EnableCompletion().
-		EnableFeatures()
+		app := conga.New[completionSetConfigFeatureCLI]().
+			Name("task").
+			EnableCompletion().
+			EnableFeatures()
 
-	_, formatted := app.CompleteForShell("bash", []string{"--"})
+		_, formatted := app.CompleteForShell("bash", []string{"--preview", "--"})
 
-	assert.Contains(t, formatted, "--force-all")
-	assert.Contains(t, formatted, "--feature-gates")
+		assert.Contains(t, formatted, "--force-all")
+		assert.Contains(t, formatted, "--feature-gates")
+	})
 
-	disabled := &completionSetConfigFeatureCLI{}
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
 
-	disabledApp := bootstrapApp(disabled).
-		Name("task").
-		EnableCompletion().
-		EnableFeatures()
+		app := conga.New[completionSetConfigFeatureCLI]().
+			Name("task").
+			EnableCompletion().
+			EnableFeatures()
 
-	_, disabledFormatted := disabledApp.CompleteForShell("bash", []string{"--"})
+		_, formatted := app.CompleteForShell("bash", []string{"--"})
 
-	assert.Contains(t, disabledFormatted, "--feature-gates")
-	assert.NotContains(t, disabledFormatted, "--force-all")
+		assert.Contains(t, formatted, "--feature-gates")
+		assert.NotContains(t, formatted, "--force-all")
+	})
 }
 
 // TestFeature_Completion_FieldEnvCLIBeatsEnv pins completion precedence: a
@@ -3801,39 +3821,73 @@ func TestFeature_NegationTypoHintGatingInSubcommands(t *testing.T) {
 
 	const typo = "--no-forc"
 
-	tests := []struct {
-		name string
-		run  func(args []string) error
-	}{
-		{name: "subcommand flag", run: func(args []string) error {
-			return conga.New[featureGatedSubcommandNegatableCLI]().Name("task").EnableFeatures().Args(args).Run()
-		}},
-		{name: "root flag from subcommand", run: func(args []string) error {
-			return conga.New[featureGatedRootNegatableCLI]().Name("task").EnableFeatures().Args(args).Run()
-		}},
-	}
+	t.Run("subcommand flag off", func(t *testing.T) {
+		t.Parallel()
 
-	for _, test := range tests {
-		t.Run(test.name+" off", func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[featureGatedSubcommandNegatableCLI]().
+			Name("task").
+			EnableFeatures().
+			Args([]string{"deploy", typo})
 
-			err := test.run([]string{"deploy", typo})
+		err := app.Run()
 
-			assertx.ErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-			assert.Equal(t, "", errlines.Hint(err))
-		})
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+	})
 
-		t.Run(test.name+" on", func(t *testing.T) {
-			t.Parallel()
+	t.Run("subcommand flag on", func(t *testing.T) {
+		t.Parallel()
 
-			err := test.run([]string{"--feature-gates", "gentle-force=true", "deploy", typo})
+		app := conga.New[featureGatedSubcommandNegatableCLI]().
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "gentle-force=true",
+				"deploy",
+				typo,
+			})
 
-			assertx.ErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
-			assert.Equal(t, `did you mean "--no-force"?`, errlines.Hint(err))
-		})
-	}
+		err := app.Run()
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
+		assert.Equal(t, `did you mean "--no-force"?`, errlines.Hint(err))
+	})
+
+	t.Run("root flag from subcommand off", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[featureGatedRootNegatableCLI]().
+			Name("task").
+			EnableFeatures().
+			Args([]string{"deploy", typo})
+
+		err := app.Run()
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("root flag from subcommand on", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[featureGatedRootNegatableCLI]().
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "gentle-force=true",
+				"deploy",
+				typo,
+			})
+
+		err := app.Run()
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown flag "--no-forc"`, err.Error())
+		assert.Equal(t, `did you mean "--no-force"?`, errlines.Hint(err))
+	})
 }
 
 type featureHiddenNoPrefixGatedForceCLI struct {
@@ -3869,50 +3923,50 @@ type featureVisibleGatedNoPrefixForceCLI struct {
 func TestFeature_NoPrefixFlagReservationRejected(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		run  func() error
-		want string
-		note string
-	}{
-		{
-			name: "hidden ungated no-force before negatable force",
-			run: func() error {
-				return conga.New[featureHiddenNoPrefixGatedForceCLI]().Name("task").EnableFeatures().Run()
-			},
-			want: "struct featureHiddenNoPrefixGatedForceCLI field Force: duplicate flag --no-force",
-			note: "already declared by field HiddenNoForce",
-		},
-		{
-			name: "hidden gated no-force before negatable force",
-			run: func() error {
-				return conga.New[featureHiddenGatedNoPrefixForceCLI]().Name("task").EnableFeatures().Run()
-			},
-			want: "struct featureHiddenGatedNoPrefixForceCLI field Force: duplicate flag --no-force",
-			note: "already declared by field HiddenNoForce",
-		},
-		{
-			name: "visible gated no-force before negatable force",
-			run: func() error {
-				return conga.New[featureVisibleGatedNoPrefixForceCLI]().Name("task").EnableFeatures().Run()
-			},
-			want: "struct featureVisibleGatedNoPrefixForceCLI field Force: duplicate flag --no-force",
-			note: "already declared by field NoForce",
-		},
-	}
+	t.Run("hidden ungated no-force before negatable force", func(t *testing.T) {
+		t.Parallel()
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[featureHiddenNoPrefixGatedForceCLI]().
+			Name("task").
+			EnableFeatures()
 
-			err := test.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, test.want, err.Error())
-			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-		})
-	}
+		assert.Error(t, err)
+		assert.Equal(t, "struct featureHiddenNoPrefixGatedForceCLI field Force: duplicate flag --no-force", err.Error())
+		assert.Equal(t, "already declared by field HiddenNoForce", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("hidden gated no-force before negatable force", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[featureHiddenGatedNoPrefixForceCLI]().
+			Name("task").
+			EnableFeatures()
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "struct featureHiddenGatedNoPrefixForceCLI field Force: duplicate flag --no-force", err.Error())
+		assert.Equal(t, "already declared by field HiddenNoForce", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("visible gated no-force before negatable force", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[featureVisibleGatedNoPrefixForceCLI]().
+			Name("task").
+			EnableFeatures()
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "struct featureVisibleGatedNoPrefixForceCLI field Force: duplicate flag --no-force", err.Error())
+		assert.Equal(t, "already declared by field NoForce", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
 }
 
 type featureNoCLIGatedDescendantSub struct {
