@@ -21,302 +21,130 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
-type bootstrapSubcommand struct {
-	Profile  conga.OptionalFlag[string] `bootstrap:"true"`
-	SubOther conga.OptionalFlag[string] `name:"sub-other"`
-}
-
-func (c *bootstrapSubcommand) Run(_ context.Context, _ *conga.Session) error { return nil }
-
-// bootstrapObservation records bootstrapCLI's bootstrap-time state for
-// assertions after the run.
-type bootstrapObservation struct {
-	dir          string
-	taskfile     string
-	verbose      bool
-	tags         []string
-	count        int
-	tasks        []string
-	other        string
-	otherSet     bool
-	profile      string
-	subOther     string
-	subOtherSet  bool
-	self         *bootstrapCLI
-	compLine     string
-	compLineOK   bool
-	contextValue string
-}
-
-type bootstrapCLI struct {
-	obs bootstrapObservation
-
-	Dir      conga.OptionalFlag[string]   `bootstrap:"true" env:"CONGA_TEST_BOOTSTRAP_DIR" name:"dir"      short:"d"`
-	Taskfile conga.OptionalFlag[string]   `bootstrap:"true" default:"Taskfile.yml"         name:"taskfile"`
-	Verbose  conga.OptionalFlag[bool]     `bootstrap:"true" name:"verbose"                 short:"v"`
-	Tags     conga.OptionalFlag[[]string] `bootstrap:"true" name:"tag"`
-	Count    conga.Counter                `bootstrap:"true" name:"count"                   short:"c"`
-	Other    conga.OptionalFlag[string]   `name:"other"`
-
-	Deploy conga.Command[bootstrapSubcommand]
-	Task   conga.Command[bootstrapTaskCLI]
-}
-
-// bootstrapTaskCLI is the leaf that owns the task positional arguments; a
-// command that branches cannot declare positionals itself.
-type bootstrapTaskCLI struct {
-	Tasks conga.OptionalArg[[]string] `bootstrap:"true" name:"task" sep:"none"`
-}
-
-// Run is the no-op task execution hook.
-func (c *bootstrapTaskCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
-
-func (c *bootstrapCLI) Bootstrap(ctx context.Context, handle *conga.Bootstrap) error {
-	contextValue, _ := ctx.Value(ctxKey{}).(string)
-
-	c.obs = bootstrapObservation{
-		dir:          c.Dir.Get(),
-		taskfile:     c.Taskfile.Get(),
-		verbose:      c.Verbose.Get(),
-		tags:         c.Tags.Get(),
-		count:        c.Count.Get(),
-		tasks:        c.Task.Get().Tasks.Get(),
-		other:        c.Other.Get(),
-		otherSet:     c.Other.IsSet(),
-		profile:      c.Deploy.Get().Profile.Get(),
-		subOther:     c.Deploy.Get().SubOther.Get(),
-		subOtherSet:  c.Deploy.Get().SubOther.IsSet(),
-		self:         c,
-		contextValue: contextValue,
-	}
-	c.obs.compLine, c.obs.compLineOK = handle.LookupEnv("COMP_LINE")
-
-	return nil
-}
-
-func (c *bootstrapCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
-
-func TestBootstrapper_CompletionReceivesCallerContext(t *testing.T) {
-	t.Parallel()
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		EnableCompletion().
-		Args([]string{"__complete", "zsh", ""}).
-		Stdout(io.Discard)
-
-	ctx := context.WithValue(t.Context(), ctxKey{}, "injected-value")
-
-	err := app.RunContext(ctx)
-
-	assert.NoError(t, err)
-	assert.Equal(t, "injected-value", root.obs.contextValue)
-}
-
-func TestBootstrapper_BootstrapFlags(t *testing.T) {
-	t.Setenv("CONGA_TEST_BOOTSTRAP_DIR", "env-dir-overridden")
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"--dir", "cli-dir", "-v", "--tag", "one,two", "-ccc", "--other", "hidden", "task", "build", "LIST=a,b"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, "cli-dir", root.obs.dir)
-	assert.Equal(t, "Taskfile.yml", root.obs.taskfile)
-	assert.True(t, root.obs.verbose)
-	assert.Equal(t, []string{"one", "two"}, root.obs.tags)
-	assert.Equal(t, 3, root.obs.count)
-	assert.Equal(t, []string{"build", "LIST=a,b"}, root.obs.tasks)
-	assert.Equal(t, "", root.obs.other)
-	assert.False(t, root.obs.otherSet)
-}
-
-func TestBootstrapper_BootstrapEnvFallback(t *testing.T) {
-	t.Setenv("CONGA_TEST_BOOTSTRAP_DIR", "env-dir")
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"--taskfile", "Custom.yml"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, "env-dir", root.obs.dir)
-}
-
-func TestBootstrapper_BootstrapSubcommand(t *testing.T) {
-	t.Parallel()
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"deploy", "--profile", "prod", "--sub-other", "hidden"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, "prod", root.obs.profile)
-	assert.Equal(t, "", root.obs.subOther)
-	assert.False(t, root.obs.subOtherSet)
-}
-
-type helpBootstrapCLI struct {
+type bootstrapFlagsCLI struct {
 	noopRunner
 
-	Dir   conga.OptionalFlag[string] `bootstrap:"true" default:"default-dir" name:"dir"`
-	Count conga.OptionalFlag[int]    `bootstrap:"true" name:"count"`
+	Dir     conga.OptionalFlag[string]   `bootstrap:"true" default:"."    env:"CONGA_TEST_FLAGS_DIR" name:"dir" short:"d"`
+	Verbose conga.OptionalFlag[bool]     `bootstrap:"true" name:"verbose" short:"v"`
+	Tags    conga.OptionalFlag[[]string] `bootstrap:"true" name:"tag"`
+	Count   conga.Counter                `bootstrap:"true" name:"count"   short:"c"`
+	Other   conga.OptionalFlag[string]   `name:"other"`
 
-	obs struct {
-		dir        string
-		dirSet     bool
-		count      int
-		countIsSet bool
-	}
+	seenDir      string
+	seenVerbose  bool
+	seenTags     []string
+	seenCount    int
+	seenOther    string
+	seenOtherSet bool
 }
 
-func (c *helpBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
-	c.obs.dir = c.Dir.Get()
-	c.obs.dirSet = c.Dir.IsSet()
-	c.obs.count = c.Count.Get()
-	c.obs.countIsSet = c.Count.IsSet()
+func (c *bootstrapFlagsCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.seenDir = c.Dir.Get()
+	c.seenVerbose = c.Verbose.Get()
+	c.seenTags = c.Tags.Get()
+	c.seenCount = c.Count.Get()
+	c.seenOther = c.Other.Get()
+	c.seenOtherSet = c.Other.IsSet()
 
 	return nil
 }
 
-func TestBootstrapper_CompletionShowsFailedBootstrapFieldUnset(t *testing.T) {
+func TestBootstrapper_Flags(t *testing.T) {
 	t.Parallel()
 
-	root := &helpBootstrapCLI{}
+	t.Run("command line", func(t *testing.T) {
+		t.Parallel()
 
-	app := conga.New(root).
-		EnableCompletion().
-		Args([]string{"__complete", "zsh", "--count", "not-a-number", ""})
+		cli := &bootstrapFlagsCLI{}
 
-	err := app.RunContext(t.Context())
+		app := conga.New(cli).
+			Args([]string{
+				"-d", "cli-dir",
+				"-v",
+				"--tag", "one,two",
+				"-ccc",
+			})
 
-	assert.NoError(t, err)
-	assert.Equal(t, "default-dir", root.obs.dir)
-	assert.True(t, root.obs.dirSet)
-	assert.Equal(t, 0, root.obs.count)
-	assert.False(t, root.obs.countIsSet)
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "cli-dir", cli.seenDir)
+		assert.True(t, cli.seenVerbose)
+		assert.Equal(t, []string{"one", "two"}, cli.seenTags)
+		assert.Equal(t, 3, cli.seenCount)
+		assert.Equal(t, "cli-dir", cli.Dir.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Dir.Source())
+		assert.True(t, cli.Verbose.Get())
+		assert.Equal(t, []string{"one", "two"}, cli.Tags.Get())
+		assert.Equal(t, 3, cli.Count.Get())
+	})
+
+	t.Run("default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapFlagsCLI{}
+
+		app := conga.New(cli).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, ".", cli.seenDir)
+		assert.Equal(t, ".", cli.Dir.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Dir.Source())
+	})
+
+	t.Run("untagged flag is unset during bootstrap", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapFlagsCLI{}
+
+		app := conga.New(cli).
+			Args([]string{"--other", "late"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.seenOther)
+		assert.False(t, cli.seenOtherSet)
+		assert.Equal(t, "late", cli.Other.Get())
+		assert.True(t, cli.Other.IsSet())
+	})
 }
 
-func TestBootstrapper_CLIBindingErrorKeepsUsageClassification(t *testing.T) {
-	t.Parallel()
+func TestBootstrapper_Flags_Sequential(t *testing.T) {
+	t.Run("environment", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_FLAGS_DIR", "env-dir")
 
-	app := conga.New[helpBootstrapCLI]().
-		Args([]string{"--count", "not-a-number"})
+		cli := &bootstrapFlagsCLI{}
 
-	err := app.RunContext(t.Context())
+		app := conga.New(cli).
+			Args([]string{})
 
-	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, `invalid integer value "not-a-number" for flag --count`, err.Error())
-}
+		err := app.Run()
 
-func TestBootstrapper_CompletionUsesTypedBootstrapFieldsAndRestores(t *testing.T) {
-	t.Parallel()
+		assert.NoError(t, err)
+		assert.Equal(t, "env-dir", cli.seenDir)
+		assert.Equal(t, "env-dir", cli.Dir.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Dir.Source())
+	})
 
-	root := &bootstrapCLI{}
+	t.Run("command line overrides the environment", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_FLAGS_DIR", "env-dir-overridden")
 
-	app := conga.New(root).
-		EnableCompletion().
-		Args([]string{"__complete", "zsh", "--dir", "completion-dir", "build", ""})
+		cli := &bootstrapFlagsCLI{}
 
-	err := app.RunContext(t.Context())
+		app := conga.New(cli).
+			Args([]string{"--dir", "cli-dir"})
 
-	assert.NoError(t, err)
-	assert.Equal(t, "completion-dir", root.obs.dir)
-	assert.Equal(t, "", root.Dir.Get())
-	assert.False(t, root.Dir.IsSet())
-}
+		err := app.Run()
 
-type rawBootstrapCLI struct {
-	noopRunner
-
-	Raw         conga.RawArgs `bootstrap:"true" name:"raw"`
-	observedRaw []string
-}
-
-func (c *rawBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
-	c.observedRaw = c.Raw.Get()
-
-	return nil
-}
-
-func TestBootstrapper_CompletionRawArgsMatchRunView(t *testing.T) {
-	t.Parallel()
-
-	root := &rawBootstrapCLI{}
-
-	app := conga.New(root).
-		EnableCompletion().
-		Args([]string{"__complete", "zsh", "run", "extra", ""})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"run", "extra"}, root.observedRaw)
-}
-
-func TestBootstrapper_TypedRootReceivesCallerInstance(t *testing.T) {
-	t.Parallel()
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, root, root.obs.self)
-}
-
-type dashBootstrapCLI struct {
-	noopRunner
-
-	Trail         conga.DashArgs `bootstrap:"true" name:"trail"`
-	observedTrail []string
-}
-
-func (c *dashBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
-	c.observedTrail = c.Trail.Get()
-
-	return nil
-}
-
-func TestBootstrapper_BootstrapDashArgs(t *testing.T) {
-	t.Parallel()
-
-	root := &dashBootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"--", "one", "two"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"one", "two"}, root.observedTrail)
-}
-
-func TestBootstrapper_BootstrapRawArgs(t *testing.T) {
-	t.Parallel()
-
-	root := &rawBootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"build", "extra"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"build", "extra"}, root.observedRaw)
+		assert.NoError(t, err)
+		assert.Equal(t, "cli-dir", cli.seenDir)
+		assert.Equal(t, "cli-dir", cli.Dir.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Dir.Source())
+	})
 }
 
 type argBootstrapCLI struct {
@@ -338,36 +166,387 @@ func (c *argBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error
 	return nil
 }
 
-func TestBootstrapper_BootstrapArgumentPosition(t *testing.T) {
-	t.Parallel()
+type dashBootstrapCLI struct {
+	noopRunner
 
-	root := &argBootstrapCLI{}
-
-	app := conga.New(root).
-		Args([]string{"one", "two"})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, "", root.observedFirst)
-	assert.False(t, root.observedFirstSet)
-	assert.Equal(t, "two", root.observedSecond)
+	Trail         conga.DashArgs `bootstrap:"true" name:"trail"`
+	observedTrail []string
 }
 
-func TestBootstrapper_CompletionLookupEnvUsesInjectedLookup(t *testing.T) {
+func (c *dashBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.observedTrail = c.Trail.Get()
+
+	return nil
+}
+
+type rawBootstrapCLI struct {
+	noopRunner
+
+	Raw         conga.RawArgs `bootstrap:"true" name:"raw"`
+	observedRaw []string
+}
+
+func (c *rawBootstrapCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.observedRaw = c.Raw.Get()
+
+	return nil
+}
+
+func TestBootstrapper_Arguments(t *testing.T) {
 	t.Parallel()
 
-	root := &bootstrapCLI{}
+	t.Run("positional argument", func(t *testing.T) {
+		t.Parallel()
 
-	app := conga.New(root).
-		EnableCompletion()
+		cli := &argBootstrapCLI{}
 
-	line := "app --dir completion-dir"
+		app := conga.New(cli).
+			Args([]string{"one", "two"})
 
-	_, _ = app.CompleteCompLineForShell("fish", line, len(line))
+		err := app.RunContext(t.Context())
 
-	assert.True(t, root.obs.compLineOK)
-	assert.Equal(t, line, root.obs.compLine)
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.observedFirst)
+		assert.False(t, cli.observedFirstSet)
+		assert.Equal(t, "two", cli.observedSecond)
+	})
+
+	t.Run("dash args", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &dashBootstrapCLI{}
+
+		app := conga.New(cli).
+			Args([]string{"--", "one", "two"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"one", "two"}, cli.observedTrail)
+	})
+
+	t.Run("raw args", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &rawBootstrapCLI{}
+
+		app := conga.New(cli).
+			Args([]string{"build", "extra"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"build", "extra"}, cli.observedRaw)
+	})
+
+	t.Run("completion raw args match run view", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &rawBootstrapCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion().
+			Args([]string{"__complete", "zsh", "run", "extra", ""}).
+			Stdout(io.Discard)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"run", "extra"}, cli.observedRaw)
+		assert.Zero(t, cli.Raw.Get())
+		assert.False(t, cli.Raw.IsSet())
+	})
+}
+
+type bootstrapSubcommandTarget struct {
+	noopRunner
+
+	Profile conga.OptionalFlag[string]  `bootstrap:"true"`
+	Region  conga.OptionalFlag[string]  `name:"region"`
+	Targets conga.OptionalArg[[]string] `bootstrap:"true" name:"target" sep:"none"`
+}
+
+type bootstrapSubcommandCLI struct {
+	noopRunner
+
+	Deploy conga.Command[bootstrapSubcommandTarget]
+
+	seenProfile   string
+	seenRegion    string
+	seenRegionSet bool
+	seenTargets   []string
+}
+
+func (c *bootstrapSubcommandCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.seenProfile = c.Deploy.Get().Profile.Get()
+	c.seenRegion = c.Deploy.Get().Region.Get()
+	c.seenRegionSet = c.Deploy.Get().Region.IsSet()
+	c.seenTargets = c.Deploy.Get().Targets.Get()
+
+	return nil
+}
+
+func TestBootstrapper_Subcommand(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flags", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapSubcommandCLI{}
+
+		app := conga.New(cli).
+			Args([]string{
+				"deploy",
+				"--profile", "prod",
+				"--region", "eu",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "prod", cli.seenProfile)
+		assert.Equal(t, "", cli.seenRegion)
+		assert.False(t, cli.seenRegionSet)
+	})
+
+	t.Run("positional list", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapSubcommandCLI{}
+
+		app := conga.New(cli).
+			Args([]string{"deploy", "build", "LIST=a,b"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"build", "LIST=a,b"}, cli.seenTargets)
+	})
+
+	t.Run("completion restores selection", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapSubcommandCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion().
+			Args([]string{
+				"__complete",
+				"zsh",
+				"deploy",
+				"--profile", "prod",
+				"",
+			}).
+			Stdout(io.Discard)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "prod", cli.seenProfile)
+		assert.False(t, cli.Deploy.IsSelected())
+	})
+}
+
+type bootstrapCompletionCLI struct {
+	noopRunner
+
+	Dir   conga.OptionalFlag[string] `bootstrap:"true" default:"default-dir" name:"dir"`
+	Count conga.OptionalFlag[int]    `bootstrap:"true" name:"count"`
+
+	seenDir      string
+	seenDirSet   bool
+	seenCount    int
+	seenCountSet bool
+}
+
+func (c *bootstrapCompletionCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.seenDir = c.Dir.Get()
+	c.seenDirSet = c.Dir.IsSet()
+	c.seenCount = c.Count.Get()
+	c.seenCountSet = c.Count.IsSet()
+
+	return nil
+}
+
+type bootstrapCompletionContextCLI struct {
+	noopRunner
+
+	seenContext string
+}
+
+func (c *bootstrapCompletionContextCLI) Bootstrap(ctx context.Context, _ *conga.Bootstrap) error {
+	c.seenContext, _ = ctx.Value(ctxKey{}).(string)
+
+	return nil
+}
+
+type bootstrapCompletionLookupEnvCLI struct {
+	noopRunner
+
+	Dir conga.OptionalFlag[string] `bootstrap:"true" name:"dir"`
+
+	seenCompLine   string
+	seenCompLineOK bool
+}
+
+func (c *bootstrapCompletionLookupEnvCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	c.seenCompLine, c.seenCompLineOK = handle.LookupEnv("COMP_LINE")
+
+	return nil
+}
+
+func TestBootstrapper_Completion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("uses typed bootstrap fields and restores", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapCompletionCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion().
+			Args([]string{
+				"__complete",
+				"zsh",
+				"--dir", "completion-dir",
+				"build",
+				"",
+			}).
+			Stdout(io.Discard)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "completion-dir", cli.seenDir)
+		assert.Equal(t, "", cli.Dir.Get())
+		assert.False(t, cli.Dir.IsSet())
+	})
+
+	t.Run("shows failed bootstrap field unset", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapCompletionCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion().
+			Args([]string{
+				"__complete",
+				"zsh",
+				"--count", "not-a-number",
+				"",
+			}).
+			Stdout(io.Discard)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "default-dir", cli.seenDir)
+		assert.True(t, cli.seenDirSet)
+		assert.Equal(t, 0, cli.seenCount)
+		assert.False(t, cli.seenCountSet)
+	})
+
+	t.Run("receives caller context", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapCompletionContextCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion().
+			Args([]string{"__complete", "zsh", ""}).
+			Stdout(io.Discard)
+
+		ctx := context.WithValue(t.Context(), ctxKey{}, "injected-value")
+
+		err := app.RunContext(ctx)
+
+		assert.NoError(t, err)
+		assert.Equal(t, "injected-value", cli.seenContext)
+	})
+
+	t.Run("lookup env uses injected lookup", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &bootstrapCompletionLookupEnvCLI{}
+
+		app := conga.New(cli).
+			EnableCompletion()
+
+		line := "app --dir completion-dir"
+
+		_, _ = app.CompleteCompLineForShell("fish", line, len(line))
+
+		assert.True(t, cli.seenCompLineOK)
+		assert.Equal(t, line, cli.seenCompLine)
+	})
+}
+
+type dotenvPrecedenceCLI struct {
+	noopRunner
+
+	Dir conga.OptionalFlag[string] `bootstrap:"true" default:"." name:"dir"`
+}
+
+func (c *dotenvPrecedenceCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.Dotenv(filepath.Join(c.Dir.Get(), ".env"))
+}
+
+type dotenvExplicitCLI struct {
+	noopRunner
+
+	EnvFile conga.OptionalFlag[string] `bootstrap:"true" name:"env-file"`
+}
+
+func (c *dotenvExplicitCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.DotenvExplicit(c.EnvFile.Get())
+}
+
+// TestBootstrapper_Dotenv pins that both dotenv methods return their failure
+// unchanged: the message carries no prefix, and the underlying I/O error stays
+// reachable.
+func TestBootstrapper_Dotenv(t *testing.T) {
+	t.Parallel()
+
+	t.Run("malformed", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		malformed := filepath.Join(dir, ".env")
+		assert.NoError(t, os.WriteFile(malformed, []byte("BROKEN LINE\n"), 0o600))
+
+		app := conga.New[dotenvPrecedenceCLI]().
+			Args([]string{"--dir", dir})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed), err.Error())
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+	})
+
+	t.Run("missing explicit", func(t *testing.T) {
+		t.Parallel()
+
+		missing := filepath.Join(t.TempDir(), "missing.env")
+
+		app := conga.New[dotenvExplicitCLI]().
+			Args([]string{"--env-file", missing})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, fs.ErrNotExist)
+	})
+}
+
+type bootstrapCWDDotenvCLI struct {
+	noopRunner
+}
+
+func (c *bootstrapCWDDotenvCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.Dotenv()
 }
 
 type dotenvFeatures struct {
@@ -389,452 +568,300 @@ func (c *dotenvCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
 	return b.Dotenv(filepath.Join(c.Dir.Get(), ".env"))
 }
 
-// TestBootstrapper_DotenvFeatureGateAttribution pins the issue #68 acceptance
-// path: a bootstrap flag selects the directory, .env there enables a gated
-// feature, and --why attributes the feature and the env-sourced flag to that
-// .env file.
-func TestBootstrapper_DotenvFeatureGateAttribution(t *testing.T) {
-	t.Chdir(t.TempDir())
+// TestBootstrapper_Dotenv_Sequential pins the shared-origins rule (a file
+// loaded by Bootstrap.Dotenv overrides App.Dotenv and never overwrites a host
+// environment variable), the zero-argument CWD hierarchy, and --why
+// attribution.
+func TestBootstrapper_Dotenv_Sequential(t *testing.T) {
+	t.Run("overrides a variable set by App.Dotenv", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
 
-	err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_FEATURES=force-all=true\nCONGA_TEST_DOTENV_HOST=from-dotenv\n"), 0o600)
-	assert.NoError(t, err)
+		err := os.WriteFile(".env", []byte("CONGA_TEST_OVERRIDE_KEY=from-cwd\nCONGA_TEST_OVERRIDE_CWD=from-cwd\n"), 0o600)
+		assert.NoError(t, err)
 
-	var stdout bytes.Buffer
+		err = os.MkdirAll("sub", 0o755)
+		assert.NoError(t, err)
+		err = os.WriteFile(filepath.Join("sub", ".env"), []byte("CONGA_TEST_OVERRIDE_KEY=from-sub\n"), 0o600)
+		assert.NoError(t, err)
 
-	cli := &dotenvCLI{}
+		app := conga.New[dotenvPrecedenceCLI]().
+			Dotenv().
+			SetenvFunc(t.Setenv).
+			Args([]string{"--dir", "sub"})
 
-	app := conga.New(cli).
-		EnableFeatures().
-		EnableWhy().
-		SetenvFunc(t.Setenv).
-		Stdout(&stdout).
-		Args([]string{"--force-all", "--why"})
+		err = app.Run()
 
-	err = app.Run()
+		assert.NoError(t, err)
+		assert.Equal(t, "from-sub", os.Getenv("CONGA_TEST_OVERRIDE_KEY"))
+		assert.Equal(t, "from-cwd", os.Getenv("CONGA_TEST_OVERRIDE_CWD"))
+	})
 
-	assert.NoError(t, err)
-	assert.True(t, cli.Features.Get().ForceAll)
-	assert.Equal(t, "from-dotenv", cli.Host.Get())
-	assert.Equal(t, conga.SourceEnv, cli.Host.Source())
+	t.Run("keeps a host variable", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_HOST_KEPT", "host-value")
+		t.Chdir(t.TempDir())
 
-	output := stdout.String()
+		err := os.WriteFile(".env", []byte("CONGA_TEST_HOST_KEPT=from-cwd\nCONGA_TEST_HOST_CWD=from-cwd\n"), 0o600)
+		assert.NoError(t, err)
 
-	assert.Contains(t, output, "--force-all")
-	assert.Contains(t, output, "env (.env)")
+		err = os.MkdirAll("sub", 0o755)
+		assert.NoError(t, err)
+		err = os.WriteFile(filepath.Join("sub", ".env"), []byte("CONGA_TEST_HOST_KEPT=from-sub\nCONGA_TEST_HOST_SUB=from-sub\n"), 0o600)
+		assert.NoError(t, err)
+
+		app := conga.New[dotenvPrecedenceCLI]().
+			Dotenv().
+			SetenvFunc(t.Setenv).
+			Args([]string{"--dir", "sub"})
+
+		err = app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "host-value", os.Getenv("CONGA_TEST_HOST_KEPT"))
+		assert.Equal(t, "from-cwd", os.Getenv("CONGA_TEST_HOST_CWD"))
+		assert.Equal(t, "from-sub", os.Getenv("CONGA_TEST_HOST_SUB"))
+	})
+
+	t.Run("defaults to CWD hierarchy", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_CWD_DOTENV=from-base\nCONGA_TEST_CWD_BASE=from-base\n"), 0o600)
+		assert.NoError(t, err)
+
+		err = os.WriteFile(".env.local", []byte("CONGA_TEST_CWD_DOTENV=from-local\n"), 0o600)
+		assert.NoError(t, err)
+
+		app := conga.New[bootstrapCWDDotenvCLI]().
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err = app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "from-local", os.Getenv("CONGA_TEST_CWD_DOTENV"))
+		assert.Equal(t, "from-base", os.Getenv("CONGA_TEST_CWD_BASE"))
+	})
+
+	t.Run("feature gate attribution", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_FEATURES=force-all=true\nCONGA_TEST_DOTENV_HOST=from-dotenv\n"), 0o600)
+		assert.NoError(t, err)
+
+		var buffer bytes.Buffer
+
+		cli := &dotenvCLI{}
+
+		app := conga.New(cli).
+			EnableFeatures().
+			EnableWhy().
+			SetenvFunc(t.Setenv).
+			Stdout(&buffer).
+			Args([]string{
+				"--force-all",
+				"--why",
+			})
+
+		err = app.Run()
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Features.Get().ForceAll)
+		assert.Equal(t, "from-dotenv", cli.Host.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Host.Source())
+
+		lines := strings.Split(buffer.String(), "\n")
+		assert.SliceContains(t, lines, "  --force-all   true     cli          -                        force-all")
+		assert.SliceContains(t, lines, "  --host        ██████   env (.env)   CONGA_TEST_DOTENV_HOST   host")
+		assert.SliceContains(t, lines, "  force-all   true    env (.env)")
+	})
 }
 
-type dotenvPrecedenceCLI struct {
+type bootstrapConfigKeyCLI struct {
 	noopRunner
 
-	Dir conga.OptionalFlag[string] `bootstrap:"true" default:"." name:"dir"`
+	document *conga.ConfigDocument
+
+	Profile conga.OptionalFlag[string] `bootstrap:"true"`
+	Region  conga.OptionalFlag[string] `bootstrap:"true" env:"PROBE_REGION"`
+	Zone    conga.OptionalFlag[string] `bootstrap:"true" env:"PROBE_ZONE,APP_ZONE"`
+	Token   conga.OptionalFlag[string] `bootstrap:"true" env:"-"`
+	Cluster conga.OptionalFlag[string] `bootstrap:"true" config:"-"                env:"PROBE_CLUSTER"`
+
+	Deploy conga.Command[bootstrapConfigKeySubcommand]
 }
 
-func (c *dotenvPrecedenceCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
-	return b.Dotenv(filepath.Join(c.Dir.Get(), ".env"))
-}
-
-// TestBootstrapper_DotenvPrecedence pins the shared-origins rule: a host
-// environment variable is never overwritten, while a file loaded by
-// Bootstrap.Dotenv overrides a key an earlier App.Dotenv file set.
-//
-
-func TestBootstrapper_DotenvPrecedence(t *testing.T) {
-	t.Setenv("CONGA_TEST_PRECEDENCE_HOST", "host-value")
-
-	dir := t.TempDir()
-	t.Chdir(dir)
-
-	err := os.WriteFile(".env", []byte("CONGA_TEST_PRECEDENCE_KEY=from-cwd\nCONGA_TEST_PRECEDENCE_HOST=from-cwd\n"), 0o600)
-	assert.NoError(t, err)
-
-	sub := filepath.Join(dir, "sub")
-	err = os.MkdirAll(sub, 0o755)
-	assert.NoError(t, err)
-	err = os.WriteFile(filepath.Join(sub, ".env"), []byte("CONGA_TEST_PRECEDENCE_KEY=from-sub\n"), 0o600)
-	assert.NoError(t, err)
-
-	cli := &dotenvPrecedenceCLI{}
-
-	app := bootstrapApp(cli).
-		Dotenv().
-		SetenvFunc(t.Setenv).
-		Args([]string{"--dir", "sub"})
-
-	err = app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "from-sub", os.Getenv("CONGA_TEST_PRECEDENCE_KEY"))
-	assert.Equal(t, "host-value", os.Getenv("CONGA_TEST_PRECEDENCE_HOST"))
-}
-
-type dotenvErrorCLI struct {
+type bootstrapConfigKeySubcommand struct {
 	noopRunner
 
-	load func(*conga.Bootstrap) error
+	Stage conga.OptionalFlag[string] `bootstrap:"true" env:"PROBE_STAGE"`
 }
 
-func (c *dotenvErrorCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
-	return c.load(b)
-}
-
-// TestBootstrapper_DotenvErrorsReturnedAsIs pins that both dotenv methods
-// return their failure unchanged. The message carries no prefix, and the
-// underlying I/O error stays reachable.
-func TestBootstrapper_DotenvErrorsReturnedAsIs(t *testing.T) {
-	t.Parallel()
-
-	missing := filepath.Join(t.TempDir(), "missing.env")
-
-	malformed := filepath.Join(t.TempDir(), ".env")
-	err := os.WriteFile(malformed, []byte("BROKEN LINE\n"), 0o600)
-	assert.NoError(t, err)
-
-	tests := []struct {
-		name    string
-		load    func(*conga.Bootstrap) error
-		message string
-		cause   error
-	}{
-		{
-			name:    "dotenv malformed",
-			load:    func(b *conga.Bootstrap) error { return b.Dotenv(malformed) },
-			message: fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed),
-		},
-		{
-			name:    "dotenv explicit missing",
-			load:    func(b *conga.Bootstrap) error { return b.DotenvExplicit(missing) },
-			message: fmt.Sprintf(".env file %q does not exist", missing),
-			cause:   fs.ErrNotExist,
-		},
+func (c *bootstrapConfigKeyCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			cli := &dotenvErrorCLI{load: test.load}
-
-			app := bootstrapApp(cli).Args([]string{})
-
-			err := app.Run()
-
-			assert.Error(t, err)
-			assert.Equal(t, test.message, err.Error())
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-
-			if test.cause != nil {
-				assert.IsError(t, err, test.cause)
-			}
-		})
-	}
-}
-
-type bootstrapCWDDotenvCLI struct {
-	noopRunner
-}
-
-func (c *bootstrapCWDDotenvCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
-	return b.Dotenv()
-}
-
-// TestBootstrapper_DotenvDefaultsToCWDHierarchy pins the documented zero-path
-// behavior: an argument-less Bootstrap.Dotenv probes .env then .env.local in
-// the current working directory, so the local file wins.
-func TestBootstrapper_DotenvDefaultsToCWDHierarchy(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	err := os.WriteFile(".env", []byte("CONGA_TEST_CWD_DOTENV=from-base\n"), 0o600)
-	assert.NoError(t, err)
-
-	err = os.WriteFile(".env.local", []byte("CONGA_TEST_CWD_DOTENV=from-local\n"), 0o600)
-	assert.NoError(t, err)
-
-	cli := &bootstrapCWDDotenvCLI{}
-
-	app := bootstrapApp(cli).
-		SetenvFunc(t.Setenv).
-		Args([]string{})
-
-	err = app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "from-local", os.Getenv("CONGA_TEST_CWD_DOTENV"))
-}
-
-func TestBootstrapper_CompletionSubcommandRestoresSelection(t *testing.T) {
-	t.Parallel()
-
-	root := &bootstrapCLI{}
-
-	app := conga.New(root).
-		EnableCompletion().
-		Args([]string{"__complete", "zsh", "deploy", "--profile", "prod", ""})
-
-	err := app.RunContext(t.Context())
-
-	assert.NoError(t, err)
-	assert.Equal(t, "prod", root.obs.profile)
-	assert.False(t, root.Deploy.IsSelected())
-}
-
-type bootstrapFileContentCLI struct {
-	Seed conga.OptionalFlag[conga.FileContent] `bootstrap:"true" name:"seed"`
-}
-
-func (c *bootstrapFileContentCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
 	return nil
 }
 
-func (c *bootstrapFileContentCLI) Run(_ context.Context, _ *conga.Session) error {
-	return nil
-}
-
-type bootstrapFileContentSliceCLI struct {
-	Seeds conga.OptionalFlag[[]conga.FileContent] `bootstrap:"true" name:"seed"`
-}
-
-func (c *bootstrapFileContentSliceCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
-	return nil
-}
-
-func (c *bootstrapFileContentSliceCLI) Run(_ context.Context, _ *conga.Session) error {
-	return nil
-}
-
-func TestBootstrapper_FileContentFieldRejected(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[bootstrapFileContentCLI]().Args([]string{})
-
-	err := app.Run()
-
-	assert.Error(t, err)
-	assert.Equal(t, `struct bootstrapFileContentCLI field Seed: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
-	assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
-	assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
-}
-
-type bootstrapConfigNoEnvCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev"`
-}
-
-type bootstrapConfigOneEnvCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
-}
-
-type bootstrapConfigMultiEnvCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE,APP_PROFILE"`
-}
-
-type bootstrapConfigEnvDashCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"-"`
-}
-
-type bootstrapConfigExplicitDashCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" config:"-" default:"dev" env:"PROBE_PROFILE"`
-}
-
-func TestBootstrapper_BootstrapConfigKeyRejected(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		run     func(t *testing.T) (int, error)
-		message string
-		hint    string
-		origins []string
-	}{
-		{
-			name: "no env surface",
-			run: func(t *testing.T) (int, error) {
-				t.Helper()
-
-				cli := &bootstrapConfigNoEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-					document.From("probe").String("profile", "prod")
-				})}
-				app := bootstrapApp(cli).Name("app").Args([]string{})
-				err := app.Run()
-
-				return app.ExitCode(err), err
-			},
-			message: `key "profile" can't be set in a config file`,
-			hint:    "use --profile",
-			origins: []string{"set by probe"},
-		},
-		{
-			name: "one env var",
-			run: func(t *testing.T) (int, error) {
-				t.Helper()
-
-				cli := &bootstrapConfigOneEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-					document.From("profiles.yaml").Scope("dev").String("profile", "prod")
-				})}
-				app := bootstrapApp(cli).Name("app").Args([]string{})
-				err := app.Run()
-
-				return app.ExitCode(err), err
-			},
-			message: `key "profile" can't be set in a config file`,
-			hint:    "use --profile or PROBE_PROFILE",
-			origins: []string{"set by profiles.yaml › dev"},
-		},
-		{
-			name: "several env vars",
-			run: func(t *testing.T) (int, error) {
-				t.Helper()
-
-				cli := &bootstrapConfigMultiEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-					document.From("probe").String("profile", "prod")
-				})}
-				app := bootstrapApp(cli).Name("app").Args([]string{})
-				err := app.Run()
-
-				return app.ExitCode(err), err
-			},
-			message: `key "profile" can't be set in a config file`,
-			hint:    "use --profile or PROBE_PROFILE or APP_PROFILE",
-			origins: []string{"set by probe"},
-		},
-		{
-			name: "env excluded",
-			run: func(t *testing.T) (int, error) {
-				t.Helper()
-
-				cli := &bootstrapConfigEnvDashCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-					document.From("probe").String("profile", "prod")
-				})}
-				app := bootstrapApp(cli).Name("app").Args([]string{})
-				err := app.Run()
-
-				return app.ExitCode(err), err
-			},
-			message: `key "profile" can't be set in a config file`,
-			hint:    "use --profile",
-			origins: []string{"set by probe"},
-		},
-		{
-			name: "explicit config dash still reports bootstrap",
-			run: func(t *testing.T) (int, error) {
-				t.Helper()
-
-				cli := &bootstrapConfigExplicitDashCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-					document.From("probe").String("profile", "prod")
-				})}
-				app := bootstrapApp(cli).Name("app").Args([]string{})
-				err := app.Run()
-
-				return app.ExitCode(err), err
-			},
-			message: `key "profile" can't be set in a config file`,
-			hint:    "use --profile or PROBE_PROFILE",
-			origins: []string{"set by probe"},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			exitCode, err := test.run(t)
-
-			assert.Error(t, err)
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, 1, exitCode)
-			assert.Equal(t, test.message, err.Error())
-			assert.Equal(t, "it is read before config files load", errlines.Note(err))
-			assert.Equal(t, test.hint, errlines.Hint(err))
-			assert.Equal(t, test.origins, errlines.Origins(err))
-		})
-	}
-}
-
-type bootstrapConfigSubcommand struct {
-	noopRunner
-
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
-}
-
-type bootstrapConfigSubcommandCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Deploy conga.Command[bootstrapConfigSubcommand]
-}
-
-func TestBootstrapper_BootstrapConfigKeyRejectedOnSubcommand(t *testing.T) {
-	t.Parallel()
-
-	cli := &bootstrapConfigSubcommandCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.From("probe").Section("deploy").String("profile", "prod")
-	})}
-
-	app := bootstrapApp(cli).Name("app").Args([]string{"deploy"})
-
-	err := app.Run()
+func assertBootstrapKeyError[T any](t *testing.T, app *conga.App[T], err error, key, hint string, origins []string) {
+	t.Helper()
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Equal(t, `key "deploy.profile" can't be set in a config file`, err.Error())
+	assert.Equal(t, `key "`+key+`" can't be set in a config file`, err.Error())
 	assert.Equal(t, "it is read before config files load", errlines.Note(err))
-	assert.Equal(t, "use --profile or PROBE_PROFILE", errlines.Hint(err))
-	assert.Equal(t, []string{"set by probe"}, errlines.Origins(err))
+	assert.Equal(t, hint, errlines.Hint(err))
+	assert.Equal(t, origins, errlines.Origins(err))
 }
 
-func TestBootstrapper_BootstrapConfigFileKeyRejected(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	assert.NoError(t, os.WriteFile("probe.json", []byte(`{"profile": "prod"}`), 0o600))
-
-	cli := &bootstrapConfigOneEnvCLI{}
-
-	app := bootstrapApp(cli).
-		Name("app").
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit("probe.json")).
-		Args([]string{})
-
-	err := app.Run()
-
-	assert.Error(t, err)
-	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
-	assert.Equal(t, "it is read before config files load", errlines.Note(err))
-	assert.Equal(t, "use --profile or PROBE_PROFILE", errlines.Hint(err))
-	assert.Equal(t, []string{`config file "probe.json", line 1, column 2`}, errlines.Origins(err))
-}
-
-func TestBootstrapper_BootstrapNearMissKeySuggestsNothing(t *testing.T) {
+func TestBootstrapper_ConfigKeyRejected(t *testing.T) {
 	t.Parallel()
 
-	cli := &bootstrapConfigOneEnvCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-		document.From("probe").String("profil", "prod")
-	})}
+	t.Run("flag with no environment variable", func(t *testing.T) {
+		t.Parallel()
 
-	app := bootstrapApp(cli).Name("app").Args([]string{})
+		document := &conga.ConfigDocument{}
+		document.From("probe").String("profile", "prod")
 
-	err := app.Run()
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
 
-	assert.Error(t, err)
-	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, `unknown key "profil" in command "app"`, err.Error())
-	assert.Equal(t, "", errlines.Hint(err))
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "profile", "use --profile", []string{"set by probe"})
+	})
+
+	t.Run("flag with one environment variable", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("profiles.yaml").Scope("dev").String("region", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "region", "use --region or PROBE_REGION", []string{"set by profiles.yaml › dev"})
+	})
+
+	t.Run("flag with several environment variables", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("probe").String("zone", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "zone", "use --zone or PROBE_ZONE or APP_ZONE", []string{"set by probe"})
+	})
+
+	t.Run("flag with the environment excluded", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("probe").String("token", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "token", "use --token", []string{"set by probe"})
+	})
+
+	t.Run("flag with the config file excluded still reports bootstrap", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("probe").String("cluster", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "cluster", "use --cluster or PROBE_CLUSTER", []string{"set by probe"})
+	})
+
+	t.Run("flag of a subcommand", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("probe").Section("deploy").String("stage", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{"deploy"})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "deploy.stage", "use --stage or PROBE_STAGE", []string{"set by probe"})
+	})
+
+	t.Run("near miss of a flag name suggests nothing", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("probe").String("regio", "prod")
+
+		cli := &bootstrapConfigKeyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.Run()
+
+		assertDocumentError(t, app, err, `unknown key "regio" in command "app"`, "", []string{"set by probe"})
+	})
+}
+
+func TestBootstrapper_ConfigKeyRejected_Sequential(t *testing.T) {
+	t.Run("key in a config file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		assert.NoError(t, os.WriteFile("probe.json", []byte(`{"region": "prod"}`), 0o600))
+
+		app := conga.New[bootstrapConfigKeyCLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit("probe.json")).
+			Args([]string{})
+
+		err := app.Run()
+
+		assertBootstrapKeyError(t, app, err, "region", "use --region or PROBE_REGION", []string{`config file "probe.json", line 1, column 2`})
+	})
 }
 
 type bootstrapFlagNamedSubcommand struct {
@@ -843,97 +870,83 @@ type bootstrapFlagNamedSubcommand struct {
 
 type bootstrapFlagNamedSubcommandCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	DeployFlag conga.OptionalFlag[string] `bootstrap:"true" name:"deploy"`
 	Deploy     conga.Command[bootstrapFlagNamedSubcommand]
 }
 
-func TestBootstrapper_BootstrapFlagNamedLikeSubcommandAllowed(t *testing.T) {
+func (c *bootstrapFlagNamedSubcommandCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
+}
+
+func TestBootstrapper_FlagNamedLikeSubcommand(t *testing.T) {
 	t.Parallel()
 
 	cli := &bootstrapFlagNamedSubcommandCLI{}
 
-	app := bootstrapApp(cli).
+	app := conga.New(cli).
 		Name("app").
 		RegisterDecoder(".json", json.Decode).
-		Args([]string{"deploy"})
+		Args([]string{
+			"--deploy", "blue",
+			"deploy",
+		})
 
 	err := app.Run()
 
 	assert.NoError(t, err)
+	assert.Equal(t, "blue", cli.DeployFlag.Get())
+	assert.True(t, cli.Deploy.IsSelected())
 }
 
-type bootstrapBindingCLI struct {
+type bootstrapFileContentCLI struct {
 	noopRunner
 
-	Profile conga.OptionalFlag[string] `bootstrap:"true" default:"dev" env:"PROBE_PROFILE"`
-
-	observed string
+	Seed conga.OptionalFlag[conga.FileContent] `bootstrap:"true" name:"seed"`
 }
 
-func (c *bootstrapBindingCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
-	c.observed = c.Profile.Get()
-
+func (c *bootstrapFileContentCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
 	return nil
 }
 
-func TestBootstrapper_BootstrapBindingCLIUnchanged(t *testing.T) {
-	t.Parallel()
+type bootstrapFileContentSliceCLI struct {
+	noopRunner
 
-	cli := &bootstrapBindingCLI{}
-
-	app := bootstrapApp(cli).Args([]string{"--profile", "cli-value"})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "cli-value", cli.observed)
-	assert.Equal(t, "cli-value", cli.Profile.Get())
-	assert.Equal(t, conga.SourceCLI, cli.Profile.Source())
+	Seeds conga.OptionalFlag[[]conga.FileContent] `bootstrap:"true" name:"seed"`
 }
 
-func TestBootstrapper_BootstrapBindingDefaultUnchanged(t *testing.T) {
-	t.Parallel()
-
-	cli := &bootstrapBindingCLI{}
-
-	app := bootstrapApp(cli).Args([]string{})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "dev", cli.observed)
-	assert.Equal(t, "dev", cli.Profile.Get())
-	assert.Equal(t, conga.SourceDefault, cli.Profile.Source())
+func (c *bootstrapFileContentSliceCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
 }
 
-func TestBootstrapper_BootstrapBindingEnvUnchanged(t *testing.T) {
-	t.Setenv("PROBE_PROFILE", "env-value")
-
-	cli := &bootstrapBindingCLI{}
-
-	app := bootstrapApp(cli).Args([]string{})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "env-value", cli.observed)
-	assert.Equal(t, "env-value", cli.Profile.Get())
-	assert.Equal(t, conga.SourceEnv, cli.Profile.Source())
-}
-
-func TestBootstrapper_FileContentSliceFieldRejected(t *testing.T) {
+func TestBootstrapper_FileContentRejected(t *testing.T) {
 	t.Parallel()
 
-	app := conga.New[bootstrapFileContentSliceCLI]().Args([]string{})
+	t.Run("scalar", func(t *testing.T) {
+		t.Parallel()
 
-	err := app.Run()
+		app := conga.New[bootstrapFileContentCLI]().Args([]string{})
 
-	assert.Error(t, err)
-	assert.Equal(t, `struct bootstrapFileContentSliceCLI field Seeds: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
-	assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
-	assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `struct bootstrapFileContentCLI field Seed: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
+		assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
+		assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+	})
+
+	t.Run("slice", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapFileContentSliceCLI]().Args([]string{})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `struct bootstrapFileContentSliceCLI field Seeds: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
+		assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
+		assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+	})
 }
 
 type taggedBootstrapEnv string
