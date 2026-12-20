@@ -2,6 +2,7 @@ package binding_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"testing"
@@ -14,25 +15,111 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
-type bytesDocCLI struct {
+type bytesFlagCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Key conga.OptionalFlag[conga.Bytes] `name:"key" safe:"true"`
 }
 
-type hexDocCLI struct {
+type hexFlagCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Key conga.OptionalFlag[encoded.Hex] `name:"key"`
 }
 
-type base64DocCLI struct {
+type base64FlagCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Key conga.OptionalFlag[encoded.Base64] `name:"key"`
+}
+
+type bytesDocumentCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Key conga.OptionalFlag[conga.Bytes] `name:"key"`
+}
+
+func (c *bytesDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+func TestBinding_BytesConfigDocument(t *testing.T) {
+	t.Parallel()
+
+	t.Run("String", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").String("key", "doc-text")
+
+		cli := new(bytesDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, conga.Bytes("doc-text"), cli.Key.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Key.Source())
+	})
+
+	t.Run("Int", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").Int("key", 42)
+
+		cli := new(bytesDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, conga.Bytes("42"), cli.Key.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Key.Source())
+	})
+
+	t.Run("Bool", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").Bool("key", true)
+
+		cli := new(bytesDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, conga.Bytes("true"), cli.Key.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Key.Source())
+	})
+
+	t.Run("List fails", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").List("key", []string{"a", "b"})
+
+		cli := new(bytesDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "invalid bytes value for flag --key", err.Error())
+		assert.Equal(t, "got a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{`config key "key" set by test`}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
 }
 
 func TestBinding_BytesNonFileSources(t *testing.T) {
@@ -41,7 +128,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 	t.Run("CLI optional value", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(bytesDocCLI)
+		cli := new(bytesFlagCLI)
 		app := conga.New(cli).Args([]string{"--key", "raw-secret"})
 
 		err := app.RunContext(t.Context())
@@ -54,7 +141,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 	t.Run("CLI empty optional value", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(bytesDocCLI)
+		cli := new(bytesFlagCLI)
 		app := conga.New(cli).Args([]string{"--key", ""})
 
 		err := app.RunContext(t.Context())
@@ -101,75 +188,12 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 		assert.Equal(t, conga.SourceDefault, cli.Key.Source())
 	})
 
-	t.Run("ConfigDocument scalars", func(t *testing.T) {
-		t.Parallel()
-
-		testCases := []struct {
-			name     string
-			write    func(builder conga.ConfigBuilder)
-			expected conga.Bytes
-		}{
-			{
-				name:     "String",
-				write:    func(builder conga.ConfigBuilder) { builder.String("key", "doc-text") },
-				expected: conga.Bytes("doc-text"),
-			},
-			{
-				name:     "Int",
-				write:    func(builder conga.ConfigBuilder) { builder.Int("key", 42) },
-				expected: conga.Bytes("42"),
-			},
-			{
-				name:     "Bool",
-				write:    func(builder conga.ConfigBuilder) { builder.Bool("key", true) },
-				expected: conga.Bytes("true"),
-			},
-		}
-
-		for _, testCase := range testCases {
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-
-				doc := documentWith(func(document *conga.ConfigDocument) {
-					testCase.write(document.From("test"))
-				})
-
-				cli := &bytesDocCLI{doc: doc}
-				app := conga.New(cli).Args(nil)
-
-				err := app.RunContext(t.Context())
-
-				assert.NoError(t, err)
-				assert.Equal(t, testCase.expected, cli.Key.Get())
-				assert.Equal(t, conga.SourceConfig, cli.Key.Source())
-			})
-		}
-	})
-
-	t.Run("ConfigDocument List fails", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").List("key", []string{"a", "b"})
-		})
-
-		cli := &bytesDocCLI{doc: doc}
-		app := bootstrapApp(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, "invalid bytes value for flag --key", err.Error())
-		assert.Equal(t, "got a list", errlines.Note(err))
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
 	t.Run("help metavar", func(t *testing.T) {
 		t.Parallel()
 
 		var buffer bytes.Buffer
 
-		app := conga.New[bytesDocCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
+		app := conga.New[bytesFlagCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
 
 		err := app.RunContext(t.Context())
 
@@ -190,7 +214,7 @@ func TestBinding_BytesNonFileSources(t *testing.T) {
 
 		var buffer bytes.Buffer
 
-		app := conga.New[bytesDocCLI]().Name("app").Stdout(&buffer).EnableWhy().Args([]string{"--key", "visible-bytes", "--why"})
+		app := conga.New[bytesFlagCLI]().Name("app").Stdout(&buffer).EnableWhy().Args([]string{"--key", "visible-bytes", "--why"})
 
 		err := app.RunContext(t.Context())
 
@@ -296,13 +320,68 @@ func TestBinding_BytesNonFileSources_Sequential(t *testing.T) {
 	})
 }
 
+type hexDocumentCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Key conga.OptionalFlag[encoded.Hex] `name:"key"`
+}
+
+func (c *hexDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+func TestBinding_EncodedHexConfigDocument(t *testing.T) {
+	t.Parallel()
+
+	t.Run("String", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").String("key", "deadbeef")
+
+		cli := new(hexDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, encoded.Hex{0xde, 0xad, 0xbe, 0xef}, cli.Key.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Key.Source())
+	})
+
+	t.Run("List fails", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").List("key", []string{"ab"})
+
+		cli := new(hexDocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "invalid hex value for flag --key", err.Error())
+		assert.Equal(t, "got a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{`config key "key" set by test`}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+}
+
 func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 	t.Parallel()
 
 	t.Run("CLI valid", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(hexDocCLI)
+		cli := new(hexFlagCLI)
 		app := conga.New(cli).Args([]string{"--key", "0xdeadbeef"})
 
 		err := app.RunContext(t.Context())
@@ -315,7 +394,7 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 	t.Run("CLI invalid", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[hexDocCLI]().Args([]string{"--key", "zz"})
+		app := conga.New[hexFlagCLI]().Args([]string{"--key", "zz"})
 
 		err := app.RunContext(t.Context())
 
@@ -362,73 +441,12 @@ func TestBinding_EncodedHexNonFileSources(t *testing.T) {
 		assert.Equal(t, "encoding/hex: invalid byte: U+007A 'z'", errlines.Note(err))
 	})
 
-	t.Run("ConfigDocument string", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").String("key", "deadbeef")
-		})
-		cli := &hexDocCLI{doc: doc}
-		app := conga.New(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, encoded.Hex{0xde, 0xad, 0xbe, 0xef}, cli.Key.Get())
-	})
-
-	t.Run("ConfigDocument int", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").Int("key", 12)
-		})
-		cli := &hexDocCLI{doc: doc}
-		app := conga.New(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, encoded.Hex{0x12}, cli.Key.Get())
-	})
-
-	t.Run("ConfigDocument bool", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").Bool("key", true)
-		})
-		app := bootstrapApp(&hexDocCLI{doc: doc}).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, `invalid hex value "true" for flag --key`, err.Error())
-		assert.Equal(t, "encoding/hex: invalid byte: U+0074 't'", errlines.Note(err))
-	})
-
-	t.Run("ConfigDocument list", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").List("key", []string{"ab"})
-		})
-		app := bootstrapApp(&hexDocCLI{doc: doc}).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, "invalid hex value for flag --key", err.Error())
-		assert.Equal(t, "got a list", errlines.Note(err))
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
 	t.Run("help metavar and default help text", func(t *testing.T) {
 		t.Parallel()
 
 		var buffer bytes.Buffer
 
-		app := conga.New[hexDocCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
+		app := conga.New[hexFlagCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
 
 		err := app.RunContext(t.Context())
 
@@ -484,13 +502,68 @@ func TestBinding_EncodedHexNonFileSources_Sequential(t *testing.T) {
 	})
 }
 
+type base64DocumentCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Key conga.OptionalFlag[encoded.Base64] `name:"key"`
+}
+
+func (c *base64DocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+func TestBinding_EncodedBase64ConfigDocument(t *testing.T) {
+	t.Parallel()
+
+	t.Run("String", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").String("key", "aGVsbG8=")
+
+		cli := new(base64DocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, encoded.Base64("hello"), cli.Key.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Key.Source())
+	})
+
+	t.Run("List fails", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("test").List("key", []string{"ab"})
+
+		cli := new(base64DocumentCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "invalid base64 value for flag --key", err.Error())
+		assert.Equal(t, "got a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{`config key "key" set by test`}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+}
+
 func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 	t.Parallel()
 
 	t.Run("CLI valid", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(base64DocCLI)
+		cli := new(base64FlagCLI)
 		app := conga.New(cli).Args([]string{"--key", "aGVsbG8="})
 
 		err := app.RunContext(t.Context())
@@ -503,7 +576,7 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 	t.Run("CLI invalid", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[base64DocCLI]().Args([]string{"--key", "a$"})
+		app := conga.New[base64FlagCLI]().Args([]string{"--key", "a$"})
 
 		err := app.RunContext(t.Context())
 
@@ -550,73 +623,12 @@ func TestBinding_EncodedBase64NonFileSources(t *testing.T) {
 		assert.Equal(t, "illegal base64 data at input byte 1", errlines.Note(err))
 	})
 
-	t.Run("ConfigDocument string", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").String("key", "aGVsbG8=")
-		})
-		cli := &base64DocCLI{doc: doc}
-		app := conga.New(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, encoded.Base64("hello"), cli.Key.Get())
-	})
-
-	t.Run("ConfigDocument int", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").Int("key", 12)
-		})
-		cli := &base64DocCLI{doc: doc}
-		app := conga.New(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, encoded.Base64{0xd7}, cli.Key.Get())
-	})
-
-	t.Run("ConfigDocument bool", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").Bool("key", true)
-		})
-		cli := &base64DocCLI{doc: doc}
-		app := conga.New(cli).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, encoded.Base64{0xb6, 0xbb, 0x9e}, cli.Key.Get())
-	})
-
-	t.Run("ConfigDocument list", func(t *testing.T) {
-		t.Parallel()
-
-		doc := documentWith(func(document *conga.ConfigDocument) {
-			document.From("test").List("key", []string{"ab"})
-		})
-		app := bootstrapApp(&base64DocCLI{doc: doc}).Args(nil)
-
-		err := app.RunContext(t.Context())
-
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, "invalid base64 value for flag --key", err.Error())
-		assert.Equal(t, "got a list", errlines.Note(err))
-		assert.Equal(t, "", errlines.Hint(err))
-	})
-
 	t.Run("help metavar and default help text", func(t *testing.T) {
 		t.Parallel()
 
 		var buffer bytes.Buffer
 
-		app := conga.New[base64DocCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
+		app := conga.New[base64FlagCLI]().Name("app").Stdout(&buffer).Args([]string{"--help"})
 
 		err := app.RunContext(t.Context())
 

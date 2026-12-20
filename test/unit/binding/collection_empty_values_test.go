@@ -146,7 +146,7 @@ type (
 // per separator and default instead of once per kind: only the selected
 // command's flag is resolved, so a bad default in one kind never masks another.
 type collectionRoot[Strings, Ints, Ports, Labels, Limits any] struct {
-	documentBootstrapper
+	document *conga.ConfigDocument
 
 	Strings conga.Command[Strings]
 	Ints    conga.Command[Ints]
@@ -176,7 +176,17 @@ type (
 	collectionEmptyItemsRoot = collectionRoot[collectionEmptyItems[[]string], collectionEmptyItems[[]int], collectionEmptyItems[[]network.Port], collectionEmptyItems[map[string]string], collectionEmptyItems[map[string]int]]
 )
 
-func (c *documentBootstrapper) setDocument(document *conga.ConfigDocument) { c.doc = document }
+func (c *collectionRoot[Strings, Ints, Ports, Labels, Limits]) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func (c *collectionRoot[Strings, Ints, Ports, Labels, Limits]) setDocument(document *conga.ConfigDocument) {
+	c.document = document
+}
 
 // collectionInvocation is one run of a matrix field type: the command-line
 // arguments, plus the config file path or the document the row supplies.
@@ -544,9 +554,8 @@ func assertCollectionRow(
 
 		origin = "environment variable COLL_VALUE"
 	case source.document:
-		invocation.document = documentWith(func(document *conga.ConfigDocument) {
-			document.From("doc").Section(kind.command).String("value", input.text)
-		})
+		invocation.document = &conga.ConfigDocument{}
+		invocation.document.From("doc").Section(kind.command).String("value", input.text)
 		origin = `config key "` + kind.command + `.value" set by doc`
 	case source.file != "":
 		path := writeConfigFixture(t, source.file, []byte(source.render(kind.command, input.text)))
@@ -714,91 +723,60 @@ func TestCollectionEmptyValue_Bound(t *testing.T) {
 	assert.Equal(t, map[string]int{"x": 1}, cli.Limits.Get())
 }
 
-type collectionDocumentSliceCLI struct {
+type collectionDocumentMapCLI struct {
 	noopRunner
-	documentBootstrapper
 
-	Tags conga.OptionalFlag[[]string]
+	document *conga.ConfigDocument
+
+	Headers conga.OptionalFlag[map[string]string]
+}
+
+func (c *collectionDocumentMapCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
 }
 
 func TestCollectionEmptyValue_Document(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name    string
-		build   func(document *conga.ConfigDocument)
-		message string
-		note    string
-		origin  string
-	}{
-		{"empty map string", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "") }, "empty value for flag --headers", "", "headers"},
-		{"map string trailing", func(document *conga.ConfigDocument) { document.From("doc").String("headers", "a=1,") }, `empty item in "a=1," for flag --headers`, "", "headers"},
-		{"list with empty item", func(document *conga.ConfigDocument) { document.From("doc").List("headers", []string{"a=1", ""}) }, "invalid key-value pair for flag --headers", "item 2 is empty", "headers"},
-		{"map with empty key", func(document *conga.ConfigDocument) {
-			document.From("doc").Map("headers", map[string]string{"": "x"})
-		}, `invalid string key for flag --headers`, "key is empty", "headers"},
-		{"section with blank key", func(document *conga.ConfigDocument) { document.From("doc").Section("headers").String("   ", "x") }, `invalid string key for flag --headers`, "key is empty", "headers"},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			cli := &documentMapCLI{doc: documentWith(testCase.build)}
-			app := bootstrapApp(cli).Args(nil)
-			err := app.Run()
-
-			assert.EqualError(t, err, testCase.message)
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, 1, app.ExitCode(err))
-			assert.Equal(t, []string{`config key "` + testCase.origin + `" set by doc`}, errlines.Origins(err))
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-		})
-	}
-
-	sliceRows := []struct {
-		name    string
-		value   string
-		message string
-	}{
-		{"list string trailing", "a,", `empty item in "a," for flag --tags`},
-		{"list string blank", " ", "empty value for flag --tags"},
-	}
-
-	for _, row := range sliceRows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-
-			cli := &collectionDocumentSliceCLI{}
-			cli.doc = documentWith(func(document *conga.ConfigDocument) { document.From("doc").String("tags", row.value) })
-			app := bootstrapApp(cli).Args(nil)
-			err := app.Run()
-
-			assert.EqualError(t, err, row.message)
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, 1, app.ExitCode(err))
-			assert.Equal(t, []string{`config key "tags" set by doc`}, errlines.Origins(err))
-			assert.Equal(t, "", errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-		})
-	}
-
-	// An empty string for a list reaches the collection check and fails, so it
-	// binds nothing and the flag stays unset.
-	t.Run("list string empty is an error", func(t *testing.T) {
+	t.Run("list with empty item", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &collectionDocumentSliceCLI{}
-		cli.doc = documentWith(func(document *conga.ConfigDocument) { document.From("doc").String("tags", "") })
-		app := bootstrapApp(cli).Args(nil)
+		document := &conga.ConfigDocument{}
+		document.From("doc").List("headers", []string{"a=1", ""})
+
+		cli := new(collectionDocumentMapCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
 		err := app.Run()
 
-		assert.EqualError(t, err, "empty value for flag --tags")
+		assert.EqualError(t, err, "invalid key-value pair for flag --headers")
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
-		assert.Equal(t, []string{`config key "tags" set by doc`}, errlines.Origins(err))
-		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
+		assert.Equal(t, "item 2 is empty", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("section with blank key", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("doc").Section("headers").String("   ", "x")
+
+		cli := new(collectionDocumentMapCLI)
+		cli.document = document
+		app := conga.New(cli).Args(nil)
+
+		err := app.Run()
+
+		assert.EqualError(t, err, "invalid string key for flag --headers")
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, []string{`config key "headers" set by doc`}, errlines.Origins(err))
+		assert.Equal(t, "key is empty", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
 }

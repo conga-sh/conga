@@ -47,9 +47,16 @@ func (c *coercionBootstrapDefaultCLI) Bootstrap(_ context.Context, _ *conga.Boot
 
 type coercionSliceDocCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	V conga.OptionalFlag[[]int] `name:"v"`
+}
+
+func (c *coercionSliceDocCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("bootstrap").List("v", []string{"1", "x"})
+	handle.SetConfig(document)
+
+	return nil
 }
 
 type coercionMapDefaultCLI struct {
@@ -171,12 +178,7 @@ func coercionMatrixCases() []coercionMatrixCase {
 			run: func(t *testing.T, _ string) classificationRunResult {
 				t.Helper()
 
-				doc := documentWith(func(document *conga.ConfigDocument) {
-					document.From("bootstrap").List("v", []string{"1", "x"})
-				})
-				cli := &coercionSliceDocCLI{doc: doc}
-
-				return runClassification(t, bootstrapApp(cli).Args([]string{}))
+				return runClassification(t, conga.New[coercionSliceDocCLI]().Args([]string{}))
 			},
 			message:  `invalid integer value "x" for flag --v`,
 			origin:   `config key "v" set by bootstrap`,

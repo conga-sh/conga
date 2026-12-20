@@ -1332,11 +1332,7 @@ func TestConfigTargets_PathsAreTrimmed_Sequential(t *testing.T) {
 	t.Run("loaded files differ from bound paths by expansion", func(t *testing.T) {
 		t.Chdir(filepath.Dir(empty))
 
-		var loaded []string
-
 		cli := new(configTargetLoadedCLI)
-		cli.loaded = &loaded
-
 		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
 			Args([]string{"--config-file", "./empty.json"})
@@ -1345,17 +1341,17 @@ func TestConfigTargets_PathsAreTrimmed_Sequential(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"./empty.json"}, cli.Config.Paths())
-		assert.Equal(t, []string{"empty.json"}, loaded)
+		assert.Equal(t, []string{"empty.json"}, cli.loaded)
 	})
 }
 
 type configTargetLoadedCLI struct {
 	Config conga.ConfigFile `multi:"true"`
-	loaded *[]string
+	loaded []string
 }
 
 func (c *configTargetLoadedCLI) Run(_ context.Context, session *conga.Session) error {
-	*c.loaded = session.LoadedConfigFiles()
+	c.loaded = session.LoadedConfigFiles()
 
 	return nil
 }
