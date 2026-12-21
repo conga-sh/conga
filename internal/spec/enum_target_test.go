@@ -47,63 +47,50 @@ func (f *enumPathFilter) UnmarshalText(text []byte) error {
 func TestBuild_EnumOnFilterableTypeRejected(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		newCLI   func() any
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name: "FileFilterable value receiver",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[enumFileFilter] `enum:"dev,prod"`
-				}
+	assertRejected := func(t *testing.T, err error, expected string) {
+		t.Helper()
 
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" is not supported on spec_test.enumFileFilter`,
-			hint:     `use a string field with tag "enum" to accept a fixed set of names`,
-		},
-		{
-			name: "DirFilterable pointer receiver",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockArg[enumDirFilter] `enum:"dev,prod"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" is not supported on spec_test.enumDirFilter`,
-			hint:     `use a string field with tag "enum" to accept a fixed set of names`,
-		},
-		{
-			name: "PathFilterable slice",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[[]enumPathFilter] `enum:"dev,prod"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" is not supported on spec_test.enumPathFilter`,
-			hint:     `use a string field with tag "enum" to accept a fixed set of names`,
-		},
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, expected, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `use a string field with tag "enum" to accept a fixed set of names`, errlines.Hint(err))
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("FileFilterable value receiver", func(t *testing.T) {
+		t.Parallel()
 
-			_, err := buildSchema(testCase.newCLI(), "app", spec.Options{})
+		type CLI struct {
+			Env mockFlag[enumFileFilter] `enum:"dev,prod"`
+		}
 
-			assert.True(t, spec.IsSchemaError(err))
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" is not supported on spec_test.enumFileFilter`)
+	})
+
+	t.Run("DirFilterable pointer receiver", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockArg[enumDirFilter] `enum:"dev,prod"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" is not supported on spec_test.enumDirFilter`)
+	})
+
+	t.Run("PathFilterable slice", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[[]enumPathFilter] `enum:"dev,prod"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" is not supported on spec_test.enumPathFilter`)
+	})
 }
 
 func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
@@ -114,123 +101,110 @@ func TestBuild_EnumWithPathPredictorRejected(t *testing.T) {
 		fileHint    = `drop tag "enum" and use predictor:"file:<patterns>" to filter completion candidates`
 	)
 
-	testCases := []struct {
-		name     string
-		newCLI   func() any
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name: "file",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"file"`
-				}
+	assertRejected := func(t *testing.T, err error, expected, hint string) {
+		t.Helper()
 
-				return &CLI{}
-			},
-			expected: fileMessage,
-			hint:     fileHint,
-		},
-		{
-			name: "file with patterns",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"file:*.yaml"`
-				}
-
-				return &CLI{}
-			},
-			expected: fileMessage,
-			hint:     fileHint,
-		},
-		{
-			name: "file with surrounding spaces",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockArg[string] `enum:"dev,prod" predictor:" file "`
-				}
-
-				return &CLI{}
-			},
-			expected: fileMessage,
-			hint:     fileHint,
-		},
-		{
-			name: "dir",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"dir"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"dir"`,
-			hint:     "",
-		},
-		{
-			name: "exec",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"exec"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`,
-			hint:     "",
-		},
-		{
-			name: "executable names exec",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"executable"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`,
-			hint:     "",
-		},
-		{
-			name: "symlink",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"symlink"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`,
-			hint:     "",
-		},
-		{
-			name: "symlinks names symlink",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"symlinks"`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`,
-			hint:     "",
-		},
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, expected, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("file", func(t *testing.T) {
+		t.Parallel()
 
-			_, err := buildSchema(testCase.newCLI(), "app", spec.Options{})
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"file"`
+		}
 
-			assert.True(t, spec.IsSchemaError(err))
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, fileMessage, fileHint)
+	})
+
+	t.Run("file with patterns", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"file:*.yaml"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, fileMessage, fileHint)
+	})
+
+	t.Run("file with surrounding spaces", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockArg[string] `enum:"dev,prod" predictor:" file "`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, fileMessage, fileHint)
+	})
+
+	t.Run("dir", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"dir"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" cannot be combined with predictor:"dir"`, "")
+	})
+
+	t.Run("exec", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"exec"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`, "")
+	})
+
+	t.Run("executable names exec", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"executable"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" cannot be combined with predictor:"exec"`, "")
+	})
+
+	t.Run("symlink", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"symlink"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`, "")
+	})
+
+	t.Run("symlinks names symlink", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"symlinks"`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Env: tag "enum" cannot be combined with predictor:"symlink"`, "")
+	})
 }
 
 func TestBuild_EnumWithMalformedFilePredictorReportsSyntax(t *testing.T) {
@@ -250,52 +224,52 @@ func TestBuild_EnumWithMalformedFilePredictorReportsSyntax(t *testing.T) {
 func TestBuild_EnumWithNonPathPredictorBuilds(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name   string
-		newCLI func() any
-	}{
-		{
-			name: "none",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"none"`
-				}
+	assertBuilt := func(t *testing.T, cmdSpec *spec.Command, err error) {
+		t.Helper()
 
-				return &CLI{}
-			},
-		},
-		{
-			name: "off",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"off"`
-				}
-
-				return &CLI{}
-			},
-		},
-		{
-			name: "registered",
-			newCLI: func() any {
-				type CLI struct {
-					Env mockFlag[string] `enum:"dev,prod" predictor:"envs"`
-				}
-
-				return &CLI{}
-			},
-		},
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"dev", "prod"}, cmdSpec.Flags[0].Enum)
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("none", func(t *testing.T) {
+		t.Parallel()
 
-			cmdSpec, err := buildSchema(testCase.newCLI(), "app", spec.Options{
-				RegisteredPredictors: map[string]predict.Predictor{"envs": predict.Values("dev", "prod")},
-			})
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"none"`
+		}
 
-			assert.NoError(t, err)
-			assert.Equal(t, []string{"dev", "prod"}, cmdSpec.Flags[0].Enum)
+		cmdSpec, err := buildSchema(&CLI{}, "app", spec.Options{
+			RegisteredPredictors: map[string]predict.Predictor{"envs": predict.Values("dev", "prod")},
 		})
-	}
+
+		assertBuilt(t, cmdSpec, err)
+	})
+
+	t.Run("off", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"off"`
+		}
+
+		cmdSpec, err := buildSchema(&CLI{}, "app", spec.Options{
+			RegisteredPredictors: map[string]predict.Predictor{"envs": predict.Values("dev", "prod")},
+		})
+
+		assertBuilt(t, cmdSpec, err)
+	})
+
+	t.Run("registered", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Env mockFlag[string] `enum:"dev,prod" predictor:"envs"`
+		}
+
+		cmdSpec, err := buildSchema(&CLI{}, "app", spec.Options{
+			RegisteredPredictors: map[string]predict.Predictor{"envs": predict.Values("dev", "prod")},
+		})
+
+		assertBuilt(t, cmdSpec, err)
+	})
 }

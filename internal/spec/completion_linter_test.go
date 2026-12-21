@@ -688,17 +688,17 @@ func TestStrictPredictorLinter_ParameterlessPredictors(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		target func() any
+		target any
 		want   string
 	}{
 		{
 			name:   "symlink with parameters",
-			target: func() any { return new(MalformedSymlinkWithParamsCLI) },
+			target: new(MalformedSymlinkWithParamsCLI),
 			want:   `struct MalformedSymlinkWithParamsCLI field Link: invalid predictor "symlink:x": symlink predictor does not accept parameters`,
 		},
 		{
 			name:   "exec with parameters",
-			target: func() any { return new(MalformedExecWithParamsCLI) },
+			target: new(MalformedExecWithParamsCLI),
 			want:   `struct MalformedExecWithParamsCLI field Run: invalid predictor "exec:x": exec predictor does not accept parameters`,
 		},
 	}
@@ -707,7 +707,7 @@ func TestStrictPredictorLinter_ParameterlessPredictors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target(), "app", spec.Options{})
+			_, err := buildSchema(test.target, "app", spec.Options{})
 
 			assert.Error(t, err)
 			assert.True(t, spec.IsSchemaError(err))

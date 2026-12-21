@@ -1522,78 +1522,72 @@ func TestConfigFile_ConfigTagRejected(t *testing.T) {
 func TestFlag_EmptyConstraintTagRejected(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		newCLI   func() any
-		expected string
-	}{
-		{
-			name: "empty range",
-			newCLI: func() any {
-				type CLI struct {
-					Port mockFlag[int] `range:""`
-				}
+	assertRejected := func(t *testing.T, err error, expected string) {
+		t.Helper()
 
-				return &CLI{}
-			},
-			expected: `struct CLI field Port: tag "range" cannot be empty`,
-		},
-		{
-			name: "empty len",
-			newCLI: func() any {
-				type CLI struct {
-					Port mockFlag[string] `len:""`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Port: tag "len" cannot be empty`,
-		},
-		{
-			name: "empty items",
-			newCLI: func() any {
-				type CLI struct {
-					Port mockFlag[[]string] `items:""`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Port: tag "items" cannot be empty`,
-		},
-		{
-			name: "empty enum",
-			newCLI: func() any {
-				type CLI struct {
-					Port mockFlag[string] `enum:""`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Port: tag "enum" cannot be empty`,
-		},
-		{
-			name: "comma-only enum",
-			newCLI: func() any {
-				type CLI struct {
-					Port mockFlag[string] `enum:","`
-				}
-
-				return &CLI{}
-			},
-			expected: `struct CLI field Port: tag "enum" cannot be empty`,
-		},
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, expected, err.Error())
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("empty range", func(t *testing.T) {
+		t.Parallel()
 
-			_, err := buildSchema(testCase.newCLI(), "app", spec.Options{})
+		type CLI struct {
+			Port mockFlag[int] `range:""`
+		}
 
-			assert.True(t, spec.IsSchemaError(err))
-			assert.Equal(t, testCase.expected, err.Error())
-		})
-	}
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Port: tag "range" cannot be empty`)
+	})
+
+	t.Run("empty len", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Port mockFlag[string] `len:""`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Port: tag "len" cannot be empty`)
+	})
+
+	t.Run("empty items", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Port mockFlag[[]string] `items:""`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Port: tag "items" cannot be empty`)
+	})
+
+	t.Run("empty enum", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Port mockFlag[string] `enum:""`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Port: tag "enum" cannot be empty`)
+	})
+
+	t.Run("comma-only enum", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			Port mockFlag[string] `enum:","`
+		}
+
+		_, err := buildSchema(&CLI{}, "app", spec.Options{})
+
+		assertRejected(t, err, `struct CLI field Port: tag "enum" cannot be empty`)
+	})
 }
 
 func TestRootCommand_NamePreservedWithoutKebab(t *testing.T) {
@@ -2687,22 +2681,22 @@ func TestFeatureTag_NegativeSignedEnumRejected(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		target func() any
+		target any
 		want   string
 	}{
 		{
 			name:   "first level negative",
-			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumFirstSet]) },
+			target: new(featureSchemaCLI[featureSignedNegativeEnumFirstSet]),
 			want:   `struct featureSignedNegativeEnumFirstSet field Level: feature "level" enum value "-1" is below the off level 0`,
 		},
 		{
 			name:   "later level negative",
-			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumLaterSet]) },
+			target: new(featureSchemaCLI[featureSignedNegativeEnumLaterSet]),
 			want:   `struct featureSignedNegativeEnumLaterSet field Level: feature "level" enum value "-2" is below the off level 0`,
 		},
 		{
 			name:   "prefixed negative quotes raw tag text",
-			target: func() any { return new(featureSchemaCLI[featureSignedNegativeEnumPrefixedSet]) },
+			target: new(featureSchemaCLI[featureSignedNegativeEnumPrefixedSet]),
 			want:   `struct featureSignedNegativeEnumPrefixedSet field Level: feature "level" enum value "-0x2" is below the off level 0`,
 		},
 	}
@@ -2711,7 +2705,7 @@ func TestFeatureTag_NegativeSignedEnumRejected(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target(), "app", spec.Options{})
+			_, err := buildSchema(test.target, "app", spec.Options{})
 
 			assert.True(t, spec.IsSchemaError(err))
 			assert.Equal(t, test.want, err.Error())
@@ -2890,17 +2884,17 @@ func TestBuild_FlagSubcommandCollision(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		target func() any
+		target any
 		want   string
 	}{
 		{
 			name:   "flag collides with a subcommand name",
-			target: func() any { return new(flagSubcommandCollisionCLI) },
+			target: new(flagSubcommandCollisionCLI),
 			want:   `command "app": flag --build collides with subcommand "build"`,
 		},
 		{
 			name:   "flag collides with a subcommand alias",
-			target: func() any { return new(flagSubcommandAliasCollisionCLI) },
+			target: new(flagSubcommandAliasCollisionCLI),
 			want:   `command "app": flag --ship collides with subcommand alias "ship"`,
 		},
 	}
@@ -2909,7 +2903,7 @@ func TestBuild_FlagSubcommandCollision(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target(), "app", spec.Options{ConfigCapable: true})
+			_, err := buildSchema(test.target, "app", spec.Options{ConfigCapable: true})
 
 			assert.Error(t, err)
 			assert.True(t, spec.IsSchemaError(err))

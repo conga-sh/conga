@@ -2,6 +2,7 @@ package system_test
 
 import (
 	"context"
+	"encoding"
 	"os"
 	"slices"
 	"strconv"
@@ -484,7 +485,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		decode   func(string) error
+		target   encoding.TextUnmarshaler
 		valid    string
 		emptyMsg string
 		zeroText string
@@ -493,25 +494,25 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 	}{
 		{
 			name:     "EnvVar",
-			decode:   func(s string) error { return new(system.EnvVar).UnmarshalText([]byte(s)) },
+			target:   new(system.EnvVar),
 			valid:    "PATH",
 			emptyMsg: `invalid environment variable name ""`,
 		},
 		{
 			name:     "Group",
-			decode:   func(s string) error { return new(system.Group).UnmarshalText([]byte(s)) },
+			target:   new(system.Group),
 			valid:    "wheel",
 			emptyMsg: `invalid group ""`,
 		},
 		{
 			name:     "Locale",
-			decode:   func(s string) error { return new(system.Locale).UnmarshalText([]byte(s)) },
+			target:   new(system.Locale),
 			valid:    "en_US.UTF-8",
 			emptyMsg: `invalid locale ""`,
 		},
 		{
 			name:     "PID",
-			decode:   func(s string) error { return new(system.PID).UnmarshalText([]byte(s)) },
+			target:   new(system.PID),
 			valid:    "123",
 			emptyMsg: `invalid PID ""`,
 			zeroText: "0",
@@ -520,19 +521,19 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 		},
 		{
 			name:     "Process",
-			decode:   func(s string) error { return new(system.Process).UnmarshalText([]byte(s)) },
+			target:   new(system.Process),
 			valid:    "nginx",
 			emptyMsg: `invalid process ""`,
 		},
 		{
 			name:     "Signal",
-			decode:   func(s string) error { return new(system.Signal).UnmarshalText([]byte(s)) },
+			target:   new(system.Signal),
 			valid:    "SIGTERM",
 			emptyMsg: `invalid signal ""`,
 		},
 		{
 			name:     "User",
-			decode:   func(s string) error { return new(system.User).UnmarshalText([]byte(s)) },
+			target:   new(system.User),
 			valid:    "root",
 			emptyMsg: `invalid user ""`,
 		},
@@ -542,10 +543,10 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.NoError(t, testCase.decode(testCase.valid))
+			assert.NoError(t, testCase.target.UnmarshalText([]byte(testCase.valid)))
 
 			for _, blank := range []string{"", "   ", "\t\n"} {
-				err := testCase.decode(blank)
+				err := testCase.target.UnmarshalText([]byte(blank))
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.emptyMsg, err.Error())
@@ -555,7 +556,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 			}
 
 			if testCase.zeroText != "" {
-				err := testCase.decode(testCase.zeroText)
+				err := testCase.target.UnmarshalText([]byte(testCase.zeroText))
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.zeroMsg, err.Error())
