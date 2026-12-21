@@ -3,12 +3,15 @@ package lifecycle_test
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type implicitRunCmd struct {
@@ -561,7 +564,13 @@ func TestImplicitCommand_ChildFlagOnExplicitSiblingIsUnknown(t *testing.T) {
 
 	err := app.Run()
 
+	assert.Error(t, err)
+	assert.Equal(t, `unknown flag "--dry-run"`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.False(t, cli.Install.Get().executed)
 }
 
@@ -603,9 +612,7 @@ func TestImplicitCommand_HelpStaysAtParentAndMarksDefault(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
-	assert.Contains(t, stdoutBuffer.String(), "run      Execute a file (default)")
-	assert.Contains(t, stdoutBuffer.String(), "install  Install dependencies")
+	assert.Equal(t, goldenLifecycleImplicitRootHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_HelpAfterOperandShowsImplicitChild(t *testing.T) {
@@ -618,7 +625,7 @@ func TestImplicitCommand_HelpAfterOperandShowsImplicitChild(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool run")
+	assert.Equal(t, goldenLifecycleImplicitRunHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_TerminatorRoutesRunnableParentOperand(t *testing.T) {
@@ -646,8 +653,7 @@ func TestImplicitCommand_BuiltinBeforeTerminatorKeepsParentHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
-	assert.NotContains(t, stdoutBuffer.String(), "Usage:\n  tool run")
+	assert.Equal(t, goldenLifecycleImplicitRootHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_ShortClusterBuiltinRequestsParentHelp(t *testing.T) {
@@ -667,8 +673,7 @@ func TestImplicitCommand_ShortClusterBuiltinRequestsParentHelp(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
-		assert.NotContains(t, stdoutBuffer.String(), "Usage:\n  tool run")
+		assert.Equal(t, goldenLifecycleImplicitShortClusterParentHelp, stdoutBuffer.String())
 	})
 
 	t.Run("value-taking rune consumes help rune", func(t *testing.T) {
@@ -1029,8 +1034,7 @@ func TestImplicitCommand_ChildFlagBeforeHelpSelectsImplicit(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool run")
-	assert.NotContains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
+	assert.Equal(t, goldenLifecycleImplicitChildFlagHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_ChildFlagBeforeVersionStaysUnknown(t *testing.T) {
@@ -1198,7 +1202,7 @@ func TestImplicitCommand_RootVersionRendersVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "tool has version 1.0.0")
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
 }
@@ -1219,7 +1223,7 @@ func TestImplicitCommand_ConfiguredVersionShortWinsOverImplicitChild(t *testing.
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "tool has version 1.0.0")
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.Exec.Get().executed)
 	assert.False(t, cli.Exec.Get().Verbose.Get())
 }
@@ -1239,7 +1243,7 @@ func TestImplicitCommand_ImplicitChildVersionLongFlagDoesNotShadowRootBuiltin(t 
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "tool has version 1.0.0")
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.Exec.Get().executed)
 	assert.False(t, cli.Exec.Get().Version.Get())
 }
@@ -1361,7 +1365,7 @@ func TestImplicitCommand_ChildFlagBeforeWhyRendersProvenance(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Value provenance")
+	assert.Equal(t, goldenLifecycleWhyImplicitChildFlag, stdoutBuffer.String())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
 }
@@ -1377,8 +1381,7 @@ func TestImplicitCommand_HelpShortInClusterSelectsImplicit(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool run")
-	assert.NotContains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
+	assert.Equal(t, goldenLifecycleImplicitHelpShortClusterHelp, stdoutBuffer.String())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
 }
@@ -1394,8 +1397,7 @@ func TestImplicitCommand_HelpShortValueClusterKeepsParentHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool [<command>]")
-	assert.NotContains(t, stdoutBuffer.String(), "Usage:\n  tool run")
+	assert.Equal(t, goldenLifecycleImplicitHelpShortValueParentHelp, stdoutBuffer.String())
 	assert.False(t, cli.executed)
 }
 
@@ -1491,7 +1493,7 @@ func TestImplicitCommand_RootHelpListsVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "--version")
+	assert.Equal(t, goldenLifecycleImplicitRootHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_ImplicitHelpOmitsRootVersion(t *testing.T) {
@@ -1504,8 +1506,7 @@ func TestImplicitCommand_ImplicitHelpOmitsRootVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "Usage:\n  tool run")
-	assert.NotContains(t, stdoutBuffer.String(), "--version")
+	assert.Equal(t, goldenLifecycleImplicitRunHelp, stdoutBuffer.String())
 }
 
 func TestImplicitCommand_VersionBeforeExplicitNameStaysUnknown(t *testing.T) {
@@ -1580,7 +1581,7 @@ func TestImplicitCommand_BareVersionWinsOverImplicitVersionValueShadow(t *testin
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "tool has version 1.0.0")
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.Exec.Get().executed)
 	assert.Equal(t, "", cli.Exec.Get().Version.Get())
 }
@@ -1623,7 +1624,7 @@ func TestImplicitCommand_BareVersionShortWinsOverImplicitValueShadow(t *testing.
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), "tool has version 1.0.0")
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.Exec.Get().executed)
 	assert.Equal(t, "", cli.Exec.Get().Verbose.Get())
 }

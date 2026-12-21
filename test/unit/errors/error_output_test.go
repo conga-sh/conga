@@ -56,6 +56,16 @@ var (
 
 	//go:embed testdata/errors/output_several_origins.golden
 	goldenErrorsOutputSeveralOrigins string
+
+	// Golden help and --why screens for missing-input scenarios.
+	//go:embed testdata/errors/dash_led_builtin_shorts_help.golden
+	goldenErrorsDashLedBuiltinShortsHelp string
+
+	//go:embed testdata/errors/missing_inputs_help.golden
+	goldenErrorsMissingInputsHelp string
+
+	//go:embed testdata/errors/why_skips_missing_inputs.golden
+	goldenErrorsWhySkipsMissingInputs string
 )
 
 // outputCLI declares flags whose failures cover each layout shape.
@@ -470,15 +480,12 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, `--limit: unknown byte size unit "XB" in "5XB"`, result.err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(result.err))
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
 		assert.Equal(t, usage.Note(), errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assert.Equal(t, 2, result.exitCode)
-		assert.HasPrefix(
-			t,
-			result.output,
-			"app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:",
-		)
-		assert.Contains(t, result.output, "\n\nUsage:\n")
+		assert.Equal(t, "app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n\nUsage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
 	})
 
 	t.Run("UsageErrorf with a developer hinter shows its hint and the usage block", func(t *testing.T) {
@@ -490,9 +497,11 @@ func TestUsageError_Pieces(t *testing.T) {
 
 		usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, "dev failure", result.err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
 		assert.Equal(t, "pass --limit", usage.Hint())
 		assert.Equal(t, 2, result.exitCode)
-		assert.HasPrefix(t, result.output, "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
+		assert.Equal(t, "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
 	})
 
 	t.Run("an unknown command suggestion is the hint", func(t *testing.T) {
@@ -915,8 +924,7 @@ func TestErrorOutput_JoinedErrors(t *testing.T) {
 
 		assert.Equal(t, "runtime\nbad flag: invalid", result.err.Error())
 		assert.Equal(t, 2, result.exitCode)
-		assert.Contains(t, result.output, "\nUsage:\n")
-		assert.Equal(t, 1, strings.Count(result.output, "Usage:"))
+		assert.Equal(t, "app: error: runtime\napp: error: bad flag: invalid\n\nUsage:\n  app\n\nRun 'app --help' for more information.\n", result.output)
 	})
 
 	t.Run("an exit code error joined before a usage error exits with its code and no block", func(t *testing.T) {
@@ -941,7 +949,7 @@ func TestErrorOutput_JoinedErrors(t *testing.T) {
 
 		assert.Equal(t, "bad flag\nexit 75", result.err.Error())
 		assert.Equal(t, 2, result.exitCode)
-		assert.Contains(t, result.output, "\nUsage:\n")
+		assert.Equal(t, "app: error: bad flag\napp: error: exit 75\n\nUsage:\n  app\n\nRun 'app --help' for more information.\n", result.output)
 	})
 }
 
@@ -1065,8 +1073,14 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--nope"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "--mode"?`, errlines.Hint(err))
 		assertx.TypeAs[*conga.UsageError](t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("a dotenv load failure is returned directly", func(t *testing.T) {
@@ -1110,7 +1124,12 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.HasPrefix(t, err.Error(), "internal completion failure: ")
+		assert.Equal(t, "internal completion failure: disk full", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("success is an untyped nil", func(t *testing.T) {

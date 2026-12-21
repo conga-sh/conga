@@ -1,0 +1,5 @@
+Value provenance for "app":
+
+  FLAG     VALUE   SOURCE   ENV                     CONFIG PATH
+  --gzip   true    env      CONGA_TEST_GROUP_GZIP   gzip
+  --zstd   true    env      CONGA_TEST_GROUP_ZSTD   zstd

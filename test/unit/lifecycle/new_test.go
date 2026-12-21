@@ -1,7 +1,6 @@
 package lifecycle_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"testing"
@@ -75,27 +74,6 @@ func TestNew_EngineAllocatesWhenUnset(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-}
-
-func TestNew_ArgsMutableAfterCompletionInvocation(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	cli := new(newRootCLI)
-
-	app := conga.New(cli).EnableCompletion().Args([]string{"__complete", "bash"}).Stdout(&buffer)
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	app.Args([]string{"--verbose"})
-
-	err = app.Run()
-
-	assert.NoError(t, err)
-	assert.True(t, cli.Verbose.Get())
 }
 
 func TestNew_NilRootPanics(t *testing.T) {

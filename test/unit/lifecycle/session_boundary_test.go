@@ -22,7 +22,7 @@ func TestHelpCommand_NilContext(t *testing.T) {
 
 	cmd := &conga.HelpCommand{}
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: nil Context", func() {
 		_ = cmd.Run(nilCtx, nil)
 	})
 }
@@ -34,7 +34,7 @@ func TestVersionCommand_NilContext(t *testing.T) {
 
 	cmd := &conga.VersionCommand{}
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: nil Context", func() {
 		_ = cmd.Run(nilCtx, nil)
 	})
 }
@@ -56,7 +56,7 @@ func TestCompletionCommand_NilContext(t *testing.T) {
 
 	cmd := &conga.CompletionCommand{}
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: nil Context", func() {
 		_ = cmd.Run(nilCtx, nil)
 	})
 }
@@ -131,18 +131,18 @@ func TestSessionGetters_NilSession(t *testing.T) {
 	t.Run("Help", func(t *testing.T) {
 		t.Parallel()
 
-		nilSession.Help()
+		assert.Equal(t, "", nilSession.Help())
 	})
 
 	t.Run("Synopsis", func(t *testing.T) {
 		t.Parallel()
 
-		nilSession.Synopsis()
+		assert.Equal(t, "", nilSession.Synopsis())
 	})
 
 	t.Run("Version", func(t *testing.T) {
 		t.Parallel()
 
-		nilSession.Version()
+		assert.Equal(t, "", nilSession.Version())
 	})
 }

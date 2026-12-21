@@ -1,0 +1,11 @@
+Execute a file
+
+Usage:
+  tool run [flags] <file> [args...]
+
+Arguments:
+  <file>
+
+Flags:
+  -n, --dry-run  Print what would run
+      --help     Show help

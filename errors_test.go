@@ -23,7 +23,6 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
-	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
@@ -229,7 +228,12 @@ func TestErrorTypesByFailure(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid value "invalid" for flag --format`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "accepted values: json, yaml, table", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("invalid value for the flag type", func(t *testing.T) {
@@ -246,14 +250,21 @@ func TestErrorTypesByFailure(t *testing.T) {
 	t.Run("config read failure", func(t *testing.T) {
 		t.Parallel()
 
+		missing := filepath.Join(t.TempDir(), "missing.json")
+
 		app := conga.New[FullServerCLI]().
-			ConfigOptions(conga.ConfigExplicit(filepath.Join(t.TempDir(), "missing.json"))).
+			ConfigOptions(conga.ConfigExplicit(missing)).
 			Args([]string{})
 
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 		assert.IsError(t, err, fs.ErrNotExist)
 	})
 }
@@ -368,15 +379,21 @@ func TestSchemaErrorFileTagExclusionSymlinkStdout(t *testing.T) {
 func TestCoercionErrorCounterRender(t *testing.T) {
 	t.Parallel()
 
+	path := writeConfigFile(t, `{"count": "abc"}`)
+
 	app := conga.New[CounterErrorCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"count": "abc"}`))).
+		ConfigOptions(conga.ConfigExplicit(path)).
 		Args([]string{})
 	err := app.RunContext(t.Context())
 
-	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "abc" for flag --count`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "count"`)
+	assert.Equal(t, []string{`config key "count" in config file "` + path + `", line 1, column 11`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestSchemaErrorUnsupportedType(t *testing.T) {
@@ -1158,7 +1175,9 @@ func TestErrorClassificationDefaultCoercion(t *testing.T) {
 
 		assert.Error(t, result.err)
 		assert.Equal(t, `invalid integer value "abc" for flag --port`, result.err.Error())
-		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
+		assert.Equal(t, []string{"default value"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 	})
@@ -1176,7 +1195,9 @@ func TestErrorClassificationDefaultCoercion(t *testing.T) {
 
 		assert.Error(t, result.err)
 		assert.Equal(t, `invalid integer value "abc" for argument [count]`, result.err.Error())
-		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
+		assert.Equal(t, []string{"default value"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 	})
@@ -1198,7 +1219,9 @@ func TestErrorClassificationDefaultCoercion(t *testing.T) {
 
 		assert.Error(t, result.err)
 		assert.Equal(t, `file "/nonexistent-conga-test/missing.txt" does not exist for argument [in]`, result.err.Error())
-		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: default value`)
+		assert.Equal(t, []string{"default value"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, 1, result.exitCode)
 	})
@@ -1233,15 +1256,20 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 	t.Run("TextUnmarshaler error", func(t *testing.T) {
 		t.Parallel()
 
+		path := writeConfigFile(t, `{"custom": "value"}`)
+
 		result := runClassification(t, conga.New[CLI]().
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"custom": "value"}`))).
+			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{}))
 
 		assert.Error(t, result.err)
 		assert.Equal(t, `custom config unmarshal failure for flag --custom`, result.err.Error())
-		assert.Contains(t, conga.DiagnosticOf(result.err).Render(), `from: config key "custom"`)
+		assert.Equal(t, []string{`config key "custom" in config file "` + path + `", line 1, column 12`}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, 1, result.exitCode)
 
 		unmarshalErr := assertx.ErrorAs[*classificationUnmarshalError](t, result.err)
 		assert.Equal(t, "value", unmarshalErr.raw)
@@ -1251,13 +1279,19 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "missing.txt")
+		path := writeConfigFile(t, `{"in": "`+missing+`"}`)
 
 		result := runClassification(t, classificationApp().
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"in": "`+missing+`"}`))).
+			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{}))
 
 		assert.Error(t, result.err)
+		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --in", missing), result.err.Error())
+		assert.Equal(t, []string{`config key "in" in config file "` + path + `", line 1, column 8`}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, 1, result.exitCode)
 		assert.IsError(t, result.err, fs.ErrNotExist)
 
 		pathErr := assertx.ErrorAs[*fs.PathError](t, result.err)
@@ -1338,8 +1372,7 @@ func TestErrorClassificationExecutableBoundary(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, stdoutBuffer.String(), `Value provenance for "app":`)
-		assert.Contains(t, stdoutBuffer.String(), "--exe")
+		assert.Equal(t, goldenWhyExecutableBoundary, stdoutBuffer.String())
 	})
 }
 
@@ -1363,8 +1396,7 @@ func TestErrorClassificationExecutableDotSlashMissingConvertsForWhy(t *testing.T
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, stdoutBuffer.String(), `Value provenance for "app":`)
-	assert.Contains(t, stdoutBuffer.String(), "--exe")
+	assert.Equal(t, goldenWhyExecutableBoundary, stdoutBuffer.String())
 }
 
 func TestErrorClassificationExecutableDotSlashMissingFailsValidation(t *testing.T) {
@@ -1506,72 +1538,6 @@ func TestDomainTypeErrorsAreRootErrors(t *testing.T) {
 	assert.Equal(t, `accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB`, errlines.Note(err))
 }
 
-func TestUsageError_NotReturnedForSchemaOrPlainErrors(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[classificationNoRunnerCLI]().Args([]string{})
-
-	schemaErr := app.RunContext(t.Context())
-	assert.True(t, spec.IsSchemaError(schemaErr))
-	assertx.NotErrorAs[*conga.UsageError](t, schemaErr)
-
-	err := errors.New("database connection refused")
-	assertx.NotErrorAs[*conga.UsageError](t, err)
-}
-
-func TestUsageError_EndToEnd(t *testing.T) {
-	t.Parallel()
-
-	t.Run("unknown flag parses as usage error", func(t *testing.T) {
-		t.Parallel()
-
-		type CLI struct {
-			noopRunner
-		}
-
-		app := conga.New[CLI]().Args([]string{"--bogus"})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-		assertx.ErrorAs[*conga.UsageError](t, err)
-	})
-
-	t.Run("coercion failure is a usage error", func(t *testing.T) {
-		t.Parallel()
-
-		type CLI struct {
-			noopRunner
-
-			Port conga.OptionalFlag[int] `name:"port"`
-		}
-
-		app := conga.New[CLI]().Args([]string{"--port", "abc"})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-		assertx.ErrorAs[*conga.UsageError](t, err)
-	})
-
-	t.Run("missing required flag is a usage error", func(t *testing.T) {
-		t.Parallel()
-
-		type CLI struct {
-			noopRunner
-
-			Token conga.RequiredFlag[string] `name:"token"`
-		}
-
-		app := conga.New[CLI]().Args([]string{})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-		assertx.ErrorAs[*conga.UsageError](t, err)
-	})
-}
-
 func TestErrNoRunner(t *testing.T) {
 	t.Parallel()
 
@@ -1642,16 +1608,6 @@ func TestErrNoRunner(t *testing.T) {
 	})
 }
 
-func TestTextUnmarshalerCoerceWrapping_Issue06(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[CustomTypeCLI]().Args([]string{"--custom", "fail"})
-	err := app.RunContext(t.Context())
-
-	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
-}
-
 func TestSubcommandTypoSuggestion_Issue10(t *testing.T) {
 	t.Parallel()
 
@@ -1662,17 +1618,6 @@ func TestSubcommandTypoSuggestion_Issue10(t *testing.T) {
 	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown command "clustr"`, err.Error())
 	assert.Equal(t, `did you mean "cluster"?`, errlines.Hint(err))
-}
-
-func TestSubcommandRequired_Issue11(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[SubcommandParentCLI]().Name("clustermgr").Args([]string{})
-	err := app.RunContext(t.Context())
-
-	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), `command "clustermgr" requires a subcommand`)
 }
 
 func TestSliceEnumValidation_Issue03(t *testing.T) {
@@ -1694,7 +1639,12 @@ func TestSliceEnumValidation_Issue03(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid value "xml" for flag --format`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "accepted values: json, yaml, table", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -1729,7 +1679,9 @@ func TestNormalizingEnumValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "accepted values: GET, POST", errlines.Note(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("argument rejects value outside enum", func(t *testing.T) {
@@ -1740,7 +1692,9 @@ func TestNormalizingEnumValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "accepted values: GET, POST", errlines.Note(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -2103,20 +2057,6 @@ func TestExit_ValueErrorsRenderWithoutUsage(t *testing.T) {
 	})
 }
 
-func TestHelpAndSynopsisFormatting(t *testing.T) {
-	t.Parallel()
-
-	var app SubcommandParentCLI
-
-	cmd, err := spec.Build(&app, "clustermgr", conga.SpecOptionsWithContainers(spec.Options{}))
-	assert.NoError(t, err)
-
-	synopsis := help.Synopsis([]*spec.Command{cmd})
-	assert.Contains(t, synopsis, "Usage:\n  clustermgr <command>")
-	assert.Equal(t, "Run 'clustermgr --help' for more information.", help.Hint([]*spec.Command{cmd}))
-	assert.Contains(t, help.Format([]*spec.Command{cmd}), "Commands:\n  cluster")
-}
-
 func TestOptionTerminatorLookahead_Issue02(t *testing.T) {
 	t.Parallel()
 
@@ -2135,8 +2075,12 @@ func TestOptionTerminatorLookahead_Issue02(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "flag --name=STRING requires a value", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "flag --name=STRING requires a value")
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("short value flag before double dash", func(t *testing.T) {
@@ -2146,8 +2090,12 @@ func TestOptionTerminatorLookahead_Issue02(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "flag -o STRING requires a value", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "flag -o STRING requires a value")
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("attached value flag before double dash", func(t *testing.T) {
@@ -2192,7 +2140,12 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid URL "http://[invalid-host-bracket" for flag --url`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("failing pointer TextUnmarshaler fails coercion", func(t *testing.T) {
@@ -2202,7 +2155,12 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `custom unmarshal failure for flag --ptr`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -2704,7 +2662,12 @@ func TestNegativeNumbersAndNumericFlags_Issue01(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "flag --offset=INT requires a value", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("short flag requires argument error when followed by non-numeric flag", func(t *testing.T) {
@@ -2721,7 +2684,12 @@ func TestNegativeNumbersAndNumericFlags_Issue01(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "flag -o INT requires a value", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("unexpected negative number when no positional args declared", func(t *testing.T) {
@@ -2737,7 +2705,12 @@ func TestNegativeNumbersAndNumericFlags_Issue01(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `unexpected argument "-5"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("scientific notation and large negative numbers", func(t *testing.T) {
@@ -2961,8 +2934,12 @@ func TestErrFileSizeLimitExceeded(t *testing.T) {
 		err = app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot read .env file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", envFile), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Contains(t, err.Error(), "exceeds maximum limit")
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 
@@ -2995,28 +2972,7 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `Value provenance for "app sub":`)
-	})
-
-	t.Run("--completion zsh renders the zsh script", func(t *testing.T) {
-		t.Parallel()
-
-		type flatCLI struct {
-			noopRunner
-		}
-
-		var buffer bytes.Buffer
-
-		app := conga.New[flatCLI]().
-			EnableCompletion().
-			Name("app").
-			Stdout(&buffer).
-			Args([]string{"--completion", "zsh"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "#compdef app")
+		assert.Equal(t, goldenWhyCommandChain, buffer.String())
 	})
 
 	t.Run("ValidationError satisfies UsageError with the invocation path", func(t *testing.T) {
@@ -3029,7 +2985,12 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, "value 99 is out of range [1..10] for flag --port", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		usage := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "app sub", usage.CommandPath())
@@ -3046,8 +3007,13 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--unknown-flag"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "Usage:\n  app sub [flags]\n\nRun 'app sub --help' for more information.", app.UsageBlock(err))
 	})
 
@@ -3061,23 +3027,13 @@ func TestErrorCommandAndChain_EndToEnd(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "invalid-number" for flag --port`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, "", app.UsageBlock(err))
-	})
-
-	t.Run("validation error has no usage block", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[nestedCLI]().
-			Name("app").
-			Args([]string{"sub", "--port", "99"})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-
-		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
 	})
 

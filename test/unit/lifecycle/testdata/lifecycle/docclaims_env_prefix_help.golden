@@ -1,0 +1,9 @@
+Background worker
+
+Usage:
+  app worker [flags]
+
+Flags:
+      --concurrency=4  Worker concurrency [env: DOC_WORKER_CONCURRENCY]
+      --token=STRING   Worker token [env: DOC_EXPLICIT_TOKEN]
+      --help           Show help

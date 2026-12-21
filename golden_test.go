@@ -73,6 +73,13 @@ var (
 
 	//go:embed testdata/completion/command_zsh.golden
 	goldenCompletionCommandZsh string
+
+	// Golden --why reports for the command-chain and executable-boundary scenarios.
+	//go:embed testdata/why/command_chain.golden
+	goldenWhyCommandChain string
+
+	//go:embed testdata/why/executable_boundary.golden
+	goldenWhyExecutableBoundary string
 )
 
 // updateGolden rewrites generated golden files (completion corpus and

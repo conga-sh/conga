@@ -9,6 +9,7 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type GroupXorEnvCLI struct {
@@ -50,75 +51,108 @@ func TestGroupErrors_XorBothFromEnv(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags --gzip and --zstd are mutually exclusive", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --gzip: environment variable CONGA_TEST_GROUP_GZIP")
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --zstd: environment variable CONGA_TEST_GROUP_ZSTD")
+	assert.Equal(t, []string{
+		"--gzip: environment variable CONGA_TEST_GROUP_GZIP",
+		"--zstd: environment variable CONGA_TEST_GROUP_ZSTD",
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestGroupErrors_XorBothFromConfig(t *testing.T) {
 	t.Parallel()
 
+	path := writeConfigFile(t, `{"gzip": true, "zstd": true}`)
+
 	app := conga.New[GroupXorEnvCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"gzip": true, "zstd": true}`))).
+		ConfigOptions(conga.ConfigExplicit(path)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `flags --gzip and --zstd are mutually exclusive`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --gzip: config key "gzip"`)
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --zstd: config key "zstd"`)
+	assert.Equal(t, []string{
+		`--gzip: config key "gzip" in config file "` + path + `", line 1, column 10`,
+		`--zstd: config key "zstd" in config file "` + path + `", line 1, column 24`,
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestGroupErrors_OneOfEnvAndConfig(t *testing.T) {
 	t.Setenv("CONGA_TEST_GROUP_TO_FILE", "out.json")
 
+	path := writeConfigFile(t, `{"to-url": "https://example.com"}`)
+
 	app := conga.New[GroupOneOfConfigCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"to-url": "https://example.com"}`))).
+		ConfigOptions(conga.ConfigExplicit(path)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `flags --to-file and --to-url are mutually exclusive`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-file: environment variable CONGA_TEST_GROUP_TO_FILE`)
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-url: config key "to-url"`)
+	assert.Equal(t, []string{
+		"--to-file: environment variable CONGA_TEST_GROUP_TO_FILE",
+		`--to-url: config key "to-url" in config file "` + path + `", line 1, column 12`,
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestGroupErrors_OneOfConfigAndCLI(t *testing.T) {
 	t.Parallel()
 
+	path := writeConfigFile(t, `{"to-url": "https://example.com"}`)
+
 	app := conga.New[GroupOneOfConfigCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"to-url": "https://example.com"}`))).
+		ConfigOptions(conga.ConfigExplicit(path)).
 		Args([]string{"--to-file", "out.json"})
 
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `flags --to-file and --to-url are mutually exclusive`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --to-url: config key "to-url"`)
+	assert.Equal(t, []string{
+		`--to-url: config key "to-url" in config file "` + path + `", line 1, column 12`,
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 }
 
 func TestGroupErrors_AndPartialFromConfig(t *testing.T) {
 	t.Parallel()
 
+	path := writeConfigFile(t, `{"user": "alice"}`)
+
 	app := conga.New[GroupAndCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"user": "alice"}`))).
+		ConfigOptions(conga.ConfigExplicit(path)).
 		Args([]string{})
 
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
 	assert.Equal(t, `flag --user must be given together with --password and --host`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: --user: config key "user"`)
+	assert.Equal(t, []string{
+		`--user: config key "user" in config file "` + path + `", line 1, column 10`,
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestGroupErrors_AndCLIWithEnvPartner(t *testing.T) {
@@ -130,8 +164,11 @@ func TestGroupErrors_AndCLIWithEnvPartner(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "flags -u and --password must be given together with --host", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), "from: --password: environment variable CONGA_TEST_GROUP_PASS")
+	assert.Equal(t, []string{"--password: environment variable CONGA_TEST_GROUP_PASS"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 }
 
 func TestGroupErrors_AndSatisfiedAcrossSources(t *testing.T) {
@@ -195,9 +232,7 @@ func TestGroupErrors_WhyRendersOnEnvConflict(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Value provenance")
-	assert.Contains(t, buffer.String(), "CONGA_TEST_GROUP_GZIP")
-	assert.Contains(t, buffer.String(), "CONGA_TEST_GROUP_ZSTD")
+	assert.Equal(t, goldenLifecycleWhyGroupEnvConflict, buffer.String())
 }
 
 func TestGroupErrors_WhyStillFailsOnValueConstraint(t *testing.T) {
