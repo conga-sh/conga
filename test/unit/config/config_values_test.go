@@ -686,79 +686,95 @@ func customDecode(build func() *decoder.Object) conga.ConfigDecoder {
 	return func(_ []byte) (*decoder.Object, error) { return build(), nil }
 }
 
+func assertRepeatedKeyError(t *testing.T, cfgPath string, app *conga.App[valueShapeCLI], err error, message, line, note string) {
+	t.Helper()
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, message, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, line)}, errlines.Origins(err))
+	assert.Equal(t, note, errlines.Note(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", app.UsageBlock(err))
+}
+
 func TestConfigPositions_CustomDecoderRepeatedKey(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name    string
-		build   func() *decoder.Object
-		message string
-		line    string
-		note    string
-	}{
-		{
-			name: "at the root with positions",
-			build: func() *decoder.Object {
+	t.Run("at the root with positions", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 				object := decoder.NewObject()
 				object.At(decoder.Pos{Line: 1, Column: 1}).Set("port").String("1")
 				object.At(decoder.Pos{Line: 2, Column: 1}).Set("port").String("2")
 
 				return object
-			},
-			message: `duplicate key "port"`,
-			line:    ", line 2, column 1",
-			note:    "first declared at line 1, column 1",
-		},
-		{
-			name: "nested with positions",
-			build: func() *decoder.Object {
+			})).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
+
+		err := app.Run()
+
+		assertRepeatedKeyError(t, cfgPath, app, err,
+			`duplicate key "port"`,
+			", line 2, column 1",
+			"first declared at line 1, column 1",
+		)
+	})
+
+	t.Run("nested with positions", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 				object := decoder.NewObject()
 				section := object.At(decoder.Pos{Line: 1, Column: 1}).Section("limits")
 				section.At(decoder.Pos{Line: 2, Column: 3}).Set("a").String("1")
 				section.At(decoder.Pos{Line: 3, Column: 3}).Set("a").String("2")
 
 				return object
-			},
-			message: `duplicate key "limits.a"`,
-			line:    ", line 3, column 3",
-			note:    "first declared at line 2, column 3",
-		},
-		{
-			name: "without positions",
-			build: func() *decoder.Object {
+			})).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
+
+		err := app.Run()
+
+		assertRepeatedKeyError(t, cfgPath, app, err,
+			`duplicate key "limits.a"`,
+			", line 3, column 3",
+			"first declared at line 2, column 3",
+		)
+	})
+
+	t.Run("without positions", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
+		app := conga.New[valueShapeCLI]().
+			Name("shop").
+			RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 				object := decoder.NewObject()
 				object.Set("port").String("1")
 				object.Set("port").String("2")
 
 				return object
-			},
-			message: `duplicate key "port"`,
-			line:    "",
-			note:    "",
-		},
-	}
+			})).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"status"})
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		err := app.Run()
 
-			cfgPath := writeConfigFixture(t, "shop.conf", []byte("ignored"))
-			app := conga.New[valueShapeCLI]().
-				Name("shop").
-				RegisterDecoder(".conf", customDecode(testCase.build)).
-				ConfigOptions(conga.ConfigExplicit(cfgPath)).
-				Args([]string{"status"})
-
-			err := app.Run()
-
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, 1, app.ExitCode(err))
-			assert.Equal(t, "", app.UsageBlock(err))
-		})
-	}
+		assertRepeatedKeyError(t, cfgPath, app, err,
+			`duplicate key "port"`,
+			"",
+			"",
+		)
+	})
 }
 
 func TestConfigPositions_CustomDecoderWithoutPositionsNamesTheFile(t *testing.T) {

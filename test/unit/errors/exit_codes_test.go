@@ -644,23 +644,48 @@ func TestValidate_Errors(t *testing.T) {
 	})
 }
 
-// wrapContextKey carries, in the run context, whether cancelledValidateCLI wraps
-// the context's error.
-type wrapContextKey struct{}
+// contextErrorValidateCLI fails Validate with the context's own error.
+type contextErrorValidateCLI struct{}
 
-// cancelledValidateCLI fails Validate with the context's own error, wrapped
-// when the run context says so.
-type cancelledValidateCLI struct{}
-
-func (c *cancelledValidateCLI) Validate(ctx context.Context, _ *conga.Session) error {
-	if wrap, _ := ctx.Value(wrapContextKey{}).(bool); wrap {
-		return fmt.Errorf("validate: %w", ctx.Err())
-	}
-
+func (c *contextErrorValidateCLI) Validate(ctx context.Context, _ *conga.Session) error {
 	return ctx.Err()
 }
 
-func (c *cancelledValidateCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+func (c *contextErrorValidateCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+// wrappedContextErrorValidateCLI fails Validate with the context's own error wrapped.
+type wrappedContextErrorValidateCLI struct{}
+
+func (c *wrappedContextErrorValidateCLI) Validate(ctx context.Context, _ *conga.Session) error {
+	return fmt.Errorf("validate: %w", ctx.Err())
+}
+
+func (c *wrappedContextErrorValidateCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func assertValidateContextError[T any](ctx context.Context, t *testing.T, cause error, message string) {
+	t.Helper()
+
+	var (
+		stderrBuffer bytes.Buffer
+		exitCode     = -1
+	)
+
+	app := conga.New[T]().
+		Name("app").
+		Stderr(&stderrBuffer).
+		ExitFunc(func(code int) { exitCode = code }).
+		Args([]string{})
+
+	err := app.RunContext(ctx)
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.IsError(t, err, cause)
+
+	app.Exit(err)
+
+	assert.Equal(t, 1, exitCode)
+	assert.Equal(t, message, stderrBuffer.String())
+}
 
 func TestValidate_ContextErrors(t *testing.T) {
 	t.Parallel()
@@ -683,124 +708,141 @@ func TestValidate_ContextErrors(t *testing.T) {
 		return ctx
 	}
 
-	testCases := []struct {
-		name    string
-		context func(t *testing.T) context.Context
-		wrap    bool
-		cause   error
-		message string
-	}{
-		{name: "cancellation", context: cancelled, cause: context.Canceled, message: "app: error: context canceled\n"},
-		{name: "wrapped cancellation", context: cancelled, wrap: true, cause: context.Canceled, message: "app: error: validate: context canceled\n"},
-		{name: "deadline", context: expired, cause: context.DeadlineExceeded, message: "app: error: context deadline exceeded\n"},
-		{name: "wrapped deadline", context: expired, wrap: true, cause: context.DeadlineExceeded, message: "app: error: validate: context deadline exceeded\n"},
-	}
+	t.Run("cancellation", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		assertValidateContextError[contextErrorValidateCLI](cancelled(t), t, context.Canceled, "app: error: context canceled\n")
+	})
 
-			var (
-				stderrBuffer bytes.Buffer
-				exitCode     = -1
-			)
+	t.Run("wrapped cancellation", func(t *testing.T) {
+		t.Parallel()
 
-			app := conga.New[cancelledValidateCLI]().
-				Name("app").
-				Stderr(&stderrBuffer).
-				ExitFunc(func(code int) { exitCode = code }).
-				Args([]string{})
+		assertValidateContextError[wrappedContextErrorValidateCLI](cancelled(t), t, context.Canceled, "app: error: validate: context canceled\n")
+	})
 
-			err := app.RunContext(context.WithValue(testCase.context(t), wrapContextKey{}, testCase.wrap))
+	t.Run("deadline", func(t *testing.T) {
+		t.Parallel()
 
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.IsError(t, err, testCase.cause)
+		assertValidateContextError[contextErrorValidateCLI](expired(t), t, context.DeadlineExceeded, "app: error: context deadline exceeded\n")
+	})
 
-			app.Exit(err)
+	t.Run("wrapped deadline", func(t *testing.T) {
+		t.Parallel()
 
-			assert.Equal(t, 1, exitCode)
-			assert.Equal(t, testCase.message, stderrBuffer.String())
-		})
-	}
+		assertValidateContextError[wrappedContextErrorValidateCLI](expired(t), t, context.DeadlineExceeded, "app: error: validate: context deadline exceeded\n")
+	})
 }
 
-// bootstrapErrorContextKey carries, in the run context, the error
-// bootstrapFailureCLI returns from Bootstrap.
-type bootstrapErrorContextKey struct{}
-
-// bootstrapFailureCLI fails Bootstrap with the error the run context carries.
-type bootstrapFailureCLI struct{}
-
-func (c *bootstrapFailureCLI) Bootstrap(ctx context.Context, _ *conga.Bootstrap) error {
-	err, _ := ctx.Value(bootstrapErrorContextKey{}).(error)
-
-	return err
+type bootstrapPlainErrorCLI struct {
+	err error
 }
 
-func (c *bootstrapFailureCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+func (c *bootstrapPlainErrorCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.err = errors.New("cannot reach registry")
+
+	return c.err
+}
+
+func (c *bootstrapPlainErrorCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+type bootstrapExitCoderCLI struct {
+	err error
+}
+
+func (c *bootstrapExitCoderCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.err = &exitCodeError{code: 4, message: "registry unavailable"}
+
+	return c.err
+}
+
+func (c *bootstrapExitCoderCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
 func TestBootstrap_Errors(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name   string
-		err    error
-		stderr string
-		code   int
-	}{
-		{name: "plain error", err: errors.New("cannot reach registry"), stderr: "app: error: cannot reach registry\n", code: 1},
-		{name: "ExitCoder", err: &exitCodeError{code: 4, message: "registry unavailable"}, stderr: "app: error: registry unavailable\n", code: 4},
-	}
+	t.Run("plain error", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		var (
+			stderrBuffer bytes.Buffer
+			exitCode     = -1
+		)
 
-			var (
-				stderrBuffer bytes.Buffer
-				exitCode     = -1
-			)
+		cli := new(bootstrapPlainErrorCLI)
+		app := conga.New(cli).
+			Name("app").
+			Stderr(&stderrBuffer).
+			ExitFunc(func(code int) { exitCode = code }).
+			Args([]string{})
 
-			app := conga.New[bootstrapFailureCLI]().
-				Name("app").
-				Stderr(&stderrBuffer).
-				ExitFunc(func(code int) { exitCode = code }).
-				Args([]string{})
+		err := app.RunContext(t.Context())
 
-			err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, testCase.err))
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, cli.err)
+		assert.Equal(t, cli.err.Error(), err.Error())
 
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.IsError(t, err, testCase.err)
-			assert.Equal(t, testCase.err.Error(), err.Error())
+		app.Exit(err)
 
-			app.Exit(err)
+		assert.Equal(t, 1, exitCode)
+		assert.Equal(t, "app: error: cannot reach registry\n", stderrBuffer.String())
+	})
 
-			assert.Equal(t, testCase.code, exitCode)
-			assert.Equal(t, testCase.stderr, stderrBuffer.String())
-		})
-	}
+	t.Run("ExitCoder", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			stderrBuffer bytes.Buffer
+			exitCode     = -1
+		)
+
+		cli := new(bootstrapExitCoderCLI)
+		app := conga.New(cli).
+			Name("app").
+			Stderr(&stderrBuffer).
+			ExitFunc(func(code int) { exitCode = code }).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.IsError(t, err, cli.err)
+		assert.Equal(t, cli.err.Error(), err.Error())
+
+		app.Exit(err)
+
+		assert.Equal(t, 4, exitCode)
+		assert.Equal(t, "app: error: registry unavailable\n", stderrBuffer.String())
+	})
 }
+
+type bootstrapNestedUsageErrorCLI struct{}
+
+func (c *bootstrapNestedUsageErrorCLI) Bootstrap(ctx context.Context, _ *conga.Bootstrap) error {
+	nestedApp := conga.New[noopRunner]().Args([]string{"--bogus"})
+
+	return nestedApp.RunContext(ctx)
+}
+
+func (c *bootstrapNestedUsageErrorCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
 func TestBootstrap_NestedAppUsageErrorExitsTwo(t *testing.T) {
 	t.Parallel()
-
-	nestedApp := conga.New[noopRunner]().Args([]string{"--bogus"})
-
-	nested := nestedApp.RunContext(t.Context())
 
 	var (
 		stderrBuffer bytes.Buffer
 		exitCode     = -1
 	)
 
-	app := conga.New[bootstrapFailureCLI]().
+	app := conga.New[bootstrapNestedUsageErrorCLI]().
 		Name("app").
 		UsageOnError(conga.UsageSilence).
 		Stderr(&stderrBuffer).
 		ExitFunc(func(code int) { exitCode = code }).
 		Args([]string{})
 
-	err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, nested))
+	err := app.RunContext(t.Context())
 
 	assertx.ErrorAs[*conga.UsageError](t, err)
 
@@ -1005,6 +1047,26 @@ func (c *blockUsageJoinedWithCompletionCLI) Run(ctx context.Context, _ *conga.Se
 
 	return errors.Join(usageErr, completionErr)
 }
+
+type bootstrapNestedShapeErrorCLI struct {
+	nestedErr error
+}
+
+func (c *bootstrapNestedShapeErrorCLI) Bootstrap(ctx context.Context, _ *conga.Bootstrap) error {
+	var nestedBuffer bytes.Buffer
+
+	nestedApp := conga.New[shapeCLI]().
+		Name("inner").
+		UsageOnError(conga.UsageFull).
+		Stderr(&nestedBuffer).
+		Args([]string{"--bogus"})
+
+	c.nestedErr = nestedApp.RunContext(ctx)
+
+	return c.nestedErr
+}
+
+func (c *bootstrapNestedShapeErrorCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
 func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 	t.Parallel()
@@ -1214,22 +1276,18 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 		t.Run("a nested app's usage error follows the app that prints in "+mode.name, func(t *testing.T) {
 			t.Parallel()
 
-			var nestedBuffer bytes.Buffer
-
-			nestedApp := conga.New[shapeCLI]().
-				Name("inner").
-				UsageOnError(conga.UsageFull).
-				Stderr(&nestedBuffer).
-				Args([]string{"--bogus"})
-
-			nested := nestedApp.RunContext(t.Context())
-			assertx.ErrorAs[*conga.UsageError](t, nested)
-
 			var stderrBuffer bytes.Buffer
 
-			app := newBlockApp[bootstrapFailureCLI](mode.mode, &stderrBuffer)
+			cli := new(bootstrapNestedShapeErrorCLI)
+			app := conga.New(cli).
+				Name("app").
+				UsageOnError(mode.mode).
+				Stderr(&stderrBuffer).
+				ExitFunc(func(int) {}).
+				Args([]string{})
 
-			err := app.RunContext(context.WithValue(t.Context(), bootstrapErrorContextKey{}, nested))
+			err := app.RunContext(t.Context())
+			assertx.ErrorAs[*conga.UsageError](t, cli.nestedErr)
 			assertx.ErrorAs[*conga.UsageError](t, err)
 			app.Exit(err)
 

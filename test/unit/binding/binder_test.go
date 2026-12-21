@@ -2413,35 +2413,23 @@ type suggestionShadowedByAliasNoPrefixCLI struct {
 	Force        conga.OptionalFlag[bool] `name:"force"       negatable:"true"`
 }
 
-func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
-	t.Parallel()
+type suggestionCase struct {
+	name    string
+	args    []string
+	message string
+	hint    string
+}
 
-	tests := []struct {
-		name    string
-		run     func(args []string) error
-		args    []string
-		message string
-		hint    string
-	}{
-		{name: "tie on negation", run: runSuggestionApp[suggestionOrderCLI], args: []string{"--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-load"?`},
-		{name: "tie on plain", run: runSuggestionApp[suggestionOrderCLI], args: []string{"--lod"}, message: `unknown flag "--lod"`, hint: `did you mean "--load"?`},
-		{name: "hidden plain", run: runSuggestionApp[suggestionHiddenCLI], args: []string{"--secrt"}, message: `unknown flag "--secrt"`},
-		{name: "hidden negated", run: runSuggestionApp[suggestionHiddenCLI], args: []string{"--no-secrt"}, message: `unknown flag "--no-secrt"`},
-		{name: "negated literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--no-colr"}, message: `unknown flag "--no-colr"`, hint: `did you mean "--no-color"?`},
-		{name: "double negated literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--no-no-colr"}, message: `unknown flag "--no-no-colr"`, hint: `did you mean "--no-no-color"?`},
-		{name: "closer literal no- flag beats negatable", run: runSuggestionApp[suggestionNoPrefixDistanceCLI], args: []string{"--no-shrt"}, message: `unknown flag "--no-shrt"`, hint: `did you mean "--no-short"?`},
-		{name: "uppercase no- prefix on short negatable", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-LOUD"}, message: `unknown flag "--NO-LOUD"`, hint: `did you mean "--no-loud"?`},
-		{name: "mixed-case no- prefix on short negatable", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--No-Loud"}, message: `unknown flag "--No-Loud"`, hint: `did you mean "--no-loud"?`},
-		{name: "uppercase no- prefix on long negatable preserves polarity", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-VERBOSE-OUTPUT"}, message: `unknown flag "--NO-VERBOSE-OUTPUT"`, hint: `did you mean "--no-verbose-output"?`},
-		{name: "uppercase no- prefix on non-negatable suppresses hint", run: runSuggestionApp[suggestionCaseNoPrefixCLI], args: []string{"--NO-OUTPUT-FORMAT"}, message: `unknown flag "--NO-OUTPUT-FORMAT"`},
-		{name: "uppercase no- prefix on literal no- flag", run: runSuggestionApp[suggestionNoPrefixedCLI], args: []string{"--NO-COLR"}, message: `unknown flag "--NO-COLR"`, hint: `did you mean "--no-color"?`},
-	}
+func runSuggestions[T any](t *testing.T, rows []suggestionCase) {
+	t.Helper()
 
-	for _, test := range tests {
+	for _, test := range rows {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := test.run(test.args)
+			app := conga.New[T]().Args(test.args)
+
+			err := app.Run()
 
 			usage := assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, test.message, err.Error())
@@ -2450,47 +2438,63 @@ func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
 	}
 }
 
+func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
+	t.Parallel()
+
+	runSuggestions[suggestionOrderCLI](t, []suggestionCase{
+		{name: "tie on negation", args: []string{"--no-lod"}, message: `unknown flag "--no-lod"`, hint: `did you mean "--no-load"?`},
+		{name: "tie on plain", args: []string{"--lod"}, message: `unknown flag "--lod"`, hint: `did you mean "--load"?`},
+	})
+	runSuggestions[suggestionHiddenCLI](t, []suggestionCase{
+		{name: "hidden plain", args: []string{"--secrt"}, message: `unknown flag "--secrt"`},
+		{name: "hidden negated", args: []string{"--no-secrt"}, message: `unknown flag "--no-secrt"`},
+	})
+	runSuggestions[suggestionNoPrefixedCLI](t, []suggestionCase{
+		{name: "negated literal no- flag", args: []string{"--no-colr"}, message: `unknown flag "--no-colr"`, hint: `did you mean "--no-color"?`},
+		{name: "double negated literal no- flag", args: []string{"--no-no-colr"}, message: `unknown flag "--no-no-colr"`, hint: `did you mean "--no-no-color"?`},
+		{name: "uppercase no- prefix on literal no- flag", args: []string{"--NO-COLR"}, message: `unknown flag "--NO-COLR"`, hint: `did you mean "--no-color"?`},
+	})
+	runSuggestions[suggestionNoPrefixDistanceCLI](t, []suggestionCase{
+		{name: "closer literal no- flag beats negatable", args: []string{"--no-shrt"}, message: `unknown flag "--no-shrt"`, hint: `did you mean "--no-short"?`},
+	})
+	runSuggestions[suggestionCaseNoPrefixCLI](t, []suggestionCase{
+		{name: "uppercase no- prefix on short negatable", args: []string{"--NO-LOUD"}, message: `unknown flag "--NO-LOUD"`, hint: `did you mean "--no-loud"?`},
+		{name: "mixed-case no- prefix on short negatable", args: []string{"--No-Loud"}, message: `unknown flag "--No-Loud"`, hint: `did you mean "--no-loud"?`},
+		{name: "uppercase no- prefix on long negatable preserves polarity", args: []string{"--NO-VERBOSE-OUTPUT"}, message: `unknown flag "--NO-VERBOSE-OUTPUT"`, hint: `did you mean "--no-verbose-output"?`},
+		{name: "uppercase no- prefix on non-negatable suppresses hint", args: []string{"--NO-OUTPUT-FORMAT"}, message: `unknown flag "--NO-OUTPUT-FORMAT"`},
+	})
+}
+
 // A literal "no-<name>" spelling beside a negatable "<name>" flag is
 // rejected at schema build because the negatable flag reserves it.
 func TestBinder_NoPrefixReservationRejected(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		run  func() error
-		want string
-		note string
-	}{
-		{
-			name: "hidden literal no-force",
-			run:  func() error { return runSuggestionApp[suggestionShadowedByHiddenNoPrefixCLI](nil) },
-			want: "struct suggestionShadowedByHiddenNoPrefixCLI field Force: duplicate flag --no-force",
-			note: "already declared by field HiddenNoForce",
-		},
-		{
-			name: "alias no-force",
-			run:  func() error { return runSuggestionApp[suggestionShadowedByAliasNoPrefixCLI](nil) },
-			want: "struct suggestionShadowedByAliasNoPrefixCLI field Force: duplicate flag --no-force",
-			note: "already declared by field DisableForce",
-		},
-	}
+	t.Run("hidden literal no-force", func(t *testing.T) {
+		t.Parallel()
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[suggestionShadowedByHiddenNoPrefixCLI]().Args(nil)
 
-			err := test.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, test.want, err.Error())
-			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-		})
-	}
-}
+		assert.Error(t, err)
+		assert.Equal(t, "struct suggestionShadowedByHiddenNoPrefixCLI field Force: duplicate flag --no-force", err.Error())
+		assert.Equal(t, "already declared by field HiddenNoForce", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
 
-func runSuggestionApp[T any](args []string) error {
-	return conga.New[T]().Args(args).Run()
+	t.Run("alias no-force", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[suggestionShadowedByAliasNoPrefixCLI]().Args(nil)
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "struct suggestionShadowedByAliasNoPrefixCLI field Force: duplicate flag --no-force", err.Error())
+		assert.Equal(t, "already declared by field DisableForce", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
 }
 
 func TestBinder_PlainStringMapConfigPreservesSpaces(t *testing.T) {

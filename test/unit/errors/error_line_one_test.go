@@ -56,127 +56,175 @@ type lineOneConfigCLI struct {
 	Port conga.OptionalFlag[int] `name:"port"`
 }
 
+type lineOneCase struct {
+	name     string
+	args     []string
+	environ  map[string]string
+	expected string
+}
+
 func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
+	t.Parallel()
+
 	configPath := writeConfigFile(t, `{"prot": 1}`)
 	missingEnv := filepath.Join(t.TempDir(), "missing.env")
 
-	cases := []struct {
-		name     string
-		environ  map[string]string
-		run      func() error
-		expected string
-	}{
+	runLineOneCases[outputCLI](t, []lineOneCase{
 		{
 			name:     "a usage error",
-			run:      func() error { return conga.New[outputCLI]().Args([]string{"--level", "mid"}).RunContext(t.Context()) },
+			args:     []string{"--level", "mid"},
 			expected: `invalid value "mid" for flag --level`,
 		},
+	})
+
+	t.Run("a feature value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[lineOneFeatureCLI]().
+			EnableFeatures().
+			Args([]string{"--feature-gates", "level=01"})
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, `invalid integer value "01" for feature "level"`, true)
+	})
+
+	t.Run("a schema", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[lineOneSchemaCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, `struct lineOneSchemaCLI field Port: unknown struct tag "bogus"`, true)
+	})
+
+	t.Run("a strict config document", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[lineOneConfigCLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, `unknown key "prot" in command "app"`, true)
+	})
+
+	t.Run("a .env file", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[lineOneConfigCLI]().
+			Dotenv(missingEnv).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, fmt.Sprintf(".env file %q does not exist", missingEnv), false)
+	})
+
+	t.Run("a missing config decoder", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configFlagCLI]().Args([]string{"--config", "x.json"})
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, `flag --config requires a registered config decoder`, true)
+	})
+
+	t.Run("an unknown shell", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[outputSubcommandCLI]().
+			EnableCompletion().
+			Args([]string{"completion", "bogus"})
+
+		err := app.RunContext(t.Context())
+
+		assertLineOne(t, err, `unknown shell "bogus"`, true)
+	})
+}
+
+//nolint:paralleltest // uses t.Setenv
+func TestErrorLineOne_EveryTypeWithPieces_Sequential(t *testing.T) {
+	runLineOneCasesSequential[outputCLI](t, []lineOneCase{
 		{
 			name:     "a byte size",
 			environ:  map[string]string{"TOOL_LIMIT": "5XB"},
-			run:      func() error { return conga.New[outputCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `unknown byte size unit "XB" in "5XB" for flag --limit`,
 		},
 		{
 			name:     "a duration",
 			environ:  map[string]string{"TOOL_TIMEOUT": "30"},
-			run:      func() error { return conga.New[outputCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid duration "30" for flag --timeout`,
 		},
 		{
 			name:     "an integer with a leading zero",
 			environ:  map[string]string{"TOOL_MODE": "0755"},
-			run:      func() error { return conga.New[outputCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid unsigned integer value "0755" for flag --mode`,
 		},
+	})
+
+	runLineOneCasesSequential[lineOneCLI](t, []lineOneCase{
 		{
 			name:     "a boolean",
 			environ:  map[string]string{"L1_ENABLED": "maybe"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid boolean value "maybe" for flag --enabled`,
 		},
 		{
 			name:     "a time",
 			environ:  map[string]string{"L1_WHEN": "noon"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid time "noon" for flag --when`,
 		},
 		{
 			name:     "a URL",
 			environ:  map[string]string{"L1_SITE": "example.com"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid URL "example.com" for flag --site`,
 		},
 		{
 			name:     "a map pair",
 			environ:  map[string]string{"L1_LABELS": "novalue"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid key-value pair "novalue" for flag --labels`,
 		},
 		{
 			name:     "a network port",
 			environ:  map[string]string{"L1_PORT": "0"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid port "0" for flag --port`,
 		},
 		{
 			name:     "an HTTP status",
 			environ:  map[string]string{"L1_STATUS": "700"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid HTTP status "700" for flag --status`,
 		},
 		{
 			name:     "a process ID",
 			environ:  map[string]string{"L1_PID": "0"},
-			run:      func() error { return conga.New[lineOneCLI]().Args(nil).RunContext(t.Context()) },
 			expected: `invalid PID "0" for flag --pid`,
 		},
-		{
-			name: "a feature value",
-			run: func() error {
-				return conga.New[lineOneFeatureCLI]().EnableFeatures().Args([]string{"--feature-gates", "level=01"}).RunContext(t.Context())
-			},
-			expected: `invalid integer value "01" for feature "level"`,
-		},
-		{
-			name:     "a schema",
-			run:      func() error { return conga.New[lineOneSchemaCLI]().Args(nil).RunContext(t.Context()) },
-			expected: `struct lineOneSchemaCLI field Port: unknown struct tag "bogus"`,
-		},
-		{
-			name: "a strict config document",
-			run: func() error {
-				return conga.New[lineOneConfigCLI]().
-					Name("app").
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(configPath)).
-					Args(nil).
-					RunContext(t.Context())
-			},
-			expected: `unknown key "prot" in command "app"`,
-		},
-		{
-			name: "a .env file",
-			run: func() error {
-				return conga.New[lineOneConfigCLI]().Dotenv(missingEnv).Args(nil).RunContext(t.Context())
-			},
-			expected: fmt.Sprintf(".env file %q does not exist", missingEnv),
-		},
-		{
-			name: "a missing config decoder",
-			run: func() error {
-				return conga.New[configFlagCLI]().Args([]string{"--config", "x.json"}).RunContext(t.Context())
-			},
-			expected: `flag --config requires a registered config decoder`,
-		},
-		{
-			name: "an unknown shell",
-			run: func() error {
-				return conga.New[outputSubcommandCLI]().EnableCompletion().Args([]string{"completion", "bogus"}).RunContext(t.Context())
-			},
-			expected: `unknown shell "bogus"`,
-		},
+	})
+}
+
+func runLineOneCases[T any](t *testing.T, cases []lineOneCase) {
+	t.Helper()
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[T]().Args(testCase.args)
+
+			err := app.RunContext(t.Context())
+
+			assertLineOne(t, err, testCase.expected, true)
+		})
 	}
+}
+
+func runLineOneCasesSequential[T any](t *testing.T, cases []lineOneCase) {
+	t.Helper()
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -184,21 +232,29 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 				t.Setenv(name, value)
 			}
 
-			err := testCase.run()
+			app := conga.New[T]().Args(testCase.args)
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.NotContains(t, err.Error(), "\n")
+			err := app.RunContext(t.Context())
 
-			resolved := conga.DiagnosticOf(err)
-
-			assert.Equal(t, testCase.expected, resolved.Message())
-
-			// The pieces exist, so their absence from line 1 means something. A
-			// .env read failure names its file on line 1 and has none.
-			hasPieces := resolved.Note() != "" || resolved.Hint() != "" || len(resolved.Origins()) > 0
-
-			assert.Equal(t, testCase.name != "a .env file", hasPieces)
+			assertLineOne(t, err, testCase.expected, true)
 		})
 	}
+}
+
+func assertLineOne(t *testing.T, err error, expected string, expectPieces bool) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, expected, err.Error())
+	assert.NotContains(t, err.Error(), "\n")
+
+	resolved := conga.DiagnosticOf(err)
+
+	assert.Equal(t, expected, resolved.Message())
+
+	// The pieces exist, so their absence from line 1 means something. A
+	// .env read failure names its file on line 1 and has none.
+	hasPieces := resolved.Note() != "" || resolved.Hint() != "" || len(resolved.Origins()) > 0
+
+	assert.Equal(t, expectPieces, hasPieces)
 }

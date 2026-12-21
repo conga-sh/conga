@@ -3702,201 +3702,111 @@ func whyJSONPaths(t *testing.T, output string) []whyJSONConfigPath {
 	return document.Config.Paths
 }
 
-// TestWhy_ConfigFailureMatrix pins a --why report over every configuration
-// failure kind from every naming source: the report renders without the
-// config tier, the failing candidate is marked, the failure then returns
-// with exit 1, and no config-sourced value appears.
-func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t.Setenv
+type whyFailureSource struct {
+	name      string
+	namedBy   string
+	flag      string
+	envVar    string
+	envPrefix string
+	explicit  bool
+	tier      bool
+}
+
+type whyFailureKind struct {
+	name      string
+	status    string
+	enum      string
+	tierPaths []string
+}
+
+func whyFailureContent(kind string) string {
 	const maxSize = 16 * 1024 * 1024
 
-	contentFor := func(kind string) string {
-		switch kind {
-		case "malformed":
-			return `{"port":`
-		case "unknown":
-			return `{"nope": 1, "region": "eu-west-1"}`
-		case "duplicate":
-			return `{"port": 1, "region": "eu-west-1", "port": 2}`
-		case "shape":
-			return `{"port": [1], "region": "eu-west-1"}`
-		case "unsupported":
-			return "hello\n"
-		case "size":
-			return strings.Repeat(" ", maxSize+1)
-		default:
-			return `{}`
-		}
+	switch kind {
+	case "malformed":
+		return `{"port":`
+	case "unknown":
+		return `{"nope": 1, "region": "eu-west-1"}`
+	case "duplicate":
+		return `{"port": 1, "region": "eu-west-1", "port": 2}`
+	case "shape":
+		return `{"port": [1], "region": "eu-west-1"}`
+	case "unsupported":
+		return "hello\n"
+	case "size":
+		return strings.Repeat(" ", maxSize+1)
+	default:
+		return `{}`
+	}
+}
+
+func whyFailureErr(kind, path string) string {
+	const maxSize = 16 * 1024 * 1024
+
+	switch kind {
+	case "missing":
+		return fmt.Sprintf("config file %q does not exist", path)
+	case "malformed":
+		return fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", path)
+	case "unknown":
+		return `unknown key "nope" in command "whyapp"`
+	case "duplicate":
+		return fmt.Sprintf("cannot parse config file %q: line 1, column 36: duplicate key \"port\", first declared at line 1, column 2", path)
+	case "shape":
+		return "invalid integer value for flag --port"
+	case "unsupported":
+		return fmt.Sprintf("unsupported config file format %q for %q", ".txt", path)
+	case "size":
+		return fmt.Sprintf("cannot read config file %q: file size limit exceeded: file size %d bytes exceeds maximum limit of %d bytes", path, maxSize+1, maxSize)
+	case "conflict":
+		return fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, whyapp.json", path)
+	default:
+		return ""
+	}
+}
+
+func runWhyFailure[T any](t *testing.T, source whyFailureSource, named, format string) whyFailureOutcome {
+	t.Helper()
+
+	var buffer bytes.Buffer
+
+	args := []string{format}
+	if source.flag != "" {
+		args = []string{source.flag, named, format}
 	}
 
-	errFor := func(kind, path string) string {
-		switch kind {
-		case "missing":
-			return fmt.Sprintf("config file %q does not exist", path)
-		case "malformed":
-			return fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", path)
-		case "unknown":
-			return `unknown key "nope" in command "whyapp"`
-		case "duplicate":
-			return fmt.Sprintf("cannot parse config file %q: line 1, column 36: duplicate key \"port\", first declared at line 1, column 2", path)
-		case "shape":
-			return "invalid integer value for flag --port"
-		case "unsupported":
-			return fmt.Sprintf("unsupported config file format %q for %q", ".txt", path)
-		case "size":
-			return fmt.Sprintf("cannot read config file %q: file size limit exceeded: file size %d bytes exceeds maximum limit of %d bytes", path, maxSize+1, maxSize)
-		case "conflict":
-			return fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, whyapp.json", path)
-		default:
-			return ""
-		}
+	app := conga.New[T]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		Stdout(&buffer).
+		EnableWhy(conga.WhyOptionJSON()).
+		Args(args)
+
+	if source.envVar != "" {
+		t.Setenv(source.envVar, named)
 	}
 
-	type failureSource struct {
-		name    string
-		namedBy string
-		tier    bool
-		apply   func(t *testing.T, named string, format string) whyFailureOutcome
+	if source.envPrefix != "" {
+		app.EnvPrefix(source.envPrefix)
 	}
 
-	sources := []failureSource{
-		{
-			name:    "cli flag",
-			namedBy: "--config-file",
-			apply: func(t *testing.T, named string, format string) whyFailureOutcome {
-				t.Helper()
-
-				var buffer bytes.Buffer
-
-				app := conga.New[whyFailureCLI]().
-					Name("whyapp").
-					RegisterDecoder(".json", json.Decode).
-					Stdout(&buffer).
-					EnableWhy(conga.WhyOptionJSON()).
-					Args([]string{"--config-file", named, format})
-
-				err := app.Run()
-
-				return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
-			},
-		},
-		{
-			name:    "flag env var",
-			namedBy: "CONGA_TEST_WHY_FAILURE_CFG",
-			apply: func(t *testing.T, named string, format string) whyFailureOutcome {
-				t.Helper()
-
-				t.Setenv("CONGA_TEST_WHY_FAILURE_CFG", named)
-
-				var buffer bytes.Buffer
-
-				app := conga.New[whyFailureEnvCLI]().
-					Name("whyapp").
-					RegisterDecoder(".json", json.Decode).
-					Stdout(&buffer).
-					EnableWhy(conga.WhyOptionJSON()).
-					Args([]string{format})
-
-				err := app.Run()
-
-				return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
-			},
-		},
-		{
-			name:    "prefix env var",
-			namedBy: "CONGA_TEST_WHY_FAILURE_X_CONFIG",
-			apply: func(t *testing.T, named string, format string) whyFailureOutcome {
-				t.Helper()
-
-				t.Setenv("CONGA_TEST_WHY_FAILURE_X_CONFIG", named)
-
-				var buffer bytes.Buffer
-
-				app := conga.New[whyFailureNoFlagCLI]().
-					Name("whyapp").
-					EnvPrefix("CONGA_TEST_WHY_FAILURE_X_").
-					RegisterDecoder(".json", json.Decode).
-					Stdout(&buffer).
-					EnableWhy(conga.WhyOptionJSON()).
-					Args([]string{format})
-
-				err := app.Run()
-
-				return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
-			},
-		},
-		{
-			name:    "explicit option",
-			namedBy: "the application",
-			apply: func(t *testing.T, named string, format string) whyFailureOutcome {
-				t.Helper()
-
-				var buffer bytes.Buffer
-
-				app := conga.New[whyFailureCLI]().
-					Name("whyapp").
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(named)).
-					Stdout(&buffer).
-					EnableWhy(conga.WhyOptionJSON()).
-					Args([]string{format})
-
-				err := app.Run()
-
-				return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
-			},
-		},
-		{
-			name:    "search tier",
-			namedBy: "",
-			tier:    true,
-			apply: func(t *testing.T, named string, format string) whyFailureOutcome {
-				t.Helper()
-
-				var buffer bytes.Buffer
-
-				app := conga.New[whyFailureCLI]().
-					Name("whyapp").
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigPaths(named)).
-					Stdout(&buffer).
-					EnableWhy(conga.WhyOptionJSON()).
-					Args([]string{format})
-
-				err := app.Run()
-
-				return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
-			},
-		},
+	if source.explicit {
+		app.ConfigOptions(conga.ConfigExplicit(named))
 	}
 
-	kinds := []struct {
-		name      string
-		status    string
-		enum      string
-		tierPaths []string
-	}{
-		{name: "missing", status: "does not exist", enum: "not_found", tierPaths: []string{"cli flag", "flag env var", "prefix env var", "explicit option"}},
-		{name: "malformed", status: "invalid", enum: "invalid"},
-		{name: "unknown key", status: "invalid", enum: "invalid"},
-		{name: "duplicate key", status: "invalid", enum: "invalid"},
-		{name: "shape error", status: "invalid", enum: "invalid"},
-		{name: "unsupported format", status: "invalid", enum: "invalid"},
-		{name: "size limit", status: "cannot be read", enum: "unreadable"},
-		{name: "conflict", status: "invalid", enum: "invalid", tierPaths: []string{"search tier"}},
+	if source.tier {
+		app.ConfigOptions(conga.ConfigPaths(named))
 	}
 
-	errKind := map[string]string{
-		"unknown key":        "unknown",
-		"duplicate key":      "duplicate",
-		"shape error":        "shape",
-		"unsupported format": "unsupported",
-		"size limit":         "size",
-		"conflict":           "conflict",
-		"malformed":          "malformed",
-		"missing":            "missing",
-	}
+	err := app.Run()
 
-	for _, kind := range kinds { //nolint:paralleltest // uses t.Setenv
+	return whyFailureOutcome{output: buffer.String(), err: err, exit: app.ExitCode(err)}
+}
+
+func runWhyFailures[T any](t *testing.T, sources []whyFailureSource, kinds []whyFailureKind, errKind map[string]string) {
+	t.Helper()
+
+	for _, kind := range kinds {
 		for _, source := range sources {
 			if len(kind.tierPaths) > 0 && !slices.Contains(kind.tierPaths, source.name) {
 				continue
@@ -3929,7 +3839,7 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 					named = filepath.Join(dir, "tier")
 					assert.NoError(t, os.MkdirAll(named, 0o700))
 					file = filepath.Join(named, "config.json")
-					assert.NoError(t, os.WriteFile(file, []byte(contentFor(errKind[kind.name])), 0o600))
+					assert.NoError(t, os.WriteFile(file, []byte(whyFailureContent(errKind[kind.name])), 0o600))
 				default:
 					name := "config.json"
 					if kind.name == "unsupported format" {
@@ -3937,7 +3847,7 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 					}
 
 					named = filepath.Join(dir, name)
-					assert.NoError(t, os.WriteFile(named, []byte(contentFor(errKind[kind.name])), 0o600))
+					assert.NoError(t, os.WriteFile(named, []byte(whyFailureContent(errKind[kind.name])), 0o600))
 					file = named
 				}
 
@@ -3946,10 +3856,10 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 					errPath = named
 				}
 
-				wantErr := errFor(errKind[kind.name], errPath)
+				wantErr := whyFailureErr(errKind[kind.name], errPath)
 
-				t.Run("text", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-					outcome := source.apply(t, named, "--why")
+				t.Run("text", func(t *testing.T) {
+					outcome := runWhyFailure[T](t, source, named, "--why")
 
 					assert.Equal(t, wantErr, outcome.err.Error())
 					assert.Equal(t, 1, outcome.exit)
@@ -3969,8 +3879,8 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 					assert.NotContains(t, outcome.output, "eu-west-1")
 				})
 
-				t.Run("json", func(t *testing.T) { //nolint:paralleltest // uses t.Setenv
-					outcome := source.apply(t, named, "--why=json")
+				t.Run("json", func(t *testing.T) {
+					outcome := runWhyFailure[T](t, source, named, "--why=json")
 
 					assert.Equal(t, wantErr, outcome.err.Error())
 					assert.Equal(t, 1, outcome.exit)
@@ -3987,6 +3897,46 @@ func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t
 			})
 		}
 	}
+}
+
+// TestWhy_ConfigFailureMatrix pins a --why report over every configuration
+// failure kind from every naming source: the report renders without the
+// config tier, the failing candidate is marked, the failure then returns
+// with exit 1, and no config-sourced value appears.
+func TestWhy_ConfigFailureMatrix(t *testing.T) { //nolint:paralleltest // uses t.Setenv
+	kinds := []whyFailureKind{
+		{name: "missing", status: "does not exist", enum: "not_found", tierPaths: []string{"cli flag", "flag env var", "prefix env var", "explicit option"}},
+		{name: "malformed", status: "invalid", enum: "invalid"},
+		{name: "unknown key", status: "invalid", enum: "invalid"},
+		{name: "duplicate key", status: "invalid", enum: "invalid"},
+		{name: "shape error", status: "invalid", enum: "invalid"},
+		{name: "unsupported format", status: "invalid", enum: "invalid"},
+		{name: "size limit", status: "cannot be read", enum: "unreadable"},
+		{name: "conflict", status: "invalid", enum: "invalid", tierPaths: []string{"search tier"}},
+	}
+
+	errKind := map[string]string{
+		"unknown key":        "unknown",
+		"duplicate key":      "duplicate",
+		"shape error":        "shape",
+		"unsupported format": "unsupported",
+		"size limit":         "size",
+		"conflict":           "conflict",
+		"malformed":          "malformed",
+		"missing":            "missing",
+	}
+
+	runWhyFailures[whyFailureCLI](t, []whyFailureSource{
+		{name: "cli flag", namedBy: "--config-file", flag: "--config-file"},
+		{name: "explicit option", namedBy: "the application", explicit: true},
+		{name: "search tier", tier: true},
+	}, kinds, errKind)
+	runWhyFailures[whyFailureEnvCLI](t, []whyFailureSource{
+		{name: "flag env var", namedBy: "CONGA_TEST_WHY_FAILURE_CFG", envVar: "CONGA_TEST_WHY_FAILURE_CFG"},
+	}, kinds, errKind)
+	runWhyFailures[whyFailureNoFlagCLI](t, []whyFailureSource{
+		{name: "prefix env var", namedBy: "CONGA_TEST_WHY_FAILURE_X_CONFIG", envVar: "CONGA_TEST_WHY_FAILURE_X_CONFIG", envPrefix: "CONGA_TEST_WHY_FAILURE_X_"},
+	}, kinds, errKind)
 }
 
 func TestWhy_ConfigFailureFeaturesApp(t *testing.T) {

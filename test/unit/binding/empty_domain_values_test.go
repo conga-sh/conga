@@ -18,266 +18,125 @@ import (
 	"github.com/conga-sh/conga/timezone"
 )
 
-func TestEmptyDomainRequiredFlags(t *testing.T) {
-	t.Parallel()
+type emptyDomainFlagCLI[T any] struct {
+	noopRunner
 
-	cases := []struct {
-		name string
-		run  func(value string) error
-		want string
-	}{
-		{
-			name: "network.Port",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
+	X conga.RequiredFlag[T] `name:"x"`
+}
 
-					X conga.RequiredFlag[network.Port] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid port "" for flag --x`,
-		},
-		{
-			name: "network.HTTPStatus",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[network.HTTPStatus] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid HTTP status "" for flag --x`,
-		},
-		{
-			name: "network.HTTPMethod",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[network.HTTPMethod] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid HTTP method "" for flag --x`,
-		},
-		{
-			name: "network.MIMEType",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[network.MIMEType] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid MIME type "" for flag --x`,
-		},
-		{
-			name: "network.Host",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[network.Host] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid host "" for flag --x`,
-		},
-		{
-			name: "network.NetInterface",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[network.NetInterface] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid network interface "" for flag --x`,
-		},
-		{
-			name: "*net.Interface",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[*net.Interface] `name:"x"`
-				}
-
-				return conga.New[cli]().Use(network.RegisterInterface).Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid network interface "" for flag --x`,
-		},
-		{
-			name: "system.PID",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.PID] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid PID "" for flag --x`,
-		},
-		{
-			name: "system.Signal",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.Signal] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid signal "" for flag --x`,
-		},
-		{
-			name: "syscall.Signal",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[syscall.Signal] `name:"x"`
-				}
-
-				return conga.New[cli]().Use(system.RegisterSignal).Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid signal "" for flag --x`,
-		},
-		{
-			name: "system.User",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.User] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid user "" for flag --x`,
-		},
-		{
-			name: "*user.User",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[*user.User] `name:"x"`
-				}
-
-				return conga.New[cli]().Use(system.RegisterUser).Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid user "" for flag --x`,
-		},
-		{
-			name: "system.Group",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.Group] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid group "" for flag --x`,
-		},
-		{
-			name: "*user.Group",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[*user.Group] `name:"x"`
-				}
-
-				return conga.New[cli]().Use(system.RegisterGroup).Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid group "" for flag --x`,
-		},
-		{
-			name: "system.Locale",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.Locale] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid locale "" for flag --x`,
-		},
-		{
-			name: "system.Process",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.Process] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid process "" for flag --x`,
-		},
-		{
-			name: "system.EnvVar",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[system.EnvVar] `name:"x"`
-				}
-
-				return conga.New[cli]().Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid environment variable name "" for flag --x`,
-		},
-		{
-			name: "*time.Location",
-			run: func(value string) error {
-				type cli struct {
-					noopRunner
-
-					X conga.RequiredFlag[*time.Location] `name:"x"`
-				}
-
-				return conga.New[cli]().Use(timezone.RegisterLocation).Args([]string{"--x=" + value}).RunContext(t.Context())
-			},
-			want: `invalid time zone "" for flag --x`,
-		},
-	}
+func assertEmptyDomainFlagRejected(t *testing.T, err error, want string) {
+	t.Helper()
 
 	appForExit := conga.New[emptyPlainStringCLI]()
 
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	assert.Error(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, appForExit.ExitCode(err))
+	assert.Equal(t, want, err.Error())
+}
 
-			for _, blank := range []string{"", "   "} {
-				err := testCase.run(blank)
+func runEmptyDomainRequiredFlag[T any](t *testing.T, name, want string) {
+	t.Helper()
 
-				assert.Error(t, err)
-				assertx.ErrorAs[*conga.UsageError](t, err)
-				assert.Equal(t, 2, appForExit.ExitCode(err))
-				assert.Equal(t, testCase.want, err.Error())
-			}
-		})
-	}
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[T]]().Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, want)
+		}
+	})
+}
+
+func TestEmptyDomainRequiredFlags(t *testing.T) {
+	t.Parallel()
+
+	runEmptyDomainRequiredFlag[network.Port](t, "network.Port", `invalid port "" for flag --x`)
+	runEmptyDomainRequiredFlag[network.HTTPStatus](t, "network.HTTPStatus", `invalid HTTP status "" for flag --x`)
+	runEmptyDomainRequiredFlag[network.HTTPMethod](t, "network.HTTPMethod", `invalid HTTP method "" for flag --x`)
+	runEmptyDomainRequiredFlag[network.MIMEType](t, "network.MIMEType", `invalid MIME type "" for flag --x`)
+	runEmptyDomainRequiredFlag[network.Host](t, "network.Host", `invalid host "" for flag --x`)
+	runEmptyDomainRequiredFlag[network.NetInterface](t, "network.NetInterface", `invalid network interface "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.PID](t, "system.PID", `invalid PID "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.Signal](t, "system.Signal", `invalid signal "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.User](t, "system.User", `invalid user "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.Group](t, "system.Group", `invalid group "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.Locale](t, "system.Locale", `invalid locale "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.Process](t, "system.Process", `invalid process "" for flag --x`)
+	runEmptyDomainRequiredFlag[system.EnvVar](t, "system.EnvVar", `invalid environment variable name "" for flag --x`)
+
+	t.Run("*net.Interface", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[*net.Interface]]().
+				Use(network.RegisterInterface).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid network interface "" for flag --x`)
+		}
+	})
+
+	t.Run("syscall.Signal", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[syscall.Signal]]().
+				Use(system.RegisterSignal).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid signal "" for flag --x`)
+		}
+	})
+
+	t.Run("*user.User", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[*user.User]]().
+				Use(system.RegisterUser).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid user "" for flag --x`)
+		}
+	})
+
+	t.Run("*user.Group", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[*user.Group]]().
+				Use(system.RegisterGroup).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid group "" for flag --x`)
+		}
+	})
+
+	t.Run("*time.Location", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[*time.Location]]().
+				Use(timezone.RegisterLocation).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid time zone "" for flag --x`)
+		}
+	})
 
 	t.Run("plain string accepts empty", func(t *testing.T) {
 		t.Parallel()

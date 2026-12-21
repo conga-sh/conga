@@ -9,7 +9,6 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
-	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type hiddenTypoFlagCLI struct {
@@ -59,62 +58,75 @@ func (*bootstrapTypoArgCLI) Bootstrap(context.Context, *conga.Bootstrap) error {
 func TestSchema_StrictBoolTagRejectsTypos(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name:     "hidden on a flag",
-			run:      func() error { return conga.New[hiddenTypoFlagCLI]().Args(nil).Run() },
-			expected: `struct hiddenTypoFlagCLI field Debug: tag "hidden" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "hidden on a subcommand",
-			run:      func() error { return conga.New[hiddenTypoSubcommandCLI]().Args(nil).Run() },
-			expected: `struct hiddenTypoSubcommandCLI field Debug: tag "hidden" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "hidden on a built-in command",
-			run:      func() error { return conga.New[hiddenTypoBuiltinCLI]().Args(nil).Run() },
-			expected: `struct hiddenTypoBuiltinCLI field Help: tag "hidden" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "hidden on a ConfigFile",
-			run:      func() error { return conga.New[hiddenTypoConfigFileCLI]().Args(nil).Run() },
-			expected: `struct hiddenTypoConfigFileCLI field Config: tag "hidden" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "negatable on a bool flag",
-			run:      func() error { return conga.New[negatableTypoCLI]().Args(nil).Run() },
-			expected: `struct negatableTypoCLI field Color: tag "negatable" expects "true" or "false", got "ture"`,
-		},
-		{
-			name:     "bootstrap on a flag",
-			run:      func() error { return conga.New[bootstrapTypoFlagCLI]().Args(nil).Run() },
-			expected: `struct bootstrapTypoFlagCLI field Dir: tag "bootstrap" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "bootstrap on a positional argument",
-			run:      func() error { return conga.New[bootstrapTypoArgCLI]().Args(nil).Run() },
-			expected: `struct bootstrapTypoArgCLI field Dir: tag "bootstrap" expects "true" or "false", got "yes"`,
-		},
-	}
+	t.Run("hidden on a flag", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[hiddenTypoFlagCLI]().Args(nil)
 
-			err := testCase.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertSchemaRejected(t, err, `struct hiddenTypoFlagCLI field Debug: tag "hidden" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("hidden on a subcommand", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[hiddenTypoSubcommandCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct hiddenTypoSubcommandCLI field Debug: tag "hidden" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("hidden on a built-in command", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[hiddenTypoBuiltinCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct hiddenTypoBuiltinCLI field Help: tag "hidden" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("hidden on a ConfigFile", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[hiddenTypoConfigFileCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct hiddenTypoConfigFileCLI field Config: tag "hidden" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("negatable on a bool flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[negatableTypoCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct negatableTypoCLI field Color: tag "negatable" expects "true" or "false", got "ture"`, "", "")
+	})
+
+	t.Run("bootstrap on a flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapTypoFlagCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct bootstrapTypoFlagCLI field Dir: tag "bootstrap" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("bootstrap on a positional argument", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapTypoArgCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct bootstrapTypoArgCLI field Dir: tag "bootstrap" expects "true" or "false", got "yes"`, "", "")
+	})
 }
 
 type hiddenValuesCLI struct {
@@ -249,55 +261,55 @@ func (*bootstrapTypoRawArgsCLI) Bootstrap(context.Context, *conga.Bootstrap) err
 func TestSchema_StrictBoolTagPlacementAndCollectors(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name:     "hidden typo on a positional argument names the placement",
-			run:      func() error { return conga.New[hiddenOnArgCLI]().Args(nil).Run() },
-			expected: `struct hiddenOnArgCLI field Target: tag "hidden" is invalid on positional argument`,
-			note:     `tag "hidden" is only valid on flags, subcommands, built-in commands, and config file flags`,
-		},
-		{
-			name:     "negatable typo on a ConfigFile names the placement",
-			run:      func() error { return conga.New[negatableOnConfigFileCLI]().Args(nil).Run() },
-			expected: `struct negatableOnConfigFileCLI field Config: tag "negatable" is invalid on config file flag`,
-			note:     `tag "negatable" is only valid on flags`,
-		},
-		{
-			name:     "bootstrap typo on a subcommand names the placement",
-			run:      func() error { return conga.New[bootstrapOnSubcommandCLI]().Args(nil).Run() },
-			expected: `struct bootstrapOnSubcommandCLI field Sub: tag "bootstrap" is invalid on subcommand`,
-			note:     `tag "bootstrap" is only valid on flags, positional arguments, and trailing-argument collectors`,
-		},
-		{
-			name:     "bootstrap typo on DashArgs",
-			run:      func() error { return conga.New[bootstrapTypoDashArgsCLI]().Args(nil).Run() },
-			expected: `struct bootstrapTypoDashArgsCLI field Rest: tag "bootstrap" expects "true" or "false", got "yes"`,
-		},
-		{
-			name:     "bootstrap typo on RawArgs",
-			run:      func() error { return conga.New[bootstrapTypoRawArgsCLI]().Args(nil).Run() },
-			expected: `struct bootstrapTypoRawArgsCLI field Rest: tag "bootstrap" expects "true" or "false", got "yes"`,
-		},
-	}
+	t.Run("hidden typo on a positional argument names the placement", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[hiddenOnArgCLI]().Args(nil)
 
-			err := testCase.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertSchemaRejected(t, err, `struct hiddenOnArgCLI field Target: tag "hidden" is invalid on positional argument`, `tag "hidden" is only valid on flags, subcommands, built-in commands, and config file flags`, "")
+	})
+
+	t.Run("negatable typo on a ConfigFile names the placement", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[negatableOnConfigFileCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct negatableOnConfigFileCLI field Config: tag "negatable" is invalid on config file flag`, `tag "negatable" is only valid on flags`, "")
+	})
+
+	t.Run("bootstrap typo on a subcommand names the placement", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapOnSubcommandCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct bootstrapOnSubcommandCLI field Sub: tag "bootstrap" is invalid on subcommand`, `tag "bootstrap" is only valid on flags, positional arguments, and trailing-argument collectors`, "")
+	})
+
+	t.Run("bootstrap typo on DashArgs", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapTypoDashArgsCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct bootstrapTypoDashArgsCLI field Rest: tag "bootstrap" expects "true" or "false", got "yes"`, "", "")
+	})
+
+	t.Run("bootstrap typo on RawArgs", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[bootstrapTypoRawArgsCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertSchemaRejected(t, err, `struct bootstrapTypoRawArgsCLI field Rest: tag "bootstrap" expects "true" or "false", got "yes"`, "", "")
+	})
 }
 
 type allowedHiddenOnArgCLI struct {

@@ -212,85 +212,72 @@ func TestRangeBounds_Extremes(t *testing.T) {
 	t.Run("schema errors for invalid or overflowing bounds", func(t *testing.T) {
 		t.Parallel()
 
-		testCases := []struct {
-			name      string
-			run       func(t *testing.T) classificationRunResult
-			expected  string
-			note      string
-			hint      string
-			cause     error
-			intxCause bool
-		}{
-			{
-				name: "int64 overflow max bound",
-				run: func(t *testing.T) classificationRunResult {
-					t.Helper()
+		t.Run("int64 overflow max bound", func(t *testing.T) {
+			t.Parallel()
 
-					return runClassification(t, conga.New[rangeOverflowInt64CLI]().Args(nil))
-				},
-				expected:  `struct rangeOverflowInt64CLI field V: range max bound "9223372036854775808" is out of range for int64`,
-				cause:     strconv.ErrRange,
-				intxCause: true,
-			},
-			{
-				name: "negative min bound on uint",
-				run: func(t *testing.T) classificationRunResult {
-					t.Helper()
+			result := runClassification(t, conga.New[rangeOverflowInt64CLI]().Args(nil))
 
-					return runClassification(t, conga.New[rangeNegativeUintCLI]().Args(nil))
-				},
-				expected:  `struct rangeNegativeUintCLI field V: range min bound "-1" is not a valid uint`,
-				cause:     strconv.ErrSyntax,
-				intxCause: true,
-			},
-			{
-				name: "float min bound on int",
-				run: func(t *testing.T) classificationRunResult {
-					t.Helper()
+			assert.Error(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
+			assert.Equal(t, `struct rangeOverflowInt64CLI field V: range max bound "9223372036854775808" is out of range for int64`, result.err.Error())
+			assert.Zero(t, errlines.Origins(result.err))
+			assert.Equal(t, "", errlines.Note(result.err))
+			assert.Equal(t, "", errlines.Hint(result.err))
+			assert.Equal(t, 1, result.exitCode)
+			assert.False(t, result.usageShown)
+			assert.IsError(t, result.err, strconv.ErrRange)
+			assertx.ErrorAs[*intx.Error](t, result.err)
+		})
 
-					return runClassification(t, conga.New[rangeFloatForIntCLI]().Args(nil))
-				},
-				expected:  `struct rangeFloatForIntCLI field V: range min bound "1.5" is not a valid int`,
-				cause:     strconv.ErrSyntax,
-				intxCause: true,
-			},
-			{
-				name: "min bound greater than max bound",
-				run: func(t *testing.T) classificationRunResult {
-					t.Helper()
+		t.Run("negative min bound on uint", func(t *testing.T) {
+			t.Parallel()
 
-					return runClassification(t, conga.New[rangeInvertedBoundsCLI]().Args(nil))
-				},
-				expected: `struct rangeInvertedBoundsCLI field V: min bound "10" cannot be greater than max bound "1"`,
-			},
-		}
+			result := runClassification(t, conga.New[rangeNegativeUintCLI]().Args(nil))
 
-		for _, testCase := range testCases {
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
+			assert.Error(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
+			assert.Equal(t, `struct rangeNegativeUintCLI field V: range min bound "-1" is not a valid uint`, result.err.Error())
+			assert.Zero(t, errlines.Origins(result.err))
+			assert.Equal(t, "", errlines.Note(result.err))
+			assert.Equal(t, "", errlines.Hint(result.err))
+			assert.Equal(t, 1, result.exitCode)
+			assert.False(t, result.usageShown)
+			assert.IsError(t, result.err, strconv.ErrSyntax)
+			assertx.ErrorAs[*intx.Error](t, result.err)
+		})
 
-				result := testCase.run(t)
+		t.Run("float min bound on int", func(t *testing.T) {
+			t.Parallel()
 
-				assert.Error(t, result.err)
-				assertx.NotErrorAs[*conga.UsageError](t, result.err)
-				assert.Equal(t, testCase.expected, result.err.Error())
-				assert.Zero(t, errlines.Origins(result.err))
-				assert.Equal(t, testCase.note, errlines.Note(result.err))
-				assert.Equal(t, testCase.hint, errlines.Hint(result.err))
-				assert.Equal(t, 1, result.exitCode)
-				assert.False(t, result.usageShown)
+			result := runClassification(t, conga.New[rangeFloatForIntCLI]().Args(nil))
 
-				if testCase.cause != nil {
-					assert.IsError(t, result.err, testCase.cause)
-				} else {
-					assertx.NoErrorCause(t, result.err)
-				}
+			assert.Error(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
+			assert.Equal(t, `struct rangeFloatForIntCLI field V: range min bound "1.5" is not a valid int`, result.err.Error())
+			assert.Zero(t, errlines.Origins(result.err))
+			assert.Equal(t, "", errlines.Note(result.err))
+			assert.Equal(t, "", errlines.Hint(result.err))
+			assert.Equal(t, 1, result.exitCode)
+			assert.False(t, result.usageShown)
+			assert.IsError(t, result.err, strconv.ErrSyntax)
+			assertx.ErrorAs[*intx.Error](t, result.err)
+		})
 
-				if testCase.intxCause {
-					assertx.ErrorAs[*intx.Error](t, result.err)
-				}
-			})
-		}
+		t.Run("min bound greater than max bound", func(t *testing.T) {
+			t.Parallel()
+
+			result := runClassification(t, conga.New[rangeInvertedBoundsCLI]().Args(nil))
+
+			assert.Error(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
+			assert.Equal(t, `struct rangeInvertedBoundsCLI field V: min bound "10" cannot be greater than max bound "1"`, result.err.Error())
+			assert.Zero(t, errlines.Origins(result.err))
+			assert.Equal(t, "", errlines.Note(result.err))
+			assert.Equal(t, "", errlines.Hint(result.err))
+			assert.Equal(t, 1, result.exitCode)
+			assert.False(t, result.usageShown)
+			assertx.NoErrorCause(t, result.err)
+		})
 	})
 }
 

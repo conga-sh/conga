@@ -106,11 +106,11 @@ type coercionImplicitRootCLI struct {
 	RunDefault conga.Command[coercionImplicitLeafCLI] `implicit:"true" name:"run"`
 }
 
-type coercionMatrixCase struct {
+type coercionCase struct {
 	name        string
+	args        []string
 	environ     map[string]string
 	config      string
-	run         func(t *testing.T, configPath string) classificationRunResult
 	message     string
 	origin      string // exact origin, or prefix when config != ""
 	position    string // suffix on config origin
@@ -121,215 +121,51 @@ type coercionMatrixCase struct {
 	exitCode    int
 }
 
-// coercionMatrixCases covers the coercion shapes and sources not already
-// exercised by TestErrorSources in test/unit/errors/error_sources_test.go
-// (scalar flag CLI/env/JSON/default, map flag CLI/env/JSON, scalar arg
-// CLI/default, counter env/JSON) or test/unit/lifecycle/stdio_test.go (stdin).
-// Map stdin is omitted per Decision 4 (#298: map values never claim stdin).
-// Non-JSON decoders are not repeated because coercion runs after decoding.
-func coercionMatrixCases() []coercionMatrixCase {
-	return []coercionMatrixCase{
-		{
-			name: "slice flag CLI",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceCLI]().Args([]string{"--v", "1,x"}))
-			},
-			message:     `invalid integer value "x" for flag --v`,
-			usage:       true,
-			commandPath: "app",
-			exitCode:    2,
-		},
-		{
-			name:    "slice flag env",
-			environ: map[string]string{"CONGA_TEST_COERCE_SLICE_V": "1,x"},
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   "environment variable CONGA_TEST_COERCE_SLICE_V",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name:   "slice flag JSON config",
-			config: `{"v": ["1", "x"]}`,
-			run: func(t *testing.T, configPath string) classificationRunResult {
-				t.Helper()
-
-				app := conga.New[coercionSliceCLI]().
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(configPath)).
-					Args([]string{})
-
-				return runClassification(t, app)
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   `config key "v"`,
-			position: `, line 1, column 7`,
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "slice flag ConfigDocument",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceDocCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   `config key "v" set by bootstrap`,
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "slice flag default",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceDefaultCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   "default value",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "map flag default",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionMapDefaultCLI]().Args([]string{}))
-			},
-			message:  `value for key "a": invalid integer value "x" for flag --v`,
-			origin:   "default value",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "bootstrap flag CLI",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionBootstrapCLI]().Args([]string{"--v", "x"}))
-			},
-			message:     `invalid integer value "x" for flag --v`,
-			usage:       true,
-			commandPath: "app",
-			exitCode:    2,
-		},
-		{
-			name:    "bootstrap flag env",
-			environ: map[string]string{"CONGA_TEST_COERCE_BOOT_V": "x"},
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionBootstrapCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   "environment variable CONGA_TEST_COERCE_BOOT_V",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "bootstrap flag default",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionBootstrapDefaultCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for flag --v`,
-			origin:   "default value",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "slice positional",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceArgCLI]().Args([]string{"1,x"}))
-			},
-			message:     `invalid integer value "x" for argument <v>`,
-			usage:       true,
-			commandPath: "app",
-			exitCode:    2,
-		},
-		{
-			name: "slice positional default",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionSliceArgDefaultCLI]().Args([]string{}))
-			},
-			message:  `invalid integer value "x" for argument [v]`,
-			origin:   "default value",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "map positional",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionMapArgCLI]().Args([]string{"a=x"}))
-			},
-			message:     `value for key "a": invalid integer value "x" for argument <v>`,
-			usage:       true,
-			commandPath: "app",
-			exitCode:    2,
-		},
-		{
-			name: "map positional default",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionMapArgDefaultCLI]().Args([]string{}))
-			},
-			message:  `value for key "a": invalid integer value "x" for argument [v]`,
-			origin:   "default value",
-			usage:    false,
-			exitCode: 1,
-		},
-		{
-			name: "invalid first positional checked before missing second positional",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionTwoPosArgsCLI]().Args([]string{"x"}))
-			},
-			message:     `invalid integer value "x" for argument <first>`,
-			usage:       true,
-			commandPath: "app",
-			exitCode:    2,
-		},
-		{
-			name: "flag on implicit subcommand",
-			run: func(t *testing.T, _ string) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[coercionImplicitRootCLI]().Args([]string{"--v", "x"}))
-			},
-			message:     `invalid integer value "x" for flag --v`,
-			usage:       true,
-			commandPath: "app run",
-			exitCode:    2,
-		},
-	}
-}
-
-func assertCoercionMatrixCase(t *testing.T, testCase coercionMatrixCase) {
+func runCoercionCase[T any](t *testing.T, testCase coercionCase) {
 	t.Helper()
 
 	var configPath string
+
+	app := conga.New[T]().Args(testCase.args)
 	if testCase.config != "" {
 		configPath = writeConfigFile(t, testCase.config)
+		app.RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath))
 	}
 
-	result := testCase.run(t, configPath)
+	result := runClassification(t, app)
+
+	assertCoercionCase(t, testCase, configPath, result)
+}
+
+func runCoercionCases[T any](t *testing.T, rows []coercionCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			runCoercionCase[T](t, testCase)
+		})
+	}
+}
+
+func runCoercionCasesSequential[T any](t *testing.T, rows []coercionCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			for key, value := range testCase.environ {
+				t.Setenv(key, value)
+			}
+
+			runCoercionCase[T](t, testCase)
+		})
+	}
+}
+
+func assertCoercionCase(t *testing.T, testCase coercionCase, configPath string, result classificationRunResult) {
+	t.Helper()
 
 	assert.Error(t, result.err)
 	assert.Equal(t, testCase.message, result.err.Error())
@@ -359,34 +195,169 @@ func assertCoercionMatrixCase(t *testing.T, testCase coercionMatrixCase) {
 	assert.Equal(t, []string{expectedOrigin}, errlines.Origins(result.err))
 }
 
+// TestCoercionMatrix covers the coercion shapes and sources not already
+// exercised by TestErrorSources in test/unit/errors/error_sources_test.go
+// (scalar flag CLI/env/JSON/default, map flag CLI/env/JSON, scalar arg
+// CLI/default, counter env/JSON) or test/unit/lifecycle/stdio_test.go (stdin).
+// Map stdin is omitted per Decision 4 (#298: map values never claim stdin).
+// Non-JSON decoders are not repeated because coercion runs after decoding.
 func TestCoercionMatrix(t *testing.T) {
 	t.Parallel()
 
-	for _, testCase := range coercionMatrixCases() {
-		if len(testCase.environ) > 0 {
-			continue
-		}
-
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			assertCoercionMatrixCase(t, testCase)
-		})
-	}
+	runCoercionCases[coercionSliceCLI](t, []coercionCase{
+		{
+			name:        "slice flag CLI",
+			args:        []string{"--v", "1,x"},
+			message:     `invalid integer value "x" for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		},
+		{
+			name:     "slice flag JSON config",
+			args:     []string{},
+			config:   `{"v": ["1", "x"]}`,
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   `config key "v"`,
+			position: `, line 1, column 7`,
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionSliceDocCLI](t, []coercionCase{
+		{
+			name:     "slice flag ConfigDocument",
+			args:     []string{},
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   `config key "v" set by bootstrap`,
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionSliceDefaultCLI](t, []coercionCase{
+		{
+			name:     "slice flag default",
+			args:     []string{},
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   "default value",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionMapDefaultCLI](t, []coercionCase{
+		{
+			name:     "map flag default",
+			args:     []string{},
+			message:  `value for key "a": invalid integer value "x" for flag --v`,
+			origin:   "default value",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionBootstrapCLI](t, []coercionCase{
+		{
+			name:        "bootstrap flag CLI",
+			args:        []string{"--v", "x"},
+			message:     `invalid integer value "x" for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		},
+	})
+	runCoercionCases[coercionBootstrapDefaultCLI](t, []coercionCase{
+		{
+			name:     "bootstrap flag default",
+			args:     []string{},
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   "default value",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionSliceArgCLI](t, []coercionCase{
+		{
+			name:        "slice positional",
+			args:        []string{"1,x"},
+			message:     `invalid integer value "x" for argument <v>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		},
+	})
+	runCoercionCases[coercionSliceArgDefaultCLI](t, []coercionCase{
+		{
+			name:     "slice positional default",
+			args:     []string{},
+			message:  `invalid integer value "x" for argument [v]`,
+			origin:   "default value",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionMapArgCLI](t, []coercionCase{
+		{
+			name:        "map positional",
+			args:        []string{"a=x"},
+			message:     `value for key "a": invalid integer value "x" for argument <v>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		},
+	})
+	runCoercionCases[coercionMapArgDefaultCLI](t, []coercionCase{
+		{
+			name:     "map positional default",
+			args:     []string{},
+			message:  `value for key "a": invalid integer value "x" for argument [v]`,
+			origin:   "default value",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCases[coercionTwoPosArgsCLI](t, []coercionCase{
+		{
+			name:        "invalid first positional checked before missing second positional",
+			args:        []string{"x"},
+			message:     `invalid integer value "x" for argument <first>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		},
+	})
+	runCoercionCases[coercionImplicitRootCLI](t, []coercionCase{
+		{
+			name:        "flag on implicit subcommand",
+			args:        []string{"--v", "x"},
+			message:     `invalid integer value "x" for flag --v`,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
+		},
+	})
 }
 
+//nolint:paralleltest // uses t.Setenv
 func TestCoercionMatrix_Sequential(t *testing.T) {
-	for _, testCase := range coercionMatrixCases() {
-		if len(testCase.environ) == 0 {
-			continue
-		}
-
-		t.Run(testCase.name, func(t *testing.T) {
-			for key, value := range testCase.environ {
-				t.Setenv(key, value)
-			}
-
-			assertCoercionMatrixCase(t, testCase)
-		})
-	}
+	runCoercionCasesSequential[coercionSliceCLI](t, []coercionCase{
+		{
+			name:     "slice flag env",
+			args:     []string{},
+			environ:  map[string]string{"CONGA_TEST_COERCE_SLICE_V": "1,x"},
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   "environment variable CONGA_TEST_COERCE_SLICE_V",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
+	runCoercionCasesSequential[coercionBootstrapCLI](t, []coercionCase{
+		{
+			name:     "bootstrap flag env",
+			args:     []string{},
+			environ:  map[string]string{"CONGA_TEST_COERCE_BOOT_V": "x"},
+			message:  `invalid integer value "x" for flag --v`,
+			origin:   "environment variable CONGA_TEST_COERCE_BOOT_V",
+			usage:    false,
+			exitCode: 1,
+		},
+	})
 }

@@ -709,67 +709,29 @@ func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable(t *testing.T) 
 
 //nolint:paralleltest // uses t.Setenv
 func TestConfig_EnvConfigVar_ConfigFileEnvExcludedDerivedVariable_Sequential(t *testing.T) {
-	rows := []struct {
-		name     string
-		variable string
-		value    string
-		run      func(t *testing.T, variable string, value string)
-	}{
-		{
-			name: "single with a valid path", variable: "APP_CONFIG_FILE", value: "good",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
+	t.Run("single with a valid path", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "good")
+	})
 
-				runConfigExcluded(t, new(configExcludedSingleCLI), variable, value)
-			},
-		},
-		{
-			name: "single with a malformed list", variable: "APP_CONFIG_FILE", value: "a,",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
+	t.Run("single with a malformed list", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedSingleCLI), "APP_CONFIG_FILE", "a,")
+	})
 
-				runConfigExcluded(t, new(configExcludedSingleCLI), variable, value)
-			},
-		},
-		{
-			name: "multi with a valid path", variable: "APP_CONFIG_FILE", value: "good",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
+	t.Run("multi with a valid path", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedMultiCLI), "APP_CONFIG_FILE", "good")
+	})
 
-				runConfigExcluded(t, new(configExcludedMultiCLI), variable, value)
-			},
-		},
-		{
-			name: "multi with a malformed list", variable: "APP_CONFIG_FILE", value: "a,",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
+	t.Run("multi with a malformed list", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedMultiCLI), "APP_CONFIG_FILE", "a,")
+	})
 
-				runConfigExcluded(t, new(configExcludedMultiCLI), variable, value)
-			},
-		},
-		{
-			name: "named single with a valid path", variable: "APP_CONFIG", value: "good",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
+	t.Run("named single with a valid path", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedNamedSingleCLI), "APP_CONFIG", "good")
+	})
 
-				runConfigExcluded(t, new(configExcludedNamedSingleCLI), variable, value)
-			},
-		},
-		{
-			name: "named multi with a valid path", variable: "APP_CONFIG", value: "good",
-			run: func(t *testing.T, variable string, value string) {
-				t.Helper()
-
-				runConfigExcluded(t, new(configExcludedNamedMultiCLI), variable, value)
-			},
-		},
-	}
-
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			row.run(t, row.variable, row.value)
-		})
-	}
+	t.Run("named multi with a valid path", func(t *testing.T) {
+		runConfigExcluded(t, new(configExcludedNamedMultiCLI), "APP_CONFIG", "good")
+	})
 
 	t.Run("single with both derived variables set", func(t *testing.T) {
 		t.Setenv("APP_CONFIG", writeConfigFile(t, `{"name": "from-file"}`))
@@ -856,62 +818,82 @@ type configEnvFeatureCLI struct {
 	Features conga.Features[configEnvFeatureSet] `envprefix:"PC_" flag:"feature-gates"`
 }
 
+func assertConfigEnvCollision(t *testing.T, err error, expected, hint string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, expected, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, hint, errlines.Hint(err))
+}
+
 func TestSchema_ConfigEnvCollision(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name: "derived flag name",
-			run: func() error {
-				return conga.New[configEnvDerivedCLI]().EnvPrefix("PC").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvDerivedCLI field Config: environment variable "PC_CONFIG" is bound by both the config file variable and flag --config`,
-			hint:     `give the flag another env tag or exclude it with env:"-"`,
-		},
-		{
-			name: "explicit env tag on a subcommand flag",
-			run: func() error {
-				return conga.New[configEnvSubcommandCLI]().EnvPrefix("PC").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvSubcommandLeaf field Name: environment variable "PC_CONFIG" is bound by both the config file variable and flag --name`,
-			hint:     `give the flag another env tag or exclude it with env:"-"`,
-		},
-		{
-			name: "flag colliding with a ConfigFile",
-			run: func() error {
-				return conga.New[configEnvConfigFileCLI]().EnvPrefix("PC").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvConfigFileCLI field Config: environment variable "PC_CONFIG" is bound by both flag --config-file and flag --config`,
-			hint:     `give the flag another env tag or exclude it with env:"-"`,
-		},
-		{
-			name: "feature variable",
-			run: func() error {
-				return conga.New[configEnvFeatureCLI]().EnvPrefix("PC").EnableFeatures().RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvFeatureCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and feature "config"`,
-			hint:     `give the feature another env tag or exclude it with env:"-"`,
-		},
-	}
+	t.Run("derived flag name", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[configEnvDerivedCLI]().
+			EnvPrefix("PC").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
 
-			err := testCase.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertConfigEnvCollision(t, err,
+			`struct configEnvDerivedCLI field Config: environment variable "PC_CONFIG" is bound by both the config file variable and flag --config`,
+			`give the flag another env tag or exclude it with env:"-"`,
+		)
+	})
+
+	t.Run("explicit env tag on a subcommand flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvSubcommandCLI]().
+			EnvPrefix("PC").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvSubcommandLeaf field Name: environment variable "PC_CONFIG" is bound by both the config file variable and flag --name`,
+			`give the flag another env tag or exclude it with env:"-"`,
+		)
+	})
+
+	t.Run("flag colliding with a ConfigFile", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvConfigFileCLI]().
+			EnvPrefix("PC").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvConfigFileCLI field Config: environment variable "PC_CONFIG" is bound by both flag --config-file and flag --config`,
+			`give the flag another env tag or exclude it with env:"-"`,
+		)
+	})
+
+	t.Run("feature variable", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvFeatureCLI]().
+			EnvPrefix("PC").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvFeatureCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and feature "config"`,
+			`give the feature another env tag or exclude it with env:"-"`,
+		)
+	})
 }
 
 type configEnvMapNoFlagCLI struct {
@@ -943,59 +925,70 @@ type configEnvConfigFileNoDecoderCLI struct {
 func TestSchema_ConfigEnvCollisionFeaturesAndConfigFile(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name: "Features container without a flag",
-			run: func() error {
-				return conga.New[configEnvMapNoFlagCLI]().EnvPrefix("PC").EnableFeatures().RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvMapNoFlagCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and the Features container`,
-			hint:     `give the Features container another env tag`,
-		},
-		{
-			name: "Features container with a flag",
-			run: func() error {
-				return conga.New[configEnvMapFlagCLI]().EnvPrefix("PC").EnableFeatures().RegisterDecoder(".json", json.Decode).Args(nil).Run()
-			},
-			expected: `struct configEnvMapFlagCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and the feature map flag --feature-gates`,
-			hint:     `give the Features container another env tag`,
-		},
-		{
-			name: "feature colliding with a ConfigFile",
-			run: func() error {
-				return conga.New[configEnvConfigFileFeatureCLI]().EnvPrefix("PC").EnableFeatures().Args(nil).Run()
-			},
-			expected: `struct configEnvConfigFileFeatureCLI field Features: environment variable "PC_CONFIG" is bound by both flag --config-file and feature "config"`,
-			hint:     `give the feature another env tag or exclude it with env:"-"`,
-		},
-		{
-			name: "ConfigFile without a decoder still reserves its variable",
-			run: func() error {
-				return conga.New[configEnvConfigFileNoDecoderCLI]().EnvPrefix("PC").Args(nil).Run()
-			},
-			expected: `struct configEnvConfigFileNoDecoderCLI field Config: environment variable "PC_CONFIG" is bound by both flag --config-file and flag --config`,
-			hint:     `give the flag another env tag or exclude it with env:"-"`,
-		},
-	}
+	t.Run("Features container without a flag", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[configEnvMapNoFlagCLI]().
+			EnvPrefix("PC").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
 
-			err := testCase.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertConfigEnvCollision(t, err,
+			`struct configEnvMapNoFlagCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and the Features container`,
+			`give the Features container another env tag`,
+		)
+	})
+
+	t.Run("Features container with a flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvMapFlagCLI]().
+			EnvPrefix("PC").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvMapFlagCLI field Features: environment variable "PC_CONFIG" is bound by both the config file variable and the feature map flag --feature-gates`,
+			`give the Features container another env tag`,
+		)
+	})
+
+	t.Run("feature colliding with a ConfigFile", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvConfigFileFeatureCLI]().
+			EnvPrefix("PC").
+			EnableFeatures().
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvConfigFileFeatureCLI field Features: environment variable "PC_CONFIG" is bound by both flag --config-file and feature "config"`,
+			`give the feature another env tag or exclude it with env:"-"`,
+		)
+	})
+
+	t.Run("ConfigFile without a decoder still reserves its variable", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[configEnvConfigFileNoDecoderCLI]().
+			EnvPrefix("PC").
+			Args(nil)
+
+		err := app.Run()
+
+		assertConfigEnvCollision(t, err,
+			`struct configEnvConfigFileNoDecoderCLI field Config: environment variable "PC_CONFIG" is bound by both flag --config-file and flag --config`,
+			`give the flag another env tag or exclude it with env:"-"`,
+		)
+	})
 }
 
 func TestConfig_EnvConfigVar_ConfigOptionsWithoutDecoderLeavesItToFlags(t *testing.T) {
@@ -1058,44 +1051,81 @@ type configTargetNoFieldCLI struct {
 	Name conga.OptionalFlag[string]
 }
 
+func assertBlankConfigEnv(t *testing.T, err error, message string) {
+	t.Helper()
+
+	assert.EqualError(t, err, message)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, []string{"environment variable PROBE_CONFIG"}, errlines.Origins(err))
+	assert.Equal(t, 1, conga.New[configTargetSingleCLI]().ExitCode(err))
+}
+
 func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 	good := writeConfigFixture(t, "good.json", []byte(`{"name": "from-file"}`))
 
-	runners := map[string]func() error{
-		"single": func() error {
-			return conga.New[configTargetSingleCLI]().EnvPrefix("PROBE_").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-		},
-		"multi": func() error {
-			return conga.New[configTargetMultiCLI]().EnvPrefix("PROBE_").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-		},
-		"named": func() error {
-			return conga.New[configTargetNamedCLI]().EnvPrefix("PROBE_").RegisterDecoder(".json", json.Decode).Args(nil).Run()
-		},
-		"no decoder": func() error {
-			return conga.New[configTargetSingleCLI]().EnvPrefix("PROBE_").Args(nil).Run()
-		},
-		"options without decoder": func() error {
-			return conga.New[configTargetSingleCLI]().EnvPrefix("PROBE_").ConfigOptions(conga.ConfigExplicit(good)).Args(nil).Run()
-		},
-	}
+	t.Run("blank single", func(t *testing.T) {
+		t.Setenv("PROBE_CONFIG", " ")
 
-	for name, run := range runners {
-		t.Run("blank "+name, func(t *testing.T) {
-			t.Setenv("PROBE_CONFIG", " ")
+		app := conga.New[configTargetSingleCLI]().
+			EnvPrefix("PROBE_").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
 
-			err := run()
+		err := app.Run()
 
-			message := "empty value for flag --config-file"
-			if name == "named" {
-				message = "empty value for flag --config"
-			}
+		assertBlankConfigEnv(t, err, "empty value for flag --config-file")
+	})
 
-			assert.EqualError(t, err, message)
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, []string{"environment variable PROBE_CONFIG"}, errlines.Origins(err))
-			assert.Equal(t, 1, conga.New[configTargetSingleCLI]().ExitCode(err))
-		})
-	}
+	t.Run("blank multi", func(t *testing.T) {
+		t.Setenv("PROBE_CONFIG", " ")
+
+		app := conga.New[configTargetMultiCLI]().
+			EnvPrefix("PROBE_").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertBlankConfigEnv(t, err, "empty value for flag --config-file")
+	})
+
+	t.Run("blank named", func(t *testing.T) {
+		t.Setenv("PROBE_CONFIG", " ")
+
+		app := conga.New[configTargetNamedCLI]().
+			EnvPrefix("PROBE_").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.Run()
+
+		assertBlankConfigEnv(t, err, "empty value for flag --config")
+	})
+
+	t.Run("blank no decoder", func(t *testing.T) {
+		t.Setenv("PROBE_CONFIG", " ")
+
+		app := conga.New[configTargetSingleCLI]().
+			EnvPrefix("PROBE_").
+			Args(nil)
+
+		err := app.Run()
+
+		assertBlankConfigEnv(t, err, "empty value for flag --config-file")
+	})
+
+	t.Run("blank options without decoder", func(t *testing.T) {
+		t.Setenv("PROBE_CONFIG", " ")
+
+		app := conga.New[configTargetSingleCLI]().
+			EnvPrefix("PROBE_").
+			ConfigOptions(conga.ConfigExplicit(good)).
+			Args(nil)
+
+		err := app.Run()
+
+		assertBlankConfigEnv(t, err, "empty value for flag --config-file")
+	})
 
 	t.Run("blank without a config-file field", func(t *testing.T) {
 		t.Setenv("PROBE_CONFIG", " ")
@@ -1356,60 +1386,50 @@ func (c *configTargetLoadedCLI) Run(_ context.Context, session *conga.Session) e
 	return nil
 }
 
-func TestConfigTargets_Flag(t *testing.T) {
-	t.Parallel()
+type configTargetFlagCase struct {
+	name    string
+	args    []string
+	message string
+}
 
-	testCases := []struct {
-		name    string
-		run     func() error
-		message string
-	}{
-		{"single empty equals", func() error {
-			return conga.New[configTargetSingleCLI]().Args([]string{"--config-file="}).Run()
-		}, "empty value for flag --config-file"},
-		{"single blank", func() error {
-			return conga.New[configTargetSingleCLI]().Args([]string{"--config-file", " "}).Run()
-		}, "empty value for flag --config-file"},
-		{"multi empty equals", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file="}).Run()
-		}, "empty value for flag --config-file"},
-		{"multi blank", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", " "}).Run()
-		}, "empty value for flag --config-file"},
-		{"multi sep none blank", func() error {
-			return conga.New[configTargetMultiNoSepCLI]().Args([]string{"--config-file", " "}).Run()
-		}, "empty value for flag --config-file"},
-		{"multi repeated with an empty value", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", "good.json", "--config-file", ""}).Run()
-		}, "empty value for flag --config-file"},
-		{"multi trailing comma", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", "a,"}).Run()
-		}, `empty item in "a," for flag --config-file`},
-		{"multi middle", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", "a,,b"}).Run()
-		}, `empty item in "a,,b" for flag --config-file`},
-		{"multi leading", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", ",a"}).Run()
-		}, `empty item in ",a" for flag --config-file`},
-		{"multi lone comma", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", ","}).Run()
-		}, `empty item in "," for flag --config-file`},
-		{"multi reports the first bad value", func() error {
-			return conga.New[configTargetMultiCLI]().Args([]string{"--config-file", "a,", "--config-file", ""}).Run()
-		}, `empty item in "a," for flag --config-file`},
-	}
+func runConfigTargetFlagCases[T any](t *testing.T, rows []configTargetFlagCase) {
+	t.Helper()
 
-	for _, testCase := range testCases {
+	for _, testCase := range rows {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := testCase.run()
+			app := conga.New[T]().Args(testCase.args)
+
+			err := app.Run()
 
 			assert.EqualError(t, err, testCase.message)
 			assertx.ErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, []string(nil), errlines.Origins(err))
 		})
 	}
+}
+
+func TestConfigTargets_Flag(t *testing.T) {
+	t.Parallel()
+
+	runConfigTargetFlagCases[configTargetSingleCLI](t, []configTargetFlagCase{
+		{"single empty equals", []string{"--config-file="}, "empty value for flag --config-file"},
+		{"single blank", []string{"--config-file", " "}, "empty value for flag --config-file"},
+	})
+	runConfigTargetFlagCases[configTargetMultiCLI](t, []configTargetFlagCase{
+		{"multi empty equals", []string{"--config-file="}, "empty value for flag --config-file"},
+		{"multi blank", []string{"--config-file", " "}, "empty value for flag --config-file"},
+		{"multi repeated with an empty value", []string{"--config-file", "good.json", "--config-file", ""}, "empty value for flag --config-file"},
+		{"multi trailing comma", []string{"--config-file", "a,"}, `empty item in "a," for flag --config-file`},
+		{"multi middle", []string{"--config-file", "a,,b"}, `empty item in "a,,b" for flag --config-file`},
+		{"multi leading", []string{"--config-file", ",a"}, `empty item in ",a" for flag --config-file`},
+		{"multi lone comma", []string{"--config-file", ","}, `empty item in "," for flag --config-file`},
+		{"multi reports the first bad value", []string{"--config-file", "a,", "--config-file", ""}, `empty item in "a," for flag --config-file`},
+	})
+	runConfigTargetFlagCases[configTargetMultiNoSepCLI](t, []configTargetFlagCase{
+		{"multi sep none blank", []string{"--config-file", " "}, "empty value for flag --config-file"},
+	})
 
 	t.Run("sep empty keeps one literal path", func(t *testing.T) {
 		t.Parallel()

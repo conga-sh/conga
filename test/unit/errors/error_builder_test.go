@@ -1444,128 +1444,178 @@ type nestedValueEmbeddedMixinCmd struct {
 	valueEmbeddedMid
 }
 
+func assertValueTypeHookRejected(t *testing.T, err error, wantMsg string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, wantMsg, err.Error())
+	assert.Equal(t, "a value receiver, an embedded pointer, or an embedded interface provides it", errlines.Note(err))
+	assert.Equal(t, "run conga-lint for the exact cause", errlines.Hint(err))
+}
+
 func TestSchema_ValueReceiverLifecycleHooks(t *testing.T) {
 	t.Parallel()
 
-	const wantNote = "a value receiver, an embedded pointer, or an embedded interface provides it"
+	t.Run("Runner with value receiver", func(t *testing.T) {
+		t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		wantMsg  string
-		wantHint string
-	}{
-		{
-			name:     "Runner with value receiver",
-			run:      func() error { return conga.New[valueReceiverRunnerCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverRunnerCmd: lifecycle hook Run is callable on a value of valueReceiverRunnerCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "Validator with value receiver",
-			run:      func() error { return conga.New[valueReceiverValidatorCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverValidatorCmd: lifecycle hook Validate is callable on a value of valueReceiverValidatorCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "PreRunner with value receiver",
-			run:      func() error { return conga.New[valueReceiverPreRunnerCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverPreRunnerCmd: lifecycle hook PreRun is callable on a value of valueReceiverPreRunnerCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "PostRunner with value receiver",
-			run:      func() error { return conga.New[valueReceiverPostRunnerCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverPostRunnerCmd: lifecycle hook PostRun is callable on a value of valueReceiverPostRunnerCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "Finalizer with value receiver",
-			run:      func() error { return conga.New[valueReceiverFinalizerCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverFinalizerCmd: lifecycle hook Finally is callable on a value of valueReceiverFinalizerCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "Bootstrapper with value receiver",
-			run:      func() error { return conga.New[valueReceiverBootstrapperCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct valueReceiverBootstrapperCmd: lifecycle hook Bootstrap is callable on a value of valueReceiverBootstrapperCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "embedded value mixin with value receiver",
-			run:      func() error { return conga.New[embeddedValueMixinCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct embeddedValueMixinCmd: lifecycle hook Validate is callable on a value of embeddedValueMixinCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "embedded pointer to value mixin is rejected",
-			run:      func() error { return conga.New[embeddedPointerToValueMixinCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct embeddedPointerToValueMixinCmd: lifecycle hook Validate is callable on a value of embeddedPointerToValueMixinCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "embedded pointer mixin with pointer receiver is rejected",
-			run:      func() error { return conga.New[embeddedPointerMixinCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct embeddedPointerMixinCmd: lifecycle hook Run is callable on a value of embeddedPointerMixinCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "nested embedded pointer mixin with pointer receiver is rejected",
-			run:      func() error { return conga.New[nestedEmbeddedPointerMixinCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct nestedEmbeddedPointerMixinCmd: lifecycle hook Run is callable on a value of nestedEmbeddedPointerMixinCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "embedded pointer to value-embedded mixin is rejected",
-			run:      func() error { return conga.New[embeddedPointerToValueEmbeddedCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct embeddedPointerToValueEmbeddedCmd: lifecycle hook Run is callable on a value of embeddedPointerToValueEmbeddedCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "unnamed embedded pointer struct is rejected",
-			run:      func() error { return conga.New[unnamedEmbeddedPointerCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct unnamedEmbeddedPointerCmd: lifecycle hook Run is callable on a value of unnamedEmbeddedPointerCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "embedded lifecycle interface is rejected",
-			run:      func() error { return conga.New[embeddedInterfaceCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct embeddedInterfaceCmd: lifecycle hook Run is callable on a value of embeddedInterfaceCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "unnamed embedded lifecycle interface is rejected",
-			run:      func() error { return conga.New[unnamedEmbeddedInterfaceCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct unnamedEmbeddedInterfaceCmd: lifecycle hook Run is callable on a value of unnamedEmbeddedInterfaceCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "direct value receiver alongside embedded pointer mixin is rejected",
-			run:      func() error { return conga.New[shadowDirectValueOverPtrMixinCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct shadowDirectValueOverPtrMixinCmd: lifecycle hook Run is callable on a value of shadowDirectValueOverPtrMixinCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-		{
-			name:     "depth-1 value mixin alongside depth-2 embedded pointer mixin is rejected",
-			run:      func() error { return conga.New[shadowDepth1ValueOverDepth2PtrCmd]().Args(nil).RunContext(t.Context()) },
-			wantMsg:  "struct shadowDepth1ValueOverDepth2PtrCmd: lifecycle hook Validate is callable on a value of shadowDepth1ValueOverDepth2PtrCmd",
-			wantHint: "run conga-lint for the exact cause",
-		},
-	}
+		app := conga.New[valueReceiverRunnerCmd]().Args(nil)
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		err := app.RunContext(t.Context())
 
-			err := testCase.run()
+		assertValueTypeHookRejected(t, err, "struct valueReceiverRunnerCmd: lifecycle hook Run is callable on a value of valueReceiverRunnerCmd")
+	})
 
-			assert.Error(t, err)
-			assert.True(t, spec.IsSchemaError(err))
-			assert.Equal(t, testCase.wantMsg, err.Error())
-			assert.Equal(t, wantNote, errlines.Note(err))
-			assert.Equal(t, testCase.wantHint, errlines.Hint(err))
-		})
-	}
+	t.Run("Validator with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[valueReceiverValidatorCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct valueReceiverValidatorCmd: lifecycle hook Validate is callable on a value of valueReceiverValidatorCmd")
+	})
+
+	t.Run("PreRunner with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[valueReceiverPreRunnerCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct valueReceiverPreRunnerCmd: lifecycle hook PreRun is callable on a value of valueReceiverPreRunnerCmd")
+	})
+
+	t.Run("PostRunner with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[valueReceiverPostRunnerCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct valueReceiverPostRunnerCmd: lifecycle hook PostRun is callable on a value of valueReceiverPostRunnerCmd")
+	})
+
+	t.Run("Finalizer with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[valueReceiverFinalizerCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct valueReceiverFinalizerCmd: lifecycle hook Finally is callable on a value of valueReceiverFinalizerCmd")
+	})
+
+	t.Run("Bootstrapper with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[valueReceiverBootstrapperCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct valueReceiverBootstrapperCmd: lifecycle hook Bootstrap is callable on a value of valueReceiverBootstrapperCmd")
+	})
+
+	t.Run("embedded value mixin with value receiver", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[embeddedValueMixinCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct embeddedValueMixinCmd: lifecycle hook Validate is callable on a value of embeddedValueMixinCmd")
+	})
+
+	t.Run("embedded pointer to value mixin is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[embeddedPointerToValueMixinCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct embeddedPointerToValueMixinCmd: lifecycle hook Validate is callable on a value of embeddedPointerToValueMixinCmd")
+	})
+
+	t.Run("embedded pointer mixin with pointer receiver is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[embeddedPointerMixinCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct embeddedPointerMixinCmd: lifecycle hook Run is callable on a value of embeddedPointerMixinCmd")
+	})
+
+	t.Run("nested embedded pointer mixin with pointer receiver is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[nestedEmbeddedPointerMixinCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct nestedEmbeddedPointerMixinCmd: lifecycle hook Run is callable on a value of nestedEmbeddedPointerMixinCmd")
+	})
+
+	t.Run("embedded pointer to value-embedded mixin is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[embeddedPointerToValueEmbeddedCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct embeddedPointerToValueEmbeddedCmd: lifecycle hook Run is callable on a value of embeddedPointerToValueEmbeddedCmd")
+	})
+
+	t.Run("unnamed embedded pointer struct is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[unnamedEmbeddedPointerCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct unnamedEmbeddedPointerCmd: lifecycle hook Run is callable on a value of unnamedEmbeddedPointerCmd")
+	})
+
+	t.Run("embedded lifecycle interface is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[embeddedInterfaceCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct embeddedInterfaceCmd: lifecycle hook Run is callable on a value of embeddedInterfaceCmd")
+	})
+
+	t.Run("unnamed embedded lifecycle interface is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[unnamedEmbeddedInterfaceCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct unnamedEmbeddedInterfaceCmd: lifecycle hook Run is callable on a value of unnamedEmbeddedInterfaceCmd")
+	})
+
+	t.Run("direct value receiver alongside embedded pointer mixin is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shadowDirectValueOverPtrMixinCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct shadowDirectValueOverPtrMixinCmd: lifecycle hook Run is callable on a value of shadowDirectValueOverPtrMixinCmd")
+	})
+
+	t.Run("depth-1 value mixin alongside depth-2 embedded pointer mixin is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shadowDepth1ValueOverDepth2PtrCmd]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertValueTypeHookRejected(t, err, "struct shadowDepth1ValueOverDepth2PtrCmd: lifecycle hook Validate is callable on a value of shadowDepth1ValueOverDepth2PtrCmd")
+	})
 
 	t.Run("value-embedded mixin with pointer-receiver hooks is allowed", func(t *testing.T) {
 		t.Parallel()
