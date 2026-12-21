@@ -1,0 +1,13 @@
+Value provenance for "app":
+
+  FLAG            VALUE      SOURCE              ENV                              CONFIG PATH
+  --config-file   env.json   env                 CONGA_TEST_WHY_SKIP_ENV_CONFIG   -
+  --port          ██████     config (env.json)   CONGA_TEST_WHY_SKIP_ENV_PORT     port
+
+Config decoders: .json
+
+Config paths:
+  env.json        loaded
+  explicit.json   skipped
+
+values shown as ██████ are hidden by the application

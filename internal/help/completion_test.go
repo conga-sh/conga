@@ -3,14 +3,59 @@ package help
 
 import (
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	_ "embed"
+
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/internal/termwidth"
+)
+
+var (
+	// Golden completion fragments, per-shell screens, and deprecation-banner screen for TestHelpArgv0Resolution.
+	//go:embed testdata/argv0_completion_flag_footer.golden
+	goldenArgv0CompletionFlagFooter string
+
+	//go:embed testdata/argv0_completion_flag_format.golden
+	goldenArgv0CompletionFlagFormat string
+
+	//go:embed testdata/argv0_completion_flag_instructions.golden
+	goldenArgv0CompletionFlagInstructions string
+
+	//go:embed testdata/argv0_completion_footer.golden
+	goldenArgv0CompletionFooter string
+
+	//go:embed testdata/argv0_completion_format.golden
+	goldenArgv0CompletionFormat string
+
+	//go:embed testdata/argv0_completion_instructions.golden
+	goldenArgv0CompletionInstructions string
+
+	//go:embed testdata/argv0_deprecation_banner.golden
+	goldenArgv0DeprecationBanner string
+
+	// Golden per-shell completion instructions and the pinned per-shell screen.
+	//go:embed testdata/completion_instructions_zsh.golden
+	goldenCompletionInstructionsZsh string
+
+	//go:embed testdata/completion_screen_per_shell.golden
+	goldenCompletionScreenPerShell string
+
+	// Golden bare completion footers for the detected shell and the help-disabled cases.
+	//go:embed testdata/footer_current_shell.golden
+	goldenFooterCurrentShell string
+
+	//go:embed testdata/footer_help_disabled_detected.golden
+	goldenFooterHelpDisabledDetected string
+
+	//go:embed testdata/footer_help_disabled_undetected.golden
+	goldenFooterHelpDisabledUndetected string
+
+	//go:embed testdata/footer_supported_shells.golden
+	goldenFooterSupportedShells string
 )
 
 // renderFooterWithDefaultWidth renders the generic completion footer at the
@@ -43,13 +88,7 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 			return completion.CurrentShell{}, false
 		})
 
-		assert.Contains(t, formatted, "Supported shells:")
-		assert.NotZero(t, completion.ShellDescriptions(), "shell registry must not be empty")
-
-		for _, info := range completion.ShellDescriptions() {
-			assert.Contains(t, formatted, info.Name)
-			assert.Contains(t, formatted, info.Description)
-		}
+		assert.Equal(t, goldenFooterSupportedShells, formatted)
 	})
 
 	t.Run("static fallback pointer when shell undetected", func(t *testing.T) {
@@ -62,8 +101,7 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 			return completion.CurrentShell{}, false
 		})
 
-		assert.Contains(t, formatted, "To enable completions for your shell, run:")
-		assert.Contains(t, formatted, "myapp completion <shell> --help")
+		assert.Equal(t, goldenFooterSupportedShells, formatted)
 	})
 
 	t.Run("current shell now section when detected", func(t *testing.T) {
@@ -76,10 +114,7 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 			return completion.CurrentShell{Shell: completion.ShellZsh, ExecPath: "/bin/zsh"}, true
 		})
 
-		assert.Contains(t, formatted, "Enable completions for your current zsh shell now:")
-		assert.Contains(t, formatted, "\tsource <(myapp completion zsh)")
-		assert.Contains(t, formatted, "For persistent setups, run 'myapp completion zsh --help'.")
-		assert.NotContains(t, formatted, "To enable completions for your shell, run:")
+		assert.Equal(t, goldenFooterCurrentShell, formatted)
 	})
 
 	t.Run("suppresses help pointer when help flag disabled and shell undetected", func(t *testing.T) {
@@ -92,9 +127,7 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 			return completion.CurrentShell{}, false
 		})
 
-		assert.Contains(t, formatted, "Supported shells:")
-		assert.NotContains(t, formatted, "To enable completions for your shell, run:")
-		assert.NotContains(t, formatted, "--help")
+		assert.Equal(t, goldenFooterHelpDisabledUndetected, formatted)
 	})
 
 	t.Run("suppresses help pointer when help flag disabled and shell detected", func(t *testing.T) {
@@ -107,28 +140,20 @@ func TestRenderCompletionFooter_Generic(t *testing.T) {
 			return completion.CurrentShell{Shell: completion.ShellZsh, ExecPath: "/bin/zsh"}, true
 		})
 
-		assert.Contains(t, formatted, "Enable completions for your current zsh shell now:")
-		assert.Contains(t, formatted, "\tsource <(myapp completion zsh)")
-		assert.NotContains(t, formatted, "For persistent setups")
-		assert.NotContains(t, formatted, "--help")
+		assert.Equal(t, goldenFooterHelpDisabledDetected, formatted)
 	})
 }
 
 func TestEnableInstructionsSection_PerShell(t *testing.T) {
-	t.Parallel()
+	// The zsh setup steps depend on HOMEBREW_PREFIX.
+	t.Setenv("HOMEBREW_PREFIX", "")
 
 	root := &spec.Command{Name: "myapp"}
 	leaf := &spec.Command{Name: "completion", IsCompletionCmd: true, Shell: "zsh"}
 
 	formatted := RenderCompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName([]*spec.Command{root, leaf}))
 
-	assert.Contains(t, formatted, "To load completions in your current shell session, run:")
-	assert.Contains(t, strings.ReplaceAll(formatted, "\n", " "), "source <(myapp completion zsh)")
-	assert.Contains(t, formatted, "echo 'source <(myapp completion zsh)' >> ~/.zshrc")
-	assert.Contains(t, formatted, "For faster startup, write the completion file once instead")
-
-	// The per-shell body renders enable instructions, not the shell list.
-	assert.NotContains(t, formatted, "Supported shells:")
+	assert.Equal(t, goldenCompletionInstructionsZsh, formatted)
 }
 
 func TestFormat_CompletionDescriptionOverride(t *testing.T) {
@@ -139,8 +164,7 @@ func TestFormat_CompletionDescriptionOverride(t *testing.T) {
 
 	formatted := Format([]*spec.Command{root, leaf})
 
-	assert.Contains(t, formatted, "Generate the shell completion script for the zsh shell.")
-	assert.NotContains(t, formatted, "Generate shell completion scripts\n")
+	assert.Equal(t, goldenCompletionScreenPerShell, formatted)
 }
 
 func TestFormat_CompletionPerShellPinsUsageAndOmitsArgs(t *testing.T) {
@@ -157,11 +181,7 @@ func TestFormat_CompletionPerShellPinsUsageAndOmitsArgs(t *testing.T) {
 
 	formatted := Format([]*spec.Command{root, leaf})
 
-	// The already-supplied shell is pinned in the usage synopsis and the
-	// Arguments section is dropped as noise.
-	assert.Contains(t, formatted, "Usage:\n  myapp completion zsh")
-	assert.NotContains(t, formatted, "myapp completion <shell>")
-	assert.NotContains(t, formatted, "Arguments:")
+	assert.Equal(t, goldenCompletionScreenPerShell, formatted)
 }
 
 //nolint:paralleltest // Mutates global os.Args for invocation name testing.
@@ -170,6 +190,8 @@ func TestHelpArgv0Resolution(t *testing.T) {
 	defer func() { os.Args = oldArgs }()
 
 	os.Args = []string{"/usr/local/bin/custom-bin"}
+
+	t.Setenv("HOMEBREW_PREFIX", "")
 
 	root := &spec.Command{Name: "default-app"}
 
@@ -180,8 +202,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 			return completion.CurrentShell{}, false
 		})
 
-		assert.Contains(t, formatted, "custom-bin completion <shell> --help")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionFooter, formatted)
 	})
 
 	t.Run("flag-style generic completion footer uses argv0 binary name", func(t *testing.T) {
@@ -191,8 +212,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 			return completion.CurrentShell{}, false
 		})
 
-		assert.Contains(t, formatted, "custom-bin --completion <shell> --help")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionFlagFooter, formatted)
 	})
 
 	t.Run("per-shell instructions use argv0 binary name", func(t *testing.T) {
@@ -200,8 +220,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		formatted := RenderCompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName([]*spec.Command{root, leaf}))
 
-		assert.Contains(t, formatted, "source <(custom-bin completion zsh)")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionInstructions, formatted)
 	})
 
 	t.Run("flag-style per-shell instructions use argv0 binary name", func(t *testing.T) {
@@ -209,8 +228,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		formatted := RenderCompletionInstructions(leaf.Shell, leaf.IsCompletionFlag, invokedName([]*spec.Command{root, leaf}))
 
-		assert.Contains(t, formatted, "source <(custom-bin --completion zsh)")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionFlagInstructions, formatted)
 	})
 
 	t.Run("format per-shell usage pins argv0 binary name", func(t *testing.T) {
@@ -224,8 +242,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		formatted := Format([]*spec.Command{root, leaf})
 
-		assert.Contains(t, formatted, "Usage:\n  custom-bin completion zsh")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionFormat, formatted)
 	})
 
 	t.Run("format flag-style per-shell usage pins argv0 binary name", func(t *testing.T) {
@@ -240,15 +257,13 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		formatted := Format([]*spec.Command{root, leaf})
 
-		assert.Contains(t, formatted, "Usage:\n  custom-bin --completion zsh")
-		assert.NotContains(t, formatted, "default-app")
+		assert.Equal(t, goldenArgv0CompletionFlagFormat, formatted)
 	})
 
 	t.Run("root command usage synopsis uses the configured command name", func(t *testing.T) {
 		synopsis := Synopsis([]*spec.Command{root})
 
-		assert.Contains(t, synopsis, "Usage:\n  default-app")
-		assert.NotContains(t, synopsis, "custom-bin")
+		assert.Equal(t, "Usage:\n  default-app", synopsis)
 	})
 
 	t.Run("deprecation banner uses the configured command name", func(t *testing.T) {
@@ -256,8 +271,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		formatted := Format([]*spec.Command{depRoot})
 
-		assert.Contains(t, formatted, "WARNING: default-app is deprecated: use new-cli instead")
-		assert.NotContains(t, formatted, "custom-bin")
+		assert.Equal(t, goldenArgv0DeprecationBanner, formatted)
 	})
 
 	t.Run("completion screen hint keeps the argv0 binary name", func(t *testing.T) {
@@ -265,8 +279,7 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		hint := Hint([]*spec.Command{root, leaf})
 
-		assert.Contains(t, hint, "Run 'custom-bin completion --help'")
-		assert.NotContains(t, hint, "default-app")
+		assert.Equal(t, "Run 'custom-bin completion --help' for more information.", hint)
 	})
 
 	t.Run("non-completion screen hint uses the configured command name", func(t *testing.T) {
@@ -274,7 +287,6 @@ func TestHelpArgv0Resolution(t *testing.T) {
 
 		hint := Hint([]*spec.Command{root, leaf})
 
-		assert.Contains(t, hint, "Run 'default-app deploy --help'")
-		assert.NotContains(t, hint, "custom-bin")
+		assert.Equal(t, "Run 'default-app deploy --help' for more information.", hint)
 	})
 }

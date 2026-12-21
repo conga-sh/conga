@@ -1,0 +1,10 @@
+Value provenance for "app":
+
+  FLAG                VALUE   SOURCE   ENV                     CONFIG PATH
+  --port                      unset    -                       port
+  --token                     unset    CONGA_TEST_WHY_TOKEN    token
+  --shown                     unset    -                       shown
+  --region                    unset    -                       region
+  --headers                   unset    -                       headers
+  --secret (hidden)           unset    -                       secret
+  --config-file               unset    CONGA_TEST_WHY_CONFIG   -

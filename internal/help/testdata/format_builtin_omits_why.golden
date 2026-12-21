@@ -1,0 +1,7 @@
+Usage:
+  app
+
+Flags:
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

@@ -1,0 +1,10 @@
+Usage:
+  app <command>
+
+Commands:
+  deploy
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

@@ -1,0 +1,19 @@
+Usage:
+  testapp [flags]
+
+Flags:
+  -v, --verbose           Verbose logging
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version
+
+Source control:
+      --repo=STRING  Repository path
+
+Output:
+  -q, --quiet  Suppress output
+      --color  Colorize output
+
+Configuration:
+      --config-file=PATH  Path to config file (no configuration decoder registered)

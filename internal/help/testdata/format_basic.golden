@@ -1,0 +1,15 @@
+A test CLI application
+
+Usage:
+  testapp [flags] <target>
+
+Arguments:
+  <target>  Target host
+
+Flags:
+  -v, --verbose           Verbose logging
+  -p, --port=PORT         Server port [default: 8080] [env: TESTAPP_PORT]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

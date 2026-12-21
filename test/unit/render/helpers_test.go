@@ -15,12 +15,111 @@ import (
 )
 
 var (
+	// Golden stderr screen for the version command's invoked-binary precedence error.
+	//go:embed testdata/errors/version_name_precedence.golden
+	goldenErrorsVersionNamePrecedence string
+
+	// Feature-gates config fixture shared by the --why feature scenarios.
 	//go:embed testdata/fixtures/feature_gentle_force.yml
 	fixtureFeatureGentleForce []byte
 
+	// Golden help screens where a built-in command sits beside config resolution.
+	//go:embed testdata/help/hoist_decoder_help.golden
+	goldenHelpHoistDecoderHelp string
+
+	//go:embed testdata/help/hoist_deprecated_help.golden
+	goldenHelpHoistDeprecatedHelp string
+
+	//go:embed testdata/help/hoist_explicit_config_help.golden
+	goldenHelpHoistExplicitConfigHelp string
+
+	//go:embed testdata/help/hoist_help_command.golden
+	goldenHelpHoistHelpCommand string
+
+	//go:embed testdata/help/hoist_multi_config_help.golden
+	goldenHelpHoistMultiConfigHelp string
+
+	//go:embed testdata/help/hoist_single_config_help.golden
+	goldenHelpHoistSingleConfigHelp string
+
+	//go:embed testdata/help/hoist_subcommand_help.golden
+	goldenHelpHoistSubcommandHelp string
+
+	// Golden sections of the bare completion help screens, compared with whySection.
+	//go:embed testdata/help/section_flags_help.golden
+	goldenHelpSectionFlagsHelp string
+
+	//go:embed testdata/help/section_flags_why_help.golden
+	goldenHelpSectionFlagsWhyHelp string
+
+	//go:embed testdata/help/section_supported_shells.golden
+	goldenHelpSectionSupportedShells string
+
+	//go:embed testdata/help/section_usage_app_completion.golden
+	goldenHelpSectionUsageAppCompletion string
+
+	//go:embed testdata/help/section_usage_app_completion_flag.golden
+	goldenHelpSectionUsageAppCompletionFlag string
+
+	//go:embed testdata/help/section_usage_myapp_completion_flag.golden
+	goldenHelpSectionUsageMyappCompletionFlag string
+
+	// Golden root help screens showing the version flag with Version set and unset.
+	//go:embed testdata/help/version_flag_set.golden
+	goldenHelpVersionFlagSet string
+
+	//go:embed testdata/help/version_flag_without_version.golden
+	goldenHelpVersionFlagWithoutVersion string
+
+	// Golden help screens for the --why priority and format scenarios.
+	//go:embed testdata/help/why_help_formats_json.golden
+	goldenHelpWhyHelpFormatsJSON string
+
+	//go:embed testdata/help/why_help_formats_text.golden
+	goldenHelpWhyHelpFormatsText string
+
+	//go:embed testdata/help/why_priority_completion_help.golden
+	goldenHelpWhyPriorityCompletionHelp string
+
+	//go:embed testdata/help/why_priority_help.golden
+	goldenHelpWhyPriorityHelp string
+
+	//go:embed testdata/help/why_root_help.golden
+	goldenHelpWhyRootHelp string
+
+	//go:embed testdata/help/why_subcommand_help.golden
+	goldenHelpWhySubcommandHelp string
+
+	//go:embed testdata/help/why_subcommand_help_named.golden
+	goldenHelpWhySubcommandHelpNamed string
+
 	// Golden --why provenance reports covering the representative report shapes.
+	//go:embed testdata/why/all_visible.golden
+	goldenWhyAllVisible string
+
+	//go:embed testdata/why/bool_counter.golden
+	goldenWhyBoolCounter string
+
+	//go:embed testdata/why/bool_safe_false.golden
+	goldenWhyBoolSafeFalse string
+
+	//go:embed testdata/why/bootstrap_config_key_invalid.golden
+	goldenWhyBootstrapConfigKeyInvalid string
+
+	//go:embed testdata/why/bootstrap_config_path_dash.golden
+	goldenWhyBootstrapConfigPathDash string
+
+	//go:embed testdata/why/config_examples_existing.golden
+	goldenWhyConfigExamplesExisting string
+
+	//go:embed testdata/why/config_examples_suggested.golden
+	goldenWhyConfigExamplesSuggested string
+
 	//go:embed testdata/why/config_failure_cascading_partial.golden
 	goldenWhyConfigFailureCascadingPartial string
+
+	//go:embed testdata/why/config_failure_features.golden
+	goldenWhyConfigFailureFeatures string
 
 	//go:embed testdata/why/config_failure_first_hit_tier.golden
 	goldenWhyConfigFailureFirstHitTier string
@@ -31,14 +130,71 @@ var (
 	//go:embed testdata/why/config_failure_named_partial.golden
 	goldenWhyConfigFailureNamedPartial string
 
+	//go:embed testdata/why/config_file_row_unset.golden
+	goldenWhyConfigFileRowUnset string
+
+	//go:embed testdata/why/config_file_rows_multi.golden
+	goldenWhyConfigFileRowsMulti string
+
+	//go:embed testdata/why/config_file_rows_single.golden
+	goldenWhyConfigFileRowsSingle string
+
+	//go:embed testdata/why/config_paths_env_skips.golden
+	goldenWhyConfigPathsEnvSkips string
+
+	//go:embed testdata/why/config_paths_explicit_loaded.golden
+	goldenWhyConfigPathsExplicitLoaded string
+
+	//go:embed testdata/why/config_paths_first_hit.golden
+	goldenWhyConfigPathsFirstHit string
+
+	//go:embed testdata/why/config_paths_flag_skips.golden
+	goldenWhyConfigPathsFlagSkips string
+
 	//go:embed testdata/why/config_paths_loaded.golden
 	goldenWhyConfigPathsLoaded string
 
 	//go:embed testdata/why/config_paths_missing.golden
 	goldenWhyConfigPathsMissing string
 
+	//go:embed testdata/why/config_paths_named_target.golden
+	goldenWhyConfigPathsNamedTarget string
+
+	//go:embed testdata/why/config_paths_omitted.golden
+	goldenWhyConfigPathsOmitted string
+
+	//go:embed testdata/why/config_paths_xdg_loaded.golden
+	goldenWhyConfigPathsXDGLoaded string
+
+	//go:embed testdata/why/config_paths_xdg_missing.golden
+	goldenWhyConfigPathsXDGMissing string
+
+	//go:embed testdata/why/decoders_listed.golden
+	goldenWhyDecodersListed string
+
+	//go:embed testdata/why/decoders_omitted.golden
+	goldenWhyDecodersOmitted string
+
 	//go:embed testdata/why/defaults.golden
 	goldenWhyDefaults string
+
+	//go:embed testdata/why/feature_env_tags.golden
+	goldenWhyFeatureEnvTags string
+
+	//go:embed testdata/why/feature_flag_origin.golden
+	goldenWhyFeatureFlagOrigin string
+
+	//go:embed testdata/why/field_env_no_detail.golden
+	goldenWhyFieldEnvNoDetail string
+
+	//go:embed testdata/why/field_env_override.golden
+	goldenWhyFieldEnvOverride string
+
+	//go:embed testdata/why/hidden_flag.golden
+	goldenWhyHiddenFlag string
+
+	//go:embed testdata/why/hoist_resolves_config_once.golden
+	goldenWhyHoistResolvesConfigOnce string
 
 	//go:embed testdata/why/map_cascade_merge.golden
 	goldenWhyMapCascadeMerge string
@@ -49,14 +205,62 @@ var (
 	//go:embed testdata/why/map_merge.golden
 	goldenWhyMapMerge string
 
+	//go:embed testdata/why/meta_completion.golden
+	goldenWhyMetaCompletion string
+
+	//go:embed testdata/why/meta_version.golden
+	goldenWhyMetaVersion string
+
+	//go:embed testdata/why/negated_bool.golden
+	goldenWhyNegatedBool string
+
+	//go:embed testdata/why/no_cli_features.golden
+	goldenWhyNoCLIFeatures string
+
+	//go:embed testdata/why/no_positional_args.golden
+	goldenWhyNoPositionalArgs string
+
+	//go:embed testdata/why/predict_not_called.golden
+	goldenWhyPredictNotCalled string
+
+	//go:embed testdata/why/probed_files_directory.golden
+	goldenWhyProbedFilesDirectory string
+
+	//go:embed testdata/why/probed_files_loaded.golden
+	goldenWhyProbedFilesLoaded string
+
 	//go:embed testdata/why/redaction_badges.golden
 	goldenWhyRedactionBadges string
+
+	//go:embed testdata/why/repeated_format_json.golden
+	goldenWhyRepeatedFormatJSON string
+
+	//go:embed testdata/why/repeated_format_text.golden
+	goldenWhyRepeatedFormatText string
 
 	//go:embed testdata/why/scalar_cascade_merge.golden
 	goldenWhyScalarCascadeMerge string
 
+	//go:embed testdata/why/session_disabled_text.golden
+	goldenWhySessionDisabledText string
+
+	//go:embed testdata/why/session_lifecycle_json.golden
+	goldenWhySessionLifecycleJSON string
+
+	//go:embed testdata/why/session_lifecycle_text.golden
+	goldenWhySessionLifecycleText string
+
+	//go:embed testdata/why/slice_values.golden
+	goldenWhySliceValues string
+
 	//go:embed testdata/why/subcommand_report.golden
 	goldenWhySubcommandReport string
+
+	//go:embed testdata/why/synthesized_completion_report.golden
+	goldenWhySynthesizedCompletionReport string
+
+	//go:embed testdata/why/unset_rows.golden
+	goldenWhyUnsetRows string
 )
 
 type noopRunner struct{}

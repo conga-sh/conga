@@ -1,0 +1,14 @@
+Precedence test app
+
+Usage:
+  app <command> [flags]
+
+Commands:
+  deploy   Deploy a service
+  cluster  Cluster commands
+  mirror   Mirror a directory
+
+Flags:
+      --name=STRING  Service name
+  -h, --help         Show help
+      --version      Show version

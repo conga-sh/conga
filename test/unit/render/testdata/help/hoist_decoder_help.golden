@@ -1,0 +1,7 @@
+Usage:
+  cloudctl [flags]
+
+Flags:
+      --config-file=PATH  Path to config file [decoders: .json]
+      --help              Show help
+      --version           Show version

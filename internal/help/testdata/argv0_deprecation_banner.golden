@@ -1,0 +1,10 @@
+WARNING: default-app is deprecated: use new-cli instead
+
+Usage:
+  default-app
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

@@ -1,0 +1,10 @@
+Usage:
+  app deploy [flags]
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
+
+Global Flags:
+      --quiet    Print nothing [xor: --verbose]
+      --verbose  Print each step [xor: --quiet]

@@ -1,0 +1,7 @@
+Usage:
+  app [flags]
+
+Flags:
+      --very-long-flag-name
+                    First line.
+                    Second line.

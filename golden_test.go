@@ -16,6 +16,66 @@ import (
 )
 
 var (
+	// Golden help screens covering alias routing, alias shadowing and example formatting.
+	//go:embed testdata/help/alias_help_shadow.golden
+	goldenHelpAliasHelpShadow string
+
+	//go:embed testdata/help/alias_routing.golden
+	goldenHelpAliasRouting string
+
+	//go:embed testdata/help/app_examples.golden
+	goldenHelpAppExamples string
+
+	// Golden per-shell zsh completion help screen.
+	//go:embed testdata/help/completion_zsh.golden
+	goldenHelpCompletionZsh string
+
+	// Golden help screens covering config defaults, deprecations, descriptions, env prefixes and examples.
+	//go:embed testdata/help/config_default_multi.golden
+	goldenHelpConfigDefaultMulti string
+
+	//go:embed testdata/help/config_default_multiple_decoders.golden
+	goldenHelpConfigDefaultMultipleDecoders string
+
+	//go:embed testdata/help/config_default_no_decoder.golden
+	goldenHelpConfigDefaultNoDecoder string
+
+	//go:embed testdata/help/config_default_single.golden
+	goldenHelpConfigDefaultSingle string
+
+	//go:embed testdata/help/config_file_flag.golden
+	goldenHelpConfigFileFlag string
+
+	//go:embed testdata/help/deprecated_root.golden
+	goldenHelpDeprecatedRoot string
+
+	//go:embed testdata/help/deprecated_sub.golden
+	goldenHelpDeprecatedSub string
+
+	//go:embed testdata/help/desc_fallback_empty.golden
+	goldenHelpDescFallbackEmpty string
+
+	//go:embed testdata/help/desc_fallback_omit.golden
+	goldenHelpDescFallbackOmit string
+
+	//go:embed testdata/help/desc_rich_parent.golden
+	goldenHelpDescRichParent string
+
+	//go:embed testdata/help/desc_rich_subcommand.golden
+	goldenHelpDescRichSubcommand string
+
+	//go:embed testdata/help/drain_screen.golden
+	goldenHelpDrainScreen string
+
+	//go:embed testdata/help/env_prefix_root.golden
+	goldenHelpEnvPrefixRoot string
+
+	//go:embed testdata/help/env_prefix_sub.golden
+	goldenHelpEnvPrefixSub string
+
+	//go:embed testdata/help/example_formatting.golden
+	goldenHelpExampleFormatting string
+
 	// Golden help screens rendered by featureTestCLI and featureFieldEnvOverrideCLI.
 	//go:embed testdata/help/features_active.golden
 	goldenHelpFeaturesActive string
@@ -26,12 +86,107 @@ var (
 	//go:embed testdata/help/features_inactive.golden
 	goldenHelpFeaturesInactive string
 
-	// Golden help/usage screens rendered by the canonical goldenCLI.
+	// Golden help screens covering footers, routing, disabled built-ins, precedence and required shadows.
+	//go:embed testdata/help/footer_root.golden
+	goldenHelpFooterRoot string
+
+	//go:embed testdata/help/footer_sub.golden
+	goldenHelpFooterSub string
+
+	//go:embed testdata/help/nested_route_parent.golden
+	goldenHelpNestedRouteParent string
+
+	//go:embed testdata/help/no_help_root.golden
+	goldenHelpNoHelpRoot string
+
+	//go:embed testdata/help/no_help_subcommand.golden
+	goldenHelpNoHelpSubcommand string
+
+	//go:embed testdata/help/no_version_root.golden
+	goldenHelpNoVersionRoot string
+
+	//go:embed testdata/help/precedence_cluster.golden
+	goldenHelpPrecedenceCluster string
+
+	//go:embed testdata/help/precedence_deploy.golden
+	goldenHelpPrecedenceDeploy string
+
+	//go:embed testdata/help/precedence_root.golden
+	goldenHelpPrecedenceRoot string
+
+	//go:embed testdata/help/preceding_flags.golden
+	goldenHelpPrecedingFlags string
+
+	//go:embed testdata/help/raw_args_usage.golden
+	goldenHelpRawArgsUsage string
+
+	//go:embed testdata/help/required_help_shadow.golden
+	goldenHelpRequiredHelpShadow string
+
+	// Golden root help screen rendered by goldenCLI.
 	//go:embed testdata/help/root.golden
 	goldenHelpRoot string
 
+	// Golden help screens, usage screens and section excerpts covering sections, shorts, built-in shadows, wrapping and widths.
+	//go:embed testdata/help/section_flags_help.golden
+	goldenHelpSectionFlagsHelp string
+
+	//go:embed testdata/help/section_flags_help_short.golden
+	goldenHelpSectionFlagsHelpShort string
+
+	//go:embed testdata/help/section_flags_why_help.golden
+	goldenHelpSectionFlagsWhyHelp string
+
+	//go:embed testdata/help/section_supported_shells.golden
+	goldenHelpSectionSupportedShells string
+
+	//go:embed testdata/help/section_tags_flags.golden
+	goldenHelpSectionTagsFlags string
+
+	//go:embed testdata/help/section_tags_subcommands.golden
+	goldenHelpSectionTagsSubcommands string
+
+	//go:embed testdata/help/section_usage_completion_flag.golden
+	goldenHelpSectionUsageCompletionFlag string
+
+	//go:embed testdata/help/section_usage_myapp_completion_flag.golden
+	goldenHelpSectionUsageMyappCompletionFlag string
+
 	//go:embed testdata/help/session.golden
 	goldenHelpSession string
+
+	//go:embed testdata/help/short_engine_help_shadow.golden
+	goldenHelpShortEngineHelpShadow string
+
+	//go:embed testdata/help/short_engine_version_shadow.golden
+	goldenHelpShortEngineVersionShadow string
+
+	//go:embed testdata/help/short_help_alias_shadow.golden
+	goldenHelpShortHelpAliasShadow string
+
+	//go:embed testdata/help/short_help_root.golden
+	goldenHelpShortHelpRoot string
+
+	//go:embed testdata/help/short_help_shadow.golden
+	goldenHelpShortHelpShadow string
+
+	//go:embed testdata/help/short_help_subcommand.golden
+	goldenHelpShortHelpSubcommand string
+
+	//go:embed testdata/help/short_precedence_deploy.golden
+	goldenHelpShortPrecedenceDeploy string
+
+	//go:embed testdata/help/short_precedence_root.golden
+	goldenHelpShortPrecedenceRoot string
+
+	//go:embed testdata/help/short_root.golden
+	goldenHelpShortRoot string
+
+	//go:embed testdata/help/short_version_shadow.golden
+	goldenHelpShortVersionShadow string
+
+	//go:embed testdata/help/special_flags.golden
+	goldenHelpSpecialFlags string
 
 	//go:embed testdata/help/subcommand.golden
 	goldenHelpSubcommand string
@@ -39,7 +194,22 @@ var (
 	//go:embed testdata/help/usage.golden
 	goldenHelpUsage string
 
-	// Golden stderr screens for each usage-on-error mode and parse failure.
+	//go:embed testdata/help/version_command.golden
+	goldenHelpVersionCommand string
+
+	//go:embed testdata/help/version_command_no_help.golden
+	goldenHelpVersionCommandNoHelp string
+
+	//go:embed testdata/help/width_columns.golden
+	goldenHelpWidthColumns string
+
+	//go:embed testdata/help/wrap.golden
+	goldenHelpWrap string
+
+	// Golden stderr screens for built-in visibility and usage-on-error scenarios, and each usage-on-error mode and parse failure.
+	//go:embed testdata/errors/example_omitted.golden
+	goldenErrorsExampleOmitted string
+
 	//go:embed testdata/errors/invalid_value.golden
 	goldenErrorsInvalidValue string
 
@@ -63,6 +233,9 @@ var (
 
 	//go:embed testdata/errors/usage_silence.golden
 	goldenErrorsUsageSilence string
+
+	//go:embed testdata/errors/visibility_usage_full_no_version.golden
+	goldenErrorsVisibilityUsageFullNoVersion string
 
 	// Golden completion scripts generated through the app-driven completion command.
 	//go:embed testdata/completion/command_bash.golden

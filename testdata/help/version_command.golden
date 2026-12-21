@@ -1,0 +1,10 @@
+Show version information
+
+Usage:
+  golden version [flags]
+
+Flags:
+      --json  Render machine-readable JSON output
+      --help  Show help
+
+Documentation: https://example.com/golden

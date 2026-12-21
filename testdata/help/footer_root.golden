@@ -1,0 +1,11 @@
+Usage:
+  app <command>
+
+Commands:
+  deploy  Deploy a container
+
+Flags:
+      --help     Show help
+      --version  Show version
+
+Documentation: https://example.com/docs

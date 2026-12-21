@@ -1,0 +1,12 @@
+Usage:
+  app <界面> <ab>
+
+Arguments:
+  <界面>  Wide label
+  <ab>    Short
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

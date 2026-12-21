@@ -1,0 +1,12 @@
+Usage:
+  tool [<command>]
+
+Commands:
+  build    Build the project
+  run      Execute a file (default)
+  install  Install dependencies
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

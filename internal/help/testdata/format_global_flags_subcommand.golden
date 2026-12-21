@@ -1,0 +1,12 @@
+Server subcommand
+
+Usage:
+  app server [flags]
+
+Flags:
+      --host=VALUE  Server host [default: localhost]
+      --why         Show resolved values and where they came from
+      --help        Show help
+
+Global Flags:
+  -v, --verbose  Verbose logging

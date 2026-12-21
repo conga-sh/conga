@@ -23,8 +23,7 @@ func TestFormat_XorGroupNamesOtherMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--gzip              Compress with gzip [xor: --zstd]\n")
-	assert.Contains(t, formatted, "--zstd              Compress with zstd [xor: --gzip]\n")
+	assert.Equal(t, goldenFormatGroupXorNamesOther, formatted)
 }
 
 func TestFormat_XorGroupNamesEveryOtherMember(t *testing.T) {
@@ -41,9 +40,7 @@ func TestFormat_XorGroupNamesEveryOtherMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Output in JSON format [xor: --yaml, --table]\n")
-	assert.Contains(t, formatted, "Output in YAML format [xor: --json, --table]\n")
-	assert.Contains(t, formatted, "Output in Table format [xor: --json, --yaml]\n")
+	assert.Equal(t, goldenFormatGroupXorNamesEveryOther, formatted)
 }
 
 func TestFormat_AndGroupNamesOtherMember(t *testing.T) {
@@ -59,8 +56,7 @@ func TestFormat_AndGroupNamesOtherMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Proxy user name [and: --password]\n")
-	assert.Contains(t, formatted, "Proxy password [and: --username]\n")
+	assert.Equal(t, goldenFormatGroupAndNamesOther, formatted)
 }
 
 func TestFormat_FlagInXorAndAndGroupsShowsBothHints(t *testing.T) {
@@ -77,8 +73,7 @@ func TestFormat_FlagInXorAndAndGroupsShowsBothHints(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Compress with gzip [xor: --zstd] [and: --level]\n")
-	assert.Contains(t, formatted, "Compression level [and: --gzip]\n")
+	assert.Equal(t, goldenFormatGroupShowsBothHints, formatted)
 }
 
 func TestFormat_GroupHintLeavesOutHiddenMember(t *testing.T) {
@@ -95,9 +90,7 @@ func TestFormat_GroupHintLeavesOutHiddenMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Output in JSON format [xor: --yaml]\n")
-	assert.Contains(t, formatted, "Output in YAML format [xor: --json]\n")
-	assert.NotContains(t, formatted, "--table")
+	assert.Equal(t, goldenFormatGroupHintHiddenMember, formatted)
 }
 
 func TestFormat_GroupHintOmittedWhenOtherMembersHidden(t *testing.T) {
@@ -113,8 +106,7 @@ func TestFormat_GroupHintOmittedWhenOtherMembersHidden(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--json              Output in JSON format\n")
-	assert.NotContains(t, formatted, "[xor:")
+	assert.Equal(t, goldenFormatGroupHintAllHidden, formatted)
 }
 
 func TestFormat_XorHintLeavesOutDeprecatedMember(t *testing.T) {
@@ -130,8 +122,7 @@ func TestFormat_XorHintLeavesOutDeprecatedMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--replicas=INT      Number of replicas\n")
-	assert.Contains(t, formatted, "--count=INT         Number of replicas [xor: --replicas] [deprecated: use --replicas]\n")
+	assert.Equal(t, goldenFormatGroupXorDeprecatedMember, formatted)
 }
 
 func TestFormat_AndHintNamesDeprecatedMember(t *testing.T) {
@@ -147,8 +138,7 @@ func TestFormat_AndHintNamesDeprecatedMember(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Proxy user name [and: --password]\n")
-	assert.Contains(t, formatted, "Proxy password [and: --username] [deprecated: use --token]\n")
+	assert.Equal(t, goldenFormatGroupAndDeprecatedMember, formatted)
 }
 
 func TestFormat_GroupHintFollowsEnumHint(t *testing.T) {
@@ -164,7 +154,7 @@ func TestFormat_GroupHintFollowsEnumHint(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Output format [enum: json, yaml] [xor: --raw]\n")
+	assert.Equal(t, goldenFormatGroupHintFollowsEnum, formatted)
 }
 
 func TestFormat_GroupHintOnGlobalFlags(t *testing.T) {
@@ -182,9 +172,7 @@ func TestFormat_GroupHintOnGlobalFlags(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root, deploy})
 
-	assert.Contains(t, formatted, "Global Flags:\n")
-	assert.Contains(t, formatted, "Print nothing [xor: --verbose]\n")
-	assert.Contains(t, formatted, "Print each step [xor: --quiet]")
+	assert.Equal(t, goldenFormatGroupHintGlobalFlags, formatted)
 }
 
 func TestFormat_OneOfGroupHasNoHint(t *testing.T) {
@@ -200,9 +188,7 @@ func TestFormat_OneOfGroupHasNoHint(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  export (--to-file=STRING | --to-url=STRING)\n")
-	assert.Contains(t, formatted, "Write to a file\n")
-	assert.Contains(t, formatted, "Upload to a URL\n")
+	assert.Equal(t, goldenFormatGroupOneofNoHint, formatted)
 }
 
 func TestFormat_GroupHintOnShadowedBuiltinFlag(t *testing.T) {
@@ -218,6 +204,5 @@ func TestFormat_GroupHintOnShadowedBuiltinFlag(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Print a cheat sheet [xor: --manual]\n")
-	assert.Contains(t, formatted, "Open the manual [xor: --help]\n")
+	assert.Equal(t, goldenFormatGroupHintShadowedBuiltin, formatted)
 }

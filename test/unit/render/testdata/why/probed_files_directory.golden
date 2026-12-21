@@ -1,0 +1,19 @@
+Value provenance for "whyapp":
+
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --port   8080    default   -     port
+
+Config decoders: .json, .toml
+
+Config paths:
+  conf   no config file
+    looked for: conf/config.json
+    looked for: conf/config.toml
+    looked for: conf/whyapp.json
+    looked for: conf/whyapp.toml
+
+Create a config file at one of:
+  conf/config.json
+  conf/config.toml
+  conf/whyapp.json
+  conf/whyapp.toml

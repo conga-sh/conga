@@ -1,0 +1,11 @@
+Usage:
+  cloudctl [flags]
+
+Commands:
+  help  Show help for any command
+
+Flags:
+      --config-file=PATH  Path to config file (no configuration decoder registered)
+                          [env: CONGA_TEST_HOIST_CONFIG]
+      --help              Show help
+      --version           Show version

@@ -1,0 +1,16 @@
+Usage:
+  types [flags]
+
+Flags:
+      --net-port=PORT
+      --input=EXISTING-FILE
+      --output=EXISTING-DIR
+      --method=HTTP-METHOD
+      --retries=INT
+      --name=STRING
+      --enable
+      --ports=PORT,...
+      --why                  Show resolved values and where they came from
+      --completion=SHELL     Generate shell completion script
+      --help                 Show help
+      --version              Show version

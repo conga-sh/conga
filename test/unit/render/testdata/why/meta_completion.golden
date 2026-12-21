@@ -1,0 +1,6 @@
+Value provenance for "whyapp completion":
+
+Global Flags:
+
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --port   7070    default   -     port

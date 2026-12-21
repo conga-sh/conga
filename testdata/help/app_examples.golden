@@ -1,0 +1,10 @@
+Usage:
+  app
+
+Examples:
+  # Deploy application
+  app deploy --image nginx
+
+Flags:
+      --help     Show help
+      --version  Show version

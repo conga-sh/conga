@@ -1,0 +1,17 @@
+Deploy a container
+
+Usage:
+  deploy
+
+Examples:
+  # Deploy a single container
+  deploy --image nginx:alpine
+
+  # Deploy with replicas
+  deploy --image nginx --replicas 3
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

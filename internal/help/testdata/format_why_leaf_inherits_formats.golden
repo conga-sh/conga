@@ -1,0 +1,6 @@
+Usage:
+  app completion
+
+Flags:
+      --why[=FORMAT]  Show resolved values and where they came from [enum: text, json]
+      --help          Show help

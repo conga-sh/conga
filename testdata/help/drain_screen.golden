@@ -1,0 +1,14 @@
+Drain node
+
+Usage:
+  testapp cluster node drain --reason=STRING [flags] <node-id>
+
+Arguments:
+  <node-id>  Node ID
+
+Flags:
+      --reason=STRING  Reason for drain
+      --help           Show help
+
+Global Flags:
+  -v, --verbose  Verbose logging

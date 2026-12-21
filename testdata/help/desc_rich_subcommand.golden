@@ -1,0 +1,9 @@
+Deploy a container image.
+
+Supports rolling updates and rollbacks.
+
+Usage:
+  app deploy
+
+Flags:
+      --help  Show help

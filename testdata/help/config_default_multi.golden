@@ -1,0 +1,7 @@
+Usage:
+  app [flags]
+
+Flags:
+      --config-file=PATH,...  Path to config file(s) [decoders: .json]
+      --help                  Show help
+      --version               Show version

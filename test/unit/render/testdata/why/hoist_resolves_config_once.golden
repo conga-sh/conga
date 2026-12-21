@@ -1,0 +1,9 @@
+Value provenance for "cloudctl":
+
+  FLAG            VALUE      SOURCE   ENV   CONFIG PATH
+  --config-file   app.json   config   -     -
+
+Config decoders: .json
+
+Config paths:
+  app.json   loaded

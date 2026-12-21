@@ -1,0 +1,13 @@
+Usage:
+  app
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version
+
+Features:
+  http3     Experimental HTTP/3 listener [env: APP_HTTP3]
+  syntax    Syntax version [levels: 0, 1, 2] [default: 2] [env: APP_SYNTAX, LEGACY_SYNTAX]
+  cli-only  CLI only

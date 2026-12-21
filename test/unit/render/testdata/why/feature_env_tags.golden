@@ -1,0 +1,10 @@
+Value provenance for "whyapp":
+
+Features:
+
+  FEATURE   VALUE   SOURCE   ENV
+  alpha     false   unset    WHY_ALPHA_ENV
+  beta      false   unset    -
+  gamma     false   unset    -
+
+Set with --feature-gates key=value or the "experiments" config section.

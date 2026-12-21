@@ -8,6 +8,8 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -54,14 +56,19 @@ func TestComplete_PanicRecovered_Exit2Contract(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "internal completion failure")
+	assert.Equal(t, "internal completion failure: boom", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	coder := assertx.ErrorAs[conga.ExitCoder](t, err)
+	assert.Equal(t, 2, coder.ExitCode())
+	assert.Equal(t, 2, app.ExitCode(err))
 
 	app.Exit(err)
 
 	assert.Equal(t, 2, exitCode)
 	assert.Equal(t, "", stdoutBuffer.String())
-	assert.Contains(t, stderrBuffer.String(), "internal completion failure")
-	assert.Contains(t, stderrBuffer.String(), "boom")
+	assert.Equal(t, "internal completion failure: boom\n", stderrBuffer.String())
 }
 
 // TestComplete_UnwritableStdout_Exit2Contract verifies that an unwritable
@@ -85,11 +92,16 @@ func TestComplete_UnwritableStdout_Exit2Contract(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "internal completion failure")
+	assert.Equal(t, "internal completion failure: disk full", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	coder := assertx.ErrorAs[conga.ExitCoder](t, err)
+	assert.Equal(t, 2, coder.ExitCode())
+	assert.Equal(t, 2, app.ExitCode(err))
 
 	app.Exit(err)
 
 	assert.Equal(t, 2, exitCode)
-	assert.Contains(t, buffer.String(), "internal completion failure")
-	assert.Contains(t, buffer.String(), "disk full")
+	assert.Equal(t, "internal completion failure: disk full\n", buffer.String())
 }

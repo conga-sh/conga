@@ -3,13 +3,14 @@ package conga_test
 import (
 	"bytes"
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -36,36 +37,11 @@ type whyFlatCLI struct {
 	Port conga.OptionalFlag[int] `help:"Listen port"`
 }
 
-// hasCandidate reports whether any completion candidate carries the value.
-func hasCandidate(result predict.Result, value string) bool {
-	for _, item := range result.Items {
-		if item.Value == value {
-			return true
-		}
-	}
-
-	return false
-}
-
 // TestBuiltinVisibility_RootHelpScreen pairs each app-wide built-in visibility
 // toggle with an absence assertion on the root help screen, so a leaked row
 // (the #60 bug class) fails the suite instead of passing a presence-only check.
 func TestBuiltinVisibility_RootHelpScreen(t *testing.T) {
 	t.Parallel()
-
-	t.Run("renders help and version flags when enabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
-		assert.Contains(t, buffer.String(), "--version")
-	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
 		t.Parallel()
@@ -77,10 +53,9 @@ func TestBuiltinVisibility_RootHelpScreen(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--version")
 		// The version subcommand is user-declared and remains listed; only the
 		// synthesized flag is suppressed.
-		assert.Contains(t, buffer.String(), "version  Show version information")
+		assert.Equal(t, goldenHelpNoVersionRoot, buffer.String())
 	})
 
 	t.Run("omits help flag when help is disabled", func(t *testing.T) {
@@ -95,49 +70,7 @@ func TestBuiltinVisibility_RootHelpScreen(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--help")
-		assert.Contains(t, buffer.String(), "help     Show help for a command")
-	})
-
-	t.Run("omits why flag when why is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
-	})
-
-	t.Run("omits completion flag when completion is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--completion")
-	})
-
-	t.Run("omits hidden flags", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		// goldenCLI declares a hidden:"true" flag named --hidden.
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
-		assert.NotContains(t, buffer.String(), "--hidden")
+		assert.Equal(t, goldenHelpNoHelpRoot, buffer.String())
 	})
 }
 
@@ -146,19 +79,6 @@ func TestBuiltinVisibility_RootHelpScreen(t *testing.T) {
 // obey the same app-wide toggles.
 func TestBuiltinVisibility_SubcommandHelpScreen(t *testing.T) {
 	t.Parallel()
-
-	t.Run("renders help flag when enabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"deploy", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
-	})
 
 	t.Run("omits help flag when help is disabled", func(t *testing.T) {
 		t.Parallel()
@@ -170,7 +90,7 @@ func TestBuiltinVisibility_SubcommandHelpScreen(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenHelpNoHelpSubcommand, buffer.String())
 	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
@@ -183,33 +103,7 @@ func TestBuiltinVisibility_SubcommandHelpScreen(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--version")
-	})
-
-	t.Run("omits why flag when why is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"deploy", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
-	})
-
-	t.Run("omits completion flag when completion is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"deploy", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--completion")
+		assert.Equal(t, goldenHelpSubcommand, buffer.String())
 	})
 }
 
@@ -232,12 +126,18 @@ func TestBuiltinVisibility_UsageErrorScreen(t *testing.T) {
 			ExitFunc(func(int) {})
 
 		err := app.RunContext(t.Context())
+
 		assert.Error(t, err)
+		assert.Equal(t, `unknown command "clustr"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "cluster"?`, errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		app.Exit(err)
 
-		assert.Contains(t, buffer.String(), "for more information")
-		assert.Contains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenErrorsUsageHint, buffer.String())
 	})
 
 	t.Run("hint omits help when help is disabled", func(t *testing.T) {
@@ -254,11 +154,18 @@ func TestBuiltinVisibility_UsageErrorScreen(t *testing.T) {
 			ExitFunc(func(int) {})
 
 		err := app.RunContext(t.Context())
+
 		assert.Error(t, err)
+		assert.Equal(t, `unknown command "clustr"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "cluster"?`, errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		app.Exit(err)
 
-		assert.NotContains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenErrorsUsageSilence, buffer.String())
 	})
 
 	t.Run("full usage omits version when version is disabled", func(t *testing.T) {
@@ -275,12 +182,18 @@ func TestBuiltinVisibility_UsageErrorScreen(t *testing.T) {
 			ExitFunc(func(int) {})
 
 		err := app.RunContext(t.Context())
+
 		assert.Error(t, err)
+		assert.Equal(t, `unknown command "clustr"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "cluster"?`, errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		app.Exit(err)
 
-		assert.Contains(t, buffer.String(), "--help")
-		assert.NotContains(t, buffer.String(), "--version")
+		assert.Equal(t, goldenErrorsVisibilityUsageFullNoVersion, buffer.String())
 	})
 }
 
@@ -300,8 +213,7 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--json")
-		assert.Contains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenHelpVersionCommand, buffer.String())
 	})
 
 	t.Run("omits help flag when help is disabled", func(t *testing.T) {
@@ -314,7 +226,7 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenHelpVersionCommandNoHelp, buffer.String())
 	})
 
 	t.Run("version --help is a usage error when help is disabled", func(t *testing.T) {
@@ -325,7 +237,12 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--help"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
@@ -338,7 +255,7 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--version")
+		assert.Equal(t, goldenHelpVersionCommand, buffer.String())
 	})
 }
 
@@ -357,13 +274,12 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
-		// The footer help pointer is dynamic: a detected shell yields the
-		// "For persistent setups" hint, while an undetected shell (CI runners,
-		// containers, task test:all) falls back to the generic pointer. Either
-		// proves the pointer renders when help is available.
-		assert.True(t, strings.Contains(buffer.String(), "For persistent setups") ||
-			strings.Contains(buffer.String(), "To enable completions for your shell, run:"))
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 
 	t.Run("renders the configured help short on the shared help row", func(t *testing.T) {
@@ -381,8 +297,12 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "-h, --help")
-		assert.NotContains(t, buffer.String(), "-V, --version")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelpShort, helpSection(output, "Flags"))
 	})
 
 	t.Run("configured help short parses on the completion screen", func(t *testing.T) {
@@ -399,7 +319,12 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Supported shells")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelpShort, helpSection(output, "Flags"))
 	})
 
 	t.Run("omits help flag and footer pointer when help is disabled", func(t *testing.T) {
@@ -412,10 +337,15 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Supported shells")
-		assert.NotContains(t, buffer.String(), "--help")
-		assert.NotContains(t, buffer.String(), "To enable completions for your shell, run:")
-		assert.NotContains(t, buffer.String(), "For persistent setups")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, "", helpSection(output, "Flags"))
+		assert.NotContains(t, output, "--help")
+		assert.NotContains(t, output, "To enable completions for your shell, run:")
+		assert.NotContains(t, output, "For persistent setups")
 	})
 
 	t.Run("completion --help is a usage error when help is disabled", func(t *testing.T) {
@@ -426,7 +356,12 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--help"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("omits version flag when version is disabled", func(t *testing.T) {
@@ -439,7 +374,12 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--version")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 }
 
@@ -463,8 +403,12 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Supported shells")
-		assert.Contains(t, buffer.String(), "--help")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 
 	t.Run("bare completion omits the footer help pointer when help is disabled", func(t *testing.T) {
@@ -482,25 +426,15 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Supported shells")
-		assert.NotContains(t, buffer.String(), "--help")
-	})
 
-	t.Run("per-shell completion renders the help flag by default", func(t *testing.T) {
-		t.Parallel()
+		output := buffer.String()
 
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion", "zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, "", helpSection(output, "Flags"))
+		assert.NotContains(t, output, "--help")
+		assert.NotContains(t, output, "To enable completions for your shell, run:")
+		assert.NotContains(t, output, "For persistent setups")
 	})
 
 	t.Run("per-shell completion is a usage error when help is disabled", func(t *testing.T) {
@@ -515,7 +449,12 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--help"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("bare completion omits version when version is disabled", func(t *testing.T) {
@@ -533,7 +472,12 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--version")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 
 	t.Run("bare completion advertises only text why format without JSON", func(t *testing.T) {
@@ -551,9 +495,35 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--why")
-		assert.NotContains(t, buffer.String(), "--why[=FORMAT]")
-		assert.NotContains(t, buffer.String(), "[enum: text")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsWhyHelp, helpSection(output, "Flags"))
+	})
+}
+
+// TestBuiltinVisibility_EphemeralCompletionScreens_Sequential holds the one
+// ephemeral screen whose zsh setup steps depend on HOMEBREW_PREFIX, so the
+// scenario cannot run alongside the parallel sweep.
+func TestBuiltinVisibility_EphemeralCompletionScreens_Sequential(t *testing.T) {
+	t.Run("per-shell completion renders the help flag by default", func(t *testing.T) {
+		// The zsh setup steps depend on HOMEBREW_PREFIX.
+		t.Setenv("HOMEBREW_PREFIX", "")
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFlatCLI]().
+			EnableCompletion().
+			Name("myapp").
+			Stdout(&buffer).
+			Args([]string{"--completion", "zsh", "--help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpCompletionZsh, buffer.String())
 	})
 }
 
@@ -570,7 +540,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--he"})
 
-		assert.True(t, hasCandidate(result, "--help"))
+		assert.Equal(t, []string{"--help"}, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("help candidate absent when disabled", func(t *testing.T) {
@@ -580,7 +550,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--he"})
 
-		assert.False(t, hasCandidate(result, "--help"))
+		assert.Zero(t, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("version candidate present by default", func(t *testing.T) {
@@ -590,7 +560,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--ver"})
 
-		assert.True(t, hasCandidate(result, "--version"))
+		assert.Equal(t, []string{"--version"}, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("version candidate absent when disabled", func(t *testing.T) {
@@ -600,7 +570,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--ver"})
 
-		assert.False(t, hasCandidate(result, "--version"))
+		assert.Zero(t, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("why candidate present when enabled", func(t *testing.T) {
@@ -610,7 +580,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--wh"})
 
-		assert.True(t, hasCandidate(result, "--why"))
+		assert.Equal(t, []string{"--why"}, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("why candidate absent by default", func(t *testing.T) {
@@ -620,7 +590,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--wh"})
 
-		assert.False(t, hasCandidate(result, "--why"))
+		assert.Zero(t, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("completion candidate present when enabled", func(t *testing.T) {
@@ -630,7 +600,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--co"})
 
-		assert.True(t, hasCandidate(result, "--completion"))
+		assert.Equal(t, []string{"--completion"}, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("completion candidate absent by default", func(t *testing.T) {
@@ -640,7 +610,7 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--co"})
 
-		assert.False(t, hasCandidate(result, "--completion"))
+		assert.Zero(t, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("hidden flag yields no candidate", func(t *testing.T) {
@@ -650,6 +620,6 @@ func TestBuiltinVisibility_CompletionCandidates(t *testing.T) {
 
 		result, _ := app.CompleteForShell("fish", []string{"--sec"})
 
-		assert.False(t, hasCandidate(result, "--secret"))
+		assert.Zero(t, slicex.Map(result.Items, func(item predict.Item) string { return item.Value }))
 	})
 }

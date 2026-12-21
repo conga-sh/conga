@@ -1,0 +1,7 @@
+Usage:
+  app
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --version           Show version

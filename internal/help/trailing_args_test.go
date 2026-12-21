@@ -18,7 +18,9 @@ func TestFormat_DashArgsHelpRendersAfterPositionals(t *testing.T) {
 		DashArgs: &spec.DashArgs{Name: "[-- <args...>]", Help: "Arguments passed to the tool"},
 	}
 
-	assert.Contains(t, help.Format([]*spec.Command{cmd}), "Arguments:\n  <tool>          Tool to run\n  [-- <args...>]  Arguments passed to the tool\n")
+	formatted := help.Format([]*spec.Command{cmd})
+
+	assert.Equal(t, goldenFormatTrailingDashArgsAfterPositionals, formatted)
 }
 
 func TestFormat_RawArgsHelpUsesNameTag(t *testing.T) {
@@ -31,8 +33,7 @@ func TestFormat_RawArgsHelpUsesNameTag(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  exec [command...]\n")
-	assert.Contains(t, formatted, "Arguments:\n  [command...]  Command and its arguments\n")
+	assert.Equal(t, goldenFormatTrailingRawArgs, formatted)
 }
 
 func TestFormat_CollectorWithoutHelpHasNoArgumentsSection(t *testing.T) {
@@ -45,8 +46,7 @@ func TestFormat_CollectorWithoutHelpHasNoArgumentsSection(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  wrap [-- <args...>]\n")
-	assert.NotContains(t, formatted, "Arguments:")
+	assert.Equal(t, goldenFormatTrailingCollectorNoArguments, formatted)
 }
 
 func TestFormat_BranchDashArgsHelpRendersArgumentsSection(t *testing.T) {
@@ -61,6 +61,5 @@ func TestFormat_BranchDashArgsHelpRendersArgumentsSection(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Commands:\n  build  Build the project\n")
-	assert.Contains(t, formatted, "Arguments:\n  [-- <args...>]  Arguments for the default action\n")
+	assert.Equal(t, goldenFormatTrailingBranchDashArgs, formatted)
 }

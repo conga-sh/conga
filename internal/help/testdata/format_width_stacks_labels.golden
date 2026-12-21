@@ -1,0 +1,17 @@
+Usage:
+  app [flags]
+
+Flags:
+      --very-long-flag-name
+                    Explains the long
+                    flag
+      --short       Explains the short
+                    flag
+      --why         Show resolved values
+                    and where they came
+                    from
+      --completion=SHELL
+                    Generate shell
+                    completion script
+      --help        Show help
+      --version     Show version

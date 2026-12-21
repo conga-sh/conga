@@ -1,0 +1,8 @@
+Usage:
+  app [flags]
+
+Flags:
+      --alpha  First line.
+
+               Second paragraph that is long
+               enough to wrap.

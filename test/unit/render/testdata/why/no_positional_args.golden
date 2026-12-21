@@ -1,0 +1,4 @@
+Value provenance for "app":
+
+  FLAG     VALUE   SOURCE   ENV   CONFIG PATH
+  --port           unset    -     port

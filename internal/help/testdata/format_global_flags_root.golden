@@ -1,0 +1,11 @@
+Usage:
+  app <command> [flags]
+
+Commands:
+  server  Server subcommand
+
+Flags:
+  -v, --verbose  Verbose logging
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

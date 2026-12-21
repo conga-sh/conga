@@ -1,0 +1,7 @@
+Usage:
+  app [flags]
+
+Flags:
+      --secret-key=STRING  API secret (config key remapped,
+                           explicit env name)
+                           [env: KITCHEN_SECRET]

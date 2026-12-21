@@ -1,0 +1,6 @@
+Value provenance for "whyapp version":
+
+Global Flags:
+
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --port   8080    default   -     port

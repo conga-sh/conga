@@ -1,0 +1,10 @@
+Value provenance for "whyapp":
+
+  FLAG        VALUE   SOURCE    ENV                                CONFIG PATH
+  --profile   dev     default   CONGA_TEST_WHY_BOOTSTRAP_PROFILE   -
+  --port      8080    default   -                                  port
+
+Config decoders: .json
+
+Config paths:
+  probe.json   invalid (named by the application)

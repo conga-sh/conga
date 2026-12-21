@@ -1,0 +1,13 @@
+Usage:
+  testapp <command>
+
+Commands:
+  status  Show status
+
+Lifecycle:
+  deploy  Deploy the application
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

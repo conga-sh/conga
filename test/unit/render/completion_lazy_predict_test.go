@@ -11,6 +11,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -160,7 +161,7 @@ func TestPredict_NotCalledOutsideCompletion(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--service")
+		assert.Equal(t, goldenWhyPredictNotCalled, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[whyCase]().Load()-before)
 	})
 }
@@ -183,7 +184,7 @@ func TestPredict_CalledOnlyForCompletedFlag(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), `"value":"api"`)
+		assert.Equal(t, `{"candidates":[],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Other"}`, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[otherFlagCase]().Load()-before)
 	})
 
@@ -200,7 +201,16 @@ func TestPredict_CalledOnlyForCompletedFlag(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `"value":"--service"`)
+
+		expected := `{"candidates":[` +
+			`{"value":"--service","display":"--service","description":"Service","style":"blue","tag":"longhand flags"},` +
+			`{"value":"--other","display":"--other","description":"Other","style":"blue","tag":"longhand flags"},` +
+			`{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"},` +
+			`{"value":"--version","display":"--version","description":"Show version","tag":"longhand flags"},` +
+			`{"value":"--completion","display":"--completion","description":"Generate shell completion script","style":"blue","tag":"longhand flags"}],` +
+			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
+
+		assert.Equal(t, expected, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[flagNamesCase]().Load()-before)
 	})
 
@@ -217,8 +227,13 @@ func TestPredict_CalledOnlyForCompletedFlag(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `"value":"api"`)
-		assert.Contains(t, buffer.String(), `"value":"web"`)
+
+		expected := `{"candidates":[` +
+			`{"value":"api","display":"api","tag":"values"},` +
+			`{"value":"web","display":"web","tag":"values"}],` +
+			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Service"}`
+
+		assert.Equal(t, expected, buffer.String())
 		assert.Equal(t, int32(1), predictCallCounter[flagValueCase]().Load()-before)
 	})
 }
@@ -241,7 +256,13 @@ func TestPredict_CalledOnlyForCompletedPositional(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `"value":"api"`)
+
+		expected := `{"candidates":[` +
+			`{"value":"api","display":"api","tag":"arguments"},` +
+			`{"value":"web","display":"web","tag":"arguments"}],` +
+			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
+
+		assert.Equal(t, expected, buffer.String())
 		assert.Equal(t, int32(1), predictCallCounter[slotCase]().Load()-before)
 	})
 
@@ -258,7 +279,13 @@ func TestPredict_CalledOnlyForCompletedPositional(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `"value":"--force"`)
+
+		expected := `{"candidates":[` +
+			`{"value":"--force","display":"--force","description":"Force","tag":"longhand flags"},` +
+			`{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"}],` +
+			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
+
+		assert.Equal(t, expected, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[flagNamesCase]().Load()-before)
 	})
 
@@ -275,7 +302,14 @@ func TestPredict_CalledOnlyForCompletedPositional(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), `"value":"deploy"`)
+
+		expected := `{"candidates":[` +
+			`{"value":"deploy","display":"deploy","description":"Deploy","tag":"commands"},` +
+			`{"value":"status","display":"status","description":"Status","tag":"commands"},` +
+			`{"value":"completion","display":"completion","description":"Generate shell completion scripts","tag":"commands"}],` +
+			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
+
+		assert.Equal(t, expected, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[commandNamesCase]().Load()-before)
 	})
 }
@@ -296,8 +330,16 @@ func TestPredict_ImplicitBareSpaceCompletesImplicitPositional(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `"value":"api"`)
-	assert.Contains(t, buffer.String(), `"value":"status"`)
+
+	expected := `{"candidates":[` +
+		`{"value":"deploy","display":"deploy","description":"Deploy","tag":"commands"},` +
+		`{"value":"status","display":"status","description":"Status","tag":"commands"},` +
+		`{"value":"completion","display":"completion","description":"Generate shell completion scripts","tag":"commands"},` +
+		`{"value":"api","display":"api","tag":"arguments"},` +
+		`{"value":"web","display":"web","tag":"arguments"}],` +
+		`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
+
+	assert.Equal(t, expected, buffer.String())
 	assert.Equal(t, int32(1), predictCallCounter[implicitCase]().Load()-before)
 }
 
@@ -313,7 +355,12 @@ func TestPredict_TagAwareReceivesFieldTags(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `"value":"backend"`)
+
+	expected := `{"candidates":[` +
+		`{"value":"backend","display":"backend","tag":"values"}],` +
+		`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Service"}`
+
+	assert.Equal(t, expected, buffer.String())
 }
 
 // TestPredict_PanicFailsOnlyCompletion verifies that a panicking Predict
@@ -348,14 +395,21 @@ func TestPredict_PanicFailsOnlyCompletion(t *testing.T) {
 			Args([]string{"__complete", "bash", "--service", ""})
 
 		err := app.RunContext(t.Context())
-		app.Exit(err)
 
 		assert.Error(t, err)
+		assert.Equal(t, "internal completion failure: predict boom", err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
+		assert.Equal(t, 2, app.ExitCode(err))
+
+		app.Exit(err)
+
 		assert.Equal(t, 2, exitCode)
 		assert.Equal(t, "", stdoutBuffer.String())
-		assert.Contains(t, stderrBuffer.String(), "predict boom")
+		assert.Equal(t, "internal completion failure: predict boom\n", stderrBuffer.String())
 	})
 }
 

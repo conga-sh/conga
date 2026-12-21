@@ -1,0 +1,1 @@
+{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"whyapp","timestamp":"<TIMESTAMP>","workingDirectory":"<WORKDIR>","redacted":false,"flags":[{"name":"port","type":"int","value":9000,"source":"cli","configPath":"port"}],"config":{"decoders":[],"paths":[]}}

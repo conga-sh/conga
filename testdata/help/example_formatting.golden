@@ -1,0 +1,11 @@
+Deploy a container
+
+Usage:
+  app deploy
+
+Examples:
+  # Deploy a single container
+  app deploy --image nginx:alpine
+
+Flags:
+      --help  Show help

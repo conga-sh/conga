@@ -1,0 +1,11 @@
+Value provenance for "whyapp":
+
+  FLAG     VALUE    SOURCE                 ENV   CONFIG PATH
+  --port   ██████   config (config.json)   -     port
+
+Config decoders: .json
+
+Config paths:
+  xdg/whyapp   loaded: xdg/whyapp/config.json
+
+values shown as ██████ are hidden by the application

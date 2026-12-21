@@ -1,0 +1,8 @@
+Generate the shell completion script for the zsh shell.
+
+Usage:
+  custom-bin --completion zsh
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help

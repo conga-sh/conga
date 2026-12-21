@@ -1,0 +1,10 @@
+Subcommand
+
+Usage:
+  testapp sub
+
+Commands:
+  help  Show help for a command
+
+Flags:
+      --help  Show help

@@ -99,9 +99,7 @@ func TestFormat_OneOfGroupListsDeprecatedMemberInFlags(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  oneofdep --count=INT\n")
-	assert.Contains(t, formatted, "--replicas=INT      Replica count [deprecated: use --count]")
-	assert.Contains(t, formatted, "--count=INT         Replica count\n")
+	assert.Equal(t, goldenFormatOneofDeprecatedMemberInFlags, formatted)
 }
 
 func TestSynopsis_OneOfGroupSingleVisibleMemberRendersPlainToken(t *testing.T) {
@@ -154,9 +152,7 @@ func TestFormat_OneOfGroupAllMembersHiddenOmitsRowsAndHint(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  app")
-	assert.NotContains(t, formatted, "--json")
-	assert.NotContains(t, formatted, "--yaml")
+	assert.Equal(t, goldenBuiltinRows, formatted)
 }
 
 func TestSynopsis_OneOfGroupDoesNotSetFlagsPlaceholder(t *testing.T) {

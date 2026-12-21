@@ -1,0 +1,10 @@
+Usage:
+  export (--to-file=STRING | --to-url=STRING)
+
+Flags:
+      --to-file=STRING    Write to a file
+      --to-url=STRING     Upload to a URL
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

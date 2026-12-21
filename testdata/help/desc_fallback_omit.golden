@@ -1,0 +1,7 @@
+One-line synopsis
+
+Usage:
+  app deploy
+
+Flags:
+      --help  Show help

@@ -2,6 +2,7 @@ package help_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"runtime"
 	"testing"
 
@@ -17,14 +18,16 @@ func TestVersionSummary(t *testing.T) {
 		t.Parallel()
 
 		summary := help.VersionSummary("testapp", "1.0.0")
-		assert.Contains(t, summary, "testapp has version 1.0.0 built with")
+
+		assert.Equal(t, "testapp has version 1.0.0 built with "+runtime.Version(), summary)
 	})
 
 	t.Run("empty version defaults to dev", func(t *testing.T) {
 		t.Parallel()
 
 		summary := help.VersionSummary("testapp", "")
-		assert.Contains(t, summary, "testapp has version dev built with")
+
+		assert.Equal(t, "testapp has version dev built with "+runtime.Version(), summary)
 	})
 }
 
@@ -35,18 +38,16 @@ func TestVersionDetailed(t *testing.T) {
 		t.Parallel()
 
 		detailed := help.VersionDetailed("testapp", "1.0.0")
-		assert.Contains(t, detailed, "testapp:\n")
-		assert.Contains(t, detailed, "Version:    1.0.0")
-		assert.Contains(t, detailed, "Go version:")
-		assert.Contains(t, detailed, "OS/Arch:")
+
+		assert.Equal(t, fmt.Sprintf("testapp:\n Version:    1.0.0\n Go version: %s\n OS/Arch:    %s/%s", runtime.Version(), runtime.GOOS, runtime.GOARCH), detailed)
 	})
 
 	t.Run("empty version defaults to dev", func(t *testing.T) {
 		t.Parallel()
 
 		detailed := help.VersionDetailed("testapp", "")
-		assert.Contains(t, detailed, "testapp:\n")
-		assert.Contains(t, detailed, "Version:    dev")
+
+		assert.Equal(t, fmt.Sprintf("testapp:\n Version:    dev\n Go version: %s\n OS/Arch:    %s/%s", runtime.Version(), runtime.GOOS, runtime.GOARCH), detailed)
 	})
 }
 
