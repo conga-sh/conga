@@ -1,0 +1,12 @@
+Usage:
+  task [flags]
+
+Flags:
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+      --help                         Show help
+      --version                      Show version
+
+Features:
+  gentle-force  Forces all dependent tasks [env: CONGA_TEST_CUSTOM_FORCE]
+  excluded      CLI and config only
+  packages      Manage Taskfile packages [env: CONGA_TEST_TASK_X_PACKAGES]
