@@ -1,0 +1,10 @@
+Deploy a container
+
+Usage:
+  deploy
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

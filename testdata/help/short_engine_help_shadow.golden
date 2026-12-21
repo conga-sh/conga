@@ -1,0 +1,9 @@
+Usage:
+  app [flags]
+
+Flags:
+      --help=KEY=VALUE,...  Enable or disable features (name=value)
+      --version             Show version
+
+Features:
+  alpha

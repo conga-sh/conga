@@ -1,0 +1,7 @@
+Value provenance for "app":
+
+  FLAG        VALUE    SOURCE   ENV   CONFIG PATH
+  --service   ██████   cli      -     service
+  --other              unset    -     other
+
+values shown as ██████ are hidden by the application

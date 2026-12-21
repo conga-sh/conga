@@ -1,0 +1,10 @@
+Usage:
+  cloudctl [flags]
+
+Commands:
+  help  Show help for any command
+
+Flags:
+      --old-flag  Legacy toggle [deprecated: use --new-flag]
+      --help      Show help
+      --version   Show version

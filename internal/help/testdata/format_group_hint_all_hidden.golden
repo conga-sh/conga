@@ -1,0 +1,9 @@
+Usage:
+  report [flags]
+
+Flags:
+      --json              Output in JSON format
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

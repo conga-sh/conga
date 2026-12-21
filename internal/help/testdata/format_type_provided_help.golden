@@ -1,0 +1,14 @@
+Usage:
+  typed [flags]
+
+Flags:
+      --size=BYTE-SIZE         Byte size (e.g., 10MB, 500KiB, 2GB)
+      --label=SELF-DESCRIBING  A self-describing value
+      --sizes=BYTE-SIZE,...    Byte size (e.g., 10MB, 500KiB, 2GB)
+      --timeout=DURATION       Duration (e.g., 300ms, 2m45s, 1h)
+      --plain=PLAIN-TYPE
+      --explicit=BYTE-SIZE     Custom text
+      --why                    Show resolved values and where they came from
+      --completion=SHELL       Generate shell completion script
+      --help                   Show help
+      --version                Show version

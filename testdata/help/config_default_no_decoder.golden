@@ -1,0 +1,7 @@
+Usage:
+  app [flags]
+
+Flags:
+      --config-file=PATH  Path to config file (no configuration decoder registered)
+      --help              Show help
+      --version           Show version

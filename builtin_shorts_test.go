@@ -5,12 +5,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 // TestBuiltinShort_HelpScreens pins the rendered short runes of the injected
@@ -30,8 +32,7 @@ func TestBuiltinShort_HelpScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "-h, --help")
-		assert.Contains(t, buffer.String(), "-V, --version")
+		assert.Equal(t, goldenHelpShortRoot, buffer.String())
 	})
 
 	t.Run("subcommand screen renders the help short only", func(t *testing.T) {
@@ -44,30 +45,13 @@ func TestBuiltinShort_HelpScreens(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "-h, --help")
-		assert.NotContains(t, buffer.String(), "-V, --version")
-	})
-
-	t.Run("screens stay long-only by default", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().Stdout(&buffer).Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help")
-		assert.Contains(t, buffer.String(), "--version")
-		assert.NotContains(t, buffer.String(), "-h, --help")
-		assert.NotContains(t, buffer.String(), "-V, --version")
+		assert.Equal(t, goldenHelpShortHelpSubcommand, buffer.String())
 	})
 }
 
 // TestBuiltinShort_Parsing verifies the configured runes route to their
 // built-ins: -h renders the active command's help screen and -V prints the
-// version summary, while an unconfigured rune stays an unknown flag.
+// version summary, while the version short is root-only.
 func TestBuiltinShort_Parsing(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +65,7 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  golden [<command>]")
-		assert.Contains(t, buffer.String(), "-h, --help")
+		assert.Equal(t, goldenHelpShortHelpRoot, buffer.String())
 	})
 
 	t.Run("short help flag renders the subcommand screen", func(t *testing.T) {
@@ -95,7 +78,7 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  golden deploy --reason=STRING [flags] <target>")
+		assert.Equal(t, goldenHelpShortHelpSubcommand, buffer.String())
 	})
 
 	t.Run("short version flag prints the version summary", func(t *testing.T) {
@@ -108,7 +91,7 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "golden has version 1.2.3 built with ")
+		assert.Equal(t, fmt.Sprintf("golden has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
 	})
 
 	t.Run("short version flag is root-only", func(t *testing.T) {
@@ -119,37 +102,12 @@ func TestBuiltinShort_Parsing(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "-V"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
-	})
-
-	t.Run("unconfigured short stays an unknown flag", func(t *testing.T) {
-		t.Parallel()
-
-		app := newGoldenApp().Stdout(io.Discard).Args([]string{"-h"})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-		assertx.ErrorAs[*conga.UsageError](t, err)
-	})
-
-	t.Run("user flag keeps its rune when no built-in short is assigned", func(t *testing.T) {
-		t.Parallel()
-
-		type UserShortCLI struct {
-			noopRunner
-
-			Host conga.OptionalFlag[string] `help:"Host" short:"h"`
-		}
-
-		var cli UserShortCLI
-
-		app := conga.New(&cli).Name("app").Args([]string{"-h", "example.com"})
-
-		err := app.RunContext(t.Context())
-
-		assert.NoError(t, err)
-		assert.Equal(t, "example.com", cli.Host.Get())
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -233,8 +191,7 @@ func TestBuiltinShort_UserShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Custom help")
-		assert.NotContains(t, buffer.String(), "-h, --help")
+		assert.Equal(t, goldenHelpShortHelpShadow, buffer.String())
 	})
 
 	t.Run("help alias shadow renders long-only", func(t *testing.T) {
@@ -251,8 +208,7 @@ func TestBuiltinShort_UserShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Custom assist")
-		assert.NotContains(t, buffer.String(), "-h, --assist")
+		assert.Equal(t, goldenHelpShortHelpAliasShadow, buffer.String())
 	})
 
 	t.Run("version shadow renders long-only", func(t *testing.T) {
@@ -269,8 +225,7 @@ func TestBuiltinShort_UserShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Custom version")
-		assert.NotContains(t, buffer.String(), "-V, --version")
+		assert.Equal(t, goldenHelpShortVersionShadow, buffer.String())
 	})
 
 	t.Run("help shadow rune stays unknown at parse time", func(t *testing.T) {
@@ -312,8 +267,7 @@ func TestBuiltinShort_EngineOwnedShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--help=KEY=VALUE")
-		assert.NotContains(t, buffer.String(), "-h, --help")
+		assert.Equal(t, goldenHelpShortEngineHelpShadow, buffer.String())
 	})
 
 	t.Run("features help shadow rune stays unknown at parse time", func(t *testing.T) {
@@ -348,7 +302,6 @@ func TestBuiltinShort_EngineOwnedShadows(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--version=KEY=VALUE")
-		assert.NotContains(t, buffer.String(), "-V, --version")
+		assert.Equal(t, goldenHelpShortEngineVersionShadow, buffer.String())
 	})
 }

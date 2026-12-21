@@ -1,0 +1,6 @@
+Value provenance for "app":
+
+  FLAG          VALUE    SOURCE   ENV   CONFIG PATH
+  --telemetry   ██████   cli      -     telemetry
+
+values shown as ██████ are hidden by the application

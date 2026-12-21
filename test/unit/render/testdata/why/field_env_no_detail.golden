@@ -1,0 +1,14 @@
+Value provenance for "whyapp":
+
+  FLAG          VALUE   SOURCE   ENV   CONFIG PATH
+  --force-all           unset    -     force-all
+
+Features:
+
+  FEATURE          VALUE   SOURCE   ENV
+  gentle-force     true    env      CONGA_TEST_TASK_X_GENTLE_FORCE
+  packages         false   unset    CONGA_TEST_TASK_X_PACKAGES
+  env-precedence   false   unset    CONGA_TEST_TASK_X_ENV_PRECEDENCE
+  syntax           0       unset    CONGA_TEST_TASK_X_SYNTAX
+
+Set with --feature-gates key=value or the "experiments" config section.

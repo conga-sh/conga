@@ -1,0 +1,12 @@
+Value provenance for "whyapp":
+
+Features:
+
+  FEATURE   VALUE   SOURCE
+  alpha     true    config (pipeline.yaml)
+  beta      true    default
+
+Set with --feature-gates key=value or the "experiments" config section.
+
+Config paths:
+  pipeline.yaml   loaded

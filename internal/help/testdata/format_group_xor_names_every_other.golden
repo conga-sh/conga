@@ -1,0 +1,11 @@
+Usage:
+  report [flags]
+
+Flags:
+      --json              Output in JSON format [xor: --yaml, --table]
+      --yaml              Output in YAML format [xor: --json, --table]
+      --table             Output in Table format [xor: --json, --yaml]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

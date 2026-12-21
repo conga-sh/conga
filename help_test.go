@@ -130,7 +130,7 @@ func TestHelpFlag_DashArgsHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  wrap [-- <args...>]\n\nArguments:\n  [-- <args...>]  Arguments passed to the tool\n")
+	assert.Equal(t, goldenHelpWrap, buffer.String())
 }
 
 func TestHelpFlag_Subcommand(t *testing.T) {
@@ -162,7 +162,7 @@ func TestHelpFlag_PrecedenceOverRequired(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  testapp cluster node drain")
+	assert.Equal(t, goldenHelpDrainScreen, buffer.String())
 }
 
 func TestHelpCommand_Root(t *testing.T) {
@@ -228,7 +228,7 @@ func TestHelpCommand_PrecedingFlags(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  testapp")
+		assert.Equal(t, goldenHelpPrecedingFlags, buffer.String())
 	})
 }
 
@@ -245,7 +245,7 @@ func TestHelpCommand_AliasRouting(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  testapp")
+	assert.Equal(t, goldenHelpAliasRouting, buffer.String())
 }
 
 func TestHelpCommand_SubcommandRouting(t *testing.T) {
@@ -261,7 +261,7 @@ func TestHelpCommand_SubcommandRouting(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  testapp cluster node drain")
+	assert.Equal(t, goldenHelpDrainScreen, buffer.String())
 }
 
 // nestedHelpRootCLI declares help on a subcommand, so routing enters the
@@ -288,7 +288,7 @@ func TestHelpCommand_NestedRouteSelectsParent(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, cli.Sub.IsSelected())
-	assert.Contains(t, buffer.String(), "testapp sub")
+	assert.Equal(t, goldenHelpNestedRouteParent, buffer.String())
 }
 
 func TestHelpCommand_Path(t *testing.T) {
@@ -429,25 +429,6 @@ func TestShortH_CustomFieldBinding(t *testing.T) {
 	assert.Equal(t, "example.com", cli.Host.Get())
 }
 
-func TestHelpFlag_RendersToConfiguredStdout(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[TestHelpRootCLI]().
-		Description("A test app").
-		Args([]string{"--help"}).
-		Stdout(&buffer)
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	output := buffer.String()
-	assert.Contains(t, output, "A test app")
-	assert.Contains(t, output, "--help")
-}
-
 func TestHelpFormatting_SpecialFlags(t *testing.T) {
 	t.Parallel()
 
@@ -460,11 +441,7 @@ func TestHelpFormatting_SpecialFlags(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	helpText := buffer.String()
-	assert.Contains(t, helpText, "-v, --verbose")
-	assert.Contains(t, helpText, "-L, --[no-]location")
-	assert.Contains(t, helpText, "-t, --tags=KEY=VALUE,...")
+	assert.Equal(t, goldenHelpSpecialFlags, buffer.String())
 }
 
 func TestHelpFormatting_ConfigFileFlag(t *testing.T) {
@@ -479,11 +456,7 @@ func TestHelpFormatting_ConfigFileFlag(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	helpText := buffer.String()
-	assert.Contains(t, helpText, "-c, --config-file=PATH")
-	assert.Contains(t, helpText, "Path to config file")
-	assert.NotContains(t, helpText, "[default:")
+	assert.Equal(t, goldenHelpConfigFileFlag, buffer.String())
 }
 
 func TestHelpFormatting_ConfigFileDefaultHelp(t *testing.T) {
@@ -502,10 +475,7 @@ func TestHelpFormatting_ConfigFileDefaultHelp(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--config-file=PATH")
-		assert.Contains(t, buffer.String(), "Path to config file [decoders: .json]")
-		assert.NotContains(t, buffer.String(), "config file(s)")
-		assert.NotContains(t, buffer.String(), "no configuration decoder registered")
+		assert.Equal(t, goldenHelpConfigDefaultSingle, buffer.String())
 	})
 
 	t.Run("multi flag with decoder", func(t *testing.T) {
@@ -521,8 +491,7 @@ func TestHelpFormatting_ConfigFileDefaultHelp(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--config-file=PATH,...")
-		assert.Contains(t, buffer.String(), "Path to config file(s) [decoders: .json]")
+		assert.Equal(t, goldenHelpConfigDefaultMulti, buffer.String())
 	})
 
 	t.Run("multiple decoders sorted", func(t *testing.T) {
@@ -539,7 +508,7 @@ func TestHelpFormatting_ConfigFileDefaultHelp(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Path to config file [decoders: .json, .yaml]")
+		assert.Equal(t, goldenHelpConfigDefaultMultipleDecoders, buffer.String())
 	})
 
 	t.Run("single flag without decoder appends warning", func(t *testing.T) {
@@ -554,7 +523,7 @@ func TestHelpFormatting_ConfigFileDefaultHelp(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Path to config file (no configuration decoder registered)")
+		assert.Equal(t, goldenHelpConfigDefaultNoDecoder, buffer.String())
 	})
 }
 
@@ -577,7 +546,7 @@ func TestDescriptionProvider_Fallback(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "One-line synopsis")
+		assert.Equal(t, goldenHelpDescFallbackOmit, buffer.String())
 	})
 
 	t.Run("subcommand returning empty Description falls back to summary", func(t *testing.T) {
@@ -596,7 +565,7 @@ func TestDescriptionProvider_Fallback(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Fallback synopsis")
+		assert.Equal(t, goldenHelpDescFallbackEmpty, buffer.String())
 	})
 }
 
@@ -619,7 +588,7 @@ func TestDescriptionProvider_Rich(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Deploy a container image.\n\nSupports rolling updates and rollbacks.")
+		assert.Equal(t, goldenHelpDescRichSubcommand, buffer.String())
 	})
 
 	t.Run("parent screen renders summary not description", func(t *testing.T) {
@@ -634,10 +603,7 @@ func TestDescriptionProvider_Rich(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "Concise deploy synopsis")
-		assert.NotContains(t, output, "Supports rolling updates and rollbacks.")
+		assert.Equal(t, goldenHelpDescRichParent, buffer.String())
 	})
 }
 
@@ -657,7 +623,7 @@ func TestExampleProvider_Formatting(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Examples:\n  # Deploy a single container\n  app deploy --image nginx:alpine")
+	assert.Equal(t, goldenHelpExampleFormatting, buffer.String())
 }
 
 func TestExampleProvider_OmittedOnError(t *testing.T) {
@@ -682,13 +648,18 @@ func TestExampleProvider_OmittedOnError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
+	assert.Equal(t, `unknown flag "--unknown"`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 
 	// Exit handles usage errors by rendering error and synopsis to stderr and calling exit(2).
 	app.Exit(err)
 
 	assert.Equal(t, 2, exitCode)
-	assert.NotContains(t, buffer.String(), "Examples:")
+	assert.Equal(t, goldenErrorsExampleOmitted, buffer.String())
 }
 
 func TestApp_Examples_HelpFormatting(t *testing.T) {
@@ -708,7 +679,7 @@ func TestApp_Examples_HelpFormatting(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Examples:\n  # Deploy application\n  app deploy --image nginx")
+	assert.Equal(t, goldenHelpAppExamples, buffer.String())
 }
 
 func TestApp_Deprecated_HelpFormatting(t *testing.T) {
@@ -731,7 +702,7 @@ func TestApp_Deprecated_HelpFormatting(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "WARNING: app is deprecated: use new-app instead\n\nUsage:")
+		assert.Equal(t, goldenHelpDeprecatedRoot, buffer.String())
 	})
 
 	t.Run("subcommand screen renders root deprecation banner", func(t *testing.T) {
@@ -747,7 +718,7 @@ func TestApp_Deprecated_HelpFormatting(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "WARNING: app is deprecated: use new-app instead\n\nDeploy command\n\nUsage:")
+		assert.Equal(t, goldenHelpDeprecatedSub, buffer.String())
 	})
 }
 
@@ -773,7 +744,7 @@ func TestHelpFooter_GlobalInheritance(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), footer)
+		assert.Equal(t, goldenHelpFooterRoot, buffer.String())
 	})
 
 	t.Run("subcommand screen inherits footer", func(t *testing.T) {
@@ -789,7 +760,7 @@ func TestHelpFooter_GlobalInheritance(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), footer)
+		assert.Equal(t, goldenHelpFooterSub, buffer.String())
 	})
 }
 
@@ -867,8 +838,7 @@ func TestHelp_RequiredHelpShadowStaysFirstClass(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  app --help=TOPIC")
-	assert.Contains(t, buffer.String(), "--help=TOPIC  Custom help topic")
+	assert.Equal(t, goldenHelpRequiredHelpShadow, buffer.String())
 }
 
 // TestHelp_AliasShadowStaysVisibleOnSubcommandScreen pins that an ancestor
@@ -888,8 +858,7 @@ func TestHelp_AliasShadowStaysVisibleOnSubcommandScreen(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  app build --assist")
-	assert.Contains(t, buffer.String(), "Global Flags:\n      --assist  Show assistance")
+	assert.Equal(t, goldenHelpAliasHelpShadow, buffer.String())
 }
 
 // TestHelpScreen_SectionTags_Flags verifies that the section struct tag drives
@@ -904,18 +873,7 @@ func TestHelpScreen_SectionTags_Flags(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	flagsIndex := strings.Index(formatted, "\nFlags:")
-	sourceIndex := strings.Index(formatted, "Source control:")
-	outputIndex := strings.Index(formatted, "Output:")
-	configIndex := strings.Index(formatted, "Configuration:")
-	helpIndex := strings.LastIndex(formatted, "--help")
-
-	assertx.GreaterOrEqual(t, flagsIndex, 0, "unsectioned flags must render before sections")
-	assertx.Less(t, flagsIndex, sourceIndex, "unsectioned flags must render before sections")
-	assertx.Less(t, sourceIndex, outputIndex, "sections must render in first-appearance order")
-	assertx.Less(t, outputIndex, configIndex, "sections must render in first-appearance order")
-	assertx.Greater(t, helpIndex, flagsIndex, "built-in --help must close the unsectioned Flags section")
-	assertx.Less(t, helpIndex, sourceIndex, "built-in --help must close the unsectioned Flags section")
+	assert.Equal(t, goldenHelpSectionTagsFlags, formatted)
 }
 
 // TestHelpScreen_SectionTags_Subcommands verifies that a sectioned subcommand
@@ -928,12 +886,7 @@ func TestHelpScreen_SectionTags_Subcommands(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	commandsIndex := strings.Index(formatted, "\nCommands:")
-	lifecycleIndex := strings.Index(formatted, "Lifecycle:")
-
-	assertx.GreaterOrEqual(t, commandsIndex, 0, "unsectioned commands must render before sections")
-	assertx.Less(t, commandsIndex, lifecycleIndex, "unsectioned commands must render before sections")
-	assert.Contains(t, formatted, "Lifecycle:\n  deploy  Deploy the application")
+	assert.Equal(t, goldenHelpSectionTagsSubcommands, formatted)
 }
 
 func TestHelpScreen_EnvPrefixDerived(t *testing.T) {
@@ -951,37 +904,37 @@ func TestHelpScreen_EnvPrefixDerived(t *testing.T) {
 		Deploy     conga.Command[SubCmd]      `summary:"Deploy subcommand"`
 	}
 
-	var rootBuffer bytes.Buffer
+	t.Run("root screen renders derived env prefixes", func(t *testing.T) {
+		t.Parallel()
 
-	app := conga.New[AppCLI]().
-		EnvPrefix("CONGA_TEST").
-		Args([]string{"--help"}).
-		Stdout(&rootBuffer)
+		var buffer bytes.Buffer
 
-	err := app.Run()
-	assert.NoError(t, err)
+		app := conga.New[AppCLI]().
+			EnvPrefix("CONGA_TEST").
+			Args([]string{"--help"}).
+			Stdout(&buffer)
 
-	rootHelp := rootBuffer.String()
-	assert.Contains(t, rootHelp, "[env: CONGA_TEST_CONFIG]")
-	assert.Contains(t, rootHelp, "[env: CONGA_TEST_CUSTOM_PORT]")
-	assert.Contains(t, rootHelp, "[env: CONGA_TEST_WORKER]")
-	assert.NotContains(t, rootHelp, "CONGA_TEST_SECRET")
-	assert.NotContains(t, rootHelp, "[env: -]")
+		err := app.Run()
 
-	var subBuffer bytes.Buffer
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpEnvPrefixRoot, buffer.String())
+	})
 
-	appSub := conga.New[AppCLI]().
-		EnvPrefix("CONGA_TEST").
-		Args([]string{"deploy", "--help"}).
-		Stdout(&subBuffer)
+	t.Run("subcommand screen renders derived env prefixes", func(t *testing.T) {
+		t.Parallel()
 
-	err = appSub.Run()
-	assert.NoError(t, err)
+		var buffer bytes.Buffer
 
-	subHelp := subBuffer.String()
-	assert.Contains(t, subHelp, "[env: CONGA_TEST_TARGET]")
-	assert.Contains(t, subHelp, "[env: CONGA_TEST_CUSTOM_PORT]")
-	assert.Contains(t, subHelp, "[env: CONGA_TEST_WORKER]")
+		app := conga.New[AppCLI]().
+			EnvPrefix("CONGA_TEST").
+			Args([]string{"deploy", "--help"}).
+			Stdout(&buffer)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpEnvPrefixSub, buffer.String())
+	})
 }
 
 type plainSubcommand struct{}
@@ -1033,9 +986,7 @@ func TestHelp_WidthHonorsColumns(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "      --config=FILE  Path to the configuration\n")
-	assert.Contains(t, buffer.String(), "\n                     file used by every command\n")
-	assert.NotContains(t, buffer.String(), "Path to the configuration file used by every command")
+	assert.Equal(t, goldenHelpWidthColumns, buffer.String())
 }
 
 type rawArgsUsageCLI struct {
@@ -1058,7 +1009,7 @@ func TestHelpFlag_RawArgsUsageLineHasNoCommand(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  mirror <target> [args...]\n")
+	assert.Equal(t, goldenHelpRawArgsUsage, buffer.String())
 }
 
 // helpPrecedenceCLI is a branch root with a leaf, a nested branch, and a
@@ -1098,30 +1049,26 @@ type helpPrecedenceMirrorCmd struct {
 func TestHelpFlag_PrecedenceOverParseErrors(t *testing.T) {
 	t.Parallel()
 
-	rootHelp := "Precedence test app\n\nUsage:\n  app <command> [flags]\n"
-	deployHelp := "Deploy a service\n\nUsage:\n  app deploy [flags] <target>\n"
-	clusterHelp := "Cluster commands\n\nUsage:\n  app cluster <command> [flags]\n"
-
 	tests := []struct {
 		name     string
 		args     []string
 		expected string
 	}{
-		{name: "unknown long flag after help", args: []string{"--help", "--bogus"}, expected: rootHelp},
-		{name: "unknown long flag before help", args: []string{"--bogus", "--help"}, expected: rootHelp},
-		{name: "unknown short flag after help", args: []string{"deploy", "--help", "-x"}, expected: deployHelp},
-		{name: "missing short flag value after help", args: []string{"deploy", "--help", "-r"}, expected: deployHelp},
-		{name: "help in place of a flag value", args: []string{"deploy", "-r", "--help"}, expected: deployHelp},
-		{name: "missing long flag value at end", args: []string{"--help", "--name"}, expected: rootHelp},
-		{name: "unknown flag before help at leaf", args: []string{"deploy", "--bogus", "--help"}, expected: deployHelp},
-		{name: "unknown flag before help at branch", args: []string{"cluster", "--bogus", "--help"}, expected: clusterHelp},
-		{name: "unknown flag before the command", args: []string{"--bogus", "deploy", "--help"}, expected: deployHelp},
-		{name: "bad value before help", args: []string{"deploy", "-r", "notanint", "--help"}, expected: deployHelp},
-		{name: "unknown command before the command", args: []string{"typo", "deploy", "--help"}, expected: deployHelp},
-		{name: "help with a true value", args: []string{"--help=true"}, expected: rootHelp},
-		{name: "unknown flag before an operand", args: []string{"--bogus", "prod", "--help"}, expected: rootHelp},
-		{name: "unknown flag before an unknown command", args: []string{"--bogus", "prod", "deploy", "--help"}, expected: deployHelp},
-		{name: "unknown flag before a command name", args: []string{"--bogus", "cluster", "deploy", "--help"}, expected: clusterHelp},
+		{name: "unknown long flag after help", args: []string{"--help", "--bogus"}, expected: goldenHelpPrecedenceRoot},
+		{name: "unknown long flag before help", args: []string{"--bogus", "--help"}, expected: goldenHelpPrecedenceRoot},
+		{name: "unknown short flag after help", args: []string{"deploy", "--help", "-x"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "missing short flag value after help", args: []string{"deploy", "--help", "-r"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "help in place of a flag value", args: []string{"deploy", "-r", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "missing long flag value at end", args: []string{"--help", "--name"}, expected: goldenHelpPrecedenceRoot},
+		{name: "unknown flag before help at leaf", args: []string{"deploy", "--bogus", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "unknown flag before help at branch", args: []string{"cluster", "--bogus", "--help"}, expected: goldenHelpPrecedenceCluster},
+		{name: "unknown flag before the command", args: []string{"--bogus", "deploy", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "bad value before help", args: []string{"deploy", "-r", "notanint", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "unknown command before the command", args: []string{"typo", "deploy", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "help with a true value", args: []string{"--help=true"}, expected: goldenHelpPrecedenceRoot},
+		{name: "unknown flag before an operand", args: []string{"--bogus", "prod", "--help"}, expected: goldenHelpPrecedenceRoot},
+		{name: "unknown flag before an unknown command", args: []string{"--bogus", "prod", "deploy", "--help"}, expected: goldenHelpPrecedenceDeploy},
+		{name: "unknown flag before a command name", args: []string{"--bogus", "cluster", "deploy", "--help"}, expected: goldenHelpPrecedenceCluster},
 	}
 
 	for _, test := range tests {
@@ -1139,7 +1086,7 @@ func TestHelpFlag_PrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Equal(t, test.expected, buffer.String()[:len(test.expected)])
+			assert.Equal(t, test.expected, buffer.String())
 		})
 	}
 }
@@ -1270,17 +1217,14 @@ func TestWhyAndCompletionFlags_NoPrecedenceOverParseErrors(t *testing.T) {
 func TestHelpFlag_ShortPrecedenceOverParseErrors(t *testing.T) {
 	t.Parallel()
 
-	rootHelp := "Precedence test app\n\nUsage:\n  app <command> [flags]\n"
-	deployHelp := "Deploy a service\n\nUsage:\n  app deploy [flags] <target>\n"
-
 	tests := []struct {
 		name     string
 		args     []string
 		expected string
 	}{
-		{name: "unknown long flag", args: []string{"-h", "--bogus"}, expected: rootHelp},
-		{name: "missing flag value", args: []string{"deploy", "-h", "-r"}, expected: deployHelp},
-		{name: "unknown rune after h in a cluster", args: []string{"-hx"}, expected: rootHelp},
+		{name: "unknown long flag", args: []string{"-h", "--bogus"}, expected: goldenHelpShortPrecedenceRoot},
+		{name: "missing flag value", args: []string{"deploy", "-h", "-r"}, expected: goldenHelpShortPrecedenceDeploy},
+		{name: "unknown rune after h in a cluster", args: []string{"-hx"}, expected: goldenHelpShortPrecedenceRoot},
 	}
 
 	for _, test := range tests {
@@ -1299,7 +1243,7 @@ func TestHelpFlag_ShortPrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Equal(t, test.expected, buffer.String()[:len(test.expected)])
+			assert.Equal(t, test.expected, buffer.String())
 		})
 	}
 }
@@ -1465,5 +1409,31 @@ func TestHelpFlag_LaterTrueValueRequestsHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Equal(t, "Precedence test app\n\nUsage:\n  app <command> [flags]\n", buffer.String()[:len("Precedence test app\n\nUsage:\n  app <command> [flags]\n")])
+	assert.Equal(t, goldenHelpShortPrecedenceRoot, buffer.String())
+}
+
+// helpSection returns one section of a rendered help screen: its heading line
+// and every line up to the next blank line or the end of the output, each with
+// its newline. An absent section returns "".
+func helpSection(output, heading string) string {
+	target := heading + ":\n"
+
+	var (
+		section string
+		found   bool
+	)
+
+	if after, ok := strings.CutPrefix(output, target); ok {
+		section, found = after, true
+	} else {
+		_, section, found = strings.Cut(output, "\n"+target)
+	}
+
+	if !found {
+		return ""
+	}
+
+	section, _, _ = strings.Cut(section, "\n\n")
+
+	return target + strings.TrimSuffix(section, "\n") + "\n"
 }

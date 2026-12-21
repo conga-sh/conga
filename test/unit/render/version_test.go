@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -83,7 +83,7 @@ func TestVersionFlag_Root(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp has version 2.1.0 built with ")
+	assert.Equal(t, fmt.Sprintf("testapp has version 2.1.0 built with %s\n", runtime.Version()), buffer.String())
 }
 
 func TestVersionFlag_BuildInfoWithoutVersion(t *testing.T) {
@@ -99,7 +99,7 @@ func TestVersionFlag_BuildInfoWithoutVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp has version dev built with ")
+	assert.Equal(t, fmt.Sprintf("testapp has version dev built with %s\n", runtime.Version()), buffer.String())
 }
 
 type TestVersionAliasCLI struct {
@@ -120,8 +120,10 @@ func TestVersionCommand_AliasRouting(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp:\n")
-	assert.Contains(t, buffer.String(), " Version:    2.1.0")
+
+	expected := fmt.Sprintf("testapp:\n Version:    2.1.0\n Go version: %s\n OS/Arch:    %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
+
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestVersionCommand_Root(t *testing.T) {
@@ -138,25 +140,10 @@ func TestVersionCommand_Root(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp:\n")
-	assert.Contains(t, buffer.String(), " Version:    2.1.0")
-	assert.Contains(t, buffer.String(), "Go version:")
-}
 
-func TestVersionFlag_SummaryOmitsBuildDetails(t *testing.T) {
-	t.Parallel()
+	expected := fmt.Sprintf("testapp:\n Version:    2.1.0\n Go version: %s\n OS/Arch:    %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
 
-	var buffer bytes.Buffer
-
-	app := conga.New[TestVersionRootCLI]().
-		Version("2.1.0").
-		Args([]string{"--version"}).
-		Stdout(&buffer)
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.NotContains(t, buffer.String(), "Go version:")
+	assert.Equal(t, expected, buffer.String())
 }
 
 // TestVersion_NamePrecedence pins the display name: a name configured with
@@ -183,8 +170,7 @@ func TestVersion_NamePrecedence(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "tool has version 1.0.0")
-		assert.NotContains(t, buffer.String(), "invoked-binary")
+		assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
 	})
 
 	t.Run("unnamed app uses the invoked binary", func(t *testing.T) {
@@ -198,7 +184,7 @@ func TestVersion_NamePrecedence(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "invoked-binary has version 1.0.0")
+		assert.Equal(t, fmt.Sprintf("invoked-binary has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
 	})
 
 	t.Run("runtime error prefix uses the configured name", func(t *testing.T) {
@@ -211,49 +197,19 @@ func TestVersion_NamePrecedence(t *testing.T) {
 			ExitFunc(func(int) {})
 
 		err := app.RunContext(t.Context())
+
 		assert.Error(t, err)
+		assert.Equal(t, `command "tool" requires a subcommand`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		app.Exit(err)
 
-		assert.Contains(t, buffer.String(), "tool: error: ")
-		assert.NotContains(t, buffer.String(), "invoked-binary")
+		assert.Equal(t, goldenErrorsVersionNamePrecedence, buffer.String())
 	})
-}
-
-func TestVersionFlag_RendersToConfiguredStdout(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[TestVersionRootCLI]().
-		Name("testapp").
-		Version("3.0.0").
-		Args([]string{"--version"}).
-		Stdout(&buffer)
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp has version 3.0.0 built with ")
-}
-
-func TestVersionCommand_RendersToConfiguredStdout(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[TestVersionRootCLI]().
-		Name("testapp").
-		Version("3.0.0").
-		Args([]string{"version"}).
-		Stdout(&buffer)
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp:\n")
-	assert.Contains(t, buffer.String(), " Version:    3.0.0")
-	assert.Contains(t, buffer.String(), "Go version:")
 }
 
 func TestVersionCommand_JSON(t *testing.T) {
@@ -270,10 +226,10 @@ func TestVersionCommand_JSON(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	output := buffer.String()
-	assert.Contains(t, output, `{"version":"3.0.0"`)
-	assert.Contains(t, output, `"modified":false`)
-	assert.NotContains(t, output, "Go version:")
+	expected := fmt.Sprintf(`{"version":"3.0.0","gitCommit":"","built":"","goVersion":%q,"os":%q,"arch":%q,"modified":false}`+"\n",
+		runtime.Version(), runtime.GOOS, runtime.GOARCH)
+
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestVersionCommand_JSONFalseRendersDetailed(t *testing.T) {
@@ -290,8 +246,10 @@ func TestVersionCommand_JSONFalseRendersDetailed(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp:\n")
-	assert.NotContains(t, buffer.String(), `{"version"`)
+
+	expected := fmt.Sprintf("testapp:\n Version:    3.0.0\n Go version: %s\n OS/Arch:    %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
+
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestVersionCommand_JSONInvalidValue(t *testing.T) {
@@ -375,14 +333,7 @@ func TestHelp_ShowsVersionFlagWhenVersionSet(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-	assert.Contains(t, output, "--version")
-	assert.Contains(t, output, "Show version")
-
-	// --help and --version must close the Flags section.
-	assertx.Less(t, strings.Index(output, "--verbose"), strings.Index(output, "--help"))
-	assertx.Less(t, strings.Index(output, "--help"), strings.Index(output, "--version"))
+	assert.Equal(t, goldenHelpVersionFlagSet, buffer.String())
 }
 
 func TestHelp_ShowsVersionFlagWithoutVersion(t *testing.T) {
@@ -397,8 +348,7 @@ func TestHelp_ShowsVersionFlagWithoutVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--version")
-	assert.Contains(t, buffer.String(), "--help")
+	assert.Equal(t, goldenHelpVersionFlagWithoutVersion, buffer.String())
 }
 
 func TestSessionVersion_BuildInfoWithoutVersion(t *testing.T) {
@@ -414,7 +364,7 @@ func TestSessionVersion_BuildInfoWithoutVersion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "testapp has version dev built with ")
+	assert.Equal(t, fmt.Sprintf("testapp has version dev built with %s\n", runtime.Version()), buffer.String())
 }
 
 func TestVersion_CollisionWithoutDisableVersionFlag(t *testing.T) {
@@ -423,20 +373,6 @@ func TestVersion_CollisionWithoutDisableVersionFlag(t *testing.T) {
 	app := conga.New[UserVersionFlagCLI]().
 		Version("1.0.0").
 		Args([]string{})
-
-	err := app.Run()
-
-	assert.Error(t, err)
-	assert.Equal(t, "struct UserVersionFlagCLI field Version: duplicate flag --version", err.Error())
-	assert.Equal(t, "already declared by the built-in --version flag", errlines.Note(err))
-	assert.Equal(t, "use app.DisableVersionFlag() to override", errlines.Hint(err))
-}
-
-func TestVersion_CustomFlagCollisionWithoutDisableVersionFlag(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[UserVersionFlagCLI]().
-		Args([]string{"--version", "custom-v1"})
 
 	err := app.Run()
 
@@ -488,7 +424,7 @@ func TestVersionFlag_PrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.HasPrefix(t, buffer.String(), "testapp has version 2.1.0 built with ")
+			assert.Equal(t, fmt.Sprintf("testapp has version 2.1.0 built with %s\n", runtime.Version()), buffer.String())
 		})
 	}
 }
@@ -522,7 +458,7 @@ func TestVersionFlag_ShortPrecedenceOverParseErrors(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.HasPrefix(t, buffer.String(), "testapp has version 2.1.0 built with ")
+			assert.Equal(t, fmt.Sprintf("testapp has version 2.1.0 built with %s\n", runtime.Version()), buffer.String())
 		})
 	}
 }

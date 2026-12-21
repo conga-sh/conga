@@ -1,0 +1,6 @@
+Usage:
+  app [flags]
+
+Flags:
+      --alpha
+               First line.

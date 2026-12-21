@@ -1,0 +1,10 @@
+Usage:
+  app <command>
+
+Commands:
+  empty
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

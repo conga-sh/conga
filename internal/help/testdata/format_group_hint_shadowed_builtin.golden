@@ -1,0 +1,9 @@
+Usage:
+  tool [flags]
+
+Flags:
+      --manual            Open the manual [xor: --help]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Print a cheat sheet [xor: --manual]
+      --version           Show version

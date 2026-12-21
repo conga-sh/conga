@@ -1,0 +1,11 @@
+Server subcommand
+
+Usage:
+  app server [flags]
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
+
+Global Flags:
+  -v, --verbose  Verbose logging

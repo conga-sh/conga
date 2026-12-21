@@ -1,0 +1,13 @@
+tool: error: command "tool" requires a subcommand
+
+Usage:
+  tool <command> [flags]
+
+Commands:
+  cluster  Cluster commands
+  version  Show version information
+
+Flags:
+  -v, --verbose  Verbose logging
+      --help     Show help
+      --version  Show version

@@ -1,0 +1,6 @@
+app: error: unknown flag "--unknown"
+
+Usage:
+  app deploy
+
+Run 'app deploy --help' for more information.

@@ -1,0 +1,11 @@
+Usage:
+  app <command>
+
+Commands:
+  legacy  Legacy command [deprecated: use deploy instead]
+  deploy  Deploy a container
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

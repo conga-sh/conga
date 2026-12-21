@@ -1,0 +1,12 @@
+Usage:
+  app
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version
+
+Features:
+  http3   Experimental HTTP/3 listener [alpha]
+  syntax  Syntax version [beta] [levels: 0, 1, 2] [default: 2]

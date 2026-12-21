@@ -1,0 +1,4 @@
+Value provenance for "app":
+
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --port   8080    default   -     port

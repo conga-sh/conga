@@ -1,0 +1,14 @@
+Deploy a service
+
+Usage:
+  app deploy [flags] <target>
+
+Arguments:
+  <target>  Deployment target
+
+Flags:
+  -r, --replicas=INT  Number of replicas
+  -h, --help          Show help
+
+Global Flags:
+      --name=STRING  Service name

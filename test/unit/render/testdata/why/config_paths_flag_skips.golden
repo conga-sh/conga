@@ -1,0 +1,14 @@
+Value provenance for "app":
+
+  FLAG            VALUE       SOURCE               ENV                               CONFIG PATH
+  --config-file   flag.json   cli                  CONGA_TEST_WHY_SKIP_FLAG_CONFIG   -
+  --port          ██████      config (flag.json)   CONGA_TEST_WHY_SKIP_FLAG_PORT     port
+
+Config decoders: .json
+
+Config paths:
+  flag.json       loaded
+  env.json        skipped
+  explicit.json   skipped
+
+values shown as ██████ are hidden by the application

@@ -1,0 +1,9 @@
+WARNING: app is deprecated: use new-app instead
+
+Deploy command
+
+Usage:
+  app deploy
+
+Flags:
+      --help  Show help

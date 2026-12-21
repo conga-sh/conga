@@ -1,0 +1,9 @@
+Usage:
+  wrap [-- <args...>]
+
+Arguments:
+  [-- <args...>]  Arguments passed to the tool
+
+Flags:
+      --help     Show help
+      --version  Show version

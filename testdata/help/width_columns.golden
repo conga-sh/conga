@@ -1,0 +1,8 @@
+Usage:
+  app [flags]
+
+Flags:
+      --config=FILE  Path to the configuration
+                     file used by every command
+      --help         Show help
+      --version      Show version

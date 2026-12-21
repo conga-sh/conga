@@ -1,0 +1,14 @@
+Usage:
+  testapp [flags]
+
+Source:
+      --repo=STRING  Repository path
+
+Output:
+  -q, --quiet  Suppress output
+
+Flags:
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

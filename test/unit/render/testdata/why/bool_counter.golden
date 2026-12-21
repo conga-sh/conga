@@ -1,0 +1,8 @@
+Value provenance for "app":
+
+  FLAG        VALUE    SOURCE   ENV   CONFIG PATH
+  --verbose   true     cli      -     verbose
+  --loud      2        cli      -     loud
+  --token     ██████   cli      -     token
+
+values shown as ██████ are hidden by the application

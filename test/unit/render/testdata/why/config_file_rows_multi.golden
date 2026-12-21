@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+  FLAG             VALUE       SOURCE   ENV   CONFIG PATH
+  --config-files   (2 files)   cli      -     -
+                   ├─ a.json
+                   └─ b.json
+
+Config decoders: .json
+
+Config paths:
+  a.json   loaded
+  b.json   loaded

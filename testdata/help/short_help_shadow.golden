@@ -1,0 +1,6 @@
+Usage:
+  app [flags]
+
+Flags:
+      --help     Custom help
+      --version  Show version

@@ -1,0 +1,11 @@
+
+Supported shells:
+  bash        Bourne Again SHell
+  elvish      Elvish shell
+  fish        Friendly interactive shell
+  nushell     Nushell shell
+  powershell  PowerShell / pwsh
+  zsh         Z shell
+
+To enable completions for your shell, run:
+  custom-bin completion <shell> --help

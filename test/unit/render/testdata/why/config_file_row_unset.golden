@@ -1,0 +1,16 @@
+Value provenance for "app":
+
+  FLAG            VALUE   SOURCE    ENV   CONFIG PATH
+  --config-file           unset     -     -
+  --port          8080    default   -     port
+
+Config decoders: .json
+
+Config paths:
+  missing   directory does not exist
+    looked for: missing.json
+
+Create a config file at one of:
+  missing/config.json
+  missing/app.json
+  missing.json

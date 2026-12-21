@@ -1,0 +1,17 @@
+Subcommand
+
+Usage:
+  app sub [flags]
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
+
+Global Flags:
+      --port=INT               Listen port
+      --token=STRING           API token [env: CONGA_TEST_WHY_TOKEN]
+      --shown=STRING           Shown value
+      --region=STRING          Deployment region
+      --headers=KEY=VALUE,...  Headers
+      --config-file=PATH       Config path (no configuration decoder registered)
+                               [env: CONGA_TEST_WHY_CONFIG]

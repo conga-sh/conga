@@ -1,0 +1,11 @@
+Usage:
+  export [flags]
+
+Flags:
+      --gzip              Compress with gzip [xor: --zstd] [and: --level]
+      --zstd              Compress with zstd [xor: --gzip]
+      --level=INT         Compression level [and: --gzip]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

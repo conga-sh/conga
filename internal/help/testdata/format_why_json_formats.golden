@@ -1,0 +1,8 @@
+Usage:
+  app
+
+Flags:
+      --why[=FORMAT]      Show resolved values and where they came from [enum: text, json]
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

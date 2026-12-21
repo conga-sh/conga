@@ -1,0 +1,6 @@
+Usage:
+  app --help=TOPIC
+
+Flags:
+      --help=TOPIC  Custom help topic
+      --version     Show version

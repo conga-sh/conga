@@ -1,0 +1,8 @@
+Generate shell completion scripts
+
+Usage:
+  app completion
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help

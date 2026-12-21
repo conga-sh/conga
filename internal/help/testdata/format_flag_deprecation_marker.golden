@@ -1,0 +1,10 @@
+Usage:
+  app [flags]
+
+Flags:
+      --old=VALUE         Old flag [deprecated: use --new]
+      --new=VALUE         New flag
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

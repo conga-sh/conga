@@ -1,0 +1,7 @@
+Build the project
+
+Usage:
+  app build --assist
+
+Global Flags:
+      --assist  Show assistance

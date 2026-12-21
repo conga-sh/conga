@@ -1,0 +1,22 @@
+zsh's completion system (compinit) must be active for completions to load. If tab completion doesn't work, enable it once:
+
+	echo 'autoload -U compinit; compinit' >> ~/.zshrc
+
+To load completions in your current shell session, run:
+
+	source <(custom-bin completion zsh)
+
+To load completions in every new session, append the following to ~/.zshrc:
+
+	echo 'source <(custom-bin completion zsh)' >> ~/.zshrc
+
+For faster startup, write the completion file once instead:
+
+	mkdir -p ~/.zfunc
+	custom-bin completion zsh > ~/.zfunc/_custom-bin
+
+Make sure ~/.zshrc adds ~/.zfunc to fpath before compinit runs, since compinit reads fpath only when it starts:
+
+	fpath=(~/.zfunc $fpath)
+
+Note: restart your shell for the changes to take effect.

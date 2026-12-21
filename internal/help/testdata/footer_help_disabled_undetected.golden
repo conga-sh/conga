@@ -1,0 +1,8 @@
+
+Supported shells:
+  bash        Bourne Again SHell
+  elvish      Elvish shell
+  fish        Friendly interactive shell
+  nushell     Nushell shell
+  powershell  PowerShell / pwsh
+  zsh         Z shell

@@ -1,0 +1,18 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE       SOURCE    ENV   CONFIG PATH
+  --config-file   nope.json   cli       -     -
+  --port          8080        default   -     port
+  --region                    unset     -     region
+
+Features:
+
+  FEATURE   VALUE   SOURCE
+  alpha     false   unset
+
+Set with --feature-gates key=value.
+
+Config decoders: .json
+
+Config paths:
+  nope.json   does not exist (named by --config-file)

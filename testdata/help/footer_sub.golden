@@ -1,0 +1,9 @@
+Deploy a container
+
+Usage:
+  app deploy
+
+Flags:
+      --help  Show help
+
+Documentation: https://example.com/docs

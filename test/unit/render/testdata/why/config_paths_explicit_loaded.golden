@@ -1,0 +1,10 @@
+Value provenance for "app":
+
+  FLAG            VALUE      SOURCE    ENV   CONFIG PATH
+  --config-file   app.json   cli       -     -
+  --port          8080       default   -     port
+
+Config decoders: .json
+
+Config paths:
+  app.json   loaded

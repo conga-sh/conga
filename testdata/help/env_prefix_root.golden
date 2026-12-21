@@ -1,0 +1,13 @@
+Usage:
+  app <command> [flags]
+
+Commands:
+  deploy  Deploy subcommand
+
+Flags:
+      --config-file=PATH  Config file (no configuration decoder registered) [env: CONGA_TEST_CONFIG]
+      --port=8080         Port [env: CONGA_TEST_CUSTOM_PORT]
+      --worker=4          Workers [env: CONGA_TEST_WORKER]
+      --secret=STRING     Internal secret
+      --help              Show help
+      --version           Show version

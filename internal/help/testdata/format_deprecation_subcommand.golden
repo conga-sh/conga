@@ -1,0 +1,10 @@
+WARNING: command 'app legacy' is deprecated: use deploy instead
+
+Legacy command
+
+Usage:
+  app legacy
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help

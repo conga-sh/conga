@@ -1,0 +1,11 @@
+Usage:
+  app <command> [flags]
+
+Commands:
+  cluster  Cluster commands
+  help     Show help for a command
+
+Flags:
+  -v, --verbose  Verbose logging
+      --help     Show help
+      --version  Show version

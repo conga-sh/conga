@@ -1,0 +1,10 @@
+WARNING: command 'app admin legacy' is deprecated: use admin migrate
+
+Legacy admin command
+
+Usage:
+  app admin legacy
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help

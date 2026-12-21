@@ -10,13 +10,285 @@ import (
 
 	_ "embed"
 
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
 var (
-	// Expected help renderings for sectioned and unsectioned layouts.
+	// Golden rendered help screens and sections for internal/help tests.
+	//go:embed testdata/builtin_rows.golden
+	goldenBuiltinRows string
+
+	//go:embed testdata/format_all_flags_sectioned.golden
+	goldenFormatAllFlagsSectioned string
+
+	//go:embed testdata/format_arg_enum_hint.golden
+	goldenFormatArgEnumHint string
+
+	//go:embed testdata/format_arg_enum_hint_suppressed.golden
+	goldenFormatArgEnumHintSuppressed string
+
+	//go:embed testdata/format_arg_token_author_brackets.golden
+	goldenFormatArgTokenAuthorBrackets string
+
+	//go:embed testdata/format_arg_token_bracketed_slice.golden
+	goldenFormatArgTokenBracketedSlice string
+
+	//go:embed testdata/format_arg_token_optional_map.golden
+	goldenFormatArgTokenOptionalMap string
+
+	//go:embed testdata/format_arg_token_optional_scalar.golden
+	goldenFormatArgTokenOptionalScalar string
+
+	//go:embed testdata/format_arg_token_optional_slice.golden
+	goldenFormatArgTokenOptionalSlice string
+
+	//go:embed testdata/format_arg_token_required_scalar.golden
+	goldenFormatArgTokenRequiredScalar string
+
+	//go:embed testdata/format_arg_token_required_slice.golden
+	goldenFormatArgTokenRequiredSlice string
+
+	//go:embed testdata/format_basic.golden
+	goldenFormatBasic string
+
+	//go:embed testdata/format_bool_default_false.golden
+	goldenFormatBoolDefaultFalse string
+
+	//go:embed testdata/format_bool_default_true.golden
+	goldenFormatBoolDefaultTrue string
+
+	//go:embed testdata/format_bool_default_zero.golden
+	goldenFormatBoolDefaultZero string
+
+	//go:embed testdata/format_builtin_omits_completion.golden
+	goldenFormatBuiltinOmitsCompletion string
+
+	//go:embed testdata/format_builtin_omits_help.golden
+	goldenFormatBuiltinOmitsHelp string
+
+	//go:embed testdata/format_builtin_omits_version.golden
+	goldenFormatBuiltinOmitsVersion string
+
+	//go:embed testdata/format_builtin_omits_why.golden
+	goldenFormatBuiltinOmitsWhy string
+
+	//go:embed testdata/format_builtin_shadow_alias.golden
+	goldenFormatBuiltinShadowAlias string
+
+	//go:embed testdata/format_builtin_subcommands_omit_completion.golden
+	goldenFormatBuiltinSubcommandsOmitCompletion string
+
+	//go:embed testdata/format_default_reference.golden
+	goldenFormatDefaultReference string
+
+	//go:embed testdata/format_deprecation_nested.golden
+	goldenFormatDeprecationNested string
+
+	//go:embed testdata/format_deprecation_root.golden
+	goldenFormatDeprecationRoot string
+
+	//go:embed testdata/format_deprecation_subcommand.golden
+	goldenFormatDeprecationSubcommand string
+
+	//go:embed testdata/format_empty_help_cell.golden
+	goldenFormatEmptyHelpCell string
+
+	//go:embed testdata/format_examples.golden
+	goldenFormatExamples string
+
+	//go:embed testdata/format_examples_omitted.golden
+	goldenFormatExamplesOmitted string
+
+	//go:embed testdata/format_features_section.golden
+	goldenFormatFeaturesSection string
+
+	//go:embed testdata/format_features_section_absent_without_features.golden
+	goldenFormatFeaturesSectionAbsentWithoutFeatures string
+
+	//go:embed testdata/format_features_section_env_hints.golden
+	goldenFormatFeaturesSectionEnvHints string
+
+	//go:embed testdata/format_features_section_subcommand.golden
+	goldenFormatFeaturesSectionSubcommand string
+
+	//go:embed testdata/format_flag_deprecation_marker.golden
+	goldenFormatFlagDeprecationMarker string
+
+	//go:embed testdata/format_footer_omitted.golden
+	goldenFormatFooterOmitted string
+
+	//go:embed testdata/format_global_flags_root.golden
+	goldenFormatGlobalFlagsRoot string
+
+	//go:embed testdata/format_global_flags_subcommand.golden
+	goldenFormatGlobalFlagsSubcommand string
+
+	//go:embed testdata/format_global_flags_user_subcommand.golden
+	goldenFormatGlobalFlagsUserSubcommand string
+
+	//go:embed testdata/format_group_and_deprecated_member.golden
+	goldenFormatGroupAndDeprecatedMember string
+
+	//go:embed testdata/format_group_and_names_other.golden
+	goldenFormatGroupAndNamesOther string
+
+	//go:embed testdata/format_group_hint_all_hidden.golden
+	goldenFormatGroupHintAllHidden string
+
+	//go:embed testdata/format_group_hint_follows_enum.golden
+	goldenFormatGroupHintFollowsEnum string
+
+	//go:embed testdata/format_group_hint_global_flags.golden
+	goldenFormatGroupHintGlobalFlags string
+
+	//go:embed testdata/format_group_hint_hidden_member.golden
+	goldenFormatGroupHintHiddenMember string
+
+	//go:embed testdata/format_group_hint_shadowed_builtin.golden
+	goldenFormatGroupHintShadowedBuiltin string
+
+	//go:embed testdata/format_group_oneof_no_hint.golden
+	goldenFormatGroupOneofNoHint string
+
+	//go:embed testdata/format_group_shows_both_hints.golden
+	goldenFormatGroupShowsBothHints string
+
+	//go:embed testdata/format_group_xor_deprecated_member.golden
+	goldenFormatGroupXorDeprecatedMember string
+
+	//go:embed testdata/format_group_xor_names_every_other.golden
+	goldenFormatGroupXorNamesEveryOther string
+
+	//go:embed testdata/format_group_xor_names_other.golden
+	goldenFormatGroupXorNamesOther string
+
+	//go:embed testdata/format_help_and_version_last.golden
+	goldenFormatHelpAndVersionLast string
+
+	//go:embed testdata/format_help_footer_root.golden
+	goldenFormatHelpFooterRoot string
+
+	//go:embed testdata/format_help_footer_subcommand.golden
+	goldenFormatHelpFooterSubcommand string
+
+	//go:embed testdata/format_help_vars_default.golden
+	goldenFormatHelpVarsDefault string
+
+	//go:embed testdata/format_help_vars_enum.golden
+	goldenFormatHelpVarsEnum string
+
+	//go:embed testdata/format_help_vars_env.golden
+	goldenFormatHelpVarsEnv string
+
+	//go:embed testdata/format_help_vars_items.golden
+	goldenFormatHelpVarsItems string
+
+	//go:embed testdata/format_help_vars_per_hint.golden
+	goldenFormatHelpVarsPerHint string
+
+	//go:embed testdata/format_help_vars_range.golden
+	goldenFormatHelpVarsRange string
+
+	//go:embed testdata/format_help_vars_unreferenced.golden
+	goldenFormatHelpVarsUnreferenced string
+
+	//go:embed testdata/format_implicit_default_marker.golden
+	goldenFormatImplicitDefaultMarker string
+
+	//go:embed testdata/format_metavar_fallback.golden
+	goldenFormatMetavarFallback string
+
+	//go:embed testdata/format_metavar_from_type.golden
+	goldenFormatMetavarFromType string
+
+	//go:embed testdata/format_no_deprecation_banner.golden
+	goldenFormatNoDeprecationBanner string
+
+	//go:embed testdata/format_no_global_flags_completion.golden
+	goldenFormatNoGlobalFlagsCompletion string
+
+	//go:embed testdata/format_no_global_flags_help.golden
+	goldenFormatNoGlobalFlagsHelp string
+
+	//go:embed testdata/format_no_global_flags_version.golden
+	goldenFormatNoGlobalFlagsVersion string
+
+	//go:embed testdata/format_oneof_deprecated_member_in_flags.golden
+	goldenFormatOneofDeprecatedMemberInFlags string
+
+	//go:embed testdata/format_required_flag_placeholder.golden
+	goldenFormatRequiredFlagPlaceholder string
+
+	//go:embed testdata/format_sectioned_config_file_flag.golden
+	goldenFormatSectionedConfigFileFlag string
+
+	//go:embed testdata/format_sectioned_global_flags.golden
+	goldenFormatSectionedGlobalFlags string
+
+	//go:embed testdata/format_subcommand_deprecation_marker.golden
+	goldenFormatSubcommandDeprecationMarker string
+
+	//go:embed testdata/format_table_alignment_narrow.golden
+	goldenFormatTableAlignmentNarrow string
+
+	//go:embed testdata/format_table_alignment_wide.golden
+	goldenFormatTableAlignmentWide string
+
+	//go:embed testdata/format_trailing_branch_dash_args.golden
+	goldenFormatTrailingBranchDashArgs string
+
+	//go:embed testdata/format_trailing_collector_no_arguments.golden
+	goldenFormatTrailingCollectorNoArguments string
+
+	//go:embed testdata/format_trailing_dash_args_after_positionals.golden
+	goldenFormatTrailingDashArgsAfterPositionals string
+
+	//go:embed testdata/format_trailing_raw_args.golden
+	goldenFormatTrailingRawArgs string
+
+	//go:embed testdata/format_type_provided_help.golden
+	goldenFormatTypeProvidedHelp string
+
+	//go:embed testdata/format_user_help_version_last.golden
+	goldenFormatUserHelpVersionLast string
+
+	//go:embed testdata/format_version_without_version_string.golden
+	goldenFormatVersionWithoutVersionString string
+
+	//go:embed testdata/format_whitespace_description.golden
+	goldenFormatWhitespaceDescription string
+
+	//go:embed testdata/format_why_json_formats.golden
+	goldenFormatWhyJSONFormats string
+
+	//go:embed testdata/format_why_leaf_inherits_formats.golden
+	goldenFormatWhyLeafInheritsFormats string
+
+	//go:embed testdata/format_width_stacks_labels.golden
+	goldenFormatWidthStacksLabels string
+
+	//go:embed testdata/format_width_wraps_cells.golden
+	goldenFormatWidthWrapsCells string
+
+	//go:embed testdata/format_width_wraps_description.golden
+	goldenFormatWidthWrapsDescription string
+
+	//go:embed testdata/format_wrap_hint_group_intact.golden
+	goldenFormatWrapHintGroupIntact string
+
+	//go:embed testdata/format_wrap_multiline_inline.golden
+	goldenFormatWrapMultilineInline string
+
+	//go:embed testdata/format_wrap_multiline_leading_blank.golden
+	goldenFormatWrapMultilineLeadingBlank string
+
+	//go:embed testdata/format_wrap_multiline_stacked.golden
+	goldenFormatWrapMultilineStacked string
+
+	//go:embed testdata/format_wrap_multiline_wrapped.golden
+	goldenFormatWrapMultilineWrapped string
+
 	//go:embed testdata/sectioned_flags.golden
 	goldenSectionedFlags string
 
@@ -71,15 +343,7 @@ func TestFormat_MetavarFromType(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--net-port=PORT")
-	assert.Contains(t, formatted, "--input=EXISTING-FILE")
-	assert.Contains(t, formatted, "--output=EXISTING-DIR")
-	assert.Contains(t, formatted, "--method=HTTP-METHOD")
-	assert.Contains(t, formatted, "--retries=INT")
-	assert.Contains(t, formatted, "--name=STRING")
-	assert.Contains(t, formatted, "--ports=PORT,...")
-	assert.NotContains(t, formatted, "--name=NAME")
-	assert.NotContains(t, formatted, "--net-port=NET-PORT")
+	assert.Equal(t, goldenFormatMetavarFromType, formatted)
 }
 
 func TestFormat_MetavarFallbackForUnknownType(t *testing.T) {
@@ -95,8 +359,7 @@ func TestFormat_MetavarFallbackForUnknownType(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--widget=VALUE")
-	assert.Contains(t, formatted, "--blob=VALUE")
+	assert.Equal(t, goldenFormatMetavarFallback, formatted)
 }
 
 // TestFormat_WhyFlagFormats verifies that the built-in --why row advertises a
@@ -111,9 +374,7 @@ func TestFormat_WhyFlagFormats(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app"}})
 
-		assert.Contains(t, formatted, "    --why")
-		assert.NotContains(t, formatted, "--why[=FORMAT]")
-		assert.NotContains(t, formatted, "[enum: text")
+		assert.Equal(t, goldenBuiltinRows, formatted)
 	})
 
 	t.Run("value slot and format list with WhyJSON", func(t *testing.T) {
@@ -121,8 +382,7 @@ func TestFormat_WhyFlagFormats(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app", WhyJSONEnabled: true}})
 
-		assert.Contains(t, formatted, "    --why[=FORMAT]")
-		assert.Contains(t, formatted, "[enum: text, json]")
+		assert.Equal(t, goldenFormatWhyJSONFormats, formatted)
 	})
 
 	t.Run("leaf without WhyJSON inherits the root formats", func(t *testing.T) {
@@ -133,8 +393,7 @@ func TestFormat_WhyFlagFormats(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{root, leaf})
 
-		assert.Contains(t, formatted, "    --why[=FORMAT]")
-		assert.Contains(t, formatted, "[enum: text, json]")
+		assert.Equal(t, goldenFormatWhyLeafInheritsFormats, formatted)
 	})
 }
 
@@ -149,10 +408,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app"}})
 
-		assert.Contains(t, formatted, "--help")
-		assert.Contains(t, formatted, "--version")
-		assert.Contains(t, formatted, "--why")
-		assert.Contains(t, formatted, "--completion")
+		assert.Equal(t, goldenBuiltinRows, formatted)
 	})
 
 	t.Run("omits help row when help is disabled", func(t *testing.T) {
@@ -160,7 +416,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app", DisableHelp: true}})
 
-		assert.NotContains(t, formatted, "--help")
+		assert.Equal(t, goldenFormatBuiltinOmitsHelp, formatted)
 	})
 
 	t.Run("omits version row when version is disabled", func(t *testing.T) {
@@ -168,7 +424,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app", DisableVersion: true}})
 
-		assert.NotContains(t, formatted, "--version")
+		assert.Equal(t, goldenFormatBuiltinOmitsVersion, formatted)
 	})
 
 	t.Run("omits why row when why is disabled", func(t *testing.T) {
@@ -176,7 +432,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app", DisableWhy: true}})
 
-		assert.NotContains(t, formatted, "--why")
+		assert.Equal(t, goldenFormatBuiltinOmitsWhy, formatted)
 	})
 
 	t.Run("omits completion row when completion is disabled", func(t *testing.T) {
@@ -184,7 +440,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{{Name: "app", DisableCompletion: true}})
 
-		assert.NotContains(t, formatted, "--completion")
+		assert.Equal(t, goldenFormatBuiltinOmitsCompletion, formatted)
 	})
 
 	t.Run("omits completion row on a command with user subcommands", func(t *testing.T) {
@@ -197,8 +453,7 @@ func TestFormat_BuiltinVisibilityToggles(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{root})
 
-		assert.Contains(t, formatted, "--help")
-		assert.NotContains(t, formatted, "--completion")
+		assert.Equal(t, goldenFormatBuiltinSubcommandsOmitCompletion, formatted)
 	})
 }
 
@@ -224,18 +479,7 @@ func TestFormat_TypeProvidedHelpFallback(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "A self-describing value")
-	assert.Contains(t, formatted, "Duration (e.g., 300ms, 2m45s, 1h)")
-
-	// The byte-size help is rendered for both the direct flag and the slice flag.
-	assert.Equal(t, 2, strings.Count(formatted, "Byte size (e.g., 10MB, 500KiB, 2GB)"))
-
-	// An explicit help tag overrides the type-provided help without appending it.
-	assert.Contains(t, formatted, "Custom text")
-	assert.NotContains(t, formatted, "Custom text Byte size")
-
-	// A type without Help() contributes nothing to the help column.
-	assert.Equal(t, "--plain=PLAIN-TYPE", strings.TrimSpace(lineContaining(formatted, "--plain=")))
+	assert.Equal(t, goldenFormatTypeProvidedHelp, formatted)
 }
 
 func TestHelpFormatting_Basic(t *testing.T) {
@@ -271,14 +515,8 @@ func TestHelpFormatting_Basic(t *testing.T) {
 	}
 
 	formatted := help.Format([]*spec.Command{cmd})
-	assert.Contains(t, formatted, "A test CLI application")
-	assert.Contains(t, formatted, "Usage:\n  testapp [flags] <target>")
-	assert.Contains(t, formatted, "-v, --verbose")
-	assert.Contains(t, formatted, "-p, --port=PORT")
-	assert.Contains(t, formatted, "[default: 8080]")
-	assert.Contains(t, formatted, "[env: TESTAPP_PORT]")
-	assert.Contains(t, formatted, "<target>")
-	assert.NotContains(t, formatted, "[required]")
+
+	assert.Equal(t, goldenFormatBasic, formatted)
 }
 
 func TestFormat_RequiredFlagsInUsageLine(t *testing.T) {
@@ -349,8 +587,7 @@ func TestFormat_RequiredFlagPlaceholderInUsageLine(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  server --server-port=PORT")
-	assert.Contains(t, formatted, "--server-port=PORT  Server port")
+	assert.Equal(t, goldenFormatRequiredFlagPlaceholder, formatted)
 }
 
 // TestFormat_TableAlignmentCountsCells verifies that column widths are
@@ -372,7 +609,7 @@ func TestFormat_TableAlignmentCountsCells(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		assert.Contains(t, formatted, "Arguments:\n  <café>  Coffee\n  <ab>    Short")
+		assert.Equal(t, goldenFormatTableAlignmentNarrow, formatted)
 	})
 
 	t.Run("wide label", func(t *testing.T) {
@@ -388,7 +625,7 @@ func TestFormat_TableAlignmentCountsCells(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		assert.Contains(t, formatted, "Arguments:\n  <界面>  Wide label\n  <ab>    Short")
+		assert.Equal(t, goldenFormatTableAlignmentWide, formatted)
 	})
 }
 
@@ -407,7 +644,7 @@ func TestFormat_EmptyHelpCellHasNoTrailingWhitespace(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Commands:\n  empty\n\nFlags:")
+	assert.Equal(t, goldenFormatEmptyHelpCell, formatted)
 }
 
 // TestFormat_WrapPreservesMultilineCells pins that table cells keep explicit
@@ -432,7 +669,7 @@ func TestFormat_WrapPreservesMultilineCells(t *testing.T) {
 
 		formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
 
-		assert.Contains(t, formatted, "      --alpha  First line.\n"+strings.Repeat(" ", 15)+"Second line.")
+		assert.Equal(t, goldenFormatWrapMultilineInline, formatted)
 	})
 
 	t.Run("stacked cell indents continuation lines", func(t *testing.T) {
@@ -451,7 +688,7 @@ func TestFormat_WrapPreservesMultilineCells(t *testing.T) {
 
 		formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
 
-		assert.Contains(t, formatted, "      --very-long-flag-name\n"+strings.Repeat(" ", 20)+"First line.\n"+strings.Repeat(" ", 20)+"Second line.")
+		assert.Equal(t, goldenFormatWrapMultilineStacked, formatted)
 	})
 
 	t.Run("wrapped cell preserves blank lines", func(t *testing.T) {
@@ -470,8 +707,7 @@ func TestFormat_WrapPreservesMultilineCells(t *testing.T) {
 
 		formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 46})
 
-		assert.Contains(t, formatted, "First line.\n\n"+strings.Repeat(" ", 15)+"Second paragraph that is long")
-		assert.NotContains(t, formatted, "First line.\n \n")
+		assert.Equal(t, goldenFormatWrapMultilineWrapped, formatted)
 	})
 
 	t.Run("leading blank line leaves no trailing padding", func(t *testing.T) {
@@ -490,8 +726,7 @@ func TestFormat_WrapPreservesMultilineCells(t *testing.T) {
 
 		formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
 
-		assert.Contains(t, formatted, "      --alpha\n"+strings.Repeat(" ", 15)+"First line.")
-		assert.NotContains(t, formatted, "      --alpha  \n")
+		assert.Equal(t, goldenFormatWrapMultilineLeadingBlank, formatted)
 	})
 }
 
@@ -518,8 +753,7 @@ func TestFormat_WidthWrapsCells(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 60})
 
-	assert.Contains(t, formatted, "      --config=FILE  Path to the configuration file used by\n")
-	assert.Contains(t, formatted, "                     the application")
+	assert.Equal(t, goldenFormatWidthWrapsCells, formatted)
 }
 
 // TestFormat_WrapKeepsHintGroupIntact pins that a bracketed hint group is never
@@ -546,8 +780,7 @@ func TestFormat_WrapKeepsHintGroupIntact(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 63})
 
-	assert.Contains(t, formatted, "[env: KITCHEN_SECRET]")
-	assert.NotContains(t, formatted, "[env:\n")
+	assert.Equal(t, goldenFormatWrapHintGroupIntact, formatted)
 }
 
 // TestFormat_WidthStacksLongLabels pins the narrow-width contract: a label too
@@ -566,8 +799,7 @@ func TestFormat_WidthStacksLongLabels(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
 
-	assert.Contains(t, formatted, "      --very-long-flag-name\n                    Explains the long")
-	assert.Contains(t, formatted, "      --short       Explains the short")
+	assert.Equal(t, goldenFormatWidthStacksLabels, formatted)
 }
 
 // TestFormat_WidthWrapsDescription pins that overlong description lines wrap
@@ -586,7 +818,7 @@ func TestFormat_WidthWrapsDescription(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
 
-	assert.Contains(t, formatted, "First paragraph stays short.\nA second paragraph that is long enough\nto fold at the wrap width.\n\nUsage:")
+	assert.Equal(t, goldenFormatWidthWrapsDescription, formatted)
 }
 
 // TestSynopsis_UserDeclaredBuiltinShadows verifies that user flags reusing the
@@ -630,8 +862,7 @@ func TestSynopsis_UserDeclaredBuiltinShadows(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
 
-		assert.Contains(t, formatted, "Usage:\n  app build --assist")
-		assert.Contains(t, formatted, "Global Flags:\n      --assist  Show assistance")
+		assert.Equal(t, goldenFormatBuiltinShadowAlias, formatted)
 	})
 
 	t.Run("shared engine builtin row stays out of the synopsis", func(t *testing.T) {
@@ -822,51 +1053,61 @@ func TestSynopsis_ArgTokensFromSchema(t *testing.T) {
 		name      string
 		arg       *spec.Arg
 		wantToken string
+		want      string
 	}{
 		{
 			name:      "required scalar keeps the placeholder",
 			arg:       &spec.Arg{Name: "<target>", Help: "Target", Required: true},
 			wantToken: "<target>",
+			want:      goldenFormatArgTokenRequiredScalar,
 		},
 		{
 			name:      "optional scalar is bracketed",
 			arg:       &spec.Arg{Name: "<target>", Help: "Target"},
 			wantToken: "[<target>]",
+			want:      goldenFormatArgTokenOptionalScalar,
 		},
 		{
 			name:      "author brackets are preserved",
 			arg:       &spec.Arg{Name: "[target]", Help: "Target"},
 			wantToken: "[target]",
+			want:      goldenFormatArgTokenAuthorBrackets,
 		},
 		{
 			name:      "required slice gains the marker inside the placeholder",
 			arg:       &spec.Arg{Name: "<file>", Help: "File", Required: true, IsSlice: true},
 			wantToken: "<file...>",
+			want:      goldenFormatArgTokenRequiredSlice,
 		},
 		{
 			name:      "optional slice gains the marker and brackets",
 			arg:       &spec.Arg{Name: "<file>", Help: "File", IsSlice: true},
 			wantToken: "[<file...>]",
+			want:      goldenFormatArgTokenOptionalSlice,
 		},
 		{
 			name:      "author-bracketed slice keeps one bracket pair",
 			arg:       &spec.Arg{Name: "[file]", Help: "File", IsSlice: true},
 			wantToken: "[file...]",
+			want:      goldenFormatArgTokenBracketedSlice,
 		},
 		{
 			name:      "author-bracketed placeholder slice",
 			arg:       &spec.Arg{Name: "[<file>]", Help: "File", IsSlice: true},
 			wantToken: "[<file...>]",
+			want:      goldenFormatArgTokenOptionalSlice,
 		},
 		{
 			name:      "author ellipsis is preserved",
 			arg:       &spec.Arg{Name: "[file...]", Help: "File", IsSlice: true},
 			wantToken: "[file...]",
+			want:      goldenFormatArgTokenBracketedSlice,
 		},
 		{
 			name:      "optional map argument",
 			arg:       &spec.Arg{Name: "<key=value>", Help: "Entry", IsMap: true},
 			wantToken: "[<key=value...>]",
+			want:      goldenFormatArgTokenOptionalMap,
 		},
 	}
 
@@ -880,7 +1121,7 @@ func TestSynopsis_ArgTokensFromSchema(t *testing.T) {
 			formatted := help.Format([]*spec.Command{cmd})
 
 			assert.Equal(t, "Usage:\n  app "+testCase.wantToken, synopsis)
-			assert.Contains(t, formatted, "Arguments:\n  "+testCase.wantToken+"  "+testCase.arg.Help)
+			assert.Equal(t, testCase.want, formatted)
 		})
 	}
 }
@@ -946,21 +1187,21 @@ func TestFormat_GlobalFlags(t *testing.T) {
 		},
 	}
 
-	formatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
+	t.Run("root screen omits global flags", func(t *testing.T) {
+		t.Parallel()
 
-	// Root help screen must not render a Global Flags section.
-	rootFormatted := help.Format([]*spec.Command{root})
-	assert.NotContains(t, rootFormatted, "Global Flags")
+		rootFormatted := help.Format([]*spec.Command{root})
 
-	// Subcommand help lists inherited ancestor flags under Global Flags.
-	assert.Contains(t, formatted, "Global Flags:")
-	assert.Contains(t, formatted, "-v, --verbose")
-	assert.Contains(t, formatted, "Verbose logging")
+		assert.Equal(t, goldenFormatGlobalFlagsRoot, rootFormatted)
+	})
 
-	// The built-in --help flag is excluded from the Global Flags section.
-	if index := strings.Index(formatted, "Global Flags:"); index >= 0 {
-		assert.NotContains(t, formatted[index:], "--help")
-	}
+	t.Run("subcommand screen lists inherited global flags", func(t *testing.T) {
+		t.Parallel()
+
+		formatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
+
+		assert.Equal(t, goldenFormatGlobalFlagsSubcommand, formatted)
+	})
 }
 
 func TestFormat_NoGlobalFlagsForBuiltinCommands(t *testing.T) {
@@ -994,19 +1235,37 @@ func TestFormat_NoGlobalFlagsForBuiltinCommands(t *testing.T) {
 		},
 	}
 
-	// Built-in infrastructure commands inherit no root flags: their help
-	// screens must never render a Global Flags section.
-	for _, builtin := range []string{"completion", "help", "version"} {
-		formatted := help.Format([]*spec.Command{root, subcommandByName(root, builtin)})
+	t.Run("completion screen omits global flags", func(t *testing.T) {
+		t.Parallel()
 
-		assert.NotContains(t, formatted, "Global Flags", "built-in %s help must omit root flags", builtin)
-	}
+		formatted := help.Format([]*spec.Command{root, subcommandByName(root, "completion")})
 
-	// User subcommands still list inherited ancestor flags under Global Flags.
-	userFormatted := help.Format([]*spec.Command{root, subcommandByName(root, "server")})
+		assert.Equal(t, goldenFormatNoGlobalFlagsCompletion, formatted)
+	})
 
-	assert.Contains(t, userFormatted, "Global Flags:")
-	assert.Contains(t, userFormatted, "-v, --verbose")
+	t.Run("help screen omits global flags", func(t *testing.T) {
+		t.Parallel()
+
+		formatted := help.Format([]*spec.Command{root, subcommandByName(root, "help")})
+
+		assert.Equal(t, goldenFormatNoGlobalFlagsHelp, formatted)
+	})
+
+	t.Run("version screen omits global flags", func(t *testing.T) {
+		t.Parallel()
+
+		formatted := help.Format([]*spec.Command{root, subcommandByName(root, "version")})
+
+		assert.Equal(t, goldenFormatNoGlobalFlagsVersion, formatted)
+	})
+
+	t.Run("user subcommand lists global flags", func(t *testing.T) {
+		t.Parallel()
+
+		userFormatted := help.Format([]*spec.Command{root, subcommandByName(root, "server")})
+
+		assert.Equal(t, goldenFormatGlobalFlagsUserSubcommand, userFormatted)
+	})
 }
 
 func TestFormat_HelpAndVersionLast(t *testing.T) {
@@ -1023,19 +1282,7 @@ func TestFormat_HelpAndVersionLast(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--version")
-	assert.Contains(t, formatted, "Show version")
-
-	// Built-in flags must be visually aligned with long-only flags (6 spaces
-	// before the name, like "      --verbose").
-	for _, label := range []string{"--help", "--version"} {
-		line := lineContaining(formatted, label)
-		assert.HasPrefix(t, line, "      "+label, "built-in %s must be column-aligned: %q", label, line)
-	}
-
-	// --help and --version must close the Flags section, after every declared flag.
-	assertx.Less(t, strings.Index(formatted, "--verbose"), strings.Index(formatted, "--help"))
-	assertx.Less(t, strings.Index(formatted, "--help"), strings.Index(formatted, "--version"))
+	assert.Equal(t, goldenFormatHelpAndVersionLast, formatted)
 }
 
 func TestFormat_ShowsVersionWithoutVersionString(t *testing.T) {
@@ -1050,8 +1297,7 @@ func TestFormat_ShowsVersionWithoutVersionString(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--version")
-	assert.Contains(t, formatted, "--help")
+	assert.Equal(t, goldenFormatVersionWithoutVersionString, formatted)
 }
 
 func TestFormat_UserDeclaredHelpVersionKeptAtEnd(t *testing.T) {
@@ -1068,18 +1314,7 @@ func TestFormat_UserDeclaredHelpVersionKeptAtEnd(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "-h, --help")
-	assert.Contains(t, formatted, "Custom help")
-	assert.Contains(t, formatted, "--version")
-	assert.Contains(t, formatted, "Custom version")
-
-	// User-declared help and version flags keep their declarations and are not duplicated.
-	assert.Equal(t, 1, strings.Count(formatted, "--help"))
-	assert.Equal(t, 1, strings.Count(formatted, "--version"))
-
-	// They still come last, after regular declared flags.
-	assertx.Less(t, strings.Index(formatted, "--verbose"), strings.Index(formatted, "--help"))
-	assertx.Less(t, strings.Index(formatted, "--help"), strings.Index(formatted, "--version"))
+	assert.Equal(t, goldenFormatUserHelpVersionLast, formatted)
 }
 
 func TestFormat_RootDeprecationBanner(t *testing.T) {
@@ -1093,9 +1328,7 @@ func TestFormat_RootDeprecationBanner(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "WARNING: testapp is deprecated: use the new unified CLI")
-	assert.Contains(t, formatted, "A test CLI application")
-	assertx.Less(t, strings.Index(formatted, "WARNING:"), strings.Index(formatted, "A test CLI application"))
+	assert.Equal(t, goldenFormatDeprecationRoot, formatted)
 }
 
 // TestFormat_SubcommandDeprecationBanner pins that a deprecated command's own
@@ -1113,7 +1346,7 @@ func TestFormat_SubcommandDeprecationBanner(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
 
-	assert.Contains(t, formatted, "WARNING: command 'app legacy' is deprecated: use deploy instead\n\nLegacy command\n\nUsage:")
+	assert.Equal(t, goldenFormatDeprecationSubcommand, formatted)
 }
 
 // TestFormat_NestedSubcommandDeprecationBanner pins the command path of a
@@ -1135,7 +1368,7 @@ func TestFormat_NestedSubcommandDeprecationBanner(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root, root.Subcommands[0], root.Subcommands[0].Subcommands[0]})
 
-	assert.Contains(t, formatted, "WARNING: command 'app admin legacy' is deprecated: use admin migrate\n\n")
+	assert.Equal(t, goldenFormatDeprecationNested, formatted)
 }
 
 func TestFormat_NoDeprecationBannerWhenNotDeprecated(t *testing.T) {
@@ -1148,8 +1381,7 @@ func TestFormat_NoDeprecationBannerWhenNotDeprecated(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.NotContains(t, formatted, "WARNING:")
-	assert.NotContains(t, formatted, "deprecated")
+	assert.Equal(t, goldenFormatNoDeprecationBanner, formatted)
 }
 
 func TestFormat_Examples(t *testing.T) {
@@ -1163,12 +1395,7 @@ func TestFormat_Examples(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Examples:")
-	assert.Contains(t, formatted, "  # Deploy a single container")
-	assert.Contains(t, formatted, "  deploy --image nginx:alpine")
-	assert.Contains(t, formatted, "  # Deploy with replicas")
-	assert.Contains(t, formatted, "  deploy --image nginx --replicas 3")
-	assert.NotContains(t, formatted, "\n  \n")
+	assert.Equal(t, goldenFormatExamples, formatted)
 }
 
 func TestFormat_WhitespaceOnlyDescriptionFallback(t *testing.T) {
@@ -1182,7 +1409,7 @@ func TestFormat_WhitespaceOnlyDescriptionFallback(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Show status")
+	assert.Equal(t, goldenFormatWhitespaceDescription, formatted)
 }
 
 func TestFormat_ExamplesOmittedWhenEmpty(t *testing.T) {
@@ -1195,7 +1422,7 @@ func TestFormat_ExamplesOmittedWhenEmpty(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.NotContains(t, formatted, "Examples:")
+	assert.Equal(t, goldenFormatExamplesOmitted, formatted)
 }
 
 func TestFormat_HelpFooter(t *testing.T) {
@@ -1210,13 +1437,21 @@ func TestFormat_HelpFooter(t *testing.T) {
 		},
 	}
 
-	rootFormatted := help.Format([]*spec.Command{root})
-	assert.HasSuffix(t, rootFormatted, "Report issues: https://example.com/issues")
-	assert.Contains(t, rootFormatted, "Documentation: https://example.com/docs")
+	t.Run("root screen renders footer", func(t *testing.T) {
+		t.Parallel()
 
-	subFormatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
-	assert.HasSuffix(t, subFormatted, "Report issues: https://example.com/issues")
-	assert.Contains(t, subFormatted, "Documentation: https://example.com/docs")
+		rootFormatted := help.Format([]*spec.Command{root})
+
+		assert.Equal(t, goldenFormatHelpFooterRoot, rootFormatted)
+	})
+
+	t.Run("subcommand screen renders footer", func(t *testing.T) {
+		t.Parallel()
+
+		subFormatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
+
+		assert.Equal(t, goldenFormatHelpFooterSubcommand, subFormatted)
+	})
 }
 
 func TestFormat_HelpFooterOmittedWhenEmpty(t *testing.T) {
@@ -1229,7 +1464,7 @@ func TestFormat_HelpFooterOmittedWhenEmpty(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.NotContains(t, formatted, "Documentation:")
+	assert.Equal(t, goldenFormatFooterOmitted, formatted)
 }
 
 func TestFormat_SubcommandDeprecationMarker(t *testing.T) {
@@ -1245,9 +1480,7 @@ func TestFormat_SubcommandDeprecationMarker(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root})
 
-	assert.Contains(t, formatted, "legacy")
-	assert.Contains(t, formatted, "[deprecated: use deploy instead]")
-	assert.NotContains(t, formatted, "Deploy a container [deprecated:")
+	assert.Equal(t, goldenFormatSubcommandDeprecationMarker, formatted)
 }
 
 func TestFormat_FlagDeprecationMarker(t *testing.T) {
@@ -1263,8 +1496,7 @@ func TestFormat_FlagDeprecationMarker(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "[deprecated: use --new]")
-	assert.NotContains(t, formatted, "New flag [deprecated:")
+	assert.Equal(t, goldenFormatFlagDeprecationMarker, formatted)
 }
 
 // testContainerHandle is a non-nil opaque engine handle for help fixtures:
@@ -1367,16 +1599,7 @@ func TestFormat_AllFlagsSectioned_BuiltinsKeepOwnSection(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	sourceIndex := strings.Index(formatted, "Source:")
-	outputIndex := strings.Index(formatted, "Output:")
-	flagsIndex := strings.LastIndex(formatted, "\nFlags:")
-	completionIndex := strings.LastIndex(formatted, "--completion")
-	helpIndex := strings.LastIndex(formatted, "--help")
-
-	assertx.Less(t, sourceIndex, outputIndex, "sections must render in first-appearance order")
-	assertx.Greater(t, flagsIndex, outputIndex, "the trailing Flags section must follow the sections")
-	assertx.Greater(t, completionIndex, flagsIndex, "--completion must open the trailing built-in block")
-	assertx.Greater(t, helpIndex, completionIndex, "--help must close the trailing built-in block")
+	assert.Equal(t, goldenFormatAllFlagsSectioned, formatted)
 }
 
 // TestFormat_SectionedHiddenFlag_OmitsEmptySection verifies that a section whose
@@ -1394,9 +1617,7 @@ func TestFormat_SectionedHiddenFlag_OmitsEmptySection(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.NotContains(t, formatted, "Hidden section")
-	assert.Contains(t, formatted, "Flags:")
-	assert.Contains(t, formatted, "-v, --verbose")
+	assert.Equal(t, goldenFormatVersionWithoutVersionString, formatted)
 }
 
 // TestFormat_SectionedConfigFileFlag verifies that a ConfigFile flag's section tag
@@ -1414,10 +1635,7 @@ func TestFormat_SectionedConfigFileFlag(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Configuration:")
-	assert.Contains(t, formatted, "    --config=PATH")
-	assert.Contains(t, formatted, "Flags:")
-	assert.Contains(t, formatted, "-v, --verbose")
+	assert.Equal(t, goldenFormatSectionedConfigFileFlag, formatted)
 }
 
 // TestFormat_SectionedGlobalFlags verifies that inherited ancestor flags section
@@ -1438,14 +1656,7 @@ func TestFormat_SectionedGlobalFlags(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root, root.Subcommands[0]})
 
-	assert.Contains(t, formatted, "Global Flags:")
-	assert.Contains(t, formatted, "Connection:")
-	assert.Contains(t, formatted, "    --profile=STRING")
-
-	// Unsectioned global flags still render under the default title.
-	globalIndex := strings.Index(formatted, "Global Flags:")
-	connectionIndex := strings.Index(formatted, "Connection:")
-	assertx.Less(t, globalIndex, connectionIndex, "unsectioned global flags must render first")
+	assert.Equal(t, goldenFormatSectionedGlobalFlags, formatted)
 }
 
 // TestFormat_BoolDefaultHint verifies the transparency rule for bool defaults:
@@ -1455,22 +1666,24 @@ func TestFormat_BoolDefaultHint(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name     string
-		flag     *spec.Flag
-		wantHint bool
+		name string
+		flag *spec.Flag
+		want string
 	}{
 		{
-			name:     "true default is advertised",
-			flag:     &spec.Flag{Name: "color", Help: "Colorize output", IsBool: true, Default: "true"},
-			wantHint: true,
+			name: "true default is advertised",
+			flag: &spec.Flag{Name: "color", Help: "Colorize output", IsBool: true, Default: "true"},
+			want: goldenFormatBoolDefaultTrue,
 		},
 		{
 			name: "false default stays implicit",
 			flag: &spec.Flag{Name: "debug", Help: "Debug mode", IsBool: true, Default: "false"},
+			want: goldenFormatBoolDefaultFalse,
 		},
 		{
 			name: "non-canonical false default stays implicit",
 			flag: &spec.Flag{Name: "verbose", Help: "Verbose mode", IsBool: true, Default: "0"},
+			want: goldenFormatBoolDefaultZero,
 		},
 	}
 
@@ -1482,13 +1695,7 @@ func TestFormat_BoolDefaultHint(t *testing.T) {
 
 			formatted := help.Format([]*spec.Command{cmd})
 
-			if testCase.wantHint {
-				assert.Contains(t, formatted, "[default: true]")
-
-				return
-			}
-
-			assert.NotContains(t, formatted, "[default:")
+			assert.Equal(t, testCase.want, formatted)
 		})
 	}
 }
@@ -1512,10 +1719,7 @@ func TestFormat_DefaultReferenceDropsValueSlotDefault(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "--profile=STRING")
-	assert.NotContains(t, formatted, `--profile="dev"`)
-	assert.Contains(t, formatted, "Build profile (dev)")
-	assert.NotContains(t, formatted, "[default:")
+	assert.Equal(t, goldenFormatDefaultReference, formatted)
 }
 
 // TestFormat_HelpVariablesSuppressHints verifies that a help tag referencing a
@@ -1541,9 +1745,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Port number")
-		assert.Contains(t, line, "Port number (1..10)")
-		assert.NotContains(t, line, "[1..10]")
+		assert.Equal(t, goldenFormatHelpVarsRange, formatted)
 	})
 
 	t.Run("enum reference suppresses the enum hint", func(t *testing.T) {
@@ -1562,9 +1764,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Deployment environment")
-		assert.Contains(t, line, "Deployment environment (dev, prod) [default: dev]")
-		assert.NotContains(t, line, "[enum:")
+		assert.Equal(t, goldenFormatHelpVarsEnum, formatted)
 	})
 
 	t.Run("default reference suppresses the default hint", func(t *testing.T) {
@@ -1582,9 +1782,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Request timeout")
-		assert.Contains(t, line, "Request timeout (default 2s)")
-		assert.NotContains(t, line, "[default:")
+		assert.Equal(t, goldenFormatHelpVarsDefault, formatted)
 	})
 
 	t.Run("env reference suppresses the env hint", func(t *testing.T) {
@@ -1602,9 +1800,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Region (")
-		assert.Contains(t, line, "Region (AWS_REGION)")
-		assert.NotContains(t, line, "[env:")
+		assert.Equal(t, goldenFormatHelpVarsEnv, formatted)
 	})
 
 	t.Run("items reference suppresses the items hint", func(t *testing.T) {
@@ -1623,9 +1819,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Tags (")
-		assert.Contains(t, line, "Tags (2..3)")
-		assert.NotContains(t, line, "[items:")
+		assert.Equal(t, goldenFormatHelpVarsItems, formatted)
 	})
 
 	t.Run("unreferenced constraint keeps its hint", func(t *testing.T) {
@@ -1642,8 +1836,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Authentication username")
-		assert.Contains(t, line, "Authentication username [len: 3..20]")
+		assert.Equal(t, goldenFormatHelpVarsUnreferenced, formatted)
 	})
 
 	t.Run("suppression is per hint", func(t *testing.T) {
@@ -1662,8 +1855,7 @@ func TestFormat_HelpVariablesSuppressHints(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Mixed (")
-		assert.Contains(t, line, "Mixed (1..10) [len: >= 3]")
+		assert.Equal(t, goldenFormatHelpVarsPerHint, formatted)
 	})
 }
 
@@ -1689,8 +1881,7 @@ func TestFormat_ArgEnumHint(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Target channel")
-		assert.Contains(t, line, "Target channel [enum: slack, email]")
+		assert.Equal(t, goldenFormatArgEnumHint, formatted)
 	})
 
 	t.Run("enum hint suppressed when referenced", func(t *testing.T) {
@@ -1711,9 +1902,7 @@ func TestFormat_ArgEnumHint(t *testing.T) {
 
 		formatted := help.Format([]*spec.Command{cmd})
 
-		line := lineContaining(formatted, "Topic (")
-		assert.Contains(t, line, "Topic (news, alerts)")
-		assert.NotContains(t, line, "[enum:")
+		assert.Equal(t, goldenFormatArgEnumHintSuppressed, formatted)
 	})
 }
 
@@ -1732,11 +1921,7 @@ func TestFormat_FeaturesSection(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{root}, help.Options{FeaturesSection: help.RenderFeatures})
 
-	assert.Contains(t, formatted, "Features:")
-	assert.Contains(t, formatted, "Experimental HTTP/3 listener [alpha]")
-	assert.Contains(t, formatted, "Syntax version [beta] [levels: 0, 1, 2] [default: 2]")
-	assert.NotContains(t, formatted, "Stable core")
-	assert.NotContains(t, formatted, "Legacy mode")
+	assert.Equal(t, goldenFormatFeaturesSection, formatted)
 }
 
 func TestFormat_FeaturesSection_EnvHints(t *testing.T) {
@@ -1754,11 +1939,7 @@ func TestFormat_FeaturesSection_EnvHints(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{root}, help.Options{FeaturesSection: help.RenderFeatures})
 
-	assert.Contains(t, formatted, "Experimental HTTP/3 listener [env: APP_HTTP3]")
-	assert.Contains(t, formatted, "Syntax version [levels: 0, 1, 2] [default: 2] [env: APP_SYNTAX, LEGACY_SYNTAX]")
-	assert.Contains(t, lineContaining(formatted, "CLI only"), "CLI only")
-	assert.NotContains(t, lineContaining(formatted, "CLI only"), "[env:")
-	assert.NotContains(t, formatted, "APP_STABLE")
+	assert.Equal(t, goldenFormatFeaturesSectionEnvHints, formatted)
 }
 
 func TestFormat_FeaturesSection_OmittedWhenAllHidden(t *testing.T) {
@@ -1774,7 +1955,7 @@ func TestFormat_FeaturesSection_OmittedWhenAllHidden(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{root}, help.Options{FeaturesSection: help.RenderFeatures})
 
-	assert.NotContains(t, formatted, "Features:")
+	assert.Equal(t, goldenBuiltinRows, formatted)
 }
 
 func TestFormat_FeaturesSection_RootScreenOnly(t *testing.T) {
@@ -1794,7 +1975,7 @@ func TestFormat_FeaturesSection_RootScreenOnly(t *testing.T) {
 
 	subFormatted := help.FormatWith([]*spec.Command{root, root.Subcommands[0]}, options)
 
-	assert.NotContains(t, subFormatted, "Features:")
+	assert.Equal(t, goldenFormatFeaturesSectionSubcommand, subFormatted)
 }
 
 func TestFormat_FeaturesSection_AbsentWithoutFeatures(t *testing.T) {
@@ -1809,7 +1990,7 @@ func TestFormat_FeaturesSection_AbsentWithoutFeatures(t *testing.T) {
 
 	formatted := help.FormatWith([]*spec.Command{root}, help.Options{FeaturesSection: help.RenderFeatures})
 
-	assert.NotContains(t, formatted, "Features:")
+	assert.Equal(t, goldenFormatFeaturesSectionAbsentWithoutFeatures, formatted)
 }
 
 func TestFormat_FeaturesSection_AbsentWithoutHook(t *testing.T) {
@@ -1824,8 +2005,7 @@ func TestFormat_FeaturesSection_AbsentWithoutHook(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{root})
 
-	assert.NotContains(t, formatted, "Features:")
-	assert.NotContains(t, formatted, "http3")
+	assert.Equal(t, goldenBuiltinRows, formatted)
 }
 
 func TestFormat_EnumHintHiddenSuppressesHint(t *testing.T) {
@@ -1843,6 +2023,6 @@ func TestFormat_EnumHintHiddenSuppressesHint(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.NotContains(t, lineContaining(formatted, "Output format"), "[enum:")
-	assert.NotContains(t, lineContaining(formatted, "Verb"), "[enum:")
+	assert.Equal(t, "      --format=STRING     Output format", lineContaining(formatted, "Output format"))
+	assert.Equal(t, "  [<verb>]  Verb", lineContaining(formatted, "Verb"))
 }

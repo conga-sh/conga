@@ -1,0 +1,13 @@
+Usage:
+  tool [<command>] [-- <args...>]
+
+Commands:
+  build  Build the project
+
+Arguments:
+  [-- <args...>]  Arguments for the default action
+
+Flags:
+      --why      Show resolved values and where they came from
+      --help     Show help
+      --version  Show version

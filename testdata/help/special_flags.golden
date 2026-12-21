@@ -1,0 +1,9 @@
+Usage:
+  app [flags]
+
+Flags:
+  -v, --verbose             Verbosity level
+  -L, --[no-]location       Follow redirects
+  -t, --tags=KEY=VALUE,...  Tags
+      --help                Show help
+      --version             Show version

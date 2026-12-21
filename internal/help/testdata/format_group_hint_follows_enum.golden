@@ -1,0 +1,10 @@
+Usage:
+  report [flags]
+
+Flags:
+      --format=STRING     Output format [enum: json, yaml] [xor: --raw]
+      --raw               Print raw records [xor: --format]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

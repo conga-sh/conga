@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +24,7 @@ import (
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
 func TestBuiltinHoist_HelpWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -40,7 +41,7 @@ func TestBuiltinHoist_HelpWithEnvSourcedMissingConfigPath(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  cloudctl")
+	assert.Equal(t, goldenHelpHoistSingleConfigHelp, buffer.String())
 }
 
 func TestBuiltinHoist_VersionWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -58,21 +59,13 @@ func TestBuiltinHoist_VersionWithEnvSourcedMissingConfigPath(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "cloudctl has version 1.2.3")
+	assert.Equal(t, fmt.Sprintf("cloudctl has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
 }
 
 func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
-	requests := []struct {
-		flag string
-		want string
-	}{
-		{flag: "--help", want: "Usage:\n  cloudctl"},
-		{flag: "--version", want: "cloudctl has version 1.2.3"},
-	}
-
 	for _, envValue := range []string{" ", "a,"} {
-		for _, request := range requests {
-			t.Run(fmt.Sprintf("single %q %s", envValue, request.flag), func(t *testing.T) {
+		for _, flag := range []string{"--help", "--version"} {
+			t.Run(fmt.Sprintf("single %q %s", envValue, flag), func(t *testing.T) {
 				t.Setenv("CONGA_TEST_HOIST_CONFIG", envValue)
 
 				var buffer bytes.Buffer
@@ -82,15 +75,20 @@ func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
 					EnvPrefix("CONGA_TEST_HOIST_").
 					Version("1.2.3").
 					Stdout(&buffer).
-					Args([]string{request.flag})
+					Args([]string{flag})
 
 				err := app.Run()
 
 				assert.NoError(t, err)
-				assert.Contains(t, buffer.String(), request.want)
+
+				if flag == "--version" {
+					assert.Equal(t, fmt.Sprintf("cloudctl has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
+				} else {
+					assert.Equal(t, goldenHelpHoistSingleConfigHelp, buffer.String())
+				}
 			})
 
-			t.Run(fmt.Sprintf("multi %q %s", envValue, request.flag), func(t *testing.T) {
+			t.Run(fmt.Sprintf("multi %q %s", envValue, flag), func(t *testing.T) {
 				t.Setenv("CONGA_TEST_HOIST_CONFIG", envValue)
 
 				var buffer bytes.Buffer
@@ -100,12 +98,17 @@ func TestBuiltinHoist_BuiltinsWithBlankOrEmptyItemConfigPathEnv(t *testing.T) {
 					EnvPrefix("CONGA_TEST_HOIST_").
 					Version("1.2.3").
 					Stdout(&buffer).
-					Args([]string{request.flag})
+					Args([]string{flag})
 
 				err := app.Run()
 
 				assert.NoError(t, err)
-				assert.Contains(t, buffer.String(), request.want)
+
+				if flag == "--version" {
+					assert.Equal(t, fmt.Sprintf("cloudctl has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
+				} else {
+					assert.Equal(t, goldenHelpHoistMultiConfigHelp, buffer.String())
+				}
 			})
 		}
 	}
@@ -124,7 +127,7 @@ func TestBuiltinHoist_ExplicitMissingConfigPathWithHelp(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  cloudctl")
+	assert.Equal(t, goldenHelpHoistExplicitConfigHelp, buffer.String())
 }
 
 func TestBuiltinHoist_SubcommandHelpWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -141,7 +144,7 @@ func TestBuiltinHoist_SubcommandHelpWithEnvSourcedMissingConfigPath(t *testing.T
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  cloudctl sub")
+	assert.Equal(t, goldenHelpHoistSubcommandHelp, buffer.String())
 }
 
 func TestBuiltinHoist_HelpSubcommandWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -158,10 +161,28 @@ func TestBuiltinHoist_HelpSubcommandWithEnvSourcedMissingConfigPath(t *testing.T
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "Usage:\n  cloudctl")
+	assert.Equal(t, goldenHelpHoistHelpCommand, buffer.String())
 }
 
 func TestBuiltinHoist_CompletionScriptWithEnvSourcedMissingConfigPath(t *testing.T) {
+	var unsetBuffer bytes.Buffer
+
+	unsetApp := conga.New[hoistConfigCLI]().
+		EnableCompletion().
+		Name("cloudctl").
+		EnvPrefix("CONGA_TEST_HOIST_").
+		Stdout(&unsetBuffer).
+		Args([]string{"--completion", "zsh"})
+
+	err := unsetApp.Run()
+
+	assert.NoError(t, err)
+
+	unsetScript := unsetBuffer.String()
+	assert.Contains(t, unsetScript, "#compdef cloudctl")
+
+	t.Setenv("CONGA_TEST_HOIST_CONFIG", "missing-from-env-completion.yaml")
+
 	var buffer bytes.Buffer
 
 	app := conga.New[hoistConfigCLI]().
@@ -171,12 +192,10 @@ func TestBuiltinHoist_CompletionScriptWithEnvSourcedMissingConfigPath(t *testing
 		Stdout(&buffer).
 		Args([]string{"--completion", "zsh"})
 
-	t.Setenv("CONGA_TEST_HOIST_CONFIG", "missing-from-env-completion.yaml")
-
-	err := app.Run()
+	err = app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "#compdef cloudctl")
+	assert.Equal(t, unsetScript, buffer.String())
 }
 
 func TestBuiltinHoist_VersionSkipsConfigResolutionWithoutFeatures(t *testing.T) {
@@ -204,9 +223,10 @@ func TestBuiltinHoist_VersionSkipsConfigResolutionWithoutFeatures(t *testing.T) 
 		Args([]string{"--version"})
 
 	err = app.Run()
+
 	assert.NoError(t, err)
 	assert.Equal(t, 0, decodeCount)
-	assert.Contains(t, buffer.String(), "cloudctl has version 1.2.3")
+	assert.Equal(t, fmt.Sprintf("cloudctl has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
 }
 
 func TestBuiltinHoist_HelpSkipsConfigResolutionWithoutFeatures(t *testing.T) {
@@ -233,15 +253,17 @@ func TestBuiltinHoist_HelpSkipsConfigResolutionWithoutFeatures(t *testing.T) {
 		Args([]string{"--help"})
 
 	err = app.Run()
+
 	assert.NoError(t, err)
 	assert.Equal(t, 0, decodeCount)
-	assert.Contains(t, buffer.String(), "Usage:\n  cloudctl")
+	assert.Equal(t, goldenHelpHoistDecoderHelp, buffer.String())
 }
 
 func TestBuiltinHoist_WhyResolvesConfigOnceWithoutFeatures(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	configPath := filepath.Join(t.TempDir(), "app.json")
+	const configPath = "app.json"
+
 	err := os.WriteFile(configPath, []byte("{}"), 0o600)
 	assert.NoError(t, err)
 
@@ -263,9 +285,10 @@ func TestBuiltinHoist_WhyResolvesConfigOnceWithoutFeatures(t *testing.T) {
 		Args([]string{"--why"})
 
 	err = app.Run()
+
 	assert.NoError(t, err)
 	assert.Equal(t, 1, decodeCount)
-	assert.Contains(t, buffer.String(), "Value provenance")
+	assert.Equal(t, goldenWhyHoistResolvesConfigOnce, buffer.String())
 }
 
 func TestBuiltinHoist_DeprecationNotices(t *testing.T) {
@@ -284,7 +307,7 @@ func TestBuiltinHoist_DeprecationNotices(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "WARNING: flag '--old-flag' is deprecated")
+		assert.Equal(t, "WARNING: flag '--old-flag' is deprecated: use --new-flag\n", buffer.String())
 	})
 
 	t.Run("not emitted when deprecated flag accompanies a built-in command", func(t *testing.T) {
@@ -304,7 +327,8 @@ func TestBuiltinHoist_DeprecationNotices(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, stderrBuffer.String(), "deprecated")
+		assert.Equal(t, goldenHelpHoistDeprecatedHelp, stdoutBuffer.String())
+		assert.Equal(t, "", stderrBuffer.String())
 	})
 }
 
@@ -508,11 +532,7 @@ func TestWhy_NoCLIFeaturesExcludedFromFlagTable(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	flagSection, featuresSection, found := strings.Cut(buffer.String(), "Features:")
-	assert.True(t, found)
-	assert.NotContains(t, flagSection, "--features")
-	assert.Contains(t, featuresSection, "alpha")
+	assert.Equal(t, goldenWhyNoCLIFeatures, buffer.String())
 }
 
 // TestWhy_FieldEnvNoDetail pins that a per-feature env variable renders the
@@ -533,28 +553,16 @@ func TestWhy_FieldEnvNoDetail(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	_, featuresSection, found := strings.Cut(buffer.String(), "Features:")
-	assert.True(t, found)
-
-	featuresTable, _, _ := strings.Cut(strings.TrimLeft(featuresSection, "\n"), "\n\n")
-
-	assert.Contains(t, featuresTable, "gentle-force")
-
-	for line := range strings.SplitSeq(featuresTable, "\n") {
-		if strings.Contains(line, "gentle-force") {
-			assert.Contains(t, line, "env")
-			assert.Contains(t, line, "CONGA_TEST_TASK_X_GENTLE_FORCE")
-			assert.HasSuffix(t, strings.TrimSpace(line), "CONGA_TEST_TASK_X_GENTLE_FORCE")
-		}
-	}
+	assert.Equal(t, goldenWhyFieldEnvNoDetail, buffer.String())
 }
 
 // TestWhy_FieldEnvOverridesConfigClearsConfigDetail pins that an env override
 // of a config-sourced key leaves no stale configuration detail: the row
 // reports the env tier only.
 func TestWhy_FieldEnvOverridesConfigClearsConfigDetail(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "experiments.yml")
+	t.Chdir(t.TempDir())
+
+	configPath := "experiments.yml"
 	err := os.WriteFile(configPath, fixtureFeatureGentleForce, 0o600)
 	assert.NoError(t, err)
 
@@ -575,18 +583,7 @@ func TestWhy_FieldEnvOverridesConfigClearsConfigDetail(t *testing.T) {
 	err = app.Run()
 
 	assert.NoError(t, err)
-
-	_, featuresSection, found := strings.Cut(buffer.String(), "Features:")
-	assert.True(t, found)
-
-	featuresTable, _, _ := strings.Cut(strings.TrimLeft(featuresSection, "\n"), "\n\n")
-
-	assert.Contains(t, featuresTable, "gentle-force")
-	assert.Contains(t, featuresTable, "false")
-	assert.Contains(t, featuresTable, "env")
-	assert.NotContains(t, featuresTable, "config")
-	assert.NotContains(t, featuresTable, configPath)
-	assert.Contains(t, featuresTable, "CONGA_TEST_TASK_X_GENTLE_FORCE")
+	assert.Equal(t, goldenWhyFieldEnvOverride, buffer.String())
 }
 
 type whyBootstrapConfigCLI struct {
@@ -612,19 +609,7 @@ func TestWhy_BootstrapConfigPathDash(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var profileLine string
-
-	for line := range strings.SplitSeq(buffer.String(), "\n") {
-		if strings.Contains(line, "--profile") {
-			profileLine = line
-		}
-	}
-
-	assert.Contains(t, profileLine, "dev")
-	assert.Contains(t, profileLine, "default")
-	assert.HasSuffix(t, strings.TrimSpace(profileLine), "-")
-	assert.Contains(t, buffer.String(), "--port")
+	assert.Equal(t, goldenWhyBootstrapConfigPathDash, buffer.String())
 }
 
 func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
@@ -689,11 +674,7 @@ func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
 	assert.Equal(t, "use --profile or CONGA_TEST_WHY_BOOTSTRAP_PROFILE", errlines.Hint(err))
 	assert.Equal(t, []string{`config file "probe.json", line 1, column 2`}, errlines.Origins(err))
 
-	output := buffer.String()
-	assert.Contains(t, output, "Value provenance")
-	assert.Contains(t, output, "--profile")
-	assert.Contains(t, output, "probe.json")
-	assert.Contains(t, output, "invalid")
+	assert.Equal(t, goldenWhyBootstrapConfigKeyInvalid, buffer.String())
 }
 
 func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
@@ -763,20 +744,7 @@ func TestWhy_FeatureFieldEnvTagsEnvColumnAndSurface(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	output := buffer.String()
-	assert.Contains(t, output, "ENV")
-	assert.Contains(t, output, "WHY_ALPHA_ENV")
-	assert.Contains(t, output, `Set with --feature-gates key=value or the "experiments" config section.`)
-
-	var betaLine string
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "beta") {
-			betaLine = line
-		}
-	}
-
-	assert.HasSuffix(t, strings.TrimSpace(betaLine), "-")
+	assert.Equal(t, goldenWhyFeatureEnvTags, buffer.String())
 }
 
 func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
@@ -832,27 +800,7 @@ func TestWhy_UnsetRows(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NotContains(t, output, "(unset)")
-	assert.Contains(t, output, "CONFIG PATH")
-
-	// Root invocations render no Global Flags section.
-	assert.NotContains(t, output, "Global Flags:")
-
-	portRow := ""
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--port") {
-			portRow = line
-
-			break
-		}
-	}
-
-	assert.NotZero(t, portRow, "report must contain the --port row")
-	assert.Contains(t, portRow, " unset")
+	assert.Equal(t, goldenWhyUnsetRows, buffer.String())
 }
 
 func TestWhy_DefaultValuesDisplayed(t *testing.T) {
@@ -895,37 +843,7 @@ func TestWhy_BoolAndCounterVisibleByDefault(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.NotContains(t, output, "s3cr3t-token")
-
-	var verboseRow, loudRow, tokenRow string
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--verbose") {
-			verboseRow = line
-		}
-
-		if strings.Contains(line, "--loud") {
-			loudRow = line
-		}
-
-		if strings.Contains(line, "--token") {
-			tokenRow = line
-		}
-	}
-
-	assert.NotZero(t, verboseRow, "report must contain the --verbose row")
-	assert.NotZero(t, loudRow, "report must contain the --loud row")
-	assert.NotZero(t, tokenRow, "report must contain the --token row")
-	assert.Contains(t, verboseRow, "true")
-	assert.Contains(t, loudRow, "2")
-	assert.Contains(t, tokenRow, "██████")
-
-	// The redacted string row still drives the footer hint.
-	assert.Contains(t, output, `values shown as ██████ are hidden by the application`)
+	assert.Equal(t, goldenWhyBoolCounter, buffer.String())
 }
 
 func TestWhy_BoolSafeFalseOverrideRedacts(t *testing.T) {
@@ -945,25 +863,7 @@ func TestWhy_BoolSafeFalseOverrideRedacts(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-
-	telemetryRow := ""
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--telemetry") {
-			telemetryRow = line
-
-			break
-		}
-	}
-
-	assert.NotZero(t, telemetryRow, "report must contain the --telemetry row")
-	assert.Contains(t, telemetryRow, "██████")
-
-	assert.Contains(t, output, `values shown as ██████ are hidden by the application`)
+	assert.Equal(t, goldenWhyBoolSafeFalse, buffer.String())
 }
 
 func TestWhy_AllVisibleRowsOmitFooter(t *testing.T) {
@@ -984,12 +884,7 @@ func TestWhy_AllVisibleRowsOmitFooter(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.NotContains(t, output, "██████")
-	assert.NotContains(t, output, `values shown as ██████ are hidden by the application`)
+	assert.Equal(t, goldenWhyAllVisible, buffer.String())
 }
 
 func TestWhy_NegatedBoolDisplaysFalse(t *testing.T) {
@@ -1009,23 +904,7 @@ func TestWhy_NegatedBoolDisplaysFalse(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-
-	colorRow := ""
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--color") {
-			colorRow = line
-
-			break
-		}
-	}
-
-	assert.NotZero(t, colorRow, "report must contain the --color row")
-	assert.Contains(t, colorRow, "false")
+	assert.Equal(t, goldenWhyNegatedBool, buffer.String())
 }
 
 func TestWhy_MapDeterminism(t *testing.T) {
@@ -1062,16 +941,7 @@ func TestWhy_HiddenFlagMarked(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NotContains(t, output, "hidden-value")
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "--secret") {
-			assert.Contains(t, line, "(hidden)")
-		}
-	}
+	assert.Equal(t, goldenWhyHiddenFlag, buffer.String())
 }
 
 func TestWhy_ScalarCoercionErrorFailsFast(t *testing.T) {
@@ -1088,7 +958,12 @@ func TestWhy_ScalarCoercionErrorFailsFast(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid integer value")
+	assert.Equal(t, `invalid integer value "not-a-number" for flag --port`, err.Error())
+	assert.Equal(t, []string{"environment variable CONGA_TEST_WHY_PORT"}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestWhy_MapCoercionErrorFailsFast(t *testing.T) {
@@ -1108,7 +983,13 @@ func TestWhy_MapCoercionErrorFailsFast(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `invalid key-value pair "bad1"`)
+	assert.Equal(t, `invalid key-value pair "bad1" for flag --headers`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, "", buffer.String())
 }
 
 func TestWhy_ConfigFileReadFailureError(t *testing.T) {
@@ -1125,7 +1006,12 @@ func TestWhy_ConfigFileReadFailureError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `config file "missing-why-config.json" does not exist`)
+	assert.Equal(t, `config file "missing-why-config.json" does not exist`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestWhy_DecoderlessEnvConfigVarError(t *testing.T) {
@@ -1143,17 +1029,20 @@ func TestWhy_DecoderlessEnvConfigVarError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "CONGA_TEST_DECODERLESS_CONFIG")
-	assert.Contains(t, err.Error(), "requires a registered config decoder")
+	assert.Equal(t, "environment variable CONGA_TEST_DECODERLESS_CONFIG requires a registered config decoder", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "call App.RegisterDecoder with a format decoder (e.g. decoder/json)", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, "", buffer.String())
 }
 
 func TestWhy_ConfigFileRowsRender(t *testing.T) {
-	t.Parallel()
-
 	t.Run("single config file row", func(t *testing.T) {
-		t.Parallel()
+		t.Chdir(t.TempDir())
 
-		configPath := filepath.Join(t.TempDir(), "app.json")
+		configPath := "app.json"
 		assert.NoError(t, os.WriteFile(configPath, []byte(`{"port": 9000}`), 0o600))
 
 		var buffer bytes.Buffer
@@ -1167,24 +1056,16 @@ func TestWhy_ConfigFileRowsRender(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "--config-file")
-		assert.Contains(t, output, configPath)
-		assert.NotContains(t, output, "error:")
+		assert.Equal(t, goldenWhyConfigFileRowsSingle, buffer.String())
 	})
 
 	t.Run("multi config files row", func(t *testing.T) {
-		t.Parallel()
+		t.Chdir(t.TempDir())
 
-		tmpDir := t.TempDir()
-
-		firstPath := filepath.Join(tmpDir, "a.json")
+		firstPath := "a.json"
 		assert.NoError(t, os.WriteFile(firstPath, []byte(`{}`), 0o600))
 
-		secondPath := filepath.Join(tmpDir, "b.json")
+		secondPath := "b.json"
 		assert.NoError(t, os.WriteFile(secondPath, []byte(`{}`), 0o600))
 
 		type multiCLI struct {
@@ -1202,15 +1083,7 @@ func TestWhy_ConfigFileRowsRender(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "--config-files")
-		assert.Contains(t, output, "(2 files)")
-		assert.Contains(t, output, firstPath)
-		assert.Contains(t, output, secondPath)
-		assert.NotContains(t, output, "error:")
+		assert.Equal(t, goldenWhyConfigFileRowsMulti, buffer.String())
 	})
 }
 
@@ -1235,18 +1108,7 @@ func TestWhy_SliceValuesRenderedVertically(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.Contains(t, output, "--tags")
-	assert.Contains(t, output, "(3 values)")
-	assert.Contains(t, output, "├─ go")
-	assert.Contains(t, output, "├─ cli")
-	assert.Contains(t, output, "└─ conga")
-	assert.Contains(t, output, "--flags")
-	assert.Contains(t, output, "(2 values)")
-	assert.Contains(t, output, "├─ true")
-	assert.Contains(t, output, "└─ false")
+	assert.Equal(t, goldenWhySliceValues, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_NothingFound(t *testing.T) {
@@ -1318,35 +1180,6 @@ func TestWhy_ConfigPathsChecked_LoadedTiers(t *testing.T) {
 func TestWhy_ConfigPathsChecked_ExplicitPath(t *testing.T) {
 	t.Parallel()
 
-	t.Run("loaded explicit path", func(t *testing.T) {
-		t.Parallel()
-
-		configPath := filepath.Join(t.TempDir(), "app.json")
-		assert.NoError(t, os.WriteFile(configPath, []byte(`{}`), 0o600))
-
-		var (
-			buffer bytes.Buffer
-		)
-
-		app := conga.New[whyExplicitConfigCLI]().
-			RegisterDecoder(".json", json.Decode).
-			Stdout(&buffer).
-			EnableWhy().
-			Args([]string{"--config-file", configPath, "--why"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "Config paths")
-		assert.Contains(t, output, configPath)
-		assert.Contains(t, output, "loaded")
-		assert.NotContains(t, output, "loaded: "+configPath)
-	})
-
 	t.Run("failing explicit path returns error", func(t *testing.T) {
 		t.Parallel()
 
@@ -1363,15 +1196,44 @@ func TestWhy_ConfigPathsChecked_ExplicitPath(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `config file "`)
-		assert.Contains(t, err.Error(), missingPath)
+		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+}
+
+// TestWhy_ConfigPathsChecked_ExplicitPath_Sequential loads an explicit config
+// file relative to the working directory, so the scenario cannot run alongside
+// the parallel sweep.
+func TestWhy_ConfigPathsChecked_ExplicitPath_Sequential(t *testing.T) {
+	t.Run("loaded explicit path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		configPath := "app.json"
+		assert.NoError(t, os.WriteFile(configPath, []byte(`{}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyExplicitConfigCLI]().
+			RegisterDecoder(".json", json.Decode).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--config-file", configPath, "--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsExplicitLoaded, buffer.String())
 	})
 }
 
 func TestWhy_ConfigFileRowUnset(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	missingTier := filepath.Join(t.TempDir(), "missing")
+	missingTier := "missing"
 
 	var buffer bytes.Buffer
 
@@ -1385,20 +1247,7 @@ func TestWhy_ConfigFileRowUnset(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	configRow := ""
-
-	for line := range strings.SplitSeq(buffer.String(), "\n") {
-		if strings.Contains(line, "--config-file") {
-			configRow = line
-
-			break
-		}
-	}
-
-	assert.NotZero(t, configRow, "report must contain the config-file row")
-	assert.Contains(t, configRow, "unset")
-	assert.NotContains(t, configRow, "default")
+	assert.Equal(t, goldenWhyConfigFileRowUnset, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_OmittedWithoutConfigResolution(t *testing.T) {
@@ -1414,7 +1263,7 @@ func TestWhy_ConfigPathsChecked_OmittedWithoutConfigResolution(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.NotContains(t, buffer.String(), "Config paths")
+	assert.Equal(t, goldenWhyConfigPathsOmitted, buffer.String())
 }
 
 func TestWhy_BuiltinPriority(t *testing.T) {
@@ -1434,7 +1283,7 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  whyapp")
+		assert.Equal(t, goldenHelpWhyPriorityHelp, buffer.String())
 	})
 
 	t.Run("--why --version renders version", func(t *testing.T) {
@@ -1452,7 +1301,7 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "whyapp has version 1.0.0")
+		assert.Equal(t, fmt.Sprintf("whyapp has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
 	})
 
 	t.Run("--why --completion zsh renders the why report", func(t *testing.T) {
@@ -1469,7 +1318,7 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Value provenance")
+		assert.Equal(t, goldenWhyNoPositionalArgs, buffer.String())
 	})
 
 	t.Run("--completion --why renders bare completion help", func(t *testing.T) {
@@ -1486,11 +1335,22 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Generate shell completion script")
-	})
 
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageAppCompletionFlag, whySection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, whySection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsWhyHelp, whySection(output, "Flags"))
+	})
+}
+
+// TestWhy_BuiltinPriority_Sequential holds the one built-in priority screen
+// whose zsh setup steps depend on HOMEBREW_PREFIX, so the scenario cannot run
+// alongside the parallel sweep.
+func TestWhy_BuiltinPriority_Sequential(t *testing.T) {
 	t.Run("--completion zsh --help --why renders completion help", func(t *testing.T) {
-		t.Parallel()
+		// The zsh setup steps depend on HOMEBREW_PREFIX.
+		t.Setenv("HOMEBREW_PREFIX", "")
 
 		var buffer bytes.Buffer
 
@@ -1503,7 +1363,7 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Generate the shell completion script for the zsh shell.")
+		assert.Equal(t, goldenHelpWhyPriorityCompletionHelp, buffer.String())
 	})
 }
 
@@ -1588,11 +1448,7 @@ func TestWhy_OnSubcommands(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "--why")
+		assert.Equal(t, goldenHelpWhySubcommandHelp, buffer.String())
 	})
 
 	t.Run("--why on a subcommand renders the invocation-wide report", func(t *testing.T) {
@@ -1631,7 +1487,7 @@ func TestWhy_OnSubcommands(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  whyapp sub")
+		assert.Equal(t, goldenHelpWhySubcommandHelpNamed, buffer.String())
 	})
 
 	t.Run("root help lists --why before the closing --help line", func(t *testing.T) {
@@ -1649,12 +1505,7 @@ func TestWhy_OnSubcommands(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "--why")
-		assertx.Less(t, strings.Index(output, "--why"), strings.Index(output, "--help"), "--why must render before --help")
+		assert.Equal(t, goldenHelpWhyRootHelp, buffer.String())
 	})
 }
 
@@ -1678,7 +1529,12 @@ func TestWhy_SynthesizedCompletionSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageAppCompletion, whySection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, whySection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, whySection(output, "Flags"))
 	})
 
 	t.Run("--why is a usage error when why is disabled", func(t *testing.T) {
@@ -1691,7 +1547,12 @@ func TestWhy_SynthesizedCompletionSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--why"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("help lists --why when why is enabled", func(t *testing.T) {
@@ -1708,7 +1569,12 @@ func TestWhy_SynthesizedCompletionSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--why")
+
+		output := buffer.String()
+
+		assert.Equal(t, goldenHelpSectionUsageAppCompletion, whySection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, whySection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsWhyHelp, whySection(output, "Flags"))
 	})
 
 	t.Run("--why renders the report when why is enabled", func(t *testing.T) {
@@ -1725,33 +1591,14 @@ func TestWhy_SynthesizedCompletionSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Value provenance")
+		assert.Equal(t, goldenWhySynthesizedCompletionReport, buffer.String())
 	})
 }
 
 // TestWhy_FlatCompletionHelpVisibility pins that the ephemeral flat-CLI
-// completion help screens inherit the root's built-in flag visibility: --why
-// appears only when app.EnableWhy() was called, and --help only when the help
-// flag was not disabled.
+// completion help screen omits --why when app.EnableWhy() was not called.
 func TestWhy_FlatCompletionHelpVisibility(t *testing.T) {
 	t.Parallel()
-
-	t.Run("bare completion omits --why when why is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
-	})
 
 	t.Run("completion help omits --why when why is disabled", func(t *testing.T) {
 		t.Parallel()
@@ -1767,60 +1614,12 @@ func TestWhy_FlatCompletionHelpVisibility(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
-	})
 
-	t.Run("per-shell completion help omits --why when why is disabled", func(t *testing.T) {
-		t.Parallel()
+		output := buffer.String()
 
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion", "zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "--why")
-	})
-
-	t.Run("bare completion lists --why when why is enabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			EnableWhy().
-			Args([]string{"--completion"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--why")
-	})
-
-	t.Run("bare completion omits --help when the help flag is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			DisableHelpFlag().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.NotContains(t, buffer.String(), "Show help")
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, whySection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, whySection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, whySection(output, "Flags"))
 	})
 }
 
@@ -1842,23 +1641,15 @@ func TestWhy_NoPositionalArgRows(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.Contains(t, output, "--port")
-	assert.NotContains(t, output, "Deployment target")
+	assert.Equal(t, goldenWhyNoPositionalArgs, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 	t.Run("missing app directory reports absence", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", tmpDir)
+		t.Chdir(t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", "xdg")
 
-		tierPath := filepath.Join(tmpDir, "whyapp")
-
-		var (
-			buffer bytes.Buffer
-		)
+		var buffer bytes.Buffer
 
 		app := conga.New[whySearchPathCLI]().
 			Name("whyapp").
@@ -1870,51 +1661,20 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "Config paths")
-		assert.Contains(t, output, tierPath)
-
-		inSection := false
-		found := false
-
-		for line := range strings.SplitSeq(output, "\n") {
-			switch {
-			case strings.HasPrefix(line, "Config paths"):
-				inSection = true
-			case strings.HasPrefix(line, "Create a config file"):
-				inSection = false
-			case inSection && strings.HasPrefix(strings.TrimSpace(line), tierPath):
-				found = true
-
-				assert.HasSuffix(
-					t,
-					strings.TrimSpace(line),
-					"directory does not exist",
-					"missing default tier must report the absence: %q",
-					line,
-				)
-			}
-		}
-
-		assert.True(t, found, "config paths section must list the missing default tier")
+		assert.Equal(t, goldenWhyConfigPathsXDGMissing, buffer.String())
 	})
 
 	t.Run("loaded app directory reports the file", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", tmpDir)
+		t.Chdir(t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", "xdg")
 
-		appDir := filepath.Join(tmpDir, "whyapp")
+		appDir := filepath.Join("xdg", "whyapp")
 		assert.NoError(t, os.MkdirAll(appDir, 0o700))
 
 		configPath := filepath.Join(appDir, "config.json")
 		assert.NoError(t, os.WriteFile(configPath, []byte(`{"port": 9000}`), 0o600))
 
-		var (
-			buffer bytes.Buffer
-		)
+		var buffer bytes.Buffer
 
 		app := conga.New[whySearchPathCLI]().
 			Name("whyapp").
@@ -1926,23 +1686,18 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.NoError(t, err)
-		assert.Contains(t, output, "loaded: "+configPath)
-		assert.Contains(t, output, "config")
+		assert.Equal(t, goldenWhyConfigPathsXDGLoaded, buffer.String())
 	})
 }
 
 func TestWhy_ConfigDecoders_HeaderSuffixListsRegisteredDecoders(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
 	var buffer bytes.Buffer
 
 	app := conga.New[whySearchPathCLI]().
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigPaths(filepath.Join(t.TempDir(), "conf")), conga.ConfigCascading()).
+		ConfigOptions(conga.ConfigPaths("conf"), conga.ConfigCascading()).
 		Stdout(&buffer).
 		EnableWhy().
 		Args([]string{"--why"})
@@ -1950,21 +1705,16 @@ func TestWhy_ConfigDecoders_HeaderSuffixListsRegisteredDecoders(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, "Config decoders: .json")
-	assert.Contains(t, output, "Config paths")
+	assert.Equal(t, goldenWhyDecodersListed, buffer.String())
 }
 
 func TestWhy_ConfigDecoders_OmittedWithoutRegisteredDecoders(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
 	var buffer bytes.Buffer
 
 	app := conga.New[whySearchPathCLI]().
-		ConfigOptions(conga.ConfigPaths(filepath.Join(t.TempDir(), "conf")), conga.ConfigCascading()).
+		ConfigOptions(conga.ConfigPaths("conf"), conga.ConfigCascading()).
 		Stdout(&buffer).
 		EnableWhy().
 		Args([]string{"--why"})
@@ -1972,43 +1722,13 @@ func TestWhy_ConfigDecoders_OmittedWithoutRegisteredDecoders(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, "Config paths")
-	assert.NotContains(t, output, "Config decoders:")
-}
-
-func TestWhy_ProbedFiles_MissingTierProbesAppStem(t *testing.T) {
-	t.Parallel()
-
-	missingTier := filepath.Join(t.TempDir(), "conf", "whyapp")
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whySearchPathCLI]().
-		Name("whyapp").
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigPaths(missingTier), conga.ConfigCascading()).
-		Stdout(&buffer).
-		EnableWhy().
-		Args([]string{"--why"})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, missingTier+"   directory does not exist\n    looked for: "+missingTier+".json")
+	assert.Equal(t, goldenWhyDecodersOmitted, buffer.String())
 }
 
 func TestWhy_ProbedFiles_DirectoryTierProbesConfigAndAppStems(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	dirTier := filepath.Join(t.TempDir(), "conf")
+	dirTier := "conf"
 	assert.NoError(t, os.MkdirAll(dirTier, 0o700))
 
 	var buffer bytes.Buffer
@@ -2025,21 +1745,13 @@ func TestWhy_ProbedFiles_DirectoryTierProbesConfigAndAppStems(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, dirTier+"   no config file")
-	assert.Contains(t, output, "    looked for: "+filepath.Join(dirTier, "config.json"))
-	assert.Contains(t, output, "    looked for: "+filepath.Join(dirTier, "config.toml"))
-	assert.Contains(t, output, "    looked for: "+filepath.Join(dirTier, "whyapp.json"))
-	assert.Contains(t, output, "    looked for: "+filepath.Join(dirTier, "whyapp.toml"))
+	assert.Equal(t, goldenWhyProbedFilesDirectory, buffer.String())
 }
 
 func TestWhy_ProbedFiles_LoadedTierOmitted(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	dirTier := filepath.Join(t.TempDir(), "conf")
+	dirTier := "conf"
 	assert.NoError(t, os.MkdirAll(dirTier, 0o700))
 
 	configPath := filepath.Join(dirTier, "config.json")
@@ -2057,19 +1769,13 @@ func TestWhy_ProbedFiles_LoadedTierOmitted(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, "loaded: "+configPath)
-	assert.NotContains(t, output, "looked for:")
-	assert.NotContains(t, output, "Create a config file")
+	assert.Equal(t, goldenWhyProbedFilesLoaded, buffer.String())
 }
 
 func TestWhy_ConfigExamples_SuggestedWhenNothingLoaded(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	missingTier := filepath.Join(t.TempDir(), "conf", "whyapp")
+	missingTier := filepath.Join("conf", "whyapp")
 
 	var buffer bytes.Buffer
 
@@ -2084,14 +1790,7 @@ func TestWhy_ConfigExamples_SuggestedWhenNothingLoaded(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, "Create a config file at one of:")
-	assert.Contains(t, output, "  "+filepath.Join(missingTier, "config.json"))
-	assert.Contains(t, output, "  "+filepath.Join(missingTier, "whyapp.json"))
-	assert.Contains(t, output, "  "+missingTier+".json")
+	assert.Equal(t, goldenWhyConfigExamplesSuggested, buffer.String())
 }
 
 func TestWhy_ConfigExamples_ExistingDirectoryOmitsStemSibling(t *testing.T) {
@@ -2109,39 +1808,8 @@ func TestWhy_ConfigExamples_ExistingDirectoryOmitsStemSibling(t *testing.T) {
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, "Create a config file at one of:")
-	assert.Contains(t, output, "  config.json")
-	assert.Contains(t, output, "  whyapp.json")
-	assert.NotContains(t, output, "..json")
-}
-
-func TestWhy_ProbedFiles_ExplicitPathOmitted(t *testing.T) {
-	t.Parallel()
-
-	configPath := filepath.Join(t.TempDir(), "app.json")
-	assert.NoError(t, os.WriteFile(configPath, []byte("{}"), 0o600))
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whyExplicitConfigCLI]().
-		RegisterDecoder(".json", json.Decode).
-		Stdout(&buffer).
-		EnableWhy().
-		Args([]string{"--config-file", configPath, "--why"})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	assert.NoError(t, err)
-	assert.Contains(t, output, configPath)
-	assert.NotContains(t, output, "looked for:")
-	assert.NotContains(t, output, "Create a config file")
+	assert.Equal(t, goldenWhyConfigExamplesExisting, buffer.String())
 }
 
 type hoistConfigCLI struct {
@@ -2281,9 +1949,7 @@ func TestBuiltinWhy_HelpAdvertisesFormats(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "    --why")
-		assert.NotContains(t, buffer.String(), "--why[=FORMAT]")
-		assert.NotContains(t, buffer.String(), "[enum: text")
+		assert.Equal(t, goldenHelpWhyHelpFormatsText, buffer.String())
 	})
 
 	t.Run("json app renders the value slot and format list", func(t *testing.T) {
@@ -2300,8 +1966,7 @@ func TestBuiltinWhy_HelpAdvertisesFormats(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "    --why[=FORMAT]")
-		assert.Contains(t, buffer.String(), "[enum: text, json]")
+		assert.Equal(t, goldenHelpWhyHelpFormatsJSON, buffer.String())
 	})
 }
 
@@ -2556,39 +2221,35 @@ func TestBuiltinWhy_RepeatedFormatLastValueWins(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name         string
-		args         []string
-		wantContains string
+		name     string
+		args     []string
+		wantJSON bool
 	}{
 		{
-			name:         "bare why selects text",
-			args:         []string{"--port", "8080", "--why"},
-			wantContains: "Value provenance",
+			name: "bare why selects text",
+			args: []string{"--port", "8080", "--why"},
 		},
 		{
-			name:         "explicit text selects text",
-			args:         []string{"--port", "8080", "--why=text"},
-			wantContains: "Value provenance",
+			name: "explicit text selects text",
+			args: []string{"--port", "8080", "--why=text"},
 		},
 		{
-			name:         "explicit json selects json",
-			args:         []string{"--port", "8080", "--why=json"},
-			wantContains: `"command":"cloudctl"`,
+			name:     "explicit json selects json",
+			args:     []string{"--port", "8080", "--why=json"},
+			wantJSON: true,
 		},
 		{
-			name:         "json then text selects text",
-			args:         []string{"--port", "8080", "--why=json", "--why=text"},
-			wantContains: "Value provenance",
+			name: "json then text selects text",
+			args: []string{"--port", "8080", "--why=json", "--why=text"},
 		},
 		{
-			name:         "json then bare why selects text",
-			args:         []string{"--port", "8080", "--why=json", "--why"},
-			wantContains: "Value provenance",
+			name: "json then bare why selects text",
+			args: []string{"--port", "8080", "--why=json", "--why"},
 		},
 		{
-			name:         "bare why then json selects json",
-			args:         []string{"--port", "8080", "--why", "--why=json"},
-			wantContains: `"command":"cloudctl"`,
+			name:     "bare why then json selects json",
+			args:     []string{"--port", "8080", "--why", "--why=json"},
+			wantJSON: true,
 		},
 	}
 
@@ -2607,7 +2268,13 @@ func TestBuiltinWhy_RepeatedFormatLastValueWins(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), testCase.wantContains)
+
+			output := buffer.String()
+			if testCase.wantJSON {
+				assert.Equal(t, goldenWhyRepeatedFormatJSON, normalizeWhyJSONGolden(t, output))
+			} else {
+				assert.Equal(t, goldenWhyRepeatedFormatText, output)
+			}
 		})
 	}
 }
@@ -2891,8 +2558,12 @@ func TestBuiltinWhy_HelpWinsOverInvalidFormat(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), "Usage:\n  cloudctl")
-			assert.NotContains(t, buffer.String(), "Value provenance")
+
+			if testCase.jsonEnabled {
+				assert.Equal(t, goldenHelpWhyHelpFormatsJSON, buffer.String())
+			} else {
+				assert.Equal(t, goldenHelpWhyHelpFormatsText, buffer.String())
+			}
 		})
 	}
 }
@@ -2945,8 +2616,7 @@ func TestBuiltinWhy_VersionWinsOverInvalidFormat(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), "cloudctl has version 1.2.3")
-			assert.NotContains(t, buffer.String(), "Value provenance")
+			assert.Equal(t, fmt.Sprintf("cloudctl has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
 		})
 	}
 }
@@ -3049,15 +2719,10 @@ func TestSessionWhy_InsideLifecycleHooks(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, cli.preText, "Value provenance")
-	assert.Contains(t, cli.preText, "--port")
-	assert.Contains(t, cli.preText, "9000")
-	assert.Contains(t, cli.preJSON, `"schemaVersion":1`)
-	assert.Contains(t, cli.preJSON, `"name":"port"`)
-	assert.Contains(t, cli.runText, "Value provenance")
-	assert.Contains(t, cli.runText, "--port")
-	assert.Contains(t, cli.runText, "9000")
-	assert.Contains(t, cli.runJSON, `"schemaVersion":1`)
+	assert.Equal(t, goldenWhySessionLifecycleText, cli.preText)
+	assert.Equal(t, goldenWhySessionLifecycleText, cli.runText)
+	assert.Equal(t, goldenWhySessionLifecycleJSON, normalizeWhyJSONGolden(t, cli.preJSON))
+	assert.Equal(t, goldenWhySessionLifecycleJSON, normalizeWhyJSONGolden(t, cli.runJSON))
 }
 
 type whyDisabledSessionCLI struct {
@@ -3104,7 +2769,7 @@ func TestSessionWhy_Disabled(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, cli.text, "Value provenance")
+		assert.Equal(t, goldenWhySessionDisabledText, cli.text)
 		assert.Equal(t, "", cli.json)
 	})
 }
@@ -3260,10 +2925,7 @@ func TestWhy_MetaCommandsBindFlags(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Value provenance")
-		assert.Contains(t, buffer.String(), "--port")
-		assert.Contains(t, buffer.String(), "8080")
-		assert.Contains(t, buffer.String(), "default")
+		assert.Equal(t, goldenWhyMetaVersion, buffer.String())
 	})
 
 	t.Run("completion command", func(t *testing.T) {
@@ -3281,10 +2943,7 @@ func TestWhy_MetaCommandsBindFlags(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Value provenance")
-		assert.Contains(t, buffer.String(), "--port")
-		assert.Contains(t, buffer.String(), "7070")
-		assert.Contains(t, buffer.String(), "default")
+		assert.Equal(t, goldenWhyMetaCompletion, buffer.String())
 	})
 }
 
@@ -3337,22 +2996,7 @@ func TestBuiltinWhy_FeatureFlagRowReportsConfigOrigin(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	output := buffer.String()
-
-	// The flag row is gone; the config origin surfaces through the Features
-	// table and the Set with footer.
-	var alphaLine string
-
-	for line := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(line, "alpha") {
-			alphaLine = line
-		}
-	}
-
-	assert.Contains(t, alphaLine, "config (pipeline.yaml)")
-	assert.Contains(t, output, `Set with --feature-gates key=value or the "experiments" config section.`)
-	assert.NotContains(t, output, "\n  --feature-gates")
+	assert.Equal(t, goldenWhyFeatureFlagOrigin, buffer.String())
 }
 
 func TestBuiltinWhy_JSONPointerReceiverTextMarshaler(t *testing.T) {
@@ -3399,11 +3043,10 @@ func TestBuiltinWhy_JSONPointerReceiverTextMarshaler(t *testing.T) {
 }
 
 func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiers(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	tmpDir := t.TempDir()
-	localDir := filepath.Join(tmpDir, "local")
-	userDir := filepath.Join(tmpDir, "user")
+	localDir := "local"
+	userDir := "user"
 
 	for _, dir := range []string{localDir, userDir} {
 		assert.NoError(t, os.MkdirAll(dir, 0o700))
@@ -3422,21 +3065,15 @@ func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiers(t *testing.T) {
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, "  "+localDir+"   loaded: "+filepath.Join(localDir, "config.json"))
-	assert.Contains(t, output, "  "+userDir+"    skipped (an earlier location loaded)")
-	assert.NotContains(t, output, "looked for:")
-	assert.NotContains(t, output, "Create a config file at one of:")
+	assert.Equal(t, goldenWhyConfigPathsFirstHit, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiersJSON(t *testing.T) {
-	t.Parallel()
+	t.Chdir(t.TempDir())
 
-	tmpDir := t.TempDir()
-	localDir := filepath.Join(tmpDir, "local")
-	userDir := filepath.Join(tmpDir, "user")
+	localDir := "local"
+	userDir := "user"
 
 	for _, dir := range []string{localDir, userDir} {
 		assert.NoError(t, os.MkdirAll(dir, 0o700))
@@ -3455,10 +3092,11 @@ func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiersJSON(t *testing.T) {
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, `{"path":`+strconv.Quote(userDir)+`,"status":"skipped"}`)
+	assert.Equal(t, []whyJSONConfigPath{
+		{Path: "local", Status: "loaded"},
+		{Path: "user", Status: "skipped"},
+	}, whyJSONPaths(t, buffer.String()))
 }
 
 // whyConfigPathsSection returns the "Config paths" block of a text report:
@@ -3473,6 +3111,56 @@ func whyConfigPathsSection(output string) string {
 	section, _, _ = strings.Cut(section, "\n\n")
 
 	return "Config paths:\n" + strings.TrimSuffix(section, "\n") + "\n"
+}
+
+// whySection returns one section of a rendered screen: its heading line and
+// every line up to the next blank line or the end of the output, each with its
+// newline. An absent section returns "".
+func whySection(output, heading string) string {
+	target := heading + ":\n"
+
+	var (
+		section string
+		found   bool
+	)
+
+	if after, ok := strings.CutPrefix(output, target); ok {
+		section, found = after, true
+	} else {
+		_, section, found = strings.Cut(output, "\n"+target)
+	}
+
+	if !found {
+		return ""
+	}
+
+	section, _, _ = strings.Cut(section, "\n\n")
+
+	return target + strings.TrimSuffix(section, "\n") + "\n"
+}
+
+func normalizeWhyJSONGolden(t *testing.T, output string) string {
+	t.Helper()
+
+	var meta struct {
+		Timestamp        string `json:"timestamp"`
+		WorkingDirectory string `json:"workingDirectory"`
+	}
+
+	assert.NoError(t, stdjson.Unmarshal([]byte(output), &meta))
+
+	_, err := time.Parse(time.RFC3339, meta.Timestamp)
+	assert.NoError(t, err)
+	assert.True(t, filepath.IsAbs(meta.WorkingDirectory))
+
+	encodedTimestamp := string(jsonwire.AppendString(nil, meta.Timestamp))
+	encodedWorkdir := string(jsonwire.AppendString(nil, meta.WorkingDirectory))
+
+	return normalizeWhyGolden(
+		output,
+		`"timestamp":`+encodedTimestamp, `"timestamp":"<TIMESTAMP>"`,
+		`"workingDirectory":`+encodedWorkdir, `"workingDirectory":"<WORKDIR>"`,
+	)
 }
 
 // whyConfigPathLines renders the expected "Config paths" block for whole-path
@@ -3495,94 +3183,91 @@ func whyConfigPathLines(rows ...[2]string) string {
 }
 
 func TestWhy_ConfigPathsChecked_FlagSkipsEnvAndExplicit(t *testing.T) {
-	explicitPath := writeConfigFile(t, `{"port": 1}`)
-	envPath := writeConfigFile(t, `{"port": 2}`)
-	flagPath := writeConfigFile(t, `{"port": 3}`)
-	t.Setenv("CONGA_TEST_WHY_SKIP_FLAG_CONFIG", envPath)
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("explicit.json", []byte(`{"port": 1}`), 0o600))
+	assert.NoError(t, os.WriteFile("env.json", []byte(`{"port": 2}`), 0o600))
+	assert.NoError(t, os.WriteFile("flag.json", []byte(`{"port": 3}`), 0o600))
+	t.Setenv("CONGA_TEST_WHY_SKIP_FLAG_CONFIG", "env.json")
 
 	var buffer bytes.Buffer
 
 	app := conga.New[whyExplicitConfigCLI]().
 		EnvPrefix("CONGA_TEST_WHY_SKIP_FLAG").
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(explicitPath)).
+		ConfigOptions(conga.ConfigExplicit("explicit.json")).
 		Stdout(&buffer).
 		EnableWhy().
-		Args([]string{"--config-file", flagPath, "--why"})
+		Args([]string{"--config-file", "flag.json", "--why"})
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, whyConfigPathLines(
-		[2]string{flagPath, "loaded"},
-		[2]string{envPath, "skipped"},
-		[2]string{explicitPath, "skipped"},
-	))
+	assert.Equal(t, goldenWhyConfigPathsFlagSkips, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_FlagSkipsEnvAndExplicitJSON(t *testing.T) {
-	explicitPath := writeConfigFile(t, `{"port": 1}`)
-	envPath := writeConfigFile(t, `{"port": 2}`)
-	flagPath := writeConfigFile(t, `{"port": 3}`)
-	t.Setenv("CONGA_TEST_WHY_SKIP_JSON_CONFIG", envPath)
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("explicit.json", []byte(`{"port": 1}`), 0o600))
+	assert.NoError(t, os.WriteFile("env.json", []byte(`{"port": 2}`), 0o600))
+	assert.NoError(t, os.WriteFile("flag.json", []byte(`{"port": 3}`), 0o600))
+	t.Setenv("CONGA_TEST_WHY_SKIP_JSON_CONFIG", "env.json")
 
 	var buffer bytes.Buffer
 
 	app := conga.New[whyExplicitConfigCLI]().
 		EnvPrefix("CONGA_TEST_WHY_SKIP_JSON").
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(explicitPath)).
+		ConfigOptions(conga.ConfigExplicit("explicit.json")).
 		Stdout(&buffer).
 		EnableWhy(conga.WhyOptionJSON()).
-		Args([]string{"--config-file", flagPath, "--why=json"})
+		Args([]string{"--config-file", "flag.json", "--why=json"})
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, `"paths":[`+
-		`{"path":`+strconv.Quote(flagPath)+`,"status":"loaded"},`+
-		`{"path":`+strconv.Quote(envPath)+`,"status":"skipped"},`+
-		`{"path":`+strconv.Quote(explicitPath)+`,"status":"skipped"}]`)
+	assert.Equal(t, []whyJSONConfigPath{
+		{Path: "flag.json", Status: "loaded"},
+		{Path: "env.json", Status: "skipped"},
+		{Path: "explicit.json", Status: "skipped"},
+	}, whyJSONPaths(t, buffer.String()))
 }
 
 func TestWhy_ConfigPathsChecked_EnvSkipsExplicit(t *testing.T) {
-	explicitPath := writeConfigFile(t, `{"port": 1}`)
-	envPath := writeConfigFile(t, `{"port": 2}`)
-	t.Setenv("CONGA_TEST_WHY_SKIP_ENV_CONFIG", envPath)
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("explicit.json", []byte(`{"port": 1}`), 0o600))
+	assert.NoError(t, os.WriteFile("env.json", []byte(`{"port": 2}`), 0o600))
+	t.Setenv("CONGA_TEST_WHY_SKIP_ENV_CONFIG", "env.json")
 
 	var buffer bytes.Buffer
 
 	app := conga.New[whyExplicitConfigCLI]().
 		EnvPrefix("CONGA_TEST_WHY_SKIP_ENV").
 		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(explicitPath)).
+		ConfigOptions(conga.ConfigExplicit("explicit.json")).
 		Stdout(&buffer).
 		EnableWhy().
 		Args([]string{"--why"})
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, whyConfigPathLines(
-		[2]string{envPath, "loaded"},
-		[2]string{explicitPath, "skipped"},
-	))
+	assert.Equal(t, goldenWhyConfigPathsEnvSkips, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_NamedTargetOmitsSearchTier(t *testing.T) {
-	xdgHome := t.TempDir()
+	t.Chdir(t.TempDir())
+
+	xdgHome := "xdg"
 	tierDir := filepath.Join(xdgHome, "whyapp")
 	assert.NoError(t, os.MkdirAll(tierDir, 0o700))
 	assert.NoError(t, os.WriteFile(filepath.Join(tierDir, "config.json"), []byte(`{"port": 1}`), 0o600))
 	t.Setenv("XDG_CONFIG_HOME", xdgHome)
 
-	flagPath := writeConfigFile(t, `{"port": 2}`)
+	flagPath := "flag.json"
+	assert.NoError(t, os.WriteFile(flagPath, []byte(`{"port": 2}`), 0o600))
 
 	var buffer bytes.Buffer
 
@@ -3595,11 +3280,8 @@ func TestWhy_ConfigPathsChecked_NamedTargetOmitsSearchTier(t *testing.T) {
 
 	err := app.Run()
 
-	output := buffer.String()
-
 	assert.NoError(t, err)
-	assert.Contains(t, output, whyConfigPathLines([2]string{flagPath, "loaded"}))
-	assert.NotContains(t, output, tierDir)
+	assert.Equal(t, goldenWhyConfigPathsNamedTarget, buffer.String())
 }
 
 // whyFailureCLI is the config-capable shape for --why config failure tests.
@@ -3863,7 +3545,9 @@ func runWhyFailures[T any](t *testing.T, sources []whyFailureSource, kinds []why
 
 					assert.Equal(t, wantErr, outcome.err.Error())
 					assert.Equal(t, 1, outcome.exit)
-					assert.Contains(t, outcome.output, "Value provenance for \"whyapp\":")
+
+					firstLine, _, _ := strings.Cut(outcome.output, "\n")
+					assert.Equal(t, `Value provenance for "whyapp":`, firstLine)
 
 					rowStatus := kind.status
 					if source.tier && file != "" && file != named {
@@ -3956,8 +3640,7 @@ func TestWhy_ConfigFailureFeaturesApp(t *testing.T) {
 
 	assert.Equal(t, `config file "nope.json" does not exist`, err.Error())
 	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Contains(t, buffer.String(), "Features:\n")
-	assert.Equal(t, whyConfigPathLines([2]string{"nope.json", "does not exist (named by --config-file)"}), whyConfigPathsSection(buffer.String()))
+	assert.Equal(t, goldenWhyConfigFailureFeatures, buffer.String())
 }
 
 func TestWhy_ConfigFailureBootstrapDocumentAndEmptyFlagRenderNoReport(t *testing.T) {

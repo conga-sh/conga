@@ -1,0 +1,10 @@
+Usage:
+  export [flags]
+
+Flags:
+      --username=STRING   Proxy user name [and: --password]
+      --password=STRING   Proxy password [and: --username]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

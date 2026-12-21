@@ -1,0 +1,11 @@
+Deploy a container
+
+Usage:
+  app deploy
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
+
+Documentation: https://example.com/docs
+Report issues: https://example.com/issues

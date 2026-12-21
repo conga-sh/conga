@@ -1,0 +1,9 @@
+Usage:
+  mirror <target> [args...]
+
+Arguments:
+  <target>  Destination directory
+
+Flags:
+      --help     Show help
+      --version  Show version

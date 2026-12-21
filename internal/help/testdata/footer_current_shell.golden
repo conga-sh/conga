@@ -1,0 +1,14 @@
+
+Supported shells:
+  bash        Bourne Again SHell
+  elvish      Elvish shell
+  fish        Friendly interactive shell
+  nushell     Nushell shell
+  powershell  PowerShell / pwsh
+  zsh         Z shell
+
+Enable completions for your current zsh shell now:
+
+	source <(myapp completion zsh)
+
+For persistent setups, run 'myapp completion zsh --help'.

@@ -1,0 +1,8 @@
+Show help for a command
+
+Usage:
+  app help
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
