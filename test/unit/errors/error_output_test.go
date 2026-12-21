@@ -134,87 +134,6 @@ func (c *privilegedPortTypeCLI) Validate(_ context.Context, session *conga.Sessi
 	return session.Error().For(&c.Port).Wrap(&privilegedPortError{port: c.Port.Get()})
 }
 
-// devFailCLI fails in Run with the error its test installs.
-type devFailCLI struct {
-	err error
-}
-
-func (c *devFailCLI) Run(_ context.Context, _ *conga.Session) error { return c.err }
-
-// devValidateCLI fails in Validate with the function its test installs.
-type devValidateCLI struct {
-	validate func(session *conga.Session) error
-
-	Limit conga.OptionalFlag[string] `name:"limit"`
-}
-
-func (c *devValidateCLI) Validate(_ context.Context, session *conga.Session) error {
-	return c.validate(session)
-}
-
-func (c *devValidateCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
-
-// exitCapture captures what App.Exit printed and the code it exited with.
-type exitCapture struct {
-	output string
-	code   int
-}
-
-// newExitApp returns an app named "app" that prints to buffer in the given
-// usage mode and reports its exit code to onExit.
-func newExitApp(buffer *bytes.Buffer, mode conga.UsageOnErrorMode, onExit func(int)) *conga.App[outputCLI] {
-	return conga.New[outputCLI]().
-		Name("app").
-		UsageOnError(mode).
-		Stderr(buffer).
-		ExitFunc(onExit)
-}
-
-// exitOutputFor runs err through App.Exit of an app named "app" and captures it.
-func exitOutputFor(t *testing.T, err error) exitCapture {
-	t.Helper()
-
-	var buffer bytes.Buffer
-
-	code := -1
-
-	newExitApp(&buffer, conga.UsageSummary, func(exitCode int) { code = exitCode }).Exit(err)
-
-	return exitCapture{output: buffer.String(), code: code}
-}
-
-// exitLinesFor returns what App.Exit of an app named "app" prints for err
-// without a usage block.
-func exitLinesFor(err error) string {
-	var buffer bytes.Buffer
-
-	newExitApp(&buffer, conga.UsageSilence, func(int) {}).Exit(err)
-
-	return buffer.String()
-}
-
-// failWith runs an app whose Run returns err and captures App.Exit's output.
-func failWith(t *testing.T, err error) (exitCapture, error) {
-	t.Helper()
-
-	cli := &devFailCLI{err: err}
-
-	var buffer bytes.Buffer
-
-	code := -1
-	app := bootstrapApp(cli).
-		Name("app").
-		Args([]string{}).
-		Stderr(&buffer).
-		ExitFunc(func(exitCode int) { code = exitCode })
-
-	runErr := app.RunContext(t.Context())
-
-	app.Exit(runErr)
-
-	return exitCapture{output: buffer.String(), code: code}, runErr
-}
-
 func TestErrorOutput_Layout(t *testing.T) {
 	t.Parallel()
 
@@ -371,12 +290,53 @@ type wrappedLimitCLI struct {
 	Max conga.OptionalFlag[limitValue] `env:"TOOL_MAX" name:"max"`
 }
 
+type chainRuleDevHintCLI struct{}
+
+func (*chainRuleDevHintCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	inner := size.UnmarshalText([]byte("5KB"))
+
+	return &devError{message: "config failed: " + inner.Error(), hint: "ask the platform team", cause: inner}
+}
+
+type chainRuleNoteAndHintCLI struct{}
+
+func (*chainRuleNoteAndHintCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	inner := size.UnmarshalText([]byte("5XB"))
+
+	return &devError{message: "deploy: " + inner.Error(), hint: "fix the manifest", cause: inner}
+}
+
+type chainRuleHintOnlyCLI struct{}
+
+func (*chainRuleHintOnlyCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devHintOnlyError{hint: "retry later"}
+}
+
+type chainRuleEmptyMethodsCLI struct{}
+
+func (*chainRuleEmptyMethodsCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "dev failure"}
+}
+
+type chainRuleEmptyFirstLineCLI struct{}
+
+func (*chainRuleEmptyFirstLineCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "", cause: &devHintOnlyError{hint: "retry later"}}
+}
+
 func TestErrorOutput_ChainRule(t *testing.T) {
 	t.Parallel()
 
 	t.Run("an author wrapper around a ByteSize error keeps the note from the command line", func(t *testing.T) {
 		t.Parallel()
-		result := runClassification(t, conga.New[wrappedLimitCLI]().Args([]string{"--max", "5XB"}))
+
+		app := conga.New[wrappedLimitCLI]().Args([]string{"--max", "5XB"})
+
+		result := runClassification(t, app)
 
 		assert.Equal(t, "app: error: limit: unknown byte size unit \"XB\" in \"5XB\" for flag --max\n"+
 			"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n", result.output)
@@ -386,55 +346,65 @@ func TestErrorOutput_ChainRule(t *testing.T) {
 	t.Run("a developer hint replaces CONGA's hint", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[chainRuleDevHintCLI]().Args([]string{})
 
-		inner := size.UnmarshalText([]byte("5KB"))
-		wrapped := &devError{message: "config failed: " + inner.Error(), hint: "ask the platform team", cause: inner}
+		result := runClassification(t, app)
 
-		result, _ := failWith(t, wrapped)
-
+		assert.Equal(t, "config failed: ambiguous byte size unit \"KB\" in \"5KB\"", result.err.Error())
 		assert.Equal(t, "app: error: config failed: ambiguous byte size unit \"KB\" in \"5KB\"\n"+
 			"  hint: ask the platform team\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("the note and the hint can come from different errors", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[chainRuleNoteAndHintCLI]().Args([]string{})
 
-		inner := size.UnmarshalText([]byte("5XB"))
-		wrapped := &devError{message: "deploy: " + inner.Error(), hint: "fix the manifest", cause: inner}
+		result := runClassification(t, app)
 
-		result, _ := failWith(t, wrapped)
-
+		assert.Equal(t, "deploy: unknown byte size unit \"XB\" in \"5XB\"", result.err.Error())
 		assert.Equal(t, "app: error: deploy: unknown byte size unit \"XB\" in \"5XB\"\n"+
 			"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n"+
 			"  hint: fix the manifest\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("a type with only a hint prints one hint line", func(t *testing.T) {
 		t.Parallel()
-		result, _ := failWith(t, &devHintOnlyError{hint: "retry later"})
 
+		app := conga.New[chainRuleHintOnlyCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "dev failure", result.err.Error())
 		assert.Equal(t, "app: error: dev failure\n  hint: retry later\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("empty methods print no lines", func(t *testing.T) {
 		t.Parallel()
-		result, _ := failWith(t, &devError{message: "dev failure"})
 
+		app := conga.New[chainRuleEmptyMethodsCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "dev failure", result.err.Error())
 		assert.Equal(t, "app: error: dev failure\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("an empty first line prints no lines even with a hinter cause", func(t *testing.T) {
 		t.Parallel()
 
-		wrapped := &devError{message: "", cause: &devHintOnlyError{hint: "retry later"}}
+		app := conga.New[chainRuleEmptyFirstLineCLI]().Args([]string{})
 
-		result := exitOutputFor(t, wrapped)
+		result := runClassification(t, app)
 
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
 		assert.Equal(t, "", result.output)
-		assert.Equal(t, 1, result.code)
+		assert.Equal(t, 1, result.exitCode)
 	})
 }
 
@@ -451,66 +421,78 @@ func TestErrorOutput_ChainRule_Sequential(t *testing.T) {
 	})
 }
 
+type usageWrappedByteSizeCLI struct {
+	noopRunner
+
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (c *usageWrappedByteSizeCLI) Validate(_ context.Context, session *conga.Session) error {
+	var size conga.ByteSize
+
+	return session.UsageErrorf("--limit: %w", size.UnmarshalText([]byte("5XB")))
+}
+
+type usageDeveloperHintCLI struct {
+	noopRunner
+
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (c *usageDeveloperHintCLI) Validate(_ context.Context, session *conga.Session) error {
+	return session.UsageErrorf("%w", &devHintOnlyError{hint: "pass --limit"})
+}
+
+type usageDeveloperPiecesCLI struct {
+	noopRunner
+
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (c *usageDeveloperPiecesCLI) Validate(_ context.Context, session *conga.Session) error {
+	return session.UsageErrorf("--limit: %w", &devError{
+		message: "rejected",
+		origins: []string{"the manifest"},
+		note:    "detail",
+		hint:    "act",
+	})
+}
+
 func TestUsageError_Pieces(t *testing.T) {
 	t.Parallel()
 
 	t.Run("UsageErrorf keeps the note from the wrapped chain and prints the usage block", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[usageWrappedByteSizeCLI]().Args([]string{})
 
-		byteSizeErr := size.UnmarshalText([]byte("5XB"))
+		result := runClassification(t, app)
 
-		cli := &devValidateCLI{validate: func(session *conga.Session) error {
-			return session.UsageErrorf("--limit: %w", byteSizeErr)
-		}}
-
-		var buffer bytes.Buffer
-
-		code := -1
-		app := bootstrapApp(cli).
-			Name("app").
-			Args([]string{}).
-			Stderr(&buffer).
-			ExitFunc(func(exitCode int) { code = exitCode })
-
-		err := app.RunContext(t.Context())
-
-		app.Exit(err)
-
-		usage := assertx.ErrorAs[*conga.UsageError](t, err)
-
-		assert.Equal(t, `--limit: unknown byte size unit "XB" in "5XB"`, err.Error())
+		usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `--limit: unknown byte size unit "XB" in "5XB"`, result.err.Error())
 		assert.Equal(t, "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB", usage.Note())
-		assert.Equal(t, usage.Note(), errlines.Note(err))
-		assert.Equal(t, 2, code)
+		assert.Equal(t, usage.Note(), errlines.Note(result.err))
+		assert.Equal(t, 2, result.exitCode)
 		assert.HasPrefix(
 			t,
-			buffer.String(),
+			result.output,
 			"app: error: --limit: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:",
 		)
-		assert.Contains(t, buffer.String(), "\n\nUsage:\n")
+		assert.Contains(t, result.output, "\n\nUsage:\n")
 	})
 
 	t.Run("UsageErrorf with a developer hinter shows its hint and the usage block", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &devValidateCLI{validate: func(session *conga.Session) error {
-			return session.UsageErrorf("%w", &devHintOnlyError{hint: "pass --limit"})
-		}}
+		app := conga.New[usageDeveloperHintCLI]().Args([]string{})
 
-		var buffer bytes.Buffer
+		result := runClassification(t, app)
 
-		app := bootstrapApp(cli).Name("app").Args([]string{}).Stderr(&buffer).ExitFunc(func(int) {})
-
-		err := app.RunContext(t.Context())
-
-		app.Exit(err)
-
-		usage := assertx.ErrorAs[*conga.UsageError](t, err)
-
+		usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "dev failure", result.err.Error())
 		assert.Equal(t, "pass --limit", usage.Hint())
-		assert.HasPrefix(t, buffer.String(), "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
+		assert.Equal(t, 2, result.exitCode)
+		assert.HasPrefix(t, result.output, "app: error: dev failure\n  hint: pass --limit\n\nUsage:\n")
 	})
 
 	t.Run("an unknown command suggestion is the hint", func(t *testing.T) {
@@ -577,20 +559,16 @@ func TestUsageError_Pieces(t *testing.T) {
 	t.Run("a UsageErrorf error's pieces equal Error's", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &devValidateCLI{validate: func(session *conga.Session) error {
-			return session.UsageErrorf("--limit: %w", &devError{message: "rejected", origins: []string{"the manifest"}, note: "detail", hint: "act"})
-		}}
+		app := conga.New[usageDeveloperPiecesCLI]().Args([]string{})
 
-		app := bootstrapApp(cli).Args([]string{})
+		result := runClassification(t, app)
 
-		err := app.RunContext(t.Context())
-
-		usage := assertx.ErrorAs[*conga.UsageError](t, err)
-
+		usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "--limit: rejected", result.err.Error())
 		assert.Equal(t, []string{"the manifest"}, usage.Origins())
 		assert.Equal(t, "detail", usage.Note())
 		assert.Equal(t, "act", usage.Hint())
-		assertSamePieces(t, err, usage)
+		assertSamePieces(t, result.err, usage)
 	})
 }
 
@@ -633,77 +611,126 @@ type outputSubcommandCLI struct {
 	Deploy conga.Command[outputSubcommandDeploy] `summary:"Deploy"`
 }
 
+type wrapPrefixCLI struct{}
+
+func (*wrapPrefixCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	return fmt.Errorf("load profile: %w", size.UnmarshalText([]byte("5XB")))
+}
+
+type wrapSuffixCLI struct{}
+
+func (*wrapSuffixCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	return fmt.Errorf("%w (attempt 3)", size.UnmarshalText([]byte("5XB")))
+}
+
+type wrapTransformCLI struct{}
+
+func (*wrapTransformCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	inner := size.UnmarshalText([]byte("5XB"))
+
+	return &devError{message: strings.ToUpper(inner.Error()), cause: inner}
+}
+
 func TestErrorOutput_Wrapping(t *testing.T) {
 	t.Parallel()
 
 	t.Run("a prefix wrap lands on line one", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[wrapPrefixCLI]().Args([]string{})
 
-		inner := size.UnmarshalText([]byte("5XB"))
+		result := runClassification(t, app)
 
-		result, _ := failWith(t, fmt.Errorf("load profile: %w", inner))
-
-		assert.HasPrefix(
+		assert.Equal(t, `load profile: unknown byte size unit "XB" in "5XB"`, result.err.Error())
+		assert.Equal(
 			t,
+			"app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n"+
+				"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n",
 			result.output,
-			"app: error: load profile: unknown byte size unit \"XB\" in \"5XB\"\n  note: accepted units:",
 		)
 	})
 
 	t.Run("a suffix wrap lands on line one", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[wrapSuffixCLI]().Args([]string{})
 
-		inner := size.UnmarshalText([]byte("5XB"))
+		result := runClassification(t, app)
 
-		result, _ := failWith(t, fmt.Errorf("%w (attempt 3)", inner))
-
-		assert.HasPrefix(
+		assert.Equal(t, `unknown byte size unit "XB" in "5XB" (attempt 3)`, result.err.Error())
+		assert.Equal(
 			t,
+			"app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n"+
+				"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n",
 			result.output,
-			"app: error: unknown byte size unit \"XB\" in \"5XB\" (attempt 3)\n  note: accepted units:",
 		)
 	})
 
 	t.Run("a wrapper that transforms the text keeps the lines", func(t *testing.T) {
 		t.Parallel()
 
-		var size conga.ByteSize
+		app := conga.New[wrapTransformCLI]().Args([]string{})
 
-		inner := size.UnmarshalText([]byte("5XB"))
-		transformed := &devError{message: strings.ToUpper(inner.Error()), cause: inner}
+		result := runClassification(t, app)
 
-		result, _ := failWith(t, transformed)
-
-		assert.HasPrefix(t, result.output, "app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n  note: accepted units:")
+		assert.Equal(t, `UNKNOWN BYTE SIZE UNIT "XB" IN "5XB"`, result.err.Error())
+		assert.Equal(
+			t,
+			"app: error: UNKNOWN BYTE SIZE UNIT \"XB\" IN \"5XB\"\n"+
+				"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n",
+			result.output,
+		)
 	})
+}
+
+type devWrapperAroundRunCLI struct{}
+
+func (*devWrapperAroundRunCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "main: run failed", hint: "see the log", cause: errors.New("boom")}
 }
 
 func TestErrorOutput_DeveloperWrapperAroundRun(t *testing.T) {
 	t.Parallel()
 
-	hinted := &devError{message: "main: run failed", hint: "see the log", cause: errors.New("boom")}
+	app := conga.New[devWrapperAroundRunCLI]().Args([]string{})
 
-	result := exitOutputFor(t, hinted)
+	result := runClassification(t, app)
 
+	assert.Equal(t, "main: run failed", result.err.Error())
 	assert.Equal(t, "app: error: main: run failed\n  hint: see the log\n", result.output)
-	assert.Equal(t, 1, result.code)
+	assert.Equal(t, 1, result.exitCode)
+}
+
+type byteSizeRunCLI struct{}
+
+func (*byteSizeRunCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	return size.UnmarshalText([]byte("5XB"))
 }
 
 func TestErrorOutput_Exit_RendersLikeARunError(t *testing.T) {
 	t.Parallel()
 
-	var size conga.ByteSize
+	app := conga.New[byteSizeRunCLI]().Args([]string{})
 
-	inner := size.UnmarshalText([]byte("5XB"))
+	result := runClassification(t, app)
 
-	viaRun, _ := failWith(t, inner)
-	direct := exitOutputFor(t, inner)
-
-	assert.Equal(t, viaRun.output, direct.output)
+	assert.Equal(t, `unknown byte size unit "XB" in "5XB"`, result.err.Error())
+	assert.Equal(t, 1, result.exitCode)
+	assert.Equal(
+		t,
+		"app: error: unknown byte size unit \"XB\" in \"5XB\"\n"+
+			"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n",
+		result.output,
+	)
+	assert.Equal(t, "app: error: "+conga.DiagnosticOf(result.err).Render()+"\n", result.output)
 }
 
 type nilMemberError struct{ members []error }
@@ -722,123 +749,230 @@ func (e *nilMemberError) Error() string {
 
 func (e *nilMemberError) Unwrap() []error { return e.members }
 
-func TestErrorOutput_JoinedErrors(t *testing.T) {
-	t.Parallel()
+type quotaCLI struct {
+	Quota conga.OptionalFlag[string] `name:"quota"`
+}
 
+func (c *quotaCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	return errors.Join(errors.New("cleanup failed"), size.UnmarshalText([]byte(c.Quota.Get())))
+}
+
+type joinedNestedCLI struct{}
+
+func (*joinedNestedCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.Join(errors.Join(errors.New("first"), errors.New("second")), errors.New("third"))
+}
+
+type joinedMultilineMemberCLI struct{}
+
+func (*joinedMultilineMemberCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.Join(errors.New("first line\nsecond line"), errors.New("other"))
+}
+
+type joinedTwoWrapsCLI struct{}
+
+func (*joinedTwoWrapsCLI) Run(_ context.Context, _ *conga.Session) error {
 	var size conga.ByteSize
 
 	conga1 := size.UnmarshalText([]byte("5XB"))
 	conga2 := size.UnmarshalText([]byte("5KB"))
 
+	return fmt.Errorf("both: %w and %w", conga1, conga2)
+}
+
+type joinedWrappedCLI struct{}
+
+func (*joinedWrappedCLI) Run(_ context.Context, _ *conga.Session) error {
+	return fmt.Errorf("outer: %w", errors.Join(errors.New("first"), errors.New("second")))
+}
+
+type joinedNilMemberCLI struct{}
+
+func (*joinedNilMemberCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &nilMemberError{members: []error{errors.New("first"), nil, errors.New("second")}}
+}
+
+type joinedRuntimeAndUsageCLI struct{}
+
+func (*joinedRuntimeAndUsageCLI) Run(_ context.Context, session *conga.Session) error {
+	return errors.Join(errors.New("runtime"), session.UsageErrorf("bad flag: %w", errors.New("invalid")))
+}
+
+type joinedCoderBeforeUsageCLI struct{}
+
+func (*joinedCoderBeforeUsageCLI) Run(_ context.Context, session *conga.Session) error {
+	return errors.Join(&exitCodeError{code: 75, message: "exit 75"}, session.UsageError("bad flag"))
+}
+
+type joinedUsageBeforeCoderCLI struct{}
+
+func (*joinedUsageBeforeCoderCLI) Run(_ context.Context, session *conga.Session) error {
+	return errors.Join(session.UsageError("bad flag"), &exitCodeError{code: 75, message: "exit 75"})
+}
+
+type joinedTwoCongaCLI struct{}
+
+func (*joinedTwoCongaCLI) Run(_ context.Context, _ *conga.Session) error {
+	var size conga.ByteSize
+
+	conga1 := size.UnmarshalText([]byte("5XB"))
+	conga2 := size.UnmarshalText([]byte("5KB"))
+
+	return errors.Join(conga1, conga2)
+}
+
+func TestErrorOutput_JoinedErrors(t *testing.T) {
+	t.Parallel()
+
 	t.Run("an author error joined with a CONGA error", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, errors.Join(errors.New("cleanup failed"), conga2))
 
+		app := conga.New[quotaCLI]().Args([]string{"--quota", "5KB"})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "cleanup failed\nambiguous byte size unit \"KB\" in \"5KB\"", result.err.Error())
 		assert.Equal(t, "app: error: cleanup failed\n"+
 			"app: error: ambiguous byte size unit \"KB\" in \"5KB\"\n"+
 			"  hint: use kB (1000) or KiB (1024)\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("a nested join is flattened", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, errors.Join(errors.Join(errors.New("first"), errors.New("second")), errors.New("third")))
 
+		app := conga.New[joinedNestedCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "first\nsecond\nthird", result.err.Error())
 		assert.Equal(t, "app: error: first\napp: error: second\napp: error: third\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("an author member whose text spans lines is not split", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, errors.Join(errors.New("first line\nsecond line"), errors.New("other")))
 
+		app := conga.New[joinedMultilineMemberCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "first line\nsecond line\nother", result.err.Error())
 		assert.Equal(t, "app: error: first line\nsecond line\napp: error: other\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("fmt.Errorf with two %w prints as one error", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, fmt.Errorf("both: %w and %w", conga1, conga2))
 
-		assert.HasPrefix(
+		app := conga.New[joinedTwoWrapsCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"", result.err.Error())
+		assert.Equal(
 			t,
+			"app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n"+
+				"  note: accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n"+
+				"  hint: use kB (1000) or KiB (1024)\n",
 			result.output,
-			"app: error: both: unknown byte size unit \"XB\" in \"5XB\" and ambiguous byte size unit \"KB\" in \"5KB\"\n",
 		)
 		assert.Equal(t, 1, strings.Count(result.output, "app: error:"))
-		assert.Contains(t, result.output, "  note: accepted units:")
 	})
 
 	t.Run("a wrapped join prints as one error", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, fmt.Errorf("outer: %w", errors.Join(errors.New("first"), errors.New("second"))))
 
+		app := conga.New[joinedWrappedCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "outer: first\nsecond", result.err.Error())
 		assert.Equal(t, "app: error: outer: first\nsecond\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("a third-party join with a nil member skips it", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, &nilMemberError{members: []error{errors.New("first"), nil, errors.New("second")}})
 
+		app := conga.New[joinedNilMemberCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "first\nsecond", result.err.Error())
 		assert.Equal(t, "app: error: first\napp: error: second\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("a runtime error joined with a usage error exits 2 with the usage block", func(t *testing.T) {
 		t.Parallel()
-		usage := usageErrorFor(t)
 
-		result := exitOutputFor(t, errors.Join(errors.New("runtime"), usage))
+		app := conga.New[joinedRuntimeAndUsageCLI]().Args([]string{})
 
-		assert.Equal(t, 2, result.code)
+		result := runClassification(t, app)
+
+		assert.Equal(t, "runtime\nbad flag: invalid", result.err.Error())
+		assert.Equal(t, 2, result.exitCode)
 		assert.Contains(t, result.output, "\nUsage:\n")
 		assert.Equal(t, 1, strings.Count(result.output, "Usage:"))
 	})
 
 	t.Run("an exit code error joined before a usage error exits with its code and no block", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, errors.Join(&exitCodeError{code: 75, message: "exit 75"}, usageErrorFor(t)))
 
-		assert.Equal(t, 75, result.code)
+		app := conga.New[joinedCoderBeforeUsageCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "exit 75\nbad flag", result.err.Error())
+		assert.Equal(t, 75, result.exitCode)
+		assert.Equal(t, "app: error: exit 75\napp: error: bad flag\n", result.output)
 		assert.NotContains(t, result.output, "Usage:")
 	})
 
 	t.Run("a usage error joined before an exit code error exits 2 with the usage block", func(t *testing.T) {
 		t.Parallel()
-		result := exitOutputFor(t, errors.Join(usageErrorFor(t), &exitCodeError{code: 75, message: "exit 75"}))
 
-		assert.Equal(t, 2, result.code)
+		app := conga.New[joinedUsageBeforeCoderCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Equal(t, "bad flag\nexit 75", result.err.Error())
+		assert.Equal(t, 2, result.exitCode)
 		assert.Contains(t, result.output, "\nUsage:\n")
 	})
 }
 
 func TestErrorOutput_JoinedErrors_Sequential(t *testing.T) {
-	var size conga.ByteSize
-
-	conga1 := size.UnmarshalText([]byte("5XB"))
-	conga2 := size.UnmarshalText([]byte("5KB"))
-
 	t.Run("a join of two CONGA errors prints each with its lines", func(t *testing.T) {
 		t.Setenv("CONGA_COLOR", "1")
 
-		result := exitOutputFor(t, errors.Join(conga1, conga2))
+		app := conga.New[joinedTwoCongaCLI]().Args([]string{})
 
+		result := runClassification(t, app)
+
+		assert.Equal(t, "unknown byte size unit \"XB\" in \"5XB\"\nambiguous byte size unit \"KB\" in \"5KB\"", result.err.Error())
 		assert.Equal(t, "app: \x1b[1;31merror:\x1b[0m unknown byte size unit \"XB\" in \"5XB\"\n"+
 			"  \x1b[2mnote:\x1b[0m accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB\n"+
 			"app: \x1b[1;31merror:\x1b[0m ambiguous byte size unit \"KB\" in \"5KB\"\n"+
 			"  \x1b[1;36mhint:\x1b[0m use kB (1000) or KiB (1024)\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 }
 
-// usageErrorFor returns a usage error that has a command chain.
-func usageErrorFor(t *testing.T) error {
-	t.Helper()
+type colorErrorCLI struct{}
 
-	return conga.New[outputSubcommandCLI]().Args([]string{"deplo"}).RunContext(t.Context())
-}
-
-func TestErrorOutput_Color(t *testing.T) {
+func (*colorErrorCLI) Run(_ context.Context, _ *conga.Session) error {
 	var size conga.ByteSize
 
 	inner := size.UnmarshalText([]byte("5XB"))
-	hinted := &devError{message: "failed", origins: []string{"the manifest"}, note: "detail", hint: "act", cause: inner}
 
+	return &devError{message: "failed", origins: []string{"the manifest"}, note: "detail", hint: "act", cause: inner}
+}
+
+func TestErrorOutput_Color(t *testing.T) {
 	const coloredPlain = "app: \x1b[1;31merror:\x1b[0m failed\n" +
 		"  \x1b[2mfrom:\x1b[0m the manifest\n" +
 		"  \x1b[2mnote:\x1b[0m detail\n" +
@@ -863,11 +997,47 @@ func TestErrorOutput_Color(t *testing.T) {
 				t.Setenv(name, value)
 			}
 
-			result := exitOutputFor(t, hinted)
+			app := conga.New[colorErrorCLI]().Args([]string{})
 
+			result := runClassification(t, app)
+
+			assert.Equal(t, "failed", result.err.Error())
 			assert.Equal(t, testCase.expected, result.output)
+			assert.Equal(t, 1, result.exitCode)
 		})
 	}
+}
+
+type rawHookErrorCLI struct {
+	hookErr *devError
+}
+
+func (c *rawHookErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.hookErr = &devError{message: "hook failed", hint: "fix it"}
+
+	return c.hookErr
+}
+
+type rawExitCoderCLI struct{}
+
+func (*rawExitCoderCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &exitCodeError{code: 75, message: "exit 75"}
+}
+
+type rawHintedCLI struct{}
+
+func (*rawHintedCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devHintOnlyError{hint: "retry later"}
+}
+
+type nestedRunCLI struct {
+	innerErr error
+}
+
+func (c *nestedRunCLI) Run(ctx context.Context, _ *conga.Session) error {
+	c.innerErr = conga.New[outputCLI]().Args([]string{"--level", "mid"}).RunContext(ctx)
+
+	return c.innerErr
 }
 
 func TestError_RunReturnsRawError(t *testing.T) {
@@ -876,14 +1046,15 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("a hook's error is returned as is so == and type switches match", func(t *testing.T) {
 		t.Parallel()
 
-		hookErr := &devError{message: "hook failed", hint: "fix it"}
+		cli := new(rawHookErrorCLI)
+		app := conga.New(cli).Args([]string{})
 
-		_, err := failWith(t, hookErr)
+		err := app.RunContext(t.Context())
 
-		assertx.Same(t, hookErr, err)
+		assertx.Same(t, cli.hookErr, err)
 
 		typed := assertx.TypeAs[*devError](t, err)
-		assert.Equal(t, hookErr, typed)
+		assert.Equal(t, cli.hookErr, typed)
 		assert.Equal(t, "hook failed", err.Error())
 	})
 
@@ -959,7 +1130,8 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.Equal(t, 2, conga.New[outputCLI]().ExitCode(err))
+		assert.Equal(t, `invalid value "mid" for flag --level`, err.Error())
+		assert.Equal(t, 2, app.ExitCode(err))
 
 		coder := assertx.ErrorAs[conga.ExitCoder](t, err)
 		assert.Equal(t, 2, coder.ExitCode())
@@ -968,43 +1140,54 @@ func TestError_RunReturnsRawError(t *testing.T) {
 	t.Run("a developer error with an exit code decides the code", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := failWith(t, &exitCodeError{code: 75, message: "exit 75"})
+		app := conga.New[rawExitCoderCLI]().Args([]string{})
 
-		assert.Equal(t, 75, conga.New[outputCLI]().ExitCode(err))
-		assert.Equal(t, 75, result.code)
+		result := runClassification(t, app)
+
+		assert.Equal(t, "exit 75", result.err.Error())
+		assert.Equal(t, 75, app.ExitCode(result.err))
+		assert.Equal(t, 75, result.exitCode)
 	})
 
 	t.Run("DiagnosticOf agrees with Exit", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := failWith(t, &devHintOnlyError{hint: "retry later"})
+		app := conga.New[rawHintedCLI]().Args([]string{})
 
-		resolved := conga.DiagnosticOf(err)
+		result := runClassification(t, app)
 
+		resolved := conga.DiagnosticOf(result.err)
+
+		assert.Equal(t, "dev failure", result.err.Error())
 		assert.Equal(t, "retry later", resolved.Hint())
-		assert.Contains(t, result.output, "  hint: retry later\n")
+		assert.Equal(t, "app: error: dev failure\n  hint: retry later\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("a nested run returns the inner error unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[outputCLI]().Args([]string{"--level", "mid"})
+		cli := new(nestedRunCLI)
+		app := conga.New(cli).Args([]string{})
 
-		inner := app.RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
-		_, err := failWith(t, inner)
-
-		assertx.Same(t, inner, err)
+		assertx.Same(t, cli.innerErr, err)
+		assert.Equal(t, `invalid value "mid" for flag --level`, err.Error())
 	})
 }
 
 // finallyCLI records the error its Finally hook receives.
 type finallyCLI struct {
-	runErr   error
+	hookErr  error
 	received error
 }
 
-func (c *finallyCLI) Run(_ context.Context, _ *conga.Session) error { return c.runErr }
+func (c *finallyCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.hookErr = errors.New("run failed")
+
+	return c.hookErr
+}
 
 func (c *finallyCLI) Finally(_ context.Context, _ *conga.Session, err error) error {
 	c.received = err
@@ -1015,15 +1198,22 @@ func (c *finallyCLI) Finally(_ context.Context, _ *conga.Session, err error) err
 func TestError_RunAndFinallySeeTheSameError(t *testing.T) {
 	t.Parallel()
 
-	hookErr := errors.New("run failed")
-	cli := &finallyCLI{runErr: hookErr}
+	cli := new(finallyCLI)
 	app := conga.New(cli).Args([]string{})
 
 	err := app.RunContext(t.Context())
 
-	assertx.Same(t, hookErr, err)
+	assertx.Same(t, cli.hookErr, err)
 	assertx.Same(t, err, cli.received)
 	assert.Equal(t, "run failed", cli.received.Error())
+}
+
+type diagnosticWrappedEnvCLI struct{}
+
+func (*diagnosticWrappedEnvCLI) Run(ctx context.Context, _ *conga.Session) error {
+	err := conga.New[outputCLI]().Args([]string{}).RunContext(ctx)
+
+	return &devError{message: "startup: " + err.Error(), hint: "check TOOL_TIMEOUT", cause: err}
 }
 
 //nolint:paralleltest // subtests mutate the process environment with t.Setenv
@@ -1062,8 +1252,10 @@ func TestDiagnosticOf_FormattingAndRender(t *testing.T) {
 	})
 
 	t.Run("wrapped CONGA error keeps outer text and outer hint", func(t *testing.T) {
-		outer := &devError{message: "startup: " + err.Error(), hint: "check TOOL_TIMEOUT", cause: err}
-		outerResolved := conga.DiagnosticOf(outer)
+		wrappedApp := conga.New[diagnosticWrappedEnvCLI]().Args([]string{})
+
+		result := runClassification(t, wrappedApp)
+		outerResolved := conga.DiagnosticOf(result.err)
 
 		assert.Equal(t, "startup: "+line, outerResolved.Message())
 		assert.Equal(t, []string{"environment variable TOOL_TIMEOUT"}, outerResolved.Origins())
@@ -1073,12 +1265,11 @@ func TestDiagnosticOf_FormattingAndRender(t *testing.T) {
 			"  from: environment variable TOOL_TIMEOUT\n"+
 			"  note: accepted units: ns, us (or µs), ms, s, m, h\n"+
 			"  hint: check TOOL_TIMEOUT", outerResolved.Render())
-
-		result := exitOutputFor(t, outer)
 		assert.Equal(t, "app: error: startup: "+line+"\n"+
 			"  from: environment variable TOOL_TIMEOUT\n"+
 			"  note: accepted units: ns, us (or µs), ms, s, m, h\n"+
 			"  hint: check TOOL_TIMEOUT\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("zero Diagnostic from DiagnosticOf(nil) is safe", func(t *testing.T) {
@@ -1170,10 +1361,27 @@ func TestDiagnosticOf_Marshalers(t *testing.T) {
 	})
 }
 
+type slogSingleErrorCLI struct{}
+
+func (*slogSingleErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "failed", origins: []string{"the manifest"}, hint: "act"}
+}
+
+type slogJoinedErrorCLI struct{}
+
+func (*slogJoinedErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.Join(
+		&devError{message: "first", hint: "act"},
+		&devError{message: "second", note: "detail"},
+	)
+}
+
 func TestDiagnosticOf_Slog(t *testing.T) {
 	t.Parallel()
 
-	_, err := failWith(t, &devError{message: "failed", origins: []string{"the manifest"}, hint: "act"})
+	app := conga.New[slogSingleErrorCLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	t.Run("the JSON handler records an object", func(t *testing.T) {
 		t.Parallel()
@@ -1203,10 +1411,9 @@ func TestDiagnosticOf_Slog(t *testing.T) {
 	t.Run("a join records its members in both handlers", func(t *testing.T) {
 		t.Parallel()
 
-		_, joined := failWith(t, errors.Join(
-			&devError{message: "first", hint: "act"},
-			&devError{message: "second", note: "detail"},
-		))
+		joinApp := conga.New[slogJoinedErrorCLI]().Args([]string{})
+
+		joined := joinApp.RunContext(t.Context())
 
 		assert.Equal(t, `{"level":"ERROR","msg":"run failed","err":{"error":"first","hint":"act","more":[{"error":"second","note":"detail"}]}}`+"\n", slogLine(joined, slogJSON))
 		assert.Equal(t, `level=ERROR msg="run failed" err="first (hint: act) | second (note: detail)"`+"\n", slogLine(joined, slogText))
@@ -1247,19 +1454,28 @@ func dropTime(_ []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
+type diagnosticPiecesCLI struct{}
+
+func (*diagnosticPiecesCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "failed", origins: []string{"a"}, note: "n", hint: "h"}
+}
+
 func TestDiagnosticOf_ReportsPiecesAndMembers(t *testing.T) {
 	t.Parallel()
 
-	_, err := failWith(t, &devError{message: "failed", origins: []string{"a"}, note: "n", hint: "h"})
+	app := conga.New[diagnosticPiecesCLI]().Args([]string{})
+
+	err := app.RunContext(t.Context())
 
 	resolved := conga.DiagnosticOf(err)
 
+	assert.Equal(t, "failed", err.Error())
 	assert.Equal(t, []string{"a"}, resolved.Origins())
 	assert.Equal(t, "n", resolved.Note())
 	assert.Equal(t, "h", resolved.Hint())
 	assertx.Len(t, resolved.Members(), 1)
 	assert.Equal(t, "failed", resolved.Members()[0].Message())
-	assert.Equal(t, 1, conga.New[outputCLI]().ExitCode(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 // configFlagCLI declares a config file flag on an app with no decoder.
@@ -1295,19 +1511,28 @@ func (*outerNestedRunCLI) Finally(_ context.Context, _ *conga.Session, _ error) 
 	return &devError{message: "outer finally failed", hint: "outer hint"}
 }
 
+// joinedNestedRunCLI joins an inner run's join with an outer error.
+type joinedNestedRunCLI struct{}
+
+func (*joinedNestedRunCLI) Run(ctx context.Context, _ *conga.Session) error {
+	innerErr := conga.New[innerJoinCLI]().
+		Args([]string{}).
+		RunContext(ctx)
+
+	return errors.Join(innerErr, &devError{message: "close failed", hint: "hint c"})
+}
+
 func TestError_NestedJoinFlattens(t *testing.T) {
 	t.Parallel()
-
-	app := conga.New[innerJoinCLI]().Args([]string{})
-
-	innerErr := app.RunContext(t.Context())
 
 	t.Run("errors.Join with a nested run's join", func(t *testing.T) {
 		t.Parallel()
 
-		joined := errors.Join(innerErr, &devError{message: "close failed", hint: "hint c"})
-		result := exitOutputFor(t, joined)
+		app := conga.New[joinedNestedRunCLI]().Args([]string{})
 
+		result := runClassification(t, app)
+
+		assert.Equal(t, "first inner\nsecond inner\nclose failed", result.err.Error())
 		assert.Equal(t, "app: error: first inner\n"+
 			"  from: origin a\n"+
 			"  note: note a\n"+
@@ -1315,6 +1540,7 @@ func TestError_NestedJoinFlattens(t *testing.T) {
 			"  hint: hint b\n"+
 			"app: error: close failed\n"+
 			"  hint: hint c\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("an outer Finally failure suppressed alongside an inner run's join", func(t *testing.T) {
@@ -1363,16 +1589,71 @@ func TestError_NestedJoinFlattens(t *testing.T) {
 	})
 }
 
+type emptyMessageWithPiecesCLI struct{}
+
+func (*emptyMessageWithPiecesCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "", origins: []string{"o"}, note: "n", hint: "h"}
+}
+
+type emptyMessageUsageErrorfCLI struct {
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (*emptyMessageUsageErrorfCLI) Validate(_ context.Context, session *conga.Session) error {
+	return session.UsageErrorf("not logged in: %w", &devError{message: "", hint: "run login"})
+}
+
+func (*emptyMessageUsageErrorfCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+type emptyMessageWrappedUsageErrorfCLI struct {
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (*emptyMessageWrappedUsageErrorfCLI) Validate(_ context.Context, session *conga.Session) error {
+	return fmt.Errorf("startup: %w", session.UsageErrorf("not logged in: %w", &devError{message: "", hint: "run login"}))
+}
+
+func (*emptyMessageWrappedUsageErrorfCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+type emptyMessageHintedCLI struct{}
+
+func (*emptyMessageHintedCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "", hint: "ignored"}
+}
+
+type emptyMessageSessionUsageCLI struct {
+	Limit conga.OptionalFlag[string] `name:"limit"`
+}
+
+func (*emptyMessageSessionUsageCLI) Validate(_ context.Context, session *conga.Session) error {
+	return session.UsageError("")
+}
+
+func (*emptyMessageSessionUsageCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+type emptyMessageLeadingJoinCLI struct{}
+
+func (*emptyMessageLeadingJoinCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.Join(
+		&devError{message: "", origins: []string{"ignored"}, note: "ignored", hint: "ignored"},
+		&devError{message: "real", origins: []string{"real origin"}, note: "real note", hint: "real hint"},
+	)
+}
+
 func TestError_EmptyMessageConsistency(t *testing.T) {
 	t.Parallel()
 
 	t.Run("a single empty-message error reports no pieces through DiagnosticOf", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := failWith(t, &devError{message: "", origins: []string{"o"}, note: "n", hint: "h"})
+		app := conga.New[emptyMessageWithPiecesCLI]().Args([]string{})
 
-		resolved := conga.DiagnosticOf(err)
+		result := runClassification(t, app)
 
+		resolved := conga.DiagnosticOf(result.err)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
 		assert.Equal(t, "", result.output)
 		assert.Zero(t, resolved.Origins())
 		assert.Equal(t, "", resolved.Note())
@@ -1385,83 +1666,78 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 	t.Run("UsageErrorf wrapping an empty-message error keeps its pieces", func(t *testing.T) {
 		t.Parallel()
 
-		emptyHinted := &devError{message: "", hint: "run login"}
+		t.Run("UsageErrorf", func(t *testing.T) {
+			t.Parallel()
 
-		wrappers := map[string]func(*conga.Session) error{
-			"UsageErrorf": func(session *conga.Session) error {
-				return session.UsageErrorf("not logged in: %w", emptyHinted)
-			},
-			"UsageErrorf in fmt.Errorf": func(session *conga.Session) error {
-				return fmt.Errorf("startup: %w", session.UsageErrorf("not logged in: %w", emptyHinted))
-			},
-		}
+			app := conga.New[emptyMessageUsageErrorfCLI]().Args([]string{})
 
-		for name, validate := range wrappers {
-			app := bootstrapApp(&devValidateCLI{validate: validate}).Args([]string{})
+			result := runClassification(t, app)
 
-			err := app.RunContext(t.Context())
-			usage := assertx.ErrorAs[*conga.UsageError](t, err)
+			usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
+			hinter := assertx.ErrorAs[conga.Hinter](t, result.err)
 
-			hinter := assertx.ErrorAs[conga.Hinter](t, err, name)
-			assert.Equal(t, "run login", usage.Hint(), name)
-			assert.Equal(t, "run login", hinter.Hint(), name)
-			assert.Equal(t, "run login", conga.DiagnosticOf(err).Hint(), name)
-		}
+			assert.Equal(t, "not logged in: ", result.err.Error())
+			assert.Equal(t, "run login", usage.Hint())
+			assert.Equal(t, "run login", hinter.Hint())
+			assert.Equal(t, "run login", conga.DiagnosticOf(result.err).Hint())
+			assert.Equal(t, "app: error: not logged in: \n  hint: run login\n\nUsage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
+			assert.Equal(t, 2, result.exitCode)
+		})
 
-		app := bootstrapApp(&devValidateCLI{validate: wrappers["UsageErrorf"]}).Args([]string{})
+		t.Run("UsageErrorf in fmt.Errorf", func(t *testing.T) {
+			t.Parallel()
 
-		err := app.RunContext(t.Context())
-		result := exitOutputFor(t, err)
+			app := conga.New[emptyMessageWrappedUsageErrorfCLI]().Args([]string{})
 
-		assert.Equal(t, "app: error: not logged in: \n  hint: run login\n\nUsage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
-		assert.Equal(t, 2, result.code)
+			result := runClassification(t, app)
+
+			usage := assertx.ErrorAs[*conga.UsageError](t, result.err)
+			hinter := assertx.ErrorAs[conga.Hinter](t, result.err)
+
+			assert.Equal(t, "startup: not logged in: ", result.err.Error())
+			assert.Equal(t, "run login", usage.Hint())
+			assert.Equal(t, "run login", hinter.Hint())
+			assert.Equal(t, "run login", conga.DiagnosticOf(result.err).Hint())
+			assert.Equal(t, 2, result.exitCode)
+		})
 	})
 
 	t.Run("a single empty-message error prints nothing and exits 1", func(t *testing.T) {
 		t.Parallel()
 
-		result, _ := failWith(t, &devError{message: "", hint: "ignored"})
+		app := conga.New[emptyMessageHintedCLI]().Args([]string{})
 
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
 		assert.Equal(t, "", result.output)
-		assert.Equal(t, 1, result.code)
+		assert.Equal(t, 1, result.exitCode)
 	})
 
 	t.Run("session.UsageError with an empty message prints the usage block only", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &devValidateCLI{validate: func(session *conga.Session) error {
-			return session.UsageError("")
-		}}
+		app := conga.New[emptyMessageSessionUsageCLI]().Args([]string{})
 
-		var buffer bytes.Buffer
+		result := runClassification(t, app)
 
-		code := -1
-		app := bootstrapApp(cli).
-			Name("app").
-			Args([]string{}).
-			Stderr(&buffer).
-			ExitFunc(func(exitCode int) { code = exitCode })
-
-		err := app.RunContext(t.Context())
-		app.Exit(err)
-
-		assert.Equal(t, "", conga.DiagnosticOf(err).Message())
-		assert.Zero(t, conga.DiagnosticOf(err).Members())
-		assert.Equal(t, "Usage:\n  app [flags]\n\nRun 'app --help' for more information.\n", buffer.String())
-		assert.Equal(t, 2, code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
+		assert.Equal(t, "", conga.DiagnosticOf(result.err).Message())
+		assert.Zero(t, conga.DiagnosticOf(result.err).Members())
+		assert.Equal(t, "Usage:\n  app [flags]\n\nRun 'app --help' for more information.\n", result.output)
+		assert.Equal(t, 2, result.exitCode)
 	})
 
 	t.Run("a join with a leading empty-message member uses the first non-empty member", func(t *testing.T) {
 		t.Parallel()
 
-		joined := errors.Join(
-			&devError{message: "", origins: []string{"ignored"}, note: "ignored", hint: "ignored"},
-			&devError{message: "real", origins: []string{"real origin"}, note: "real note", hint: "real hint"},
-		)
+		app := conga.New[emptyMessageLeadingJoinCLI]().Args([]string{})
 
-		result, err := failWith(t, joined)
+		result := runClassification(t, app)
 
-		resolved := conga.DiagnosticOf(err)
+		resolved := conga.DiagnosticOf(result.err)
 
 		jsonBytes, jsonErr := json.Marshal(resolved)
 		assert.NoError(t, jsonErr)
@@ -1469,6 +1745,7 @@ func TestError_EmptyMessageConsistency(t *testing.T) {
 		textBytes, textErr := resolved.MarshalText()
 		assert.NoError(t, textErr)
 
+		assert.Equal(t, "\nreal", result.err.Error())
 		assert.Equal(t, "app: error: real\n  from: real origin\n  note: real note\n  hint: real hint\n", result.output)
 		assert.Equal(t, []string{"real origin"}, resolved.Origins())
 		assert.Equal(t, "real note", resolved.Note())
@@ -1489,13 +1766,18 @@ func (e *emptyHintWrapperError) Error() string { return "wrapped: " + e.cause.Er
 func (e *emptyHintWrapperError) Hint() string  { return "" }
 func (e *emptyHintWrapperError) Unwrap() error { return e.cause }
 
-type diagnosticShapeCase struct {
-	name string
-	run  func(t *testing.T)
-}
-
-func assertDiagnosticShape(t *testing.T, err error, message string, origins []string, note string, hint string, memberCount int) {
+func assertDiagnosticShape[T any](t *testing.T, app *conga.App[T], message string, origins []string, note string, hint string, memberCount int) {
 	t.Helper()
+
+	var buffer bytes.Buffer
+
+	app.Name("app").
+		UsageOnError(conga.UsageSilence).
+		Stderr(&buffer).
+		ExitFunc(func(int) {})
+
+	err := app.RunContext(t.Context())
+	app.Exit(err)
 
 	diagnostic := conga.DiagnosticOf(err)
 
@@ -1509,7 +1791,7 @@ func assertDiagnosticShape(t *testing.T, err error, message string, origins []st
 	// Render is App.Exit's output without each member's prefix, the
 	// trailing newline and any usage block.
 	if err != nil {
-		unprefixed := strings.ReplaceAll(exitLinesFor(err), "app: error: ", "")
+		unprefixed := strings.ReplaceAll(buffer.String(), "app: error: ", "")
 
 		assert.Equal(t, diagnostic.Render(), strings.TrimSuffix(unprefixed, "\n"))
 	}
@@ -1517,155 +1799,175 @@ func assertDiagnosticShape(t *testing.T, err error, message string, origins []st
 
 const diagnosticShapeLine = `invalid duration "30" for flag --timeout`
 
-func diagnosticShapeFixtures(t *testing.T) (string, *devError, *devError, error) {
-	t.Helper()
+type shapeDevHintOverrideCLI struct{}
 
-	line := diagnosticShapeLine
-	typoErr := conga.New[outputCLI]().Args([]string{"--timout", "30s"}).RunContext(t.Context())
+func (*shapeDevHintOverrideCLI) Run(ctx context.Context, _ *conga.Session) error {
+	typoErr := conga.New[outputCLI]().Args([]string{"--timout", "30s"}).RunContext(ctx)
+
+	return &devError{message: "startup failed", hint: "check the flag name", cause: typoErr}
+}
+
+type shapeDevHintOnlyCLI struct{}
+
+func (*shapeDevHintOnlyCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devHintOnlyError{hint: "act"}
+}
+
+type shapeEmptyHintWrapperCLI struct{}
+
+func (*shapeEmptyHintWrapperCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &emptyHintWrapperError{cause: &devHintOnlyError{hint: "act"}}
+}
+
+type shapeJoinCLI struct{}
+
+func (*shapeJoinCLI) Run(_ context.Context, _ *conga.Session) error {
 	first := &devError{message: "first", origins: []string{"a"}, note: "n1", hint: "h1"}
 	second := &devError{message: "second", hint: "h2"}
 
-	return line, first, second, typoErr
+	return errors.Join(first, second)
 }
 
-func diagnosticShapePlainCases(t *testing.T) []diagnosticShapeCase {
-	t.Helper()
+type shapeJoinLeadingEmptyCLI struct{}
 
-	_, first, second, typoErr := diagnosticShapeFixtures(t)
+func (*shapeJoinLeadingEmptyCLI) Run(_ context.Context, _ *conga.Session) error {
+	first := &devError{message: "first", origins: []string{"a"}, note: "n1", hint: "h1"}
 
-	return []diagnosticShapeCase{
-		{
-			name: "a CONGA error with its own hint",
-			run: func(t *testing.T) {
-				t.Helper()
+	return errors.Join(&devError{message: "", hint: "ignored"}, first)
+}
 
-				assertDiagnosticShape(t, typoErr, `unknown flag "--timout"`, nil, "", `did you mean "--timeout"?`, 1)
-			},
-		},
-		{
-			name: "a developer wrapper with its own hint wins over a CONGA hint",
-			run: func(t *testing.T) {
-				t.Helper()
+type shapeTwoWrapsCLI struct{}
 
-				assertDiagnosticShape(t, &devError{message: "startup failed", hint: "check the flag name", cause: typoErr}, "startup failed", nil, "", "check the flag name", 1)
-			},
-		},
-		{
-			name: "a developer type implementing only Hinter",
-			run: func(t *testing.T) {
-				t.Helper()
+func (*shapeTwoWrapsCLI) Run(_ context.Context, _ *conga.Session) error {
+	first := &devError{message: "first", origins: []string{"a"}, note: "n1", hint: "h1"}
+	second := &devError{message: "second", hint: "h2"}
 
-				assertDiagnosticShape(t, &devHintOnlyError{hint: "act"}, "dev failure", nil, "", "act", 1)
-			},
-		},
-		{
-			name: "a wrapper whose Hint is empty",
-			run: func(t *testing.T) {
-				t.Helper()
+	return fmt.Errorf("%w and %w", first, second)
+}
 
-				assertDiagnosticShape(t, &emptyHintWrapperError{cause: &devHintOnlyError{hint: "act"}}, "wrapped: dev failure", nil, "", "act", 1)
-			},
-		},
-		{
-			name: "a join",
-			run: func(t *testing.T) {
-				t.Helper()
+type shapeSingleEmptyCLI struct{}
 
-				assertDiagnosticShape(t, errors.Join(first, second), "first\nsecond", []string{"a"}, "n1", "h1", 2)
-			},
-		},
-		{
-			name: "a join with a leading empty-message member",
-			run: func(t *testing.T) {
-				t.Helper()
+func (*shapeSingleEmptyCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &devError{message: "", hint: "ignored"}
+}
 
-				assertDiagnosticShape(t, errors.Join(&devError{message: "", hint: "ignored"}, first), "\nfirst", []string{"a"}, "n1", "h1", 1)
-			},
-		},
-		{
-			name: "fmt.Errorf with two %w is one member",
-			run: func(t *testing.T) {
-				t.Helper()
+type shapeWrappedEnvCLI struct{}
 
-				assertDiagnosticShape(t, fmt.Errorf("%w and %w", first, second), "first and second", []string{"a"}, "n1", "h1", 1)
-			},
-		},
-		{
-			name: "a single empty-message error",
-			run: func(t *testing.T) {
-				t.Helper()
+func (*shapeWrappedEnvCLI) Run(ctx context.Context, _ *conga.Session) error {
+	congaErr := conga.New[outputCLI]().Args([]string{}).RunContext(ctx)
 
-				assertDiagnosticShape(t, &devError{message: "", hint: "ignored"}, "", nil, "", "", 0)
-			},
-		},
-		{
-			name: "nil",
-			run: func(t *testing.T) {
-				t.Helper()
+	return fmt.Errorf("startup: %w", congaErr)
+}
 
-				assertDiagnosticShape(t, nil, "", nil, "", "", 0)
-			},
-		},
-	}
+type shapeDevWrapperEnvCLI struct{}
+
+func (*shapeDevWrapperEnvCLI) Run(ctx context.Context, _ *conga.Session) error {
+	congaErr := conga.New[outputCLI]().Args([]string{}).RunContext(ctx)
+
+	return &devError{message: "startup failed", hint: "check TOOL_TIMEOUT", cause: congaErr}
 }
 
 func TestDiagnosticOf_Shapes(t *testing.T) {
 	t.Parallel()
 
-	for _, testCase := range diagnosticShapePlainCases(t) {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("a CONGA error with its own hint", func(t *testing.T) {
+		t.Parallel()
 
-			testCase.run(t)
-		})
-	}
+		app := conga.New[outputCLI]().Args([]string{"--timout", "30s"})
+
+		assertDiagnosticShape(t, app, `unknown flag "--timout"`, nil, "", `did you mean "--timeout"?`, 1)
+	})
+
+	t.Run("a developer wrapper with its own hint wins over a CONGA hint", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeDevHintOverrideCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "startup failed", nil, "", "check the flag name", 1)
+	})
+
+	t.Run("a developer type implementing only Hinter", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeDevHintOnlyCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "dev failure", nil, "", "act", 1)
+	})
+
+	t.Run("a wrapper whose Hint is empty", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeEmptyHintWrapperCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "wrapped: dev failure", nil, "", "act", 1)
+	})
+
+	t.Run("a join", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeJoinCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "first\nsecond", []string{"a"}, "n1", "h1", 2)
+	})
+
+	t.Run("a join with a leading empty-message member", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeJoinLeadingEmptyCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "\nfirst", []string{"a"}, "n1", "h1", 1)
+	})
+
+	t.Run("fmt.Errorf with two %w is one member", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeTwoWrapsCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "first and second", []string{"a"}, "n1", "h1", 1)
+	})
+
+	t.Run("a single empty-message error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[shapeSingleEmptyCLI]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "", nil, "", "", 0)
+	})
+
+	t.Run("nil", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[noopRunner]().Args([]string{})
+
+		assertDiagnosticShape(t, app, "", nil, "", "", 0)
+	})
 }
 
 //nolint:paralleltest // the parent sets TOOL_TIMEOUT and the subtests consume the env-derived error
 func TestDiagnosticOf_Shapes_Sequential(t *testing.T) {
 	t.Setenv("TOOL_TIMEOUT", "30")
 
-	app := conga.New[outputCLI]().Args([]string{})
-
-	congaErr := app.RunContext(t.Context())
 	line := diagnosticShapeLine
 	timeoutOrigin := []string{"environment variable TOOL_TIMEOUT"}
 	timeoutNote := "accepted units: ns, us (or µs), ms, s, m, h"
 
-	cases := make([]diagnosticShapeCase, 0, 3)
+	t.Run("a CONGA error", func(t *testing.T) {
+		app := conga.New[outputCLI]().Args([]string{})
 
-	cases = append(cases,
-		diagnosticShapeCase{
-			name: "a CONGA error",
-			run: func(t *testing.T) {
-				t.Helper()
+		assertDiagnosticShape(t, app, line, timeoutOrigin, timeoutNote, "", 1)
+	})
 
-				assertDiagnosticShape(t, congaErr, line, timeoutOrigin, timeoutNote, "", 1)
-			},
-		},
-		diagnosticShapeCase{
-			name: "a CONGA error under fmt.Errorf",
-			run: func(t *testing.T) {
-				t.Helper()
+	t.Run("a CONGA error under fmt.Errorf", func(t *testing.T) {
+		app := conga.New[shapeWrappedEnvCLI]().Args([]string{})
 
-				assertDiagnosticShape(t, fmt.Errorf("startup: %w", congaErr), "startup: "+line, timeoutOrigin, timeoutNote, "", 1)
-			},
-		},
-		diagnosticShapeCase{
-			name: "a developer wrapper with its own hint wins",
-			run: func(t *testing.T) {
-				t.Helper()
+		assertDiagnosticShape(t, app, "startup: "+line, timeoutOrigin, timeoutNote, "", 1)
+	})
 
-				assertDiagnosticShape(t, &devError{message: "startup failed", hint: "check TOOL_TIMEOUT", cause: congaErr}, "startup failed", timeoutOrigin, timeoutNote, "check TOOL_TIMEOUT", 1)
-			},
-		},
-	)
+	t.Run("a developer wrapper with its own hint wins", func(t *testing.T) {
+		app := conga.New[shapeDevWrapperEnvCLI]().Args([]string{})
 
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			testCase.run(t)
-		})
-	}
+		assertDiagnosticShape(t, app, "startup failed", timeoutOrigin, timeoutNote, "check TOOL_TIMEOUT", 1)
+	})
 }
 
 func TestDiagnosticOf_FormatVerbs(t *testing.T) {
@@ -1714,13 +2016,11 @@ type causeLimitCLI struct {
 
 const causeUnitNote = "accepted units: B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB"
 
-func assertCauseSurfaces(t *testing.T, err error, wantLines string, wantNote string, wantHint string) {
+func assertCauseDiagnostic(t *testing.T, err error, output string, exitCode int, wantLines string, wantNote string, wantHint string) {
 	t.Helper()
 
-	result := exitOutputFor(t, err)
-
-	assert.Equal(t, wantLines, result.output)
-	assert.Equal(t, 1, result.code)
+	assert.Equal(t, wantLines, output)
+	assert.Equal(t, 1, exitCode)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 
 	diagnostic := conga.DiagnosticOf(err)
@@ -1738,6 +2038,14 @@ func assertCauseSurfaces(t *testing.T, err error, wantLines string, wantNote str
 	assert.Equal(t, diagnostic.Origins(), originer.Origins())
 }
 
+func assertCauseSurfaces[T any](t *testing.T, app *conga.App[T], wantLines string, wantNote string, wantHint string) {
+	t.Helper()
+
+	result := runClassification(t, app)
+
+	assertCauseDiagnostic(t, result.err, result.output, result.exitCode, wantLines, wantNote, wantHint)
+}
+
 func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 	t.Parallel()
 
@@ -1750,9 +2058,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: config key \"size\" in config file \""+path+"\", line 1, column 10\n  hint: pick another\n", "", "pick another")
+		assertCauseSurfaces(t, app, "app: error: dev failure for flag --size\n  from: config key \"size\" in config file \""+path+"\", line 1, column 10\n  hint: pick another\n", "", "pick another")
 	})
 
 	t.Run("a SelfValidator hint from a default", func(t *testing.T) {
@@ -1760,9 +2066,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 
 		app := conga.New[causeHintedCLI]().Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: default value\n  hint: pick another\n", "", "pick another")
+		assertCauseSurfaces(t, app, "app: error: dev failure for flag --size\n  from: default value\n  hint: pick another\n", "", "pick another")
 	})
 
 	t.Run("a ByteSize note from a config file", func(t *testing.T) {
@@ -1774,9 +2078,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: config key \"limit\" in config file \""+path+"\", line 1, column 11\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
+		assertCauseSurfaces(t, app, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: config key \"limit\" in config file \""+path+"\", line 1, column 11\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})
 
 	t.Run("a ByteSize note from a default", func(t *testing.T) {
@@ -1784,9 +2086,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 
 		app := conga.New[causeLimitCLI]().Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: default value\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
+		assertCauseSurfaces(t, app, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: default value\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})
 
 	t.Run("an HCL labeled block note and hint", func(t *testing.T) {
@@ -1799,9 +2099,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: cannot parse config file \""+path+"\": line 1, column 1: block \"server\" has labels [\"web\"]\n  note: labeled blocks are not supported\n", "labeled blocks are not supported", "")
+		assertCauseSurfaces(t, app, "app: error: cannot parse config file \""+path+"\": line 1, column 1: block \"server\" has labels [\"web\"]\n  note: labeled blocks are not supported\n", "labeled blocks are not supported", "")
 	})
 
 	t.Run("an HCL syntax error's detail as the note", func(t *testing.T) {
@@ -1814,11 +2112,11 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		err := app.RunContext(t.Context())
+		result := runClassification(t, app)
 
-		assert.Error(t, err)
+		assert.Error(t, result.err)
 
-		diagnostics := assertx.ErrorAs[hashicorphcl.Diagnostics](t, err)
+		diagnostics := assertx.ErrorAs[hashicorphcl.Diagnostics](t, result.err)
 		assert.True(t, diagnostics.HasErrors())
 
 		first := diagnostics[0]
@@ -1829,7 +2127,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		assert.NotZero(t, first.Detail)
 
 		wantLines := fmt.Sprintf("app: error: cannot parse config file %q: line 1, column 11: %s\n  note: %s\n", path, first.Summary, first.Detail)
-		assertCauseSurfaces(t, err, wantLines, first.Detail, "")
+		assertCauseDiagnostic(t, result.err, result.output, result.exitCode, wantLines, first.Detail, "")
 	})
 }
 
@@ -1839,9 +2137,7 @@ func TestErrorOutput_CausePiecesShowThrough_Sequential(t *testing.T) {
 
 		app := conga.New[causeHintedCLI]().Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: dev failure for flag --size\n  from: environment variable TOOL_SIZE\n  hint: pick another\n", "", "pick another")
+		assertCauseSurfaces(t, app, "app: error: dev failure for flag --size\n  from: environment variable TOOL_SIZE\n  hint: pick another\n", "", "pick another")
 	})
 
 	t.Run("a ByteSize note from the environment", func(t *testing.T) {
@@ -1849,8 +2145,6 @@ func TestErrorOutput_CausePiecesShowThrough_Sequential(t *testing.T) {
 
 		app := conga.New[causeLimitCLI]().Args([]string{})
 
-		err := app.RunContext(t.Context())
-
-		assertCauseSurfaces(t, err, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: environment variable TOOL_LIMIT\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
+		assertCauseSurfaces(t, app, "app: error: unknown byte size unit \"XB\" in \"5XB\" for flag --limit\n  from: environment variable TOOL_LIMIT\n  note: "+causeUnitNote+"\n", causeUnitNote, "")
 	})
 }

@@ -480,118 +480,241 @@ func (e *matrixCodedError) Error() string { return e.message }
 func (e *matrixCodedError) Note() string  { return e.note }
 func (e *matrixCodedError) ExitCode() int { return e.code }
 
-type stageBehavior struct {
-	err        error
-	panicValue any
-	hasPanic   bool
+type loneFinallyFailureRoot struct {
+	Mid conga.Command[loneFinallyFailureMid] `summary:"Mid"`
+
+	rootSeen   []error
+	midSeen    []error
+	leafSeen   []error
+	finallyErr error
 }
 
-type finallyBehavior struct {
-	err         error
-	returnInput bool
-	wrapInput   bool
-	returnUsage string
-	panicValue  any
-	hasPanic    bool
-	seen        []error
-	calls       int
+func (r *loneFinallyFailureRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
 }
 
-type matrixRootCmd struct {
-	rootPreRun  stageBehavior
-	midPreRun   stageBehavior
-	leafPreRun  stageBehavior
-	leafRun     stageBehavior
-	leafPostRun stageBehavior
-	midPostRun  stageBehavior
-	rootPostRun stageBehavior
-
-	rootFin *finallyBehavior
-	midFin  *finallyBehavior
-	leafFin *finallyBehavior
-
-	Mid conga.Command[matrixMidCmd] `summary:"Mid"`
+type loneFinallyFailureMid struct {
+	Leaf conga.Command[loneFinallyFailureLeaf] `summary:"Leaf"`
 }
 
-func (r *matrixRootCmd) PreRun(_ context.Context, _ *conga.Session) error {
-	return runMatrixStage(r.rootPreRun)
+func (m *loneFinallyFailureMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[loneFinallyFailureRoot]()
+	root.midSeen = append(root.midSeen, err)
+	root.finallyErr = &matrixCodedError{message: "close failed", code: 42}
+
+	return root.finallyErr
 }
 
-func (r *matrixRootCmd) PostRun(_ context.Context, _ *conga.Session) error {
-	return runMatrixStage(r.rootPostRun)
+type loneFinallyFailureLeaf struct{}
+
+func (l *loneFinallyFailureLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (l *loneFinallyFailureLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[loneFinallyFailureRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return nil
 }
 
-func (r *matrixRootCmd) Finally(_ context.Context, session *conga.Session, err error) error {
-	return runMatrixFinally(session, r.rootFin, err)
+type multipleFinallyFailuresRoot struct {
+	Mid conga.Command[multipleFinallyFailuresMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+	leafErr  error
+	rootErr  error
 }
 
-type matrixMidCmd struct {
-	Leaf conga.Command[matrixLeafCmd] `summary:"Leaf"`
+func (r *multipleFinallyFailuresRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+	r.rootErr = &matrixCodedError{message: "root close failed", code: 75}
+
+	return r.rootErr
 }
 
-func (m *matrixMidCmd) PreRun(_ context.Context, session *conga.Session) error {
-	return runMatrixStage(session.Root[matrixRootCmd]().midPreRun)
+type multipleFinallyFailuresMid struct {
+	Leaf conga.Command[multipleFinallyFailuresLeaf] `summary:"Leaf"`
 }
 
-func (m *matrixMidCmd) PostRun(_ context.Context, session *conga.Session) error {
-	return runMatrixStage(session.Root[matrixRootCmd]().midPostRun)
+func (m *multipleFinallyFailuresMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[multipleFinallyFailuresRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return nil
 }
 
-func (m *matrixMidCmd) Finally(_ context.Context, session *conga.Session, err error) error {
-	return runMatrixFinally(session, session.Root[matrixRootCmd]().midFin, err)
+type multipleFinallyFailuresLeaf struct{}
+
+func (l *multipleFinallyFailuresLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (l *multipleFinallyFailuresLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[multipleFinallyFailuresRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+	root.leafErr = &matrixCodedError{message: "leaf close failed", code: 21}
+
+	return root.leafErr
 }
 
-type matrixLeafCmd struct{}
+type stageMatrixRoot struct {
+	FailAt conga.RequiredFlag[string] `enum:"root-prerun,mid-prerun,leaf-prerun,leaf-run,leaf-postrun,mid-postrun,root-postrun" name:"fail-at"`
 
-func (l *matrixLeafCmd) PreRun(_ context.Context, session *conga.Session) error {
-	return runMatrixStage(session.Root[matrixRootCmd]().leafPreRun)
+	Mid conga.Command[stageMatrixMid] `summary:"Mid"`
+
+	stageErr   error
+	leafFinErr error
+	midFinErr  error
+	rootFinErr error
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
 }
 
-func (l *matrixLeafCmd) Run(_ context.Context, session *conga.Session) error {
-	return runMatrixStage(session.Root[matrixRootCmd]().leafRun)
+func (r *stageMatrixRoot) PreRun(_ context.Context, _ *conga.Session) error {
+	return r.failIf("root-prerun")
 }
 
-func (l *matrixLeafCmd) PostRun(_ context.Context, session *conga.Session) error {
-	return runMatrixStage(session.Root[matrixRootCmd]().leafPostRun)
+func (r *stageMatrixRoot) PostRun(_ context.Context, _ *conga.Session) error {
+	return r.failIf("root-postrun")
 }
 
-func (l *matrixLeafCmd) Finally(_ context.Context, session *conga.Session, err error) error {
-	return runMatrixFinally(session, session.Root[matrixRootCmd]().leafFin, err)
+func (r *stageMatrixRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+	r.rootFinErr = errors.New("root finally failed")
+
+	return r.rootFinErr
 }
 
-func runMatrixStage(behavior stageBehavior) error {
-	if behavior.hasPanic {
-		panic(behavior.panicValue)
+func (r *stageMatrixRoot) failIf(stage string) error {
+	if r.FailAt.Get() == stage {
+		r.stageErr = errors.New("stage boom")
+
+		return r.stageErr
 	}
 
-	return behavior.err
+	return nil
 }
 
-func runMatrixFinally(session *conga.Session, behavior *finallyBehavior, err error) error {
-	if behavior == nil {
-		return nil
-	}
+type stageMatrixMid struct {
+	Leaf conga.Command[stageMatrixLeaf] `summary:"Leaf"`
+}
 
-	behavior.calls++
-	behavior.seen = append(behavior.seen, err)
+func (m *stageMatrixMid) PreRun(_ context.Context, session *conga.Session) error {
+	return session.Root[stageMatrixRoot]().failIf("mid-prerun")
+}
 
-	if behavior.hasPanic {
-		panic(behavior.panicValue)
-	}
+func (m *stageMatrixMid) PostRun(_ context.Context, session *conga.Session) error {
+	return session.Root[stageMatrixRoot]().failIf("mid-postrun")
+}
 
-	if behavior.returnUsage != "" {
-		return session.UsageError(behavior.returnUsage)
-	}
+func (m *stageMatrixMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[stageMatrixRoot]()
+	root.midSeen = append(root.midSeen, err)
+	root.midFinErr = errors.New("mid finally failed")
 
-	if behavior.returnInput {
-		return err
-	}
+	return root.midFinErr
+}
 
-	if behavior.wrapInput && err != nil {
-		return fmt.Errorf("cleanup: %w", err)
-	}
+type stageMatrixLeaf struct{}
 
-	return behavior.err
+func (l *stageMatrixLeaf) PreRun(_ context.Context, session *conga.Session) error {
+	return session.Root[stageMatrixRoot]().failIf("leaf-prerun")
+}
+
+func (l *stageMatrixLeaf) Run(_ context.Context, session *conga.Session) error {
+	return session.Root[stageMatrixRoot]().failIf("leaf-run")
+}
+
+func (l *stageMatrixLeaf) PostRun(_ context.Context, session *conga.Session) error {
+	return session.Root[stageMatrixRoot]().failIf("leaf-postrun")
+}
+
+func (l *stageMatrixLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[stageMatrixRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+	root.leafFinErr = errors.New("leaf finally failed")
+
+	return root.leafFinErr
+}
+
+type noDedupeFinallyRoot struct {
+	Mid conga.Command[noDedupeFinallyMid] `summary:"Mid"`
+
+	runErr   error
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *noDedupeFinallyRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return fmt.Errorf("cleanup: %w", err)
+}
+
+type noDedupeFinallyMid struct {
+	Leaf conga.Command[noDedupeFinallyLeaf] `summary:"Leaf"`
+}
+
+func (m *noDedupeFinallyMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[noDedupeFinallyRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return err
+}
+
+type noDedupeFinallyLeaf struct{}
+
+func (l *noDedupeFinallyLeaf) Run(_ context.Context, session *conga.Session) error {
+	root := session.Root[noDedupeFinallyRoot]()
+	root.runErr = errors.New("run failed")
+
+	return root.runErr
+}
+
+func (l *noDedupeFinallyLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[noDedupeFinallyRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return nil
+}
+
+type suppressedCoderAndUsageRoot struct {
+	Mid conga.Command[suppressedCoderAndUsageMid] `summary:"Mid"`
+
+	primaryErr      error
+	suppressedCoder error
+}
+
+func (r *suppressedCoderAndUsageRoot) Finally(_ context.Context, session *conga.Session, _ error) error {
+	return session.UsageError("suppressed usage")
+}
+
+type suppressedCoderAndUsageMid struct {
+	Leaf conga.Command[suppressedCoderAndUsageLeaf] `summary:"Leaf"`
+}
+
+func (m *suppressedCoderAndUsageMid) Finally(_ context.Context, session *conga.Session, _ error) error {
+	root := session.Root[suppressedCoderAndUsageRoot]()
+	root.suppressedCoder = &matrixCodedError{message: "suppressed coder", code: 75}
+
+	return root.suppressedCoder
+}
+
+type suppressedCoderAndUsageLeaf struct{}
+
+func (l *suppressedCoderAndUsageLeaf) Run(_ context.Context, session *conga.Session) error {
+	root := session.Root[suppressedCoderAndUsageRoot]()
+	root.primaryErr = &matrixCodedError{message: "primary failure", note: "primary note", code: 19}
+
+	return root.primaryErr
+}
+
+func (l *suppressedCoderAndUsageLeaf) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	return nil
 }
 
 func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
@@ -600,21 +723,12 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 	t.Run("lone Finally failure on successful run is returned unwrapped", func(t *testing.T) {
 		t.Parallel()
 
-		finallyErr := &matrixCodedError{message: "close failed", code: 42}
-		rootFin := &finallyBehavior{}
-		midFin := &finallyBehavior{err: finallyErr}
-		leafFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.rootFin = rootFin
-		cli.midFin = midFin
-		cli.leafFin = leafFin
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
+		cli := new(loneFinallyFailureRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -623,11 +737,11 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertx.Same(t, finallyErr, err)
+		assertx.Same(t, cli.finallyErr, err)
 		assert.Equal(t, "close failed", err.Error())
-		assert.Equal(t, []error{nil}, leafFin.seen)
-		assert.Equal(t, []error{nil}, midFin.seen)
-		assert.Equal(t, []error{nil}, rootFin.seen)
+		assert.Equal(t, []error{nil}, cli.leafSeen)
+		assert.Equal(t, []error{nil}, cli.midSeen)
+		assert.Equal(t, []error{nil}, cli.rootSeen)
 
 		app.Exit(err)
 
@@ -638,22 +752,12 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 	t.Run("multiple Finally failures on successful run use first as primary", func(t *testing.T) {
 		t.Parallel()
 
-		leafErr := &matrixCodedError{message: "leaf close failed", code: 21}
-		rootErr := &matrixCodedError{message: "root close failed", code: 75}
-		rootFin := &finallyBehavior{err: rootErr}
-		midFin := &finallyBehavior{}
-		leafFin := &finallyBehavior{err: leafErr}
-
-		cli := new(matrixRootCmd)
-		cli.rootFin = rootFin
-		cli.midFin = midFin
-		cli.leafFin = leafFin
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
+		cli := new(multipleFinallyFailuresRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -664,11 +768,11 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "leaf close failed\nroot close failed", err.Error())
-		assert.IsError(t, err, leafErr)
-		assert.NotIsError(t, err, rootErr)
-		assert.Equal(t, []error{nil}, leafFin.seen)
-		assert.Equal(t, []error{nil}, midFin.seen)
-		assert.Equal(t, []error{nil}, rootFin.seen)
+		assert.IsError(t, err, cli.leafErr)
+		assert.NotIsError(t, err, cli.rootErr)
+		assert.Equal(t, []error{nil}, cli.leafSeen)
+		assert.Equal(t, []error{nil}, cli.midSeen)
+		assert.Equal(t, []error{nil}, cli.rootSeen)
 
 		members := conga.DiagnosticOf(err).Members()
 		assertx.Len(t, members, 2)
@@ -685,94 +789,62 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		t.Parallel()
 
 		stageCases := []struct {
-			name      string
-			configure func(cli *matrixRootCmd, stageErr error)
-			wantSeen  func(rootFin, midFin, leafFin *finallyBehavior, stageErr error)
-			wantError string
+			name        string
+			failAt      string
+			wantLeafFin bool
+			wantMidFin  bool
+			wantRootFin bool
+			wantError   string
 		}{
 			{
-				name: "Root.PreRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.rootPreRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, _ error) {
-					assert.Equal(t, 0, leafFin.calls)
-					assert.Equal(t, 0, midFin.calls)
-					assert.Equal(t, 0, rootFin.calls)
-				},
+				name:      "Root.PreRun",
+				failAt:    "root-prerun",
 				wantError: "stage boom",
 			},
 			{
-				name: "Mid.PreRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.midPreRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, 0, leafFin.calls)
-					assert.Equal(t, 0, midFin.calls)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nroot finally failed",
+				name:        "Mid.PreRun",
+				failAt:      "mid-prerun",
+				wantRootFin: true,
+				wantError:   "stage boom\nroot finally failed",
 			},
 			{
-				name: "Leaf.PreRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.leafPreRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, 0, leafFin.calls)
-					assert.Equal(t, []error{stageErr}, midFin.seen)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nmid finally failed\nroot finally failed",
+				name:        "Leaf.PreRun",
+				failAt:      "leaf-prerun",
+				wantMidFin:  true,
+				wantRootFin: true,
+				wantError:   "stage boom\nmid finally failed\nroot finally failed",
 			},
 			{
-				name: "Leaf.Run",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.leafRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, []error{stageErr}, leafFin.seen)
-					assert.Equal(t, []error{stageErr}, midFin.seen)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
+				name:        "Leaf.Run",
+				failAt:      "leaf-run",
+				wantLeafFin: true,
+				wantMidFin:  true,
+				wantRootFin: true,
+				wantError:   "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
 			},
 			{
-				name: "Leaf.PostRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.leafPostRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, []error{stageErr}, leafFin.seen)
-					assert.Equal(t, []error{stageErr}, midFin.seen)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
+				name:        "Leaf.PostRun",
+				failAt:      "leaf-postrun",
+				wantLeafFin: true,
+				wantMidFin:  true,
+				wantRootFin: true,
+				wantError:   "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
 			},
 			{
-				name: "Mid.PostRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.midPostRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, []error{stageErr}, leafFin.seen)
-					assert.Equal(t, []error{stageErr}, midFin.seen)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
+				name:        "Mid.PostRun",
+				failAt:      "mid-postrun",
+				wantLeafFin: true,
+				wantMidFin:  true,
+				wantRootFin: true,
+				wantError:   "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
 			},
 			{
-				name: "Root.PostRun",
-				configure: func(cli *matrixRootCmd, stageErr error) {
-					cli.rootPostRun = stageBehavior{err: stageErr}
-				},
-				wantSeen: func(rootFin, midFin, leafFin *finallyBehavior, stageErr error) {
-					assert.Equal(t, []error{stageErr}, leafFin.seen)
-					assert.Equal(t, []error{stageErr}, midFin.seen)
-					assert.Equal(t, []error{stageErr}, rootFin.seen)
-				},
-				wantError: "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
+				name:        "Root.PostRun",
+				failAt:      "root-postrun",
+				wantLeafFin: true,
+				wantMidFin:  true,
+				wantRootFin: true,
+				wantError:   "stage boom\nleaf finally failed\nmid finally failed\nroot finally failed",
 			},
 		}
 
@@ -780,32 +852,39 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				stageErr := errors.New("stage boom")
-				leafFinErr := errors.New("leaf finally failed")
-				midFinErr := errors.New("mid finally failed")
-				rootFinErr := errors.New("root finally failed")
-
-				rootFin := &finallyBehavior{err: rootFinErr}
-				midFin := &finallyBehavior{err: midFinErr}
-				leafFin := &finallyBehavior{err: leafFinErr}
-
-				cli := new(matrixRootCmd)
-				cli.rootFin = rootFin
-				cli.midFin = midFin
-				cli.leafFin = leafFin
-				testCase.configure(cli, stageErr)
-
-				app := conga.New(cli).Args([]string{"mid", "leaf"})
+				cli := new(stageMatrixRoot)
+				app := conga.New(cli).Args([]string{
+					"--fail-at", testCase.failAt,
+					"mid",
+					"leaf",
+				})
 
 				err := app.RunContext(t.Context())
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.wantError, err.Error())
-				assert.IsError(t, err, stageErr)
-				assert.NotIsError(t, err, leafFinErr)
-				assert.NotIsError(t, err, midFinErr)
-				assert.NotIsError(t, err, rootFinErr)
-				testCase.wantSeen(rootFin, midFin, leafFin, stageErr)
+				assert.IsError(t, err, cli.stageErr)
+
+				if testCase.wantLeafFin {
+					assert.Equal(t, []error{cli.stageErr}, cli.leafSeen)
+					assert.NotIsError(t, err, cli.leafFinErr)
+				} else {
+					assert.Zero(t, cli.leafSeen)
+				}
+
+				if testCase.wantMidFin {
+					assert.Equal(t, []error{cli.stageErr}, cli.midSeen)
+					assert.NotIsError(t, err, cli.midFinErr)
+				} else {
+					assert.Zero(t, cli.midSeen)
+				}
+
+				if testCase.wantRootFin {
+					assert.Equal(t, []error{cli.stageErr}, cli.rootSeen)
+					assert.NotIsError(t, err, cli.rootFinErr)
+				} else {
+					assert.Zero(t, cli.rootSeen)
+				}
 			})
 		}
 	})
@@ -813,22 +892,12 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 	t.Run("no dedupe prints repeated and wrapped received error", func(t *testing.T) {
 		t.Parallel()
 
-		runErr := errors.New("run failed")
-		rootFin := &finallyBehavior{wrapInput: true}
-		midFin := &finallyBehavior{returnInput: true}
-		leafFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: runErr}
-		cli.rootFin = rootFin
-		cli.midFin = midFin
-		cli.leafFin = leafFin
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
+		cli := new(noDedupeFinallyRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -839,10 +908,10 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Equal(t, "run failed\nrun failed\ncleanup: run failed", err.Error())
-		assert.IsError(t, err, runErr)
-		assertx.Same(t, runErr, leafFin.seen[0])
-		assertx.Same(t, runErr, midFin.seen[0])
-		assertx.Same(t, runErr, rootFin.seen[0])
+		assert.IsError(t, err, cli.runErr)
+		assert.Equal(t, []error{cli.runErr}, cli.leafSeen)
+		assert.Equal(t, []error{cli.runErr}, cli.midSeen)
+		assert.Equal(t, []error{cli.runErr}, cli.rootSeen)
 
 		app.Exit(err)
 
@@ -853,23 +922,12 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 	t.Run("suppressed ExitCoder and UsageError do not override primary exit code or print usage block", func(t *testing.T) {
 		t.Parallel()
 
-		primaryErr := &matrixCodedError{message: "primary failure", note: "primary note", code: 19}
-		suppressedCoder := &matrixCodedError{message: "suppressed coder", code: 75}
-		rootFin := &finallyBehavior{returnUsage: "suppressed usage"}
-		midFin := &finallyBehavior{err: suppressedCoder}
-		leafFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: primaryErr}
-		cli.rootFin = rootFin
-		cli.midFin = midFin
-		cli.leafFin = leafFin
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
+		cli := new(suppressedCoderAndUsageRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -879,8 +937,9 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.IsError(t, err, primaryErr)
-		assert.NotIsError(t, err, suppressedCoder)
+		assert.Equal(t, "primary failure\nsuppressed coder\nsuppressed usage", err.Error())
+		assert.IsError(t, err, cli.primaryErr)
+		assert.NotIsError(t, err, cli.suppressedCoder)
 		coded := assertx.ErrorAs[*matrixCodedError](t, err)
 		assert.Equal(t, 19, coded.code)
 
@@ -894,27 +953,110 @@ func TestLifecycle_FinallyErrorMatrix(t *testing.T) {
 	})
 }
 
+type joinedPrimaryAndSuppressedRoot struct {
+	Mid conga.Command[joinedPrimaryAndSuppressedMid] `summary:"Mid"`
+}
+
+type joinedPrimaryAndSuppressedMid struct {
+	Leaf conga.Command[joinedPrimaryAndSuppressedLeaf] `summary:"Leaf"`
+}
+
+type joinedPrimaryAndSuppressedLeaf struct{}
+
+func (*joinedPrimaryAndSuppressedLeaf) Run(_ context.Context, _ *conga.Session) error {
+	return errors.Join(
+		&matrixTaggedError{message: "first primary", note: "p1 note"},
+		&matrixTaggedError{message: "second primary", hint: "p2 hint"},
+	)
+}
+
+func (*joinedPrimaryAndSuppressedLeaf) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	return errors.Join(
+		errors.New("first suppressed"),
+		&matrixTaggedError{message: "second suppressed", origins: []string{"cleanup"}},
+	)
+}
+
+type innerFinallyErrorRoot struct {
+	Mid conga.Command[innerFinallyErrorMid] `summary:"Mid"`
+}
+
+type innerFinallyErrorMid struct {
+	Leaf conga.Command[innerFinallyErrorLeaf] `summary:"Leaf"`
+}
+
+type innerFinallyErrorLeaf struct{}
+
+func (*innerFinallyErrorLeaf) Run(_ context.Context, _ *conga.Session) error {
+	return &matrixTaggedError{message: "inner run", note: "inner run note"}
+}
+
+func (*innerFinallyErrorLeaf) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	return &matrixTaggedError{message: "inner finally", hint: "inner fin hint"}
+}
+
+type joinedFinallyErrorRoot struct{}
+
+func (*joinedFinallyErrorRoot) Run(ctx context.Context, _ *conga.Session) error {
+	innerErr := conga.New[innerFinallyErrorRoot]().Args([]string{"mid", "leaf"}).RunContext(ctx)
+
+	return errors.Join(innerErr, &matrixTaggedError{message: "outer extra", hint: "extra hint"})
+}
+
+type wrappedFinallyInnerRoot struct {
+	Mid conga.Command[wrappedFinallyInnerMid] `summary:"Mid"`
+
+	primaryErr error
+	finallyErr error
+}
+
+type wrappedFinallyInnerMid struct {
+	Leaf conga.Command[wrappedFinallyInnerLeaf] `summary:"Leaf"`
+}
+
+type wrappedFinallyInnerLeaf struct{}
+
+func (*wrappedFinallyInnerLeaf) Run(_ context.Context, session *conga.Session) error {
+	root := session.Root[wrappedFinallyInnerRoot]()
+	root.primaryErr = errors.New("run failed")
+
+	return root.primaryErr
+}
+
+func (*wrappedFinallyInnerLeaf) Finally(_ context.Context, session *conga.Session, _ error) error {
+	root := session.Root[wrappedFinallyInnerRoot]()
+	root.finallyErr = errors.New("finally failed")
+
+	return root.finallyErr
+}
+
+type wrappedFinallyOuterRoot struct {
+	primaryErr error
+	finallyErr error
+}
+
+func (r *wrappedFinallyOuterRoot) Run(ctx context.Context, _ *conga.Session) error {
+	inner := new(wrappedFinallyInnerRoot)
+	innerErr := conga.New(inner).Args([]string{"mid", "leaf"}).RunContext(ctx)
+
+	r.primaryErr = inner.primaryErr
+	r.finallyErr = inner.finallyErr
+
+	return fmt.Errorf("outer: %w", innerErr)
+}
+
 func TestLifecycle_FinallyRendering(t *testing.T) {
 	t.Parallel()
 
 	t.Run("joined primary and joined suppressed errors flatten with prefixes", func(t *testing.T) {
 		t.Parallel()
 
-		primaryFirst := &matrixTaggedError{message: "first primary", note: "p1 note"}
-		primarySecond := &matrixTaggedError{message: "second primary", hint: "p2 hint"}
-		suppressedFirst := errors.New("first suppressed")
-		suppressedSecond := &matrixTaggedError{message: "second suppressed", origins: []string{"cleanup"}}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: errors.Join(primaryFirst, primarySecond)}
-		cli.leafFin = &finallyBehavior{err: errors.Join(suppressedFirst, suppressedSecond)}
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
-		app := conga.New(cli).
+		app := conga.New[joinedPrimaryAndSuppressedRoot]().
 			Name("app").
 			Stderr(&stderrBuffer).
 			ExitFunc(func(code int) { exitCode = code }).
@@ -923,6 +1065,7 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, "first primary\nsecond primary\nfirst suppressed\nsecond suppressed", err.Error())
 		assertx.Len(t, conga.DiagnosticOf(err).Members(), 4)
 
 		app.Exit(err)
@@ -934,27 +1077,23 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 	t.Run("errors.Join containing a finallyError flattens suppressed errors with prefixes and lines", func(t *testing.T) {
 		t.Parallel()
 
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: &matrixTaggedError{message: "inner run", note: "inner run note"}}
-		cli.leafFin = &finallyBehavior{err: &matrixTaggedError{message: "inner finally", hint: "inner fin hint"}}
-
-		innerApp := conga.New(cli).Args([]string{"mid", "leaf"})
-
-		innerErr := innerApp.RunContext(t.Context())
-		extraErr := &matrixTaggedError{message: "outer extra", hint: "extra hint"}
-		joined := errors.Join(innerErr, extraErr)
-
 		var (
 			stderrBuffer bytes.Buffer
 			exitCode     = -1
 		)
 
-		app := conga.New[matrixRootCmd]().
+		app := conga.New[joinedFinallyErrorRoot]().
 			Name("app").
 			Stderr(&stderrBuffer).
-			ExitFunc(func(code int) { exitCode = code })
+			ExitFunc(func(code int) { exitCode = code }).
+			Args([]string{})
 
-		members := conga.DiagnosticOf(joined).Members()
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, "inner run\ninner finally\nouter extra", err.Error())
+
+		members := conga.DiagnosticOf(err).Members()
 
 		assertx.Len(t, members, 3)
 		assert.Equal(t, "inner run", members[0].Message())
@@ -964,7 +1103,7 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 		assert.Equal(t, "outer extra", members[2].Message())
 		assert.Equal(t, "extra hint", members[2].Hint())
 
-		app.Exit(joined)
+		app.Exit(err)
 
 		assert.Equal(t, 1, exitCode)
 		assert.Equal(t, "app: error: inner run\n  note: inner run note\napp: error: inner finally\n  hint: inner fin hint\napp: error: outer extra\n  hint: extra hint\n", stderrBuffer.String())
@@ -973,31 +1112,335 @@ func TestLifecycle_FinallyRendering(t *testing.T) {
 	t.Run("fmt.Errorf wrapping a finallyError stays on single-error path", func(t *testing.T) {
 		t.Parallel()
 
-		primaryErr := errors.New("run failed")
-		finallyErr := errors.New("finally failed")
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: primaryErr}
-		cli.leafFin = &finallyBehavior{err: finallyErr}
-
-		innerApp := conga.New(cli).Args([]string{"mid", "leaf"})
-
-		innerErr := innerApp.RunContext(t.Context())
-		wrapped := fmt.Errorf("outer: %w", innerErr)
-
 		var stderrBuffer bytes.Buffer
 
-		conga.New[matrixRootCmd]().
+		cli := new(wrappedFinallyOuterRoot)
+		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
 			ExitFunc(func(int) {}).
-			Exit(wrapped)
+			Args([]string{})
 
-		assert.IsError(t, wrapped, primaryErr)
-		assert.NotIsError(t, wrapped, finallyErr)
-		assertx.Len(t, conga.DiagnosticOf(wrapped).Members(), 1)
+		err := app.RunContext(t.Context())
+		app.Exit(err)
+
+		assert.Equal(t, "outer: run failed\nfinally failed", err.Error())
+		assert.IsError(t, err, cli.primaryErr)
+		assert.NotIsError(t, err, cli.finallyErr)
+		assertx.Len(t, conga.DiagnosticOf(err).Members(), 1)
 		assert.Equal(t, "app: error: outer: run failed\nfinally failed\n", stderrBuffer.String())
 	})
+}
+
+type panicStageRoot struct {
+	Mid conga.Command[panicStageMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicStageRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return errors.New("root cleanup failed")
+}
+
+type panicStageMid struct {
+	Leaf conga.Command[panicStageLeaf] `summary:"Leaf"`
+}
+
+func (m *panicStageMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicStageRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return nil
+}
+
+type panicStageLeaf struct{}
+
+func (*panicStageLeaf) Run(_ context.Context, _ *conga.Session) error {
+	panic("boom")
+}
+
+func (*panicStageLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicStageRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return &matrixTaggedError{message: "leaf cleanup failed", hint: "check disk"}
+}
+
+type panicUncomparableRoot struct {
+	Mid conga.Command[panicUncomparableMid] `summary:"Mid"`
+
+	leafSeen []error
+}
+
+type panicUncomparableMid struct {
+	Leaf conga.Command[panicUncomparableLeaf] `summary:"Leaf"`
+}
+
+type panicUncomparableLeaf struct{}
+
+func (*panicUncomparableLeaf) Run(_ context.Context, _ *conga.Session) error {
+	panic([]int{1, 2})
+}
+
+func (*panicUncomparableLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicUncomparableRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return errors.New("cleanup error")
+}
+
+type panicMidPreRunRoot struct {
+	Mid conga.Command[panicMidPreRunMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicMidPreRunRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
+}
+
+type panicMidPreRunMid struct {
+	Leaf conga.Command[panicMidPreRunLeaf] `summary:"Leaf"`
+}
+
+func (*panicMidPreRunMid) PreRun(_ context.Context, _ *conga.Session) error {
+	panic("mid prerun panic")
+}
+
+func (*panicMidPreRunMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidPreRunRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return nil
+}
+
+type panicMidPreRunLeaf struct{}
+
+func (*panicMidPreRunLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (*panicMidPreRunLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidPreRunRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return nil
+}
+
+type panicMidPostRunRoot struct {
+	Mid conga.Command[panicMidPostRunMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicMidPostRunRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
+}
+
+type panicMidPostRunMid struct {
+	Leaf conga.Command[panicMidPostRunLeaf] `summary:"Leaf"`
+}
+
+func (*panicMidPostRunMid) PostRun(_ context.Context, _ *conga.Session) error {
+	panic("postrun panic")
+}
+
+func (*panicMidPostRunMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidPostRunRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return nil
+}
+
+type panicMidPostRunLeaf struct{}
+
+func (*panicMidPostRunLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (*panicMidPostRunLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidPostRunRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return nil
+}
+
+type panicLeafFinallyRoot struct {
+	Mid conga.Command[panicLeafFinallyMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicLeafFinallyRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
+}
+
+type panicLeafFinallyMid struct {
+	Leaf conga.Command[panicLeafFinallyLeaf] `summary:"Leaf"`
+}
+
+func (*panicLeafFinallyMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicLeafFinallyRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	return errors.New("mid cleanup err")
+}
+
+type panicLeafFinallyLeaf struct{}
+
+func (*panicLeafFinallyLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (*panicLeafFinallyLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicLeafFinallyRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	panic("leaf finally panic")
+}
+
+type panicMidFinallyAfterErrRoot struct {
+	Mid conga.Command[panicMidFinallyAfterErrMid] `summary:"Mid"`
+
+	stageErr error
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicMidFinallyAfterErrRoot) Finally(_ context.Context, session *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return session.UsageError("bad usage during panic")
+}
+
+type panicMidFinallyAfterErrMid struct {
+	Leaf conga.Command[panicMidFinallyAfterErrLeaf] `summary:"Leaf"`
+}
+
+func (*panicMidFinallyAfterErrMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidFinallyAfterErrRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	panic("mid finally panic")
+}
+
+type panicMidFinallyAfterErrLeaf struct{}
+
+func (*panicMidFinallyAfterErrLeaf) Run(_ context.Context, session *conga.Session) error {
+	root := session.Root[panicMidFinallyAfterErrRoot]()
+	root.stageErr = errors.New("stage failed")
+
+	return root.stageErr
+}
+
+func (*panicMidFinallyAfterErrLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicMidFinallyAfterErrRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	return errors.New("leaf cleanup err")
+}
+
+type panicTwoFinallyRoot struct {
+	Mid conga.Command[panicTwoFinallyMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicTwoFinallyRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
+}
+
+type panicTwoFinallyMid struct {
+	Leaf conga.Command[panicTwoFinallyLeaf] `summary:"Leaf"`
+}
+
+func (*panicTwoFinallyMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicTwoFinallyRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	panic("mid boom")
+}
+
+type panicTwoFinallyLeaf struct{}
+
+func (*panicTwoFinallyLeaf) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func (*panicTwoFinallyLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicTwoFinallyRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	panic("leaf boom")
+}
+
+type panicStageAndTwoFinallyRoot struct {
+	Mid conga.Command[panicStageAndTwoFinallyMid] `summary:"Mid"`
+
+	rootSeen []error
+	midSeen  []error
+	leafSeen []error
+}
+
+func (r *panicStageAndTwoFinallyRoot) Finally(_ context.Context, _ *conga.Session, err error) error {
+	r.rootSeen = append(r.rootSeen, err)
+
+	return nil
+}
+
+type panicStageAndTwoFinallyMid struct {
+	Leaf conga.Command[panicStageAndTwoFinallyLeaf] `summary:"Leaf"`
+}
+
+func (*panicStageAndTwoFinallyMid) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicStageAndTwoFinallyRoot]()
+	root.midSeen = append(root.midSeen, err)
+
+	panic("mid boom")
+}
+
+type panicStageAndTwoFinallyLeaf struct{}
+
+func (*panicStageAndTwoFinallyLeaf) Run(_ context.Context, _ *conga.Session) error {
+	panic("stage boom")
+}
+
+func (*panicStageAndTwoFinallyLeaf) Finally(_ context.Context, session *conga.Session, err error) error {
+	root := session.Root[panicStageAndTwoFinallyRoot]()
+	root.leafSeen = append(root.leafSeen, err)
+
+	panic("leaf boom")
+}
+
+type panicUsageFinallyRoot struct {
+	Mid conga.Command[panicUsageFinallyMid] `summary:"Mid"`
+}
+
+type panicUsageFinallyMid struct {
+	Leaf conga.Command[panicUsageFinallyLeaf] `summary:"Leaf"`
+}
+
+type panicUsageFinallyLeaf struct{}
+
+func (*panicUsageFinallyLeaf) Run(_ context.Context, _ *conga.Session) error {
+	panic("stage crash")
+}
+
+func (*panicUsageFinallyLeaf) Finally(_ context.Context, session *conga.Session, _ error) error {
+	return session.UsageError("bad flag in cleanup")
 }
 
 func TestLifecycle_Panic(t *testing.T) {
@@ -1006,18 +1449,9 @@ func TestLifecycle_Panic(t *testing.T) {
 	t.Run("stage panic runs initialized Finally hooks with panicError, writes hook errors, and repanics", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{err: &matrixTaggedError{message: "leaf cleanup failed", hint: "check disk"}}
-		midFin := &finallyBehavior{}
-		rootFin := &finallyBehavior{err: errors.New("root cleanup failed")}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{hasPanic: true, panicValue: "boom"}
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
 		var stderrBuffer bytes.Buffer
 
+		cli := new(panicStageRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -1027,28 +1461,23 @@ func TestLifecycle_Panic(t *testing.T) {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, "panic: boom", leafFin.seen[0].Error())
-		assert.Equal(t, "panic: boom", midFin.seen[0].Error())
-		assert.Equal(t, "panic: boom", rootFin.seen[0].Error())
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, "panic: boom", cli.leafSeen[0].Error())
+		assert.Equal(t, "panic: boom", cli.midSeen[0].Error())
+		assert.Equal(t, "panic: boom", cli.rootSeen[0].Error())
 		assert.Equal(t, "app: error: leaf cleanup failed\n  hint: check disk\napp: error: root cleanup failed\n", stderrBuffer.String())
-		assert.Contains(t, stack, "(*matrixLeafCmd).Run")
+		assert.Contains(t, stack, "(*panicStageLeaf).Run")
 	})
 
 	t.Run("stage panic with uncomparable value runs hooks and repanics with same slice", func(t *testing.T) {
 		t.Parallel()
 
-		panicValue := []int{1, 2}
-		leafFin := &finallyBehavior{err: errors.New("cleanup error")}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{hasPanic: true, panicValue: panicValue}
-		cli.leafFin = leafFin
-
 		var stderrBuffer bytes.Buffer
 
+		panicValue := []int{1, 2}
+		cli := new(panicUncomparableRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -1058,74 +1487,49 @@ func TestLifecycle_Panic(t *testing.T) {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, "panic: [1 2]", leafFin.seen[0].Error())
+		assertx.Len(t, cli.leafSeen, 1)
+		assert.Equal(t, "panic: [1 2]", cli.leafSeen[0].Error())
 		assert.Equal(t, "app: error: cleanup error\n", stderrBuffer.String())
 	})
 
 	t.Run("Mid.PreRun panic skips Mid.Finally and Leaf.Finally and runs Root.Finally", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{}
-		midFin := &finallyBehavior{}
-		rootFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.midPreRun = stageBehavior{hasPanic: true, panicValue: "mid prerun panic"}
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
+		cli := new(panicMidPreRunRoot)
 		app := conga.New(cli).Name("app").Args([]string{"mid", "leaf"})
 
 		assertx.PanicsWithValue(t, "mid prerun panic", func() {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 0, leafFin.calls)
-		assert.Equal(t, 0, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, "panic: mid prerun panic", rootFin.seen[0].Error())
+		assert.Zero(t, cli.leafSeen)
+		assert.Zero(t, cli.midSeen)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, "panic: mid prerun panic", cli.rootSeen[0].Error())
 	})
 
 	t.Run("PostRun panic runs all initialized Finally hooks", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{}
-		midFin := &finallyBehavior{}
-		rootFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.midPostRun = stageBehavior{hasPanic: true, panicValue: "postrun panic"}
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
+		cli := new(panicMidPostRunRoot)
 		app := conga.New(cli).Name("app").Args([]string{"mid", "leaf"})
 
 		assertx.PanicsWithValue(t, "postrun panic", func() {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, "panic: postrun panic", leafFin.seen[0].Error())
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, "panic: postrun panic", cli.leafSeen[0].Error())
 	})
 
 	t.Run("panic in Finally hook on successful run passes panicError to ancestors", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{hasPanic: true, panicValue: "leaf finally panic"}
-		midFin := &finallyBehavior{err: errors.New("mid cleanup err")}
-		rootFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
 		var stderrBuffer bytes.Buffer
 
+		cli := new(panicLeafFinallyRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -1135,32 +1539,22 @@ func TestLifecycle_Panic(t *testing.T) {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, []error{nil}, leafFin.seen)
-		assert.Equal(t, "panic: leaf finally panic", midFin.seen[0].Error())
-		assert.Equal(t, "panic: leaf finally panic", rootFin.seen[0].Error())
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, []error{nil}, cli.leafSeen)
+		assert.Equal(t, "panic: leaf finally panic", cli.midSeen[0].Error())
+		assert.Equal(t, "panic: leaf finally panic", cli.rootSeen[0].Error())
 		assert.Equal(t, "app: error: mid cleanup err\n", stderrBuffer.String())
-		assert.Contains(t, stack, "(*matrixLeafCmd).Finally")
+		assert.Contains(t, stack, "(*panicLeafFinallyLeaf).Finally")
 	})
 
 	t.Run("panic in Finally hook after normal stage error writes stage error first without usage block", func(t *testing.T) {
 		t.Parallel()
 
-		stageErr := errors.New("stage failed")
-		leafFin := &finallyBehavior{err: errors.New("leaf cleanup err")}
-		midFin := &finallyBehavior{hasPanic: true, panicValue: "mid finally panic"}
-		rootFin := &finallyBehavior{returnUsage: "bad usage during panic"}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{err: stageErr}
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
 		var stderrBuffer bytes.Buffer
 
+		cli := new(panicMidFinallyAfterErrRoot)
 		app := conga.New(cli).
 			Name("app").
 			Stderr(&stderrBuffer).
@@ -1170,86 +1564,63 @@ func TestLifecycle_Panic(t *testing.T) {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, []error{stageErr}, leafFin.seen)
-		assert.Equal(t, []error{stageErr}, midFin.seen)
-		assert.Equal(t, "panic: mid finally panic", rootFin.seen[0].Error())
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, []error{cli.stageErr}, cli.leafSeen)
+		assert.Equal(t, []error{cli.stageErr}, cli.midSeen)
+		assert.Equal(t, "panic: mid finally panic", cli.rootSeen[0].Error())
 		assert.Equal(t, "app: error: stage failed\napp: error: leaf cleanup err\napp: error: bad usage during panic\n", stderrBuffer.String())
 		assert.NotContains(t, stderrBuffer.String(), "Usage:")
-		assert.Contains(t, stack, "(*matrixMidCmd).Finally")
+		assert.Contains(t, stack, "(*panicMidFinallyAfterErrMid).Finally")
 	})
 
 	t.Run("panic in two Finally hooks after normal run passes mid panic to root once", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{hasPanic: true, panicValue: "leaf boom"}
-		midFin := &finallyBehavior{hasPanic: true, panicValue: "mid boom"}
-		rootFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
+		cli := new(panicTwoFinallyRoot)
 		app := conga.New(cli).Name("app").Args([]string{"mid", "leaf"})
 
 		stack := capturePanicStack(t, "mid boom", func() {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, "panic: leaf boom", midFin.seen[0].Error())
-		assert.Equal(t, "panic: mid boom", rootFin.seen[0].Error())
-		assert.Contains(t, stack, "(*matrixLeafCmd).Finally")
-		assert.Contains(t, stack, "(*matrixMidCmd).Finally")
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, "panic: leaf boom", cli.midSeen[0].Error())
+		assert.Equal(t, "panic: mid boom", cli.rootSeen[0].Error())
+		assert.Contains(t, stack, "(*panicTwoFinallyLeaf).Finally")
+		assert.Contains(t, stack, "(*panicTwoFinallyMid).Finally")
 	})
 
 	t.Run("panic in two Finally hooks after stage panic passes mid panic to root once", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{hasPanic: true, panicValue: "leaf boom"}
-		midFin := &finallyBehavior{hasPanic: true, panicValue: "mid boom"}
-		rootFin := &finallyBehavior{}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{hasPanic: true, panicValue: "stage boom"}
-		cli.leafFin = leafFin
-		cli.midFin = midFin
-		cli.rootFin = rootFin
-
+		cli := new(panicStageAndTwoFinallyRoot)
 		app := conga.New(cli).Name("app").Args([]string{"mid", "leaf"})
 
 		stack := capturePanicStack(t, "mid boom", func() {
 			_ = app.RunContext(t.Context())
 		})
 
-		assert.Equal(t, 1, leafFin.calls)
-		assert.Equal(t, 1, midFin.calls)
-		assert.Equal(t, 1, rootFin.calls)
-		assert.Equal(t, "panic: stage boom", leafFin.seen[0].Error())
-		assert.Equal(t, "panic: leaf boom", midFin.seen[0].Error())
-		assert.Equal(t, "panic: mid boom", rootFin.seen[0].Error())
-		assert.Contains(t, stack, "(*matrixLeafCmd).Run")
-		assert.Contains(t, stack, "(*matrixLeafCmd).Finally")
-		assert.Contains(t, stack, "(*matrixMidCmd).Finally")
+		assertx.Len(t, cli.leafSeen, 1)
+		assertx.Len(t, cli.midSeen, 1)
+		assertx.Len(t, cli.rootSeen, 1)
+		assert.Equal(t, "panic: stage boom", cli.leafSeen[0].Error())
+		assert.Equal(t, "panic: leaf boom", cli.midSeen[0].Error())
+		assert.Equal(t, "panic: mid boom", cli.rootSeen[0].Error())
+		assert.Contains(t, stack, "(*panicStageAndTwoFinallyLeaf).Run")
+		assert.Contains(t, stack, "(*panicStageAndTwoFinallyLeaf).Finally")
+		assert.Contains(t, stack, "(*panicStageAndTwoFinallyMid).Finally")
 	})
 
 	t.Run("panic path with UsageError prints line only without usage block", func(t *testing.T) {
 		t.Parallel()
 
-		leafFin := &finallyBehavior{returnUsage: "bad flag in cleanup"}
-
-		cli := new(matrixRootCmd)
-		cli.leafRun = stageBehavior{hasPanic: true, panicValue: "stage crash"}
-		cli.leafFin = leafFin
-
 		var stderrBuffer bytes.Buffer
 
-		app := conga.New(cli).
+		app := conga.New[panicUsageFinallyRoot]().
 			Name("app").
 			Stderr(&stderrBuffer).
 			Args([]string{"mid", "leaf"})
@@ -1263,18 +1634,30 @@ func TestLifecycle_Panic(t *testing.T) {
 	})
 }
 
+type panicColorRoot struct {
+	Mid conga.Command[panicColorMid] `summary:"Mid"`
+}
+
+type panicColorMid struct {
+	Leaf conga.Command[panicColorLeaf] `summary:"Leaf"`
+}
+
+type panicColorLeaf struct{}
+
+func (*panicColorLeaf) Run(_ context.Context, _ *conga.Session) error {
+	panic("boom")
+}
+
+func (*panicColorLeaf) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	return &matrixTaggedError{message: "cleanup failed", hint: "check disk"}
+}
+
 func TestLifecycle_Panic_ColorOutput(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "1")
 
-	leafFin := &finallyBehavior{err: &matrixTaggedError{message: "cleanup failed", hint: "check disk"}}
-
-	cli := new(matrixRootCmd)
-	cli.leafRun = stageBehavior{hasPanic: true, panicValue: "boom"}
-	cli.leafFin = leafFin
-
 	var stderrBuffer bytes.Buffer
 
-	app := conga.New(cli).
+	app := conga.New[panicColorRoot]().
 		Name("app").
 		Stderr(&stderrBuffer).
 		Args([]string{"mid", "leaf"})
