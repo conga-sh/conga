@@ -1058,141 +1058,124 @@ func TestValidateCommandConfig_ErrorPositions(t *testing.T) {
 		},
 	}
 
-	testCases := []struct {
-		name    string
-		build   func() *decoder.Object
-		message string
-		note    string
-		origin  string
-	}{
-		{
-			name: "an unknown key names the key",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(4, 3)).Set("bogus").At(at(4, 11)).String("x")
+	assertError := func(t *testing.T, err error, message, note, origin string) {
+		t.Helper()
 
-				return object
-			},
-			message: `unknown key "bogus" in command "app"`,
-			origin:  `config file "app.yaml", line 4, column 3`,
-		},
-		{
-			name: "an excluded key names the key",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(2, 1)).Set("token").At(at(2, 8)).String("x")
-
-				return object
-			},
-			message: `key "token" is excluded from config files in command "app"`,
-			origin:  `config file "app.yaml", line 2, column 1`,
-		},
-		{
-			name: "a shape error names the value",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(3, 1)).Set("port").At(at(3, 7)).List(decoder.String("1"))
-
-				return object
-			},
-			message: `invalid type value for flag --port`,
-			note:    "got a list",
-			origin:  `config key "port" in config file "app.yaml", line 3, column 7`,
-		},
-		{
-			name: "a shape error falls back to the key when the value has no position",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(3, 1)).Set("port").List(decoder.String("1"))
-
-				return object
-			},
-			message: `invalid type value for flag --port`,
-			note:    "got a list",
-			origin:  `config key "port" in config file "app.yaml", line 3, column 1`,
-		},
-		{
-			name: "a null item names the item",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.String("a").At(at(5, 8)), decoder.Null().At(at(5, 13)))
-
-				return object
-			},
-			message: `invalid type value for flag --tags`,
-			note:    "item 2 is null",
-			origin:  `config key "tags" in config file "app.yaml", line 5, column 13`,
-		},
-		{
-			name: "an item without a position falls back to the list",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.Null())
-
-				return object
-			},
-			message: `invalid type value for flag --tags`,
-			note:    "item 1 is null",
-			origin:  `config key "tags" in config file "app.yaml", line 5, column 7`,
-		},
-		{
-			name: "a section shape error names the value",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(6, 1)).Set("deploy").At(at(6, 9)).String("fast")
-
-				return object
-			},
-			message: `subcommand "deploy" takes a section, but got a single value`,
-			origin:  `config key "deploy" in config file "app.yaml", line 6, column 9`,
-		},
-		{
-			name: "a nested key reports its own line",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(1, 1)).Set("deploy").At(at(2, 3)).Object(decoder.NewObject())
-				object.Section("deploy").At(at(2, 3)).Set("bogus").At(at(2, 10)).String("x")
-
-				return object
-			},
-			message: `unknown key "bogus" in command "deploy"`,
-			origin:  `config file "app.yaml", line 2, column 3`,
-		},
-		{
-			name: "no position names the file only",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.Set("bogus").String("x")
-
-				return object
-			},
-			message: `unknown key "bogus" in command "app"`,
-			origin:  `config file "app.yaml"`,
-		},
-		{
-			name: "a line without a column",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(9, 0)).Set("bogus").String("x")
-
-				return object
-			},
-			message: `unknown key "bogus" in command "app"`,
-			origin:  `config file "app.yaml", line 9`,
-		},
+		assert.Equal(t, message, err.Error())
+		assert.Equal(t, note, errlines.Note(err))
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("an unknown key names the key", func(t *testing.T) {
+		t.Parallel()
 
-			err := validateCommandConfig(testCase.build(), cmd, configdata.New(), "app.yaml")
+		document := decoder.NewObject()
+		document.At(at(4, 3)).Set("bogus").At(at(4, 11)).String("x")
 
-			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
-		})
-	}
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `unknown key "bogus" in command "app"`, "", `config file "app.yaml", line 4, column 3`)
+	})
+
+	t.Run("an excluded key names the key", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(2, 1)).Set("token").At(at(2, 8)).String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `key "token" is excluded from config files in command "app"`, "", `config file "app.yaml", line 2, column 1`)
+	})
+
+	t.Run("a shape error names the value", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(3, 1)).Set("port").At(at(3, 7)).List(decoder.String("1"))
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `invalid type value for flag --port`, "got a list", `config key "port" in config file "app.yaml", line 3, column 7`)
+	})
+
+	t.Run("a shape error falls back to the key when the value has no position", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(3, 1)).Set("port").List(decoder.String("1"))
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `invalid type value for flag --port`, "got a list", `config key "port" in config file "app.yaml", line 3, column 1`)
+	})
+
+	t.Run("a null item names the item", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.String("a").At(at(5, 8)), decoder.Null().At(at(5, 13)))
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `invalid type value for flag --tags`, "item 2 is null", `config key "tags" in config file "app.yaml", line 5, column 13`)
+	})
+
+	t.Run("an item without a position falls back to the list", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(5, 1)).Set("tags").At(at(5, 7)).List(decoder.Null())
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `invalid type value for flag --tags`, "item 1 is null", `config key "tags" in config file "app.yaml", line 5, column 7`)
+	})
+
+	t.Run("a section shape error names the value", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(6, 1)).Set("deploy").At(at(6, 9)).String("fast")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `subcommand "deploy" takes a section, but got a single value`, "", `config key "deploy" in config file "app.yaml", line 6, column 9`)
+	})
+
+	t.Run("a nested key reports its own line", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("deploy").At(at(2, 3)).Object(decoder.NewObject())
+		document.Section("deploy").At(at(2, 3)).Set("bogus").At(at(2, 10)).String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `unknown key "bogus" in command "deploy"`, "", `config file "app.yaml", line 2, column 3`)
+	})
+
+	t.Run("no position names the file only", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.Set("bogus").String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `unknown key "bogus" in command "app"`, "", `config file "app.yaml"`)
+	})
+
+	t.Run("a line without a column", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(9, 0)).Set("bogus").String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.yaml")
+
+		assertError(t, err, `unknown key "bogus" in command "app"`, "", `config file "app.yaml", line 9`)
+	})
 }
 
 func TestValidateDocument_EntriesCarryNoPositions(t *testing.T) {
@@ -1225,108 +1208,89 @@ func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
 		},
 	}
 
-	testCases := []struct {
-		name    string
-		build   func() *decoder.Object
-		message string
-		origin  string
-		note    string
-	}{
-		{
-			name: "at the root",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(1, 1)).Set("port").String("1")
-				object.At(at(2, 1)).Set("port").String("2")
+	assertRepeatedKey := func(t *testing.T, err error, message, origin, note string) {
+		t.Helper()
 
-				return object
-			},
-			message: `duplicate key "port"`,
-			origin:  `config file "app.conf", line 2, column 1`,
-			note:    "first declared at line 1, column 1",
-		},
-		{
-			name: "in a subcommand section",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				deploy := object.At(at(1, 1)).Section("deploy")
-				deploy.At(at(2, 3)).Set("replicas").String("1")
-				deploy.At(at(3, 3)).Set("replicas").String("2")
-
-				return object
-			},
-			message: `duplicate key "deploy.replicas"`,
-			origin:  `config file "app.conf", line 3, column 3`,
-			note:    "first declared at line 2, column 3",
-		},
-		{
-			name: "in a namespace section",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				db := object.At(at(1, 1)).Section("db")
-				db.At(at(2, 3)).Set("host").String("a")
-				db.At(at(3, 3)).Set("host").String("b")
-
-				return object
-			},
-			message: `duplicate key "db.host"`,
-			origin:  `config file "app.conf", line 3, column 3`,
-			note:    "first declared at line 2, column 3",
-		},
-		{
-			name: "in a map flag section",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				tags := object.At(at(1, 1)).Section("tags")
-				tags.At(at(2, 3)).Set("a").String("1")
-				tags.At(at(3, 3)).Set("a").String("2")
-
-				return object
-			},
-			message: `duplicate key "tags.a"`,
-			origin:  `config file "app.conf", line 3, column 3`,
-			note:    "first declared at line 2, column 3",
-		},
-		{
-			name: "a key declared again as a section",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.At(at(1, 1)).Set("port").String("1")
-				object.At(at(2, 1)).Section("port")
-
-				return object
-			},
-			message: `duplicate key "port"`,
-			origin:  `config file "app.conf", line 2, column 1`,
-			note:    "first declared at line 1, column 1",
-		},
-		{
-			name: "without positions the origin names the file and there is no note",
-			build: func() *decoder.Object {
-				object := decoder.NewObject()
-				object.Set("port").String("1")
-				object.Set("port").String("2")
-
-				return object
-			},
-			message: `duplicate key "port"`,
-			origin:  `config file "app.conf"`,
-			note:    "",
-		},
+		assert.Equal(t, message, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, note, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("at the root", func(t *testing.T) {
+		t.Parallel()
 
-			err := validateCommandConfig(testCase.build(), cmd, configdata.New(), "app.conf")
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("port").String("1")
+		document.At(at(2, 1)).Set("port").String("2")
 
-			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-		})
-	}
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "port"`, `config file "app.conf", line 2, column 1`, "first declared at line 1, column 1")
+	})
+
+	t.Run("in a subcommand section", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		deploy := document.At(at(1, 1)).Section("deploy")
+		deploy.At(at(2, 3)).Set("replicas").String("1")
+		deploy.At(at(3, 3)).Set("replicas").String("2")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "deploy.replicas"`, `config file "app.conf", line 3, column 3`, "first declared at line 2, column 3")
+	})
+
+	t.Run("in a namespace section", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		db := document.At(at(1, 1)).Section("db")
+		db.At(at(2, 3)).Set("host").String("a")
+		db.At(at(3, 3)).Set("host").String("b")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "db.host"`, `config file "app.conf", line 3, column 3`, "first declared at line 2, column 3")
+	})
+
+	t.Run("in a map flag section", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		tags := document.At(at(1, 1)).Section("tags")
+		tags.At(at(2, 3)).Set("a").String("1")
+		tags.At(at(3, 3)).Set("a").String("2")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "tags.a"`, `config file "app.conf", line 3, column 3`, "first declared at line 2, column 3")
+	})
+
+	t.Run("a key declared again as a section", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("port").String("1")
+		document.At(at(2, 1)).Section("port")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "port"`, `config file "app.conf", line 2, column 1`, "first declared at line 1, column 1")
+	})
+
+	t.Run("without positions the origin names the file and there is no note", func(t *testing.T) {
+		t.Parallel()
+
+		document := decoder.NewObject()
+		document.Set("port").String("1")
+		document.Set("port").String("2")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertRepeatedKey(t, err, `duplicate key "port"`, `config file "app.conf"`, "")
+	})
 }
 
 // A hand-built spec without a target type skips the text-value check: the nil
@@ -1363,157 +1327,207 @@ func TestValidateCommandConfig_NilTargetTypeSkipsTheTextCheck(t *testing.T) {
 func TestStoreMapEntries(t *testing.T) {
 	t.Parallel()
 
-	mapCmd := func() (*spec.Command, *spec.Flag) {
+	mapCmd := func() *spec.Command {
 		flag := &spec.Flag{Name: "labels", IsMap: true, Sep: ",", TargetType: reflect.TypeFor[map[string]string]()}
 
-		return &spec.Command{Name: "app", Flags: []*spec.Flag{flag}}, flag
+		return &spec.Command{Name: "app", Flags: []*spec.Flag{flag}}
 	}
 
-	testCases := []struct {
-		name    string
-		build   func(object *decoder.Object)
-		want    map[string]string
-		message string
-		origin  string
-		note    string
-	}{
-		{
-			name:  "separated string",
-			build: func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1, b=2") },
-			want:  map[string]string{"a": "1", "b": "2"},
-		},
-		{
-			name:    "empty string at the value",
-			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("") },
-			message: "empty value for flag --labels",
-			origin:  `config key "labels" in config file "app.conf", line 2, column 9`,
-		},
-		{
-			name:    "trailing item at the value",
-			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1,") },
-			message: `empty item in "a=1," for flag --labels`,
-			origin:  `config key "labels" in config file "app.conf", line 2, column 9`,
-		},
-		{
-			name:    "value without a position falls back to the key",
-			build:   func(object *decoder.Object) { object.At(at(2, 1)).Set("labels").String("x") },
-			message: `invalid key-value pair "x" for flag --labels`,
-			origin:  `config key "labels" in config file "app.conf", line 2, column 1`,
-			note:    "expected KEY=VALUE",
-		},
-		{
-			name: "list item is one pair",
-			build: func(object *decoder.Object) {
-				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1,,x").At(at(1, 10)))
-			},
-			// An item is one pair, never re-split: "a=1,,x" is key a, value "1,,x".
-			want: map[string]string{"a": "1,,x"},
-		},
-		{
-			name: "empty list item at the item",
-			build: func(object *decoder.Object) {
-				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("").At(at(1, 17)))
-			},
-			message: "invalid key-value pair for flag --labels",
-			note:    "item 2 is empty",
-			origin:  `config key "labels" in config file "app.conf", line 1, column 17`,
-		},
-		{
-			name: "bad list item at the item",
-			build: func(object *decoder.Object) {
-				object.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("x").At(at(1, 17)))
-			},
-			message: `invalid key-value pair "x" for flag --labels`,
-			origin:  `config key "labels" in config file "app.conf", line 1, column 17`,
-			note:    "expected KEY=VALUE",
-		},
-		{
-			name: "nested map",
-			build: func(object *decoder.Object) {
-				nested := object.At(at(1, 1)).Section("labels")
-				nested.At(at(2, 3)).Set("a").At(at(2, 8)).String("1")
-			},
-			want: map[string]string{"a": "1"},
-		},
-		{
-			name: "nested empty key at the key",
-			build: func(object *decoder.Object) {
-				nested := object.At(at(1, 1)).Section("labels")
-				nested.At(at(3, 5)).Set("").At(at(3, 9)).String("x")
-			},
-			message: `invalid string key for flag --labels`,
-			note:    "key is empty",
-			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
-		},
-		{
-			name: "nested blank key at the key",
-			build: func(object *decoder.Object) {
-				nested := object.At(at(1, 1)).Section("labels")
-				nested.At(at(3, 5)).Set("   ").At(at(3, 12)).String("x")
-			},
-			message: `invalid string key for flag --labels`,
-			note:    "key is empty",
-			origin:  `config key "labels" in config file "app.conf", line 3, column 5`,
-		},
-		{
-			name: "nested map reports the first written bad key",
-			build: func(object *decoder.Object) {
-				nested := object.At(at(1, 1)).Section("labels")
-				nested.At(at(2, 3)).Set(" ").String("1")
-				nested.At(at(3, 3)).Set("").String("2")
-			},
-			message: `invalid string key for flag --labels`,
-			note:    "key is empty",
-			origin:  `config key "labels" in config file "app.conf", line 2, column 3`,
-		},
-		{
-			name:    "null is an empty value",
-			build:   func(object *decoder.Object) { object.At(at(1, 1)).Set("labels").Null() },
-			message: "empty value for flag --labels",
-			note:    "got null",
-			origin:  `config key "labels" in config file "app.conf", line 1, column 1`,
-		},
+	assertStoreError := func(t *testing.T, err error, message, origin, note string) {
+		t.Helper()
+
+		assert.EqualError(t, err, message)
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, note, errlines.Note(err))
+
+		assertx.ErrorAs[*configError](t, err)
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("separated string", func(t *testing.T) {
+		t.Parallel()
 
-			cmd, _ := mapCmd()
-			document := decoder.NewObject()
-			testCase.build(document)
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1, b=2")
 
-			dest := configdata.New()
-			err := validateCommandConfig(document, cmd, dest, "app.conf")
+		dest := configdata.New()
 
-			if testCase.message == "" {
-				assert.NoError(t, err)
+		err := validateCommandConfig(document, cmd, dest, "app.conf")
 
-				entries := dest.Map("labels")
+		assert.NoError(t, err)
 
-				got := make(map[string]string, len(entries))
-				for key, entry := range entries {
-					got[key] = entry.Raw
-				}
+		entries := dest.Map("labels")
 
-				assert.Equal(t, len(testCase.want), len(got))
+		got := make(map[string]string, len(entries))
+		for key, entry := range entries {
+			got[key] = entry.Raw
+		}
 
-				for key, value := range testCase.want {
-					assert.Equal(t, value, got[key])
-				}
+		assert.Equal(t, map[string]string{"a": "1", "b": "2"}, got)
+		assertx.NotMapContainsKey(t, entries, "")
+	})
 
-				assertx.NotMapContainsKey(t, entries, "")
+	t.Run("empty string at the value", func(t *testing.T) {
+		t.Parallel()
 
-				return
-			}
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(2, 1)).Set("labels").At(at(2, 9)).String("")
 
-			assert.EqualError(t, err, testCase.message)
-			assert.Equal(t, []string{testCase.origin}, errlines.Origins(err))
-			assert.Equal(t, testCase.note, errlines.Note(err))
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
 
-			assertx.ErrorAs[*configError](t, err)
-		})
-	}
+		assertStoreError(t, err, "empty value for flag --labels", `config key "labels" in config file "app.conf", line 2, column 9`, "")
+	})
+
+	t.Run("trailing item at the value", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(2, 1)).Set("labels").At(at(2, 9)).String("a=1,")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `empty item in "a=1," for flag --labels`, `config key "labels" in config file "app.conf", line 2, column 9`, "")
+	})
+
+	t.Run("value without a position falls back to the key", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(2, 1)).Set("labels").String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `invalid key-value pair "x" for flag --labels`, `config key "labels" in config file "app.conf", line 2, column 1`, "expected KEY=VALUE")
+	})
+
+	t.Run("list item is one pair", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1,,x").At(at(1, 10)))
+
+		dest := configdata.New()
+
+		err := validateCommandConfig(document, cmd, dest, "app.conf")
+
+		assert.NoError(t, err)
+
+		entries := dest.Map("labels")
+
+		got := make(map[string]string, len(entries))
+		for key, entry := range entries {
+			got[key] = entry.Raw
+		}
+
+		// An item is one pair, never re-split: "a=1,,x" is key a, value "1,,x".
+		assert.Equal(t, map[string]string{"a": "1,,x"}, got)
+		assertx.NotMapContainsKey(t, entries, "")
+	})
+
+	t.Run("empty list item at the item", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("").At(at(1, 17)))
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, "invalid key-value pair for flag --labels", `config key "labels" in config file "app.conf", line 1, column 17`, "item 2 is empty")
+	})
+
+	t.Run("bad list item at the item", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("labels").At(at(1, 9)).List(decoder.String("a=1").At(at(1, 10)), decoder.String("x").At(at(1, 17)))
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `invalid key-value pair "x" for flag --labels`, `config key "labels" in config file "app.conf", line 1, column 17`, "expected KEY=VALUE")
+	})
+
+	t.Run("nested map", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		nested := document.At(at(1, 1)).Section("labels")
+		nested.At(at(2, 3)).Set("a").At(at(2, 8)).String("1")
+
+		dest := configdata.New()
+
+		err := validateCommandConfig(document, cmd, dest, "app.conf")
+
+		assert.NoError(t, err)
+
+		entries := dest.Map("labels")
+
+		got := make(map[string]string, len(entries))
+		for key, entry := range entries {
+			got[key] = entry.Raw
+		}
+
+		assert.Equal(t, map[string]string{"a": "1"}, got)
+		assertx.NotMapContainsKey(t, entries, "")
+	})
+
+	t.Run("nested empty key at the key", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		nested := document.At(at(1, 1)).Section("labels")
+		nested.At(at(3, 5)).Set("").At(at(3, 9)).String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `invalid string key for flag --labels`, `config key "labels" in config file "app.conf", line 3, column 5`, "key is empty")
+	})
+
+	t.Run("nested blank key at the key", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		nested := document.At(at(1, 1)).Section("labels")
+		nested.At(at(3, 5)).Set("   ").At(at(3, 12)).String("x")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `invalid string key for flag --labels`, `config key "labels" in config file "app.conf", line 3, column 5`, "key is empty")
+	})
+
+	t.Run("nested map reports the first written bad key", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		nested := document.At(at(1, 1)).Section("labels")
+		nested.At(at(2, 3)).Set(" ").String("1")
+		nested.At(at(3, 3)).Set("").String("2")
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, `invalid string key for flag --labels`, `config key "labels" in config file "app.conf", line 2, column 3`, "key is empty")
+	})
+
+	t.Run("null is an empty value", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := mapCmd()
+		document := decoder.NewObject()
+		document.At(at(1, 1)).Set("labels").Null()
+
+		err := validateCommandConfig(document, cmd, configdata.New(), "app.conf")
+
+		assertStoreError(t, err, "empty value for flag --labels", `config key "labels" in config file "app.conf", line 1, column 1`, "got null")
+	})
 }
 
 func TestStoreMapEntries_FeaturesSubject(t *testing.T) {

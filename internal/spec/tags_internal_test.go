@@ -1113,76 +1113,39 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 	type Float32 float32
 
 	tests := []struct {
-		name       string
-		elemType   reflect.Type
-		raw        string
-		message    string
-		note       string
-		hint       string
-		causeCheck func(t *testing.T, err error)
+		name     string
+		elemType reflect.Type
+		raw      string
+		message  string
+		cause    error
 	}{
 		{
 			name:     "integer syntax",
 			elemType: reflect.TypeFor[int](),
 			raw:      "banana",
 			message:  `range min bound "banana" is not a valid int`,
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-				assert.IsError(t, err, strconv.ErrSyntax)
-			},
+			cause:    strconv.ErrSyntax,
 		},
 		{
 			name:     "float syntax",
 			elemType: reflect.TypeFor[float64](),
 			raw:      "abc",
 			message:  `range min bound "abc" is not a valid float64`,
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-				assert.IsError(t, err, strconv.ErrSyntax)
-			},
-		},
-		{
-			name:     "duration unit",
-			elemType: reflect.TypeFor[time.Duration](),
-			raw:      "1x",
-			message:  `invalid duration min bound "1x"`,
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-				assert.Equal(t, `time: unknown unit "x" in duration "1x"`, errors.Unwrap(err).Error())
-			},
-		},
-		{
-			name:     "integer leading zero",
-			elemType: reflect.TypeFor[int](),
-			raw:      "07",
-			message:  `range min bound "07" is not a valid int`,
-			note:     "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-
-				cause := assertx.ErrorAs[*intx.Error](t, err)
-				assert.Equal(t, intx.KindLeadingZero, cause.Kind)
-			},
+			cause:    strconv.ErrSyntax,
 		},
 		{
 			name:     "integer out of range",
 			elemType: reflect.TypeFor[int](),
 			raw:      "99999999999999999999",
 			message:  `range min bound "99999999999999999999" is out of range for int`,
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-				assert.IsError(t, err, strconv.ErrRange)
-			},
+			cause:    strconv.ErrRange,
 		},
 		{
 			name:     "float32 out of range",
 			elemType: reflect.TypeFor[Float32](),
 			raw:      "1e39",
 			message:  `range min bound "1e39" is out of range for float32`,
-			causeCheck: func(t *testing.T, err error) {
-				t.Helper()
-				assert.IsError(t, err, strconv.ErrRange)
-			},
+			cause:    strconv.ErrRange,
 		},
 	}
 
@@ -1196,11 +1159,41 @@ func TestValidateScalarRange_BoundErrors(t *testing.T) {
 
 			assert.True(t, IsSchemaError(err))
 			assert.Equal(t, test.message, err.Error())
-			assert.Equal(t, test.note, errlines.Note(err))
-			assert.Equal(t, test.hint, errlines.Hint(err))
-			test.causeCheck(t, err)
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.IsError(t, err, test.cause)
 		})
 	}
+
+	t.Run("duration unit", func(t *testing.T) {
+		t.Parallel()
+
+		rangeSpec := &Range{MinStr: "1x", HasMin: true}
+
+		err := validateRangeSpec(rangeSpec, reflect.TypeFor[time.Duration](), nil, nil)
+
+		assert.True(t, IsSchemaError(err))
+		assert.Equal(t, `invalid duration min bound "1x"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, `time: unknown unit "x" in duration "1x"`, errors.Unwrap(err).Error())
+	})
+
+	t.Run("integer leading zero", func(t *testing.T) {
+		t.Parallel()
+
+		rangeSpec := &Range{MinStr: "07", HasMin: true}
+
+		err := validateRangeSpec(rangeSpec, reflect.TypeFor[int](), nil, nil)
+
+		assert.True(t, IsSchemaError(err))
+		assert.Equal(t, `range min bound "07" is not a valid int`, err.Error())
+		assert.Equal(t, "a leading zero is only valid as part of a base prefix (0b, 0o, 0x)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		cause := assertx.ErrorAs[*intx.Error](t, err)
+		assert.Equal(t, intx.KindLeadingZero, cause.Kind)
+	})
 }
 
 func TestBoundError_TextDialectNotes(t *testing.T) {
@@ -1650,34 +1643,46 @@ func TestBuild_RegisteredParserSeesThroughPointers(t *testing.T) {
 
 	registeredType := reflect.TypeFor[registeredStub]()
 
-	testCases := []struct {
-		name       string
-		registered func(reflect.Type) bool
-		noun       string
-		want       bool
-	}{
+	assertPointerFlags := func(t *testing.T, root *Command, want bool, noun string) {
+		t.Helper()
+
+		for _, name := range []string{"value", "pointer", "list", "mapped"} {
+			flag := findFlag(root, name)
+
+			assertx.NotNil(t, flag, "flag %s", name)
+			assert.Equal(t, want, flag.RegisteredParser, name)
+			assert.Equal(t, noun, FlagTypeNoun(flag), name)
+		}
+	}
+
+	t.Run("registered value type", func(t *testing.T) {
+		t.Parallel()
+
 		// Like the app lookup, the stub knows the registered type itself only.
-		{"registered value type", func(candidate reflect.Type) bool { return candidate == registeredType }, "registered stub", true},
-		{"nothing registered", func(reflect.Type) bool { return false }, "string", false},
-	}
+		options := Options{
+			ClassifyContainer: classifyStub,
+			HasTypeParser:     func(candidate reflect.Type) bool { return candidate == registeredType },
+		}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		root, err := Build(&registeredPointerRoot{}, "app", options)
 
-			options := Options{ClassifyContainer: classifyStub, HasTypeParser: testCase.registered}
-			root, err := Build(&registeredPointerRoot{}, "app", options)
-			assert.NoError(t, err)
+		assert.NoError(t, err)
+		assertPointerFlags(t, root, true, "registered stub")
+	})
 
-			for _, name := range []string{"value", "pointer", "list", "mapped"} {
-				flag := findFlag(root, name)
+	t.Run("nothing registered", func(t *testing.T) {
+		t.Parallel()
 
-				assertx.NotNil(t, flag, "flag %s", name)
-				assert.Equal(t, testCase.want, flag.RegisteredParser, name)
-				assert.Equal(t, testCase.noun, FlagTypeNoun(flag), name)
-			}
-		})
-	}
+		options := Options{
+			ClassifyContainer: classifyStub,
+			HasTypeParser:     func(reflect.Type) bool { return false },
+		}
+
+		root, err := Build(&registeredPointerRoot{}, "app", options)
+
+		assert.NoError(t, err)
+		assertPointerFlags(t, root, false, "string")
+	})
 }
 
 func findFlag(command *Command, name string) *Flag {

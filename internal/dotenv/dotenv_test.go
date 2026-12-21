@@ -890,22 +890,14 @@ func TestDotenv_ExpansionForms_LocalMap(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // subtests mutate the process environment with t.Setenv
 func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
 	states := []struct {
-		name  string
-		setup func(t *testing.T)
-		want  map[string]string
+		name    string
+		environ map[string]string
+		want    map[string]string
 	}{
 		{
 			name: "unset",
-			setup: func(t *testing.T) {
-				t.Helper()
-
-				_, present := os.LookupEnv("CONGA_TEST_HOST_V")
-
-				assert.Zero(t, present)
-			},
 			want: map[string]string{
 				"${CONGA_TEST_HOST_V:-word}": "word",
 				"${CONGA_TEST_HOST_V-word}":  "word",
@@ -920,12 +912,8 @@ func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
 			},
 		},
 		{
-			name: "set-empty",
-			setup: func(t *testing.T) {
-				t.Helper()
-
-				t.Setenv("CONGA_TEST_HOST_V", "")
-			},
+			name:    "set-empty",
+			environ: map[string]string{"CONGA_TEST_HOST_V": ""},
 			want: map[string]string{
 				"${CONGA_TEST_HOST_V:-word}": "word",
 				"${CONGA_TEST_HOST_V-word}":  "",
@@ -940,12 +928,8 @@ func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
 			},
 		},
 		{
-			name: "set",
-			setup: func(t *testing.T) {
-				t.Helper()
-
-				t.Setenv("CONGA_TEST_HOST_V", "hostval")
-			},
+			name:    "set",
+			environ: map[string]string{"CONGA_TEST_HOST_V": "hostval"},
 			want: map[string]string{
 				"${CONGA_TEST_HOST_V:-word}": "hostval",
 				"${CONGA_TEST_HOST_V-word}":  "hostval",
@@ -964,7 +948,15 @@ func TestDotenv_ExpansionForms_HostEnv(t *testing.T) {
 	for _, state := range states {
 		for expr, want := range state.want {
 			t.Run(state.name+" "+expr, func(t *testing.T) {
-				state.setup(t)
+				for key, value := range state.environ {
+					t.Setenv(key, value)
+				}
+
+				if _, ok := state.environ["CONGA_TEST_HOST_V"]; !ok {
+					_, present := os.LookupEnv("CONGA_TEST_HOST_V")
+
+					assert.Zero(t, present)
+				}
 
 				result, err := dotenv.Parse([]byte("OUT=" + expr + "\n"))
 

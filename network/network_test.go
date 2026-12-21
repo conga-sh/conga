@@ -519,7 +519,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 
 	typeCase := []struct {
 		name     string
-		decode   func(string) error
+		target   encoding.TextUnmarshaler
 		valid    string
 		emptyMsg string
 		zeroText string
@@ -528,37 +528,37 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 	}{
 		{
 			name:     "Host",
-			decode:   func(s string) error { return new(network.Host).UnmarshalText([]byte(s)) },
+			target:   new(network.Host),
 			valid:    "example.com",
 			emptyMsg: `invalid host ""`,
 		},
 		{
 			name:     "HTTPMethod",
-			decode:   func(s string) error { return new(network.HTTPMethod).UnmarshalText([]byte(s)) },
+			target:   new(network.HTTPMethod),
 			valid:    "get",
 			emptyMsg: `invalid HTTP method ""`,
 		},
 		{
 			name:     "HTTPStatus",
-			decode:   func(s string) error { return new(network.HTTPStatus).UnmarshalText([]byte(s)) },
+			target:   new(network.HTTPStatus),
 			valid:    "200",
 			emptyMsg: `invalid HTTP status ""`,
 		},
 		{
 			name:     "MIMEType",
-			decode:   func(s string) error { return new(network.MIMEType).UnmarshalText([]byte(s)) },
+			target:   new(network.MIMEType),
 			valid:    "text/plain",
 			emptyMsg: `invalid MIME type ""`,
 		},
 		{
 			name:     "NetInterface",
-			decode:   func(s string) error { return new(network.NetInterface).UnmarshalText([]byte(s)) },
+			target:   new(network.NetInterface),
 			valid:    "lo",
 			emptyMsg: `invalid network interface ""`,
 		},
 		{
 			name:     "Port",
-			decode:   func(s string) error { return new(network.Port).UnmarshalText([]byte(s)) },
+			target:   new(network.Port),
 			valid:    "80",
 			emptyMsg: `invalid port ""`,
 			zeroText: "0",
@@ -571,10 +571,10 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.NoError(t, testCase.decode(testCase.valid))
+			assert.NoError(t, testCase.target.UnmarshalText([]byte(testCase.valid)))
 
 			for _, blank := range []string{"", "   ", "\t\n"} {
-				err := testCase.decode(blank)
+				err := testCase.target.UnmarshalText([]byte(blank))
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.emptyMsg, err.Error())
@@ -584,7 +584,7 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 			}
 
 			if testCase.zeroText != "" {
-				err := testCase.decode(testCase.zeroText)
+				err := testCase.target.UnmarshalText([]byte(testCase.zeroText))
 
 				assert.Error(t, err)
 				assert.Equal(t, testCase.zeroMsg, err.Error())

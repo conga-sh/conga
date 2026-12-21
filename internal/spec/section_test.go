@@ -33,27 +33,27 @@ func TestBuild_SectionWhitespaceRejected(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		target func() any
+		target any
 		want   string
 	}{
 		{
 			name:   "flag",
-			target: func() any { return new(SectionWhitespaceFlagCLI) },
+			target: new(SectionWhitespaceFlagCLI),
 			want:   `struct SectionWhitespaceFlagCLI field Format: tag "section" cannot have leading or trailing whitespace`,
 		},
 		{
 			name:   "subcommand",
-			target: func() any { return new(SectionWhitespaceSubcommandCLI) },
+			target: new(SectionWhitespaceSubcommandCLI),
 			want:   `struct SectionWhitespaceSubcommandCLI field Child: tag "section" cannot have leading or trailing whitespace`,
 		},
 		{
 			name:   "config file flag",
-			target: func() any { return new(SectionWhitespaceConfigFileCLI) },
+			target: new(SectionWhitespaceConfigFileCLI),
 			want:   `struct SectionWhitespaceConfigFileCLI field Config: tag "section" cannot have leading or trailing whitespace`,
 		},
 		{
 			name:   "built-in command",
-			target: func() any { return new(SectionWhitespaceBuiltinCLI) },
+			target: new(SectionWhitespaceBuiltinCLI),
 			want:   `struct SectionWhitespaceBuiltinCLI field Help: tag "section" cannot have leading or trailing whitespace`,
 		},
 	}
@@ -62,7 +62,7 @@ func TestBuild_SectionWhitespaceRejected(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target(), "app", spec.Options{})
+			_, err := buildSchema(test.target, "app", spec.Options{})
 
 			assert.Error(t, err)
 			assert.Equal(t, test.want, err.Error())

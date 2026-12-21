@@ -204,104 +204,104 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		target func() any
+		target any
 		want   string
 		note   string
 		hint   string
 	}{
 		{
 			name:   "oneof on required flag",
-			target: func() any { return new(OneOfRequiredCLI) },
+			target: new(OneOfRequiredCLI),
 			want:   `struct OneOfRequiredCLI field Format: tag "oneof" cannot be used on required flags`,
 			hint:   `use OptionalFlag[T] for xor/oneof groups`,
 		},
 		{
 			name:   "xor on required flag",
-			target: func() any { return new(XorRequiredCLI) },
+			target: new(XorRequiredCLI),
 			want:   `struct XorRequiredCLI field Format: tag "xor" cannot be used on required flags`,
 			hint:   `use OptionalFlag[T] for xor/oneof groups`,
 		},
 		{
 			name:   "default on required flag",
-			target: func() any { return new(DefaultRequiredCLI) },
+			target: new(DefaultRequiredCLI),
 			want:   `struct DefaultRequiredCLI field Format: tag "default" cannot be used on required flags`,
 		},
 		{
 			name:   "default on oneof flag",
-			target: func() any { return new(DefaultOneOfCLI) },
+			target: new(DefaultOneOfCLI),
 			want:   `struct DefaultOneOfCLI field Format: tag "default" cannot be used on oneof flags`,
 			note:   `a default value does not satisfy a oneof group`,
 		},
 		{
 			name:   "single-member oneof on optional flag",
-			target: func() any { return new(OneOfSingleOptionalCLI) },
+			target: new(OneOfSingleOptionalCLI),
 			want:   `struct OneOfSingleOptionalCLI field Format: oneof group "format" has only one member (--format)`,
 			hint:   `use RequiredFlag for a single mandatory flag`,
 		},
 		{
 			name:   "single-member xor group",
-			target: func() any { return new(XorSingleCLI) },
+			target: new(XorSingleCLI),
 			want:   `struct XorSingleCLI field Format: xor group "format" has only one member (--format)`,
 		},
 		{
 			name:   "single-member and group",
-			target: func() any { return new(AndSingleCLI) },
+			target: new(AndSingleCLI),
 			want:   `struct AndSingleCLI field Format: and group "format" has only one member (--format)`,
 		},
 		{
 			name:   "single-member group suggests the populated group",
-			target: func() any { return new(SplitOneOfSuggestionCLI) },
+			target: new(SplitOneOfSuggestionCLI),
 			want:   `struct SplitOneOfSuggestionCLI field Text: oneof group "fromat" has only one member (--text)`,
 			hint:   `did you mean "format"?`,
 		},
 		{
 			name:   "single-member xor group suggests the populated group",
-			target: func() any { return new(SplitXorSuggestionCLI) },
+			target: new(SplitXorSuggestionCLI),
 			want:   `struct SplitXorSuggestionCLI field Text: xor group "fromat" has only one member (--text)`,
 			hint:   `did you mean "format"?`,
 		},
 		{
 			name:   "single-member and group suggests the populated group",
-			target: func() any { return new(SplitAndSuggestionCLI) },
+			target: new(SplitAndSuggestionCLI),
 			want:   `struct SplitAndSuggestionCLI field Text: and group "fromat" has only one member (--text)`,
 			hint:   `did you mean "format"?`,
 		},
 		{
 			name:   "single-member split has no arbitrary suggestion",
-			target: func() any { return new(SplitOneOfCLI) },
+			target: new(SplitOneOfCLI),
 			want:   `struct SplitOneOfCLI field JSON: oneof group "format" has only one member (--json)`,
 			hint:   `use RequiredFlag for a single mandatory flag`,
 		},
 		{
 			name:   "oneof member sharing an and group",
-			target: func() any { return new(OneOfAndOverlapCLI) },
+			target: new(OneOfAndOverlapCLI),
 			want:   `struct OneOfAndOverlapCLI field YAML: flags --json and --yaml belong to oneof group "format" and share "and" group "auth"`,
 			note:   `selecting either flag forces the other, so the exactly-one group can never be satisfied`,
 		},
 		{
 			name:   "xor member sharing an and group",
-			target: func() any { return new(XorAndOverlapCLI) },
+			target: new(XorAndOverlapCLI),
 			want:   `struct XorAndOverlapCLI field YAML: flags --json and --yaml belong to xor group "format" and share "and" group "auth"`,
 			note:   `supplying either flag forces the other, so the mutually-exclusive group can never be satisfied`,
 		},
 		{
 			name:   "empty oneof group",
-			target: func() any { return new(EmptyOneOfCLI) },
+			target: new(EmptyOneOfCLI),
 			want:   `struct EmptyOneOfCLI field Format: tag "oneof" cannot be empty`,
 		},
 		{
 			name:   "empty xor group",
-			target: func() any { return new(EmptyXorCLI) },
+			target: new(EmptyXorCLI),
 			want:   `struct EmptyXorCLI field Format: tag "xor" cannot be empty`,
 		},
 		{
 			name:   "empty and group",
-			target: func() any { return new(EmptyAndCLI) },
+			target: new(EmptyAndCLI),
 			want:   `struct EmptyAndCLI field Format: tag "and" cannot be empty`,
 		},
 		{
 			name:   "whitespace oneof group",
-			target: func() any { return new(WhitespaceOneOfCLI) },
+			target: new(WhitespaceOneOfCLI),
 			want:   `struct WhitespaceOneOfCLI field Format: tag "oneof" cannot have leading or trailing whitespace`,
 		},
 	}
@@ -310,7 +310,7 @@ func TestBuild_OneOfSchemaErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target(), "app", spec.Options{})
+			_, err := buildSchema(test.target, "app", spec.Options{})
 
 			assert.Error(t, err)
 			assert.Equal(t, test.want, err.Error())

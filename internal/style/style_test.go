@@ -23,25 +23,21 @@ func TestParseAttributes(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
-		expected func(style.Style) bool
+		expected style.Style
 	}{
-		{name: "bold", input: "bold", expected: func(s style.Style) bool { return s.Bold }},
-		{name: "dim", input: "dim", expected: func(s style.Style) bool { return s.Dim }},
-		{name: "italic", input: "italic", expected: func(s style.Style) bool { return s.Italic }},
-		{name: "underlined", input: "underlined", expected: func(s style.Style) bool { return s.Underlined }},
-		{name: "blink", input: "blink", expected: func(s style.Style) bool { return s.Blink }},
-		{name: "inverse", input: "inverse", expected: func(s style.Style) bool { return s.Inverse }},
+		{name: "bold", input: "bold", expected: style.Style{Bold: true}},
+		{name: "dim", input: "dim", expected: style.Style{Dim: true}},
+		{name: "italic", input: "italic", expected: style.Style{Italic: true}},
+		{name: "underlined", input: "underlined", expected: style.Style{Underlined: true}},
+		{name: "blink", input: "blink", expected: style.Style{Blink: true}},
+		{name: "inverse", input: "inverse", expected: style.Style{Inverse: true}},
 	}
 
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			parsed := style.Parse(testCase.input)
-
-			assert.True(t, testCase.expected(parsed), "expected %q to set its attribute", testCase.input)
-			assert.Equal(t, "", parsed.Foreground, "attribute token must not set a color")
-			assert.Equal(t, "", parsed.Background, "attribute token must not set a color")
+			assert.Equal(t, testCase.expected, style.Parse(testCase.input))
 		})
 	}
 }
