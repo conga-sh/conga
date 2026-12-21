@@ -1,0 +1,4 @@
+Value provenance for "app sub":
+
+  FLAG     VALUE   SOURCE   ENV   CONFIG PATH
+  --port           unset    -     sub.port

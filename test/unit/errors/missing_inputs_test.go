@@ -287,7 +287,7 @@ func TestMissingInputs_WhySkipsMissingInputs(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--host")
+	assert.Equal(t, goldenErrorsWhySkipsMissingInputs, buffer.String())
 }
 
 type missingValueCLI struct {
@@ -402,9 +402,7 @@ func TestMissingInputs_HelpStillShowsFormattedDefaults(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--port=8080")
-	assert.Contains(t, buffer.String(), `--name="web"`)
-	assert.Contains(t, buffer.String(), "--tags=STRING,...")
+	assert.Equal(t, goldenErrorsMissingInputsHelp, buffer.String())
 }
 
 func TestMissingInputs_OperandAfterTerminatorNeverSuggestsACommand(t *testing.T) {
@@ -526,6 +524,7 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 		name         string
 		prefixArgs   []string
 		nextArgs     []string
+		usageCommand string
 		expectedNote string
 		expectedHint string
 	}{
@@ -602,9 +601,10 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 			nextArgs: []string{"-Afoo"},
 		},
 		{
-			name:       "known short on subcommand itself",
-			prefixArgs: []string{"list"},
-			nextArgs:   []string{"-L"},
+			name:         "known short on subcommand itself",
+			prefixArgs:   []string{"list"},
+			nextArgs:     []string{"-L"},
+			usageCommand: "tool list",
 		},
 		{
 			name:     "subcommand short from root",
@@ -615,22 +615,26 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 			nextArgs: []string{"-dfoo"},
 		},
 		{
-			name:       "subcommand short from sibling",
-			prefixArgs: []string{"list"},
-			nextArgs:   []string{"-d"},
+			name:         "subcommand short from sibling",
+			prefixArgs:   []string{"list"},
+			nextArgs:     []string{"-d"},
+			usageCommand: "tool list",
 		},
 		{
-			name:       "subcommand short cluster from sibling",
-			prefixArgs: []string{"list"},
-			nextArgs:   []string{"-dfoo"},
+			name:         "subcommand short cluster from sibling",
+			prefixArgs:   []string{"list"},
+			nextArgs:     []string{"-dfoo"},
+			usageCommand: "tool list",
 		},
 		{
-			name:     "subcommand short before routed subcommand",
-			nextArgs: []string{"-d", "deploy"},
+			name:         "subcommand short before routed subcommand",
+			nextArgs:     []string{"-d", "deploy"},
+			usageCommand: "tool deploy",
 		},
 		{
-			name:     "subcommand short cluster before routed subcommand",
-			nextArgs: []string{"-dfoo", "deploy"},
+			name:         "subcommand short cluster before routed subcommand",
+			nextArgs:     []string{"-dfoo", "deploy"},
+			usageCommand: "tool deploy",
 		},
 		{
 			name:     "unknown long flag",
@@ -688,12 +692,30 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 				assert.NotContains(t, diagnostic.Note(), "\n")
 				assert.NotContains(t, diagnostic.Hint(), "\n")
 
+				usageCommand := tokenCase.usageCommand
+				if usageCommand == "" {
+					usageCommand = "tool [<command>]"
+				}
+
+				helpCommand := "tool"
+				if usageCommand != "tool [<command>]" {
+					helpCommand = usageCommand
+				}
+
+				expectedUsageBlock := "Usage:\n  " + usageCommand + " [flags]\n\nRun '" + helpCommand + " --help' for more information."
+
+				assert.Equal(t, expectedUsageBlock, app.UsageBlock(err))
+
 				app.Exit(err)
 				assert.Equal(t, 2, exitCode)
 
+				expectedOutput := "tool: error: " + form.line1 + "\n"
 				if tokenCase.expectedNote != "" {
-					assert.Contains(t, buffer.String(), "  note: "+tokenCase.expectedNote+"\n  hint: "+tokenCase.expectedHint+"\n")
+					expectedOutput += "  note: " + tokenCase.expectedNote + "\n  hint: " + tokenCase.expectedHint + "\n"
 				}
+
+				expectedOutput += "\n" + expectedUsageBlock + "\n"
+				assert.Equal(t, expectedOutput, buffer.String())
 			})
 		}
 	}
@@ -809,7 +831,7 @@ func TestMissingInputs_DashLedFlagValuesWithBuiltinShorts(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), "Usage:")
+			assert.Equal(t, goldenErrorsDashLedBuiltinShortsHelp, buffer.String())
 		})
 	}
 }

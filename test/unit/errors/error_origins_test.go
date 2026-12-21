@@ -3,6 +3,7 @@ package errors_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -416,12 +417,20 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		t.Parallel()
 		path := writeConfigFile(t, `{not json`)
 
+		_, decodeErr := json.Decode([]byte(`{not json`))
+		assert.Error(t, decodeErr)
+
 		app := originApp(path).Args([]string{"5"})
 
 		err := app.RunContext(t.Context())
 
-		assert.Contains(t, err.Error(), `cannot parse config file "`+path+`"`)
-		assert.Zero(t, errlines.Origins(err))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: %s", path, decodeErr.Error()), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("cannot read names the file in line one and adds no origin line", func(t *testing.T) {
@@ -432,8 +441,13 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.Contains(t, err.Error(), `config file "`+missingPath+`" does not exist`)
-		assert.Zero(t, errlines.Origins(err))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("an unsupported format names the file in line one and adds no origin line", func(t *testing.T) {
@@ -446,8 +460,13 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.Contains(t, err.Error(), "unsupported config file format")
-		assert.Zero(t, errlines.Origins(err))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(`unsupported config file format ".ini" for %q`, path), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 
@@ -468,8 +487,13 @@ func TestErrorOrigins_WholeFileErrors_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.Contains(t, err.Error(), "multiple conflicting config files found")
-		assert.Zero(t, errlines.Origins(err))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, tool.json", filepath.Join(directory, "tool")), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 
@@ -668,23 +692,38 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 		assert.Equal(t, []string{`--to-file: environment variable TOOL_TO_FILE in .env file "` + envPath + `"`}, errlines.Origins(err))
 	})
 
-	t.Run("cannot read and cannot parse name the file in line one and add no origin line", func(t *testing.T) {
-		directory := t.TempDir()
-		missing := filepath.Join(directory, "missing.env")
-		broken := filepath.Join(directory, "broken.env")
+	t.Run("cannot read names the file in line one and adds no origin line", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "missing.env")
+
+		app := originApp("").Dotenv(missing).SetenvFunc(t.Setenv).Args([]string{"5"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("cannot parse names the file in line one and adds no origin line", func(t *testing.T) {
+		broken := filepath.Join(t.TempDir(), "broken.env")
 
 		assert.NoError(t, os.WriteFile(broken, []byte("='unterminated\n"), 0o600))
 
-		missingApp := originApp("").Dotenv(missing).SetenvFunc(t.Setenv).Args([]string{"5"})
-		brokenApp := originApp("").Dotenv(broken).SetenvFunc(t.Setenv).Args([]string{"5"})
+		app := originApp("").Dotenv(broken).SetenvFunc(t.Setenv).Args([]string{"5"})
 
-		missingErr := missingApp.RunContext(t.Context())
-		brokenErr := brokenApp.RunContext(t.Context())
+		err := app.RunContext(t.Context())
 
-		assert.Contains(t, missingErr.Error(), `.env file "`+missing+`" does not exist`)
-		assert.Zero(t, errlines.Origins(missingErr))
-		assert.Contains(t, brokenErr.Error(), `.env file "`+broken+`", line 1: empty key name`)
-		assert.Zero(t, errlines.Origins(brokenErr))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: empty key name", broken), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 

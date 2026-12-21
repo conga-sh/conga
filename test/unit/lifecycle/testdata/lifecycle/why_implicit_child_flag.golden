@@ -1,0 +1,10 @@
+Value provenance for "tool run":
+
+  FLAG        VALUE   SOURCE   ENV   CONFIG PATH
+  --dry-run   true    cli      -     run.dry-run
+  --output            unset    -     run.output
+
+Global Flags:
+
+  FLAG        VALUE   SOURCE   ENV   CONFIG PATH
+  --verbose           unset    -     verbose

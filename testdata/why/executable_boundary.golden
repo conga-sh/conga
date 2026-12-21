@@ -1,0 +1,14 @@
+Value provenance for "app":
+
+  FLAG        VALUE    SOURCE   ENV          CONFIG PATH
+  --port               unset    APP_PORT     port
+  --mode               unset    APP_MODE     mode
+  --workers            unset    -            workers
+  --in                 unset    APP_IN       in
+  --exe       ██████   cli      -            exe
+  --body               unset    -            body
+  --labels             unset    APP_LABELS   labels
+  --counts             unset    -            counts
+  --verbose            unset    -            verbose
+
+values shown as ██████ are hidden by the application

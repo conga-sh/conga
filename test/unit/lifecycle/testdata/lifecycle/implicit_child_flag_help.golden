@@ -1,0 +1,10 @@
+Usage:
+  tool run [flags] [args...]
+
+Flags:
+  -n, --dry-run
+  -o, --output=STRING
+      --help           Show help
+
+Global Flags:
+  -v, --verbose

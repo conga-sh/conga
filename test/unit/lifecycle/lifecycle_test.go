@@ -15,9 +15,32 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 var (
+	// Golden help screens for implicit-command routing scenarios.
+	//go:embed testdata/lifecycle/docclaims_env_prefix_help.golden
+	goldenLifecycleDocclaimsEnvPrefixHelp string
+
+	//go:embed testdata/lifecycle/implicit_child_flag_help.golden
+	goldenLifecycleImplicitChildFlagHelp string
+
+	//go:embed testdata/lifecycle/implicit_help_short_cluster_help.golden
+	goldenLifecycleImplicitHelpShortClusterHelp string
+
+	//go:embed testdata/lifecycle/implicit_help_short_value_parent_help.golden
+	goldenLifecycleImplicitHelpShortValueParentHelp string
+
+	//go:embed testdata/lifecycle/implicit_root_help.golden
+	goldenLifecycleImplicitRootHelp string
+
+	//go:embed testdata/lifecycle/implicit_run_help.golden
+	goldenLifecycleImplicitRunHelp string
+
+	//go:embed testdata/lifecycle/implicit_short_cluster_parent_help.golden
+	goldenLifecycleImplicitShortClusterParentHelp string
+
 	// Golden Exit output for suppressed Finally error scenarios.
 	//go:embed testdata/lifecycle/joined_primary_and_suppressed.golden
 	goldenLifecycleJoinedPrimaryAndSuppressed string
@@ -30,6 +53,13 @@ var (
 
 	//go:embed testdata/lifecycle/suppressed_coder_and_usage.golden
 	goldenLifecycleSuppressedCoderAndUsage string
+
+	// Golden --why reports for implicit-command and group-error scenarios.
+	//go:embed testdata/lifecycle/why_group_env_conflict.golden
+	goldenLifecycleWhyGroupEnvConflict string
+
+	//go:embed testdata/lifecycle/why_implicit_child_flag.golden
+	goldenLifecycleWhyImplicitChildFlag string
 )
 
 // TrackedLifecycleRoot is a multi-level hierarchy struct for tracking exact hook execution order.
@@ -265,7 +295,12 @@ func TestLifecycle_PreRunPartialFailure_Issue04(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "node prerun failed")
+	assert.Equal(t, "node prerun failed", err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 
 	expectedLogs := []string{
 		// Top-down Validate
@@ -296,7 +331,12 @@ func TestLifecycle_RunFailure_SkipsPostRun_RunsAllFinally(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "node run failed")
+	assert.Equal(t, "node run failed", err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 
 	expectedLogs := []string{
 		// Top-down Validate
@@ -383,7 +423,12 @@ func TestLifecycle_IncompleteSubcommand_ZeroSideEffects(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
+	assert.Equal(t, `command "cluster" requires a subcommand`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Zero(t, cli.Logs)
 }
 
@@ -399,7 +444,12 @@ func TestLifecycle_PostRunFailure_StopsAndUnwinds(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "node postrun failed")
+	assert.Equal(t, "node postrun failed", err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 
 	expectedLogs := []string{
 		// Top-down Validate
@@ -434,7 +484,12 @@ func TestLifecycle_PostRunFailure_ClusterUnwindsBeforeRoot(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "cluster postrun failed")
+	assert.Equal(t, "cluster postrun failed", err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 
 	expectedLogs := []string{
 		// Top-down Validate

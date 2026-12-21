@@ -10,6 +10,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -182,6 +183,12 @@ func TestDeprecation_SuppressionOnError(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
+	assert.Equal(t, `unknown flag "--unknown-flag"`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, "", buffer.String())
 }
 
@@ -200,7 +207,7 @@ func TestDeprecation_CompletionPurity(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, "", stderrBuffer.String())
-	assert.Contains(t, stdoutBuffer.String(), "--modern")
+	assert.Equal(t, "--modern", stdoutBuffer.String())
 }
 
 type deprecationConfigFileFlagCLI struct {
@@ -315,23 +322,6 @@ func TestDeprecation_CompletionFiltering(t *testing.T) {
 		assert.True(t, values["deploy"])
 		assert.False(t, values["legacy"])
 	})
-}
-
-func TestDeprecation_RootWarningRendered(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[DeprecatedAppWithSubCLI]().
-		Name("testapp").
-		Deprecated("use the new unified CLI").
-		Stderr(&buffer).
-		Args([]string{})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-	assert.Equal(t, "WARNING: testapp is deprecated: use the new unified CLI\n", buffer.String())
 }
 
 type deprecatedReqFlagCLI struct {

@@ -287,7 +287,7 @@ func TestApp_RunContext_NilContext(t *testing.T) {
 
 	var nilCtx context.Context
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: nil Context", func() {
 		_ = app.RunContext(nilCtx)
 	})
 }
@@ -585,7 +585,7 @@ func TestApp_HiddenCompleteCommand_EnvCompLineRedirectTarget(t *testing.T) {
 func TestApp_Predictor_EmptyNamePanic(t *testing.T) {
 	t.Parallel()
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: predictor name cannot be empty", func() {
 		conga.New[SimpleAppCLI]().Predictor("", predict.None())
 	})
 }
@@ -605,7 +605,7 @@ func TestApp_Predictor_ReservedNamePanic(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Panics(t, func() {
+			assertx.PanicsWithValue(t, "conga: cannot register predictor \""+name+"\": reserved built-in predictor name", func() {
 				conga.New[SimpleAppCLI]().Predictor(name, predict.None())
 			})
 		})
@@ -615,7 +615,7 @@ func TestApp_Predictor_ReservedNamePanic(t *testing.T) {
 func TestApp_Predictor_DuplicateRegistrationPanic(t *testing.T) {
 	t.Parallel()
 
-	assert.Panics(t, func() {
+	assertx.PanicsWithValue(t, "conga: predictor \"branches\" is already registered", func() {
 		conga.New[SimpleAppCLI]().
 			Predictor("branches", predict.Values("main")).
 			Predictor("branches", predict.Values("dev"))

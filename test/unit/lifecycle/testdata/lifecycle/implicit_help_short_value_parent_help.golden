@@ -1,0 +1,10 @@
+Usage:
+  tool [<command>] [flags]
+
+Commands:
+  run  (default)
+
+Flags:
+  -o, --output=STRING
+  -h, --help           Show help
+      --version        Show version

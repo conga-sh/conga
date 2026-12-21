@@ -625,7 +625,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "--until must not be before --since", err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
-		assert.NotEqual(t, "", app.UsageBlock(err))
+		assert.Equal(t, "Usage:\n  export --token=STRING [flags]\n\nRun 'export --help' for more information.", app.UsageBlock(err))
 
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, []string{"--until: default value"}, diagnostic.Origins())
@@ -635,12 +635,7 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 		app.Exit(err)
 
 		assert.Equal(t, 2, exitCode)
-		assert.Contains(t, stderrBuffer.String(), "export: error: --until must not be before --since\n")
-		assert.Contains(t, stderrBuffer.String(), "  from: --until: default value\n")
-		assert.Contains(t, stderrBuffer.String(), "  note: date range must be non-empty\n")
-		assert.Contains(t, stderrBuffer.String(), "  hint: pick an --until on or after --since\n")
-		assert.Contains(t, stderrBuffer.String(), "\nUsage:\n  export --token=STRING [flags]")
-		assert.NotContains(t, stderrBuffer.String(), "from: --since")
+		assert.Equal(t, "export: error: --until must not be before --since\n  from: --until: default value\n  note: date range must be non-empty\n  hint: pick an --until on or after --since\n\nUsage:\n  export --token=STRING [flags]\n\nRun 'export --help' for more information.\n", stderrBuffer.String())
 	})
 
 	t.Run("single CLI input exits 2 with line only and no usage block", func(t *testing.T) {
@@ -1025,9 +1020,14 @@ func TestSessionError_UsageOverrideFromValidateAndRun(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		assert.Error(t, err)
+		assert.Equal(t, "invalid --since", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
-		assert.NotEqual(t, "", app.UsageBlock(err))
+		assert.Equal(t, "Usage:\n  export --token=STRING [flags]\n\nRun 'export --help' for more information.", app.UsageBlock(err))
 	})
 
 	t.Run("Usage(true) with non-CLI For keeps from lines and shows usage block", func(t *testing.T) {
@@ -1192,8 +1192,7 @@ func TestSessionError_JoinPreservedThroughValidate(t *testing.T) {
 	app.Exit(err)
 
 	assert.Equal(t, 2, exitCode)
-	assert.Contains(t, stderrBuffer.String(), "export: error: bad env since\n  from: --since: environment variable EXPORT_SINCE\n")
-	assert.Contains(t, stderrBuffer.String(), "export: error: bad cli until\n")
+	assert.Equal(t, "export: error: bad env since\n  from: --since: environment variable EXPORT_SINCE\nexport: error: bad cli until\n", stderrBuffer.String())
 }
 
 func TestSessionError_UnboundInputPanics(t *testing.T) {

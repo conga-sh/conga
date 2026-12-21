@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+  FLAG         VALUE   SOURCE   ENV   CONFIG PATH
+  --host               unset    -     host
+  --user               unset    -     user
+  --database           unset    -     database
+  --verbose            unset    -     verbose
+  --json               unset    -     json
+  --yaml               unset    -     yaml
+  --toml               unset    -     toml
+  --mode               unset    -     mode
+  --plain              unset    -     plain

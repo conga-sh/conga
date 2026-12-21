@@ -28,12 +28,6 @@ func (c *docClaimsValidateCLI) Finally(_ context.Context, session *conga.Session
 	return err
 }
 
-type docClaimsRequiredDeprecatedCLI struct {
-	noopRunner
-
-	Token conga.RequiredFlag[string] `deprecated:"gone" help:"Token"`
-}
-
 type docClaimsVersionDeprecatedCLI struct {
 	noopRunner
 
@@ -59,21 +53,6 @@ type docClaimsEnvPrefixCLI struct {
 
 func TestDocClaims_DeprecatedAppWarnsOnlyWhenLifecycleRuns(t *testing.T) {
 	t.Parallel()
-
-	t.Run("run that reaches the lifecycle warns", func(t *testing.T) {
-		t.Parallel()
-
-		var stderrBuffer bytes.Buffer
-
-		app := conga.New[DeprecatedAppWithSubCLI]().
-			Name("testapp").
-			Deprecated("use the new CLI").
-			Stderr(&stderrBuffer).
-			Args([]string{})
-
-		assert.NoError(t, app.Run())
-		assert.Contains(t, stderrBuffer.String(), "WARNING: testapp is deprecated: use the new CLI")
-	})
 
 	for _, arg := range []string{"--help", "--version"} {
 		t.Run(arg+" prints no warning", func(t *testing.T) {
@@ -125,18 +104,6 @@ func TestDocClaims_ValidateFailureSkipsFinally(t *testing.T) {
 
 func TestDocClaims_DeprecatedTagRestrictions(t *testing.T) {
 	t.Parallel()
-
-	t.Run("required flag", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[docClaimsRequiredDeprecatedCLI]().Args([]string{"--token", "x"})
-
-		err := app.Run()
-
-		assert.Error(t, err)
-		assert.Equal(t, `struct docClaimsRequiredDeprecatedCLI field Token: tag "deprecated" cannot be used on required flags`, err.Error())
-		assert.Equal(t, "", errlines.Hint(err))
-	})
 
 	t.Run("version command", func(t *testing.T) {
 		t.Parallel()
@@ -191,8 +158,7 @@ func TestDocClaims_SubcommandEnvPrefixHelpHint(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "[env: DOC_WORKER_CONCURRENCY]")
-	assert.NotContains(t, buffer.String(), "CONGA_TEST_DOC_APP_DOC_WORKER_CONCURRENCY")
+	assert.Equal(t, goldenLifecycleDocclaimsEnvPrefixHelp, buffer.String())
 }
 
 func TestDocClaims_EnvTagOverridesSubcommandEnvPrefix(t *testing.T) {

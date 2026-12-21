@@ -1,0 +1,10 @@
+Usage:
+  tool [<command>]
+
+Commands:
+  run      Execute a file (default)
+  install  Install dependencies
+
+Flags:
+      --help     Show help
+      --version  Show version

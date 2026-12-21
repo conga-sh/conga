@@ -1,0 +1,12 @@
+Usage:
+  tool [<command>] [flags]
+
+Commands:
+  list
+  deploy
+
+Flags:
+  -n, --namespace=NAMESPACE
+  -A, --all
+  -h, --help                 Show help
+      --version              Show version

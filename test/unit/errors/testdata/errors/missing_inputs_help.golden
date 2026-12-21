@@ -1,0 +1,9 @@
+Usage:
+  app [flags]
+
+Flags:
+      --port=8080
+      --name="web"
+      --tags=STRING,...
+      --help             Show help
+      --version          Show version
