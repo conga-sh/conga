@@ -16,6 +16,16 @@ import (
 )
 
 var (
+	// Golden help screens rendered by featureTestCLI and featureFieldEnvOverrideCLI.
+	//go:embed testdata/help/features_active.golden
+	goldenHelpFeaturesActive string
+
+	//go:embed testdata/help/features_env_hints.golden
+	goldenHelpFeaturesEnvHints string
+
+	//go:embed testdata/help/features_inactive.golden
+	goldenHelpFeaturesInactive string
+
 	// Golden help/usage screens rendered by the canonical goldenCLI.
 	//go:embed testdata/help/root.golden
 	goldenHelpRoot string

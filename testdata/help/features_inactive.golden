@@ -1,0 +1,15 @@
+Usage:
+  task [flags]
+
+Flags:
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+                                     [env: CONGA_TEST_TASK_X_FEATURES]
+  -f, --force                        Forces task execution
+      --legacy                       Legacy force behavior
+      --help                         Show help
+      --version                      Show version
+
+Features:
+  gentle-force  Forces all dependent tasks [default: false]
+  packages      Manage Taskfile packages
+  syntax        Syntax version (0 = off) [levels: 0, 1, 2]
