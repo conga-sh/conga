@@ -61,51 +61,6 @@ func runClassification[T any](t *testing.T, app *conga.App[T]) classificationRun
 	}
 }
 
-type documentBootstrapper struct {
-	doc         *conga.ConfigDocument
-	err         error
-	onBootstrap func(handle *conga.Bootstrap) error
-}
-
-func (c *documentBootstrapper) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	if c.onBootstrap != nil {
-		return c.onBootstrap(handle)
-	}
-
-	if c.err != nil {
-		return c.err
-	}
-
-	if c.doc != nil {
-		handle.SetConfig(c.doc)
-	}
-
-	return nil
-}
-
-type documentBasicCLI struct {
-	noopRunner
-	documentBootstrapper
-
-	Host conga.OptionalFlag[string] `default:"localhost"`
-	Port conga.OptionalFlag[int]    `default:"8000"`
-}
-
-func documentWith(entries ...func(document *conga.ConfigDocument)) *conga.ConfigDocument {
-	document := &conga.ConfigDocument{}
-	for _, entry := range entries {
-		entry(document)
-	}
-
-	return document
-}
-
-func bootstrapApp[T any](cli *T) *conga.App[T] {
-	_ = cli
-
-	return conga.New(cli)
-}
-
 type failingWriter struct{}
 
 func (failingWriter) Write(_ []byte) (int, error) {

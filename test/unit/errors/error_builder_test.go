@@ -148,16 +148,26 @@ func (c *errorBuilderSingleCLIArgCLI) Validate(_ context.Context, session *conga
 }
 
 type errorBuilderDirectValidateCLI struct {
-	noopRunner
-
 	Since conga.OptionalFlag[string] `help:"First day"`
 }
 
-func (c *errorBuilderDirectValidateCLI) validateDirect(_ context.Context, session *conga.Session) error {
-	return session.Error().
+func (c *errorBuilderDirectValidateCLI) Run(_ context.Context, _ *conga.Session) error {
+	var nilSession *conga.Session
+
+	return nilSession.Error().
 		For(&c.Since).
 		Note("cli note").
 		New("bad cli")
+}
+
+type errorBuilderEmptySessionCLI struct {
+	Dash conga.DashArgs `help:"Extra args"`
+}
+
+func (c *errorBuilderEmptySessionCLI) Run(_ context.Context, _ *conga.Session) error {
+	var emptySession conga.Session
+
+	return emptySession.Error().For(&c.Dash).Usage(true).New("empty session")
 }
 
 type errorBuilderConfigDateCLI struct {
@@ -475,6 +485,8 @@ type errorBuilderWrapfCLI struct {
 }
 
 func (c *errorBuilderWrapfCLI) Validate(_ context.Context, session *conga.Session) error {
+	c.inner = &builderCauseError{message: "connection refused", note: "inner note"}
+	c.emptyInner = errors.New("")
 	c.nilResult = session.Error().For(&c.Since).Wrapf(nil, "connect %s", "host")
 
 	return errors.Join(
@@ -1133,10 +1145,7 @@ func TestSessionError_Terminals(t *testing.T) {
 	t.Run("Wrapf handles nil, formatted prefix, empty prefix, and empty inner message", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &errorBuilderWrapfCLI{
-			inner:      &builderCauseError{message: "connection refused", note: "inner note"},
-			emptyInner: errors.New(""),
-		}
+		cli := new(errorBuilderWrapfCLI)
 		app := conga.New(cli).Name("export").Args([]string{"--token", "abc", "--since", "2026-01-01"})
 
 		err := app.RunContext(t.Context())
@@ -1243,13 +1252,9 @@ func TestSessionError_NilAndUninitializedSessions(t *testing.T) {
 	t.Run("SourceCLI-bound flag passed to nil session classifies as UsageError without usage block", func(t *testing.T) {
 		t.Parallel()
 
-		cmd := new(errorBuilderDirectValidateCLI)
-		app := conga.New(cmd).Name("export").Args([]string{"--since", "2026-02-01"})
+		app := conga.New[errorBuilderDirectValidateCLI]().Name("export").Args([]string{"--since", "2026-02-01"})
 
-		bindErr := app.RunContext(t.Context())
-		assert.NoError(t, bindErr)
-
-		err := cmd.validateDirect(t.Context(), nil)
+		err := app.RunContext(t.Context())
 
 		usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "bad cli", usageErr.Error())
@@ -1263,21 +1268,23 @@ func TestSessionError_NilAndUninitializedSessions(t *testing.T) {
 		t.Parallel()
 
 		var (
-			zeroBuilder  conga.ErrorBuilder
-			emptySession conga.Session
-			dash         conga.DashArgs
+			zeroBuilder conga.ErrorBuilder
+			dash        conga.DashArgs
 		)
 
 		errFromZeroBuilder := zeroBuilder.For(&dash).New("zero builder")
-		errFromEmptySession := emptySession.Error().For(&dash).Usage(true).New("empty session")
 
 		assertx.NotErrorAs[*conga.UsageError](t, errFromZeroBuilder)
 		assert.Equal(t, "zero builder", errFromZeroBuilder.Error())
 
-		usageErr := assertx.ErrorAs[*conga.UsageError](t, errFromEmptySession)
+		app := conga.New[errorBuilderEmptySessionCLI]().Name("export").Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, "empty session", usageErr.Error())
 		assert.Equal(t, "", usageErr.CommandPath())
-		assert.Equal(t, "", conga.New[struct{}]().UsageBlock(usageErr))
+		assert.Equal(t, "", app.UsageBlock(err))
 	})
 }
 

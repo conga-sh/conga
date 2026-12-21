@@ -79,62 +79,188 @@ type exitResult struct {
 	code   int
 }
 
-// exitFor runs App.Exit for err on an app named "app" and reports its stderr and
-// exit code. It also checks that App.ExitCode returns the code App.Exit used.
-func exitFor(t *testing.T, err error) exitResult {
-	t.Helper()
+type exitCLI struct {
+	Code    conga.RequiredFlag[int]    `name:"code"`
+	Message conga.OptionalFlag[string] `default:"failed" name:"message"`
+}
 
-	var (
-		stderrBuffer bytes.Buffer
-		exitCode     = -1
-	)
+func (c *exitCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &exitCodeError{code: c.Code.Get(), message: c.Message.Get()}
+}
 
-	app := conga.New[noopRunner]().
-		Name("app").
-		Stderr(&stderrBuffer).
-		ExitFunc(func(code int) { exitCode = code })
+type exitNilCLI struct{}
 
-	app.Exit(err)
+func (c *exitNilCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
-	assert.Equal(t, exitCode, app.ExitCode(err), "App.ExitCode disagrees with App.Exit")
+type exitPlainCLI struct{}
 
-	return exitResult{stderr: stderrBuffer.String(), code: exitCode}
+func (c *exitPlainCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.New("boom")
+}
+
+type exitEmptyPlainCLI struct{}
+
+func (c *exitEmptyPlainCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.New("")
+}
+
+type exitWrappedCoderCLI struct{}
+
+func (c *exitWrappedCoderCLI) Run(_ context.Context, _ *conga.Session) error {
+	return fmt.Errorf("deploy: %w", &exitCodeError{code: 9, message: "inner"})
+}
+
+type exitEmptyMessageCoderCLI struct{}
+
+func (c *exitEmptyMessageCoderCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &exitCodeError{code: 5}
+}
+
+type exitOutermostCoderCLI struct{}
+
+func (c *exitOutermostCoderCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &exitCodeError{code: 7, message: "outer", cause: &exitCodeError{code: 9, message: "inner"}}
+}
+
+type exitHandBuiltExecCLI struct{}
+
+func (c *exitHandBuiltExecCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &exec.ExitError{}
 }
 
 func TestApp_Exit_ExitCoder(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name   string
-		err    error
-		stderr string
-		code   int
+	codeCases := []struct {
+		name    string
+		code    string
+		message string
+		stderr  string
+		want    int
 	}{
-		{name: "nil error", err: nil, stderr: "", code: 0},
-		{name: "plain error", err: errors.New("boom"), stderr: "app: error: boom\n", code: 1},
-		{name: "empty plain error prints nothing", err: errors.New(""), stderr: "", code: 1},
-		{name: "custom code", err: &exitCodeError{code: 42, message: "custom failure"}, stderr: "app: error: custom failure\n", code: 42},
-		{name: "lowest valid code", err: &exitCodeError{code: 1, message: "low"}, stderr: "app: error: low\n", code: 1},
-		{name: "highest valid code", err: &exitCodeError{code: 255, message: "high"}, stderr: "app: error: high\n", code: 255},
-		{name: "code 0 becomes 1", err: &exitCodeError{code: 0, message: "zero"}, stderr: "app: error: zero\n", code: 1},
-		{name: "code -1 becomes 1", err: &exitCodeError{code: -1, message: "negative"}, stderr: "app: error: negative\n", code: 1},
-		{name: "code 256 becomes 1", err: &exitCodeError{code: 256, message: "too large"}, stderr: "app: error: too large\n", code: 1},
-		{name: "wrapped coder", err: fmt.Errorf("deploy: %w", &exitCodeError{code: 9, message: "inner"}), stderr: "app: error: deploy: inner\n", code: 9},
-		{name: "empty message coder prints nothing", err: &exitCodeError{code: 5}, stderr: "", code: 5},
-		{name: "outermost coder wins", err: &exitCodeError{code: 7, message: "outer", cause: &exitCodeError{code: 9, message: "inner"}}, stderr: "app: error: outer\n", code: 7},
-		{name: "hand-built exec error without process state", err: &exec.ExitError{}, stderr: "app: error: <nil>\n", code: 1},
+		{name: "custom code", code: "42", message: "custom failure", stderr: "app: error: custom failure\n", want: 42},
+		{name: "lowest valid code", code: "1", message: "low", stderr: "app: error: low\n", want: 1},
+		{name: "highest valid code", code: "255", message: "high", stderr: "app: error: high\n", want: 255},
+		{name: "code 0 becomes 1", code: "0", message: "zero", stderr: "app: error: zero\n", want: 1},
+		{name: "code -1 becomes 1", code: "-1", message: "negative", stderr: "app: error: negative\n", want: 1},
+		{name: "code 256 becomes 1", code: "256", message: "too large", stderr: "app: error: too large\n", want: 1},
 	}
 
-	for _, testCase := range testCases {
+	for _, testCase := range codeCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			result := exitFor(t, testCase.err)
+			app := conga.New[exitCLI]().Args([]string{
+				"--code", testCase.code,
+				"--message", testCase.message,
+			})
 
-			assert.Equal(t, testCase.stderr, result.stderr)
-			assert.Equal(t, testCase.code, result.code)
+			result := runClassification(t, app)
+
+			assert.Error(t, result.err)
+			assert.Equal(t, testCase.message, result.err.Error())
+			assert.Equal(t, testCase.stderr, result.output)
+			assert.Equal(t, testCase.want, result.exitCode)
+			assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
 		})
 	}
+
+	t.Run("nil error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitNilCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.NoError(t, result.err)
+		assert.Equal(t, "", result.output)
+		assert.Equal(t, 0, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("plain error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitPlainCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "boom", result.err.Error())
+		assert.Equal(t, "app: error: boom\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("empty plain error prints nothing", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitEmptyPlainCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
+		assert.Equal(t, "", result.output)
+		assert.Equal(t, 1, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("wrapped coder", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitWrappedCoderCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "deploy: inner", result.err.Error())
+		assert.Equal(t, "app: error: deploy: inner\n", result.output)
+		assert.Equal(t, 9, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("empty message coder prints nothing", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitEmptyMessageCoderCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
+		assert.Equal(t, "", result.output)
+		assert.Equal(t, 5, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("outermost coder wins", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitOutermostCoderCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "outer", result.err.Error())
+		assert.Equal(t, "app: error: outer\n", result.output)
+		assert.Equal(t, 7, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
+
+	t.Run("hand-built exec error without process state", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[exitHandBuiltExecCLI]().Args([]string{})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "<nil>", result.err.Error())
+		assert.Equal(t, "app: error: <nil>\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
+		assert.Equal(t, result.exitCode, app.ExitCode(result.err), "App.ExitCode disagrees with App.Exit")
+	})
 }
 
 func TestApp_ExitCode_PrintsNothing(t *testing.T) {
@@ -144,16 +270,37 @@ func TestApp_ExitCode_PrintsNothing(t *testing.T) {
 
 	exited := false
 
-	app := conga.New[noopRunner]().
+	app := conga.New[exitCLI]().
 		Name("app").
 		Stderr(&stderrBuffer).
-		ExitFunc(func(int) { exited = true })
+		ExitFunc(func(int) { exited = true }).
+		Args([]string{
+			"--code", "42",
+			"--message", "custom failure",
+		})
 
-	code := app.ExitCode(&exitCodeError{code: 42, message: "custom failure"})
+	err := app.RunContext(t.Context())
+	assert.Error(t, err)
+
+	code := app.ExitCode(err)
 
 	assert.Equal(t, 42, code)
 	assert.Equal(t, "", stderrBuffer.String())
 	assert.False(t, exited)
+}
+
+type nilSessionUsageErrorCLI struct{}
+
+func (c *nilSessionUsageErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	var session *conga.Session
+
+	return session.UsageError("bad input")
+}
+
+type zeroUsageErrorCLI struct{}
+
+func (c *zeroUsageErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	return &conga.UsageError{}
 }
 
 func TestApp_Exit_UsageErrorWithoutCommand(t *testing.T) {
@@ -162,22 +309,61 @@ func TestApp_Exit_UsageErrorWithoutCommand(t *testing.T) {
 	t.Run("nil session prints the message and no usage block", func(t *testing.T) {
 		t.Parallel()
 
-		var session *conga.Session
+		app := conga.New[nilSessionUsageErrorCLI]().Args([]string{})
 
-		result := exitFor(t, session.UsageError("bad input"))
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: bad input\n", result.stderr)
-		assert.Equal(t, 2, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "bad input", result.err.Error())
+		assert.Equal(t, "app: error: bad input\n", result.output)
+		assert.Equal(t, 2, result.exitCode)
+		assert.Equal(t, "", app.UsageBlock(result.err))
+		assert.Equal(t, 2, app.ExitCode(result.err))
 	})
 
 	t.Run("zero value prints nothing and exits 2", func(t *testing.T) {
 		t.Parallel()
 
-		result := exitFor(t, &conga.UsageError{})
+		app := conga.New[zeroUsageErrorCLI]().Args([]string{})
 
-		assert.Equal(t, "", result.stderr)
-		assert.Equal(t, 2, result.code)
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "", result.err.Error())
+		assert.Equal(t, "", result.output)
+		assert.Equal(t, 2, result.exitCode)
+		assert.Equal(t, "", app.UsageBlock(result.err))
+		assert.Equal(t, 2, app.ExitCode(result.err))
 	})
+}
+
+type toolCLI struct {
+	Script conga.RequiredFlag[string] `name:"script"`
+}
+
+func (c *toolCLI) Run(ctx context.Context, _ *conga.Session) error {
+	return exec.CommandContext(ctx, "sh", "-c", c.Script.Get()).Run()
+}
+
+type wrappedToolCLI struct {
+	Script conga.RequiredFlag[string] `name:"script"`
+}
+
+func (c *wrappedToolCLI) Run(ctx context.Context, _ *conga.Session) error {
+	err := exec.CommandContext(ctx, "sh", "-c", c.Script.Get()).Run()
+
+	return fmt.Errorf("run tool: %w", err)
+}
+
+type codedToolCLI struct {
+	Script  conga.RequiredFlag[string] `name:"script"`
+	Message conga.RequiredFlag[string] `name:"message"`
+}
+
+func (c *codedToolCLI) Run(ctx context.Context, _ *conga.Session) error {
+	err := exec.CommandContext(ctx, "sh", "-c", c.Script.Get()).Run()
+
+	return &exitCodeError{code: 9, message: c.Message.Get(), cause: err}
 }
 
 func TestApp_Exit_ChildProcess(t *testing.T) {
@@ -187,81 +373,95 @@ func TestApp_Exit_ChildProcess(t *testing.T) {
 		t.Skip("shell children are Unix-specific")
 	}
 
-	run := func(script string) error {
-		return exec.CommandContext(t.Context(), "sh", "-c", script).Run()
-	}
-
 	t.Run("child exit code passes through", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("exit 7")
-		assert.Error(t, err)
+		app := conga.New[toolCLI]().Args([]string{"--script", "exit 7"})
 
-		result := exitFor(t, err)
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: exit status 7\n", result.stderr)
-		assert.Equal(t, 7, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "exit status 7", result.err.Error())
+		assert.Equal(t, "app: error: exit status 7\n", result.output)
+		assert.Equal(t, 7, result.exitCode)
+		assert.Equal(t, 7, app.ExitCode(result.err))
 	})
 
 	t.Run("wrapped child exit code passes through", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("exit 7")
-		assert.Error(t, err)
+		app := conga.New[wrappedToolCLI]().Args([]string{"--script", "exit 7"})
 
-		result := exitFor(t, fmt.Errorf("run tool: %w", err))
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: run tool: exit status 7\n", result.stderr)
-		assert.Equal(t, 7, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "run tool: exit status 7", result.err.Error())
+		assert.Equal(t, "app: error: run tool: exit status 7\n", result.output)
+		assert.Equal(t, 7, result.exitCode)
+		assert.Equal(t, 7, app.ExitCode(result.err))
 	})
 
 	t.Run("author wrapper keeps its own code", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("exit 7")
-		assert.Error(t, err)
+		app := conga.New[codedToolCLI]().Args([]string{
+			"--script", "exit 7",
+			"--message", "tool failed",
+		})
 
-		result := exitFor(t, &exitCodeError{code: 9, message: "tool failed", cause: err})
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: tool failed\n", result.stderr)
-		assert.Equal(t, 9, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "tool failed", result.err.Error())
+		assert.Equal(t, "app: error: tool failed\n", result.output)
+		assert.Equal(t, 9, result.exitCode)
+		assert.Equal(t, 9, app.ExitCode(result.err))
 	})
 
 	t.Run("child killed by SIGSEGV exits 139", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("kill -SEGV $$")
-		assert.Error(t, err)
+		app := conga.New[toolCLI]().Args([]string{"--script", "kill -SEGV $$"})
 
-		result := exitFor(t, err)
+		result := runClassification(t, app)
 
+		assert.Error(t, result.err)
+		assert.Contains(t, result.err.Error(), "signal: segmentation fault")
 		// The platform may append "(core dumped)" to the signal description.
-		assert.Contains(t, result.stderr, "app: error: signal: segmentation fault")
-		assert.Equal(t, 139, result.code)
+		assert.Equal(t, "app: error: "+result.err.Error()+"\n", result.output)
+		assert.Equal(t, 139, result.exitCode)
+		assert.Equal(t, 139, app.ExitCode(result.err))
 	})
 
 	t.Run("child killed by SIGKILL exits 137", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("kill -KILL $$")
-		assert.Error(t, err)
+		app := conga.New[toolCLI]().Args([]string{"--script", "kill -KILL $$"})
 
-		result := exitFor(t, err)
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: signal: killed\n", result.stderr)
-		assert.Equal(t, 137, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "signal: killed", result.err.Error())
+		assert.Equal(t, "app: error: signal: killed\n", result.output)
+		assert.Equal(t, 137, result.exitCode)
+		assert.Equal(t, 137, app.ExitCode(result.err))
 	})
 
 	t.Run("author wrapper over a killed child keeps its own code", func(t *testing.T) {
 		t.Parallel()
 
-		err := run("kill -KILL $$")
-		assert.Error(t, err)
+		app := conga.New[codedToolCLI]().Args([]string{
+			"--script", "kill -KILL $$",
+			"--message", "tool crashed",
+		})
 
-		result := exitFor(t, &exitCodeError{code: 9, message: "tool crashed", cause: err})
+		result := runClassification(t, app)
 
-		assert.Equal(t, "app: error: tool crashed\n", result.stderr)
-		assert.Equal(t, 9, result.code)
+		assert.Error(t, result.err)
+		assert.Equal(t, "tool crashed", result.err.Error())
+		assert.Equal(t, "app: error: tool crashed\n", result.output)
+		assert.Equal(t, 9, result.exitCode)
+		assert.Equal(t, 9, app.ExitCode(result.err))
 	})
 }
 
@@ -772,6 +972,40 @@ func runForBlock[T any](t *testing.T, mode conga.UsageOnErrorMode, args ...strin
 	return blockRun{err: err, block: app.UsageBlock(err), stderr: stderrBuffer.String()}
 }
 
+type blockPlainErrorCLI struct{}
+
+func (c *blockPlainErrorCLI) Run(_ context.Context, _ *conga.Session) error {
+	return errors.New("plain")
+}
+
+type blockCoderJoinedWithUsageCLI struct{}
+
+func (c *blockCoderJoinedWithUsageCLI) Run(ctx context.Context, _ *conga.Session) error {
+	usageErr := conga.New[shapeCLI]().Args([]string{"--bogus"}).RunContext(ctx)
+
+	return errors.Join(&exitCodeError{code: 7, message: "refused"}, usageErr)
+}
+
+type blockCompletionPanicCLI struct {
+	noopRunner
+
+	Kind conga.OptionalFlag[string] `predictor:"boom"`
+}
+
+type blockUsageJoinedWithCompletionCLI struct{}
+
+func (c *blockUsageJoinedWithCompletionCLI) Run(ctx context.Context, _ *conga.Session) error {
+	usageErr := conga.New[shapeCLI]().Args([]string{"--bogus"}).RunContext(ctx)
+	completionErr := conga.New[blockCompletionPanicCLI]().
+		EnableCompletion().
+		Name("app").
+		Predictor("boom", predict.Callback(func(_ predict.Context) predict.Predictor { panic("completion boom") })).
+		Args([]string{"__complete", "bash", "--kind", ""}).
+		RunContext(ctx)
+
+	return errors.Join(usageErr, completionErr)
+}
+
 func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 	t.Parallel()
 
@@ -896,20 +1130,36 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 			assert.Equal(t, want, exitBlock(t, err, stderrBuffer.String()))
 		})
 
-		t.Run("an error with no command chain has no block in "+mode.name, func(t *testing.T) {
+		t.Run("zero UsageError has no block in "+mode.name, func(t *testing.T) {
 			t.Parallel()
 
-			var stderrBuffer bytes.Buffer
+			run := runForBlock[zeroUsageErrorCLI](t, mode.mode)
 
-			app := newBlockApp[shapeCLI](mode.mode, &stderrBuffer)
+			assert.Error(t, run.err)
+			assert.Equal(t, "", run.err.Error())
+			assert.Equal(t, "", run.block)
+			assert.Equal(t, "", run.stderr)
+		})
 
-			assert.Equal(t, "", app.UsageBlock(&conga.UsageError{}))
-			assert.Equal(t, "", app.UsageBlock(nil))
-			assert.Equal(t, "", app.UsageBlock(errors.New("plain")))
+		t.Run("nil error has no block in "+mode.name, func(t *testing.T) {
+			t.Parallel()
 
-			app.Exit(errors.New("plain"))
+			run := runForBlock[noopRunner](t, mode.mode)
 
-			assert.Equal(t, "app: error: plain\n", stderrBuffer.String())
+			assert.NoError(t, run.err)
+			assert.Equal(t, "", run.block)
+			assert.Equal(t, "", run.stderr)
+		})
+
+		t.Run("plain error has no block in "+mode.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runForBlock[blockPlainErrorCLI](t, mode.mode)
+
+			assert.Error(t, run.err)
+			assert.Equal(t, "plain", run.err.Error())
+			assert.Equal(t, "", run.block)
+			assert.Equal(t, "app: error: plain\n", run.stderr)
 		})
 
 		t.Run("a join whose outermost ExitCoder is not the usage error has no block in "+mode.name, func(t *testing.T) {
@@ -917,17 +1167,15 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 
 			var stderrBuffer bytes.Buffer
 
-			app := newBlockApp[shapeCLI](mode.mode, &stderrBuffer, "--bogus")
+			app := newBlockApp[blockCoderJoinedWithUsageCLI](mode.mode, &stderrBuffer)
 
-			usageErr := app.RunContext(t.Context())
-			assertx.ErrorAs[*conga.UsageError](t, usageErr)
+			err := app.RunContext(t.Context())
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, "refused\nunknown flag \"--bogus\"", err.Error())
+			assert.Equal(t, "", app.UsageBlock(err))
+			assert.Equal(t, 7, app.ExitCode(err))
 
-			joined := errors.Join(&exitCodeError{code: 7, message: "refused"}, usageErr)
-
-			assert.Equal(t, "", app.UsageBlock(joined))
-			assert.Equal(t, 7, app.ExitCode(joined))
-
-			app.Exit(joined)
+			app.Exit(err)
 
 			assert.Equal(t, "app: error: refused\napp: error: unknown flag \"--bogus\"\n", stderrBuffer.String())
 		})
@@ -935,37 +1183,32 @@ func TestApp_UsageBlock_MatchesExit(t *testing.T) {
 		t.Run("a usage error joined with a completion failure has no block in "+mode.name, func(t *testing.T) {
 			t.Parallel()
 
-			type panicCLI struct {
-				noopRunner
+			var completionBuffer bytes.Buffer
 
-				Kind conga.OptionalFlag[string] `predictor:"boom"`
-			}
-
-			completionApp := conga.New[panicCLI]().
+			completionApp := conga.New[blockCompletionPanicCLI]().
 				EnableCompletion().
 				Name("app").
+				UsageOnError(mode.mode).
+				Stderr(&completionBuffer).
+				ExitFunc(func(int) {}).
 				Predictor("boom", predict.Callback(func(_ predict.Context) predict.Predictor { panic("completion boom") })).
 				Args([]string{"__complete", "bash", "--kind", ""})
 
 			completionErr := completionApp.Run()
 			assert.Error(t, completionErr)
+			assert.Equal(t, "internal completion failure: completion boom", completionErr.Error())
+			assert.Equal(t, "", completionApp.UsageBlock(completionErr))
 
-			var joinedBuffer, completionBuffer bytes.Buffer
+			completionApp.Exit(completionErr)
 
-			app := newBlockApp[shapeCLI](mode.mode, &joinedBuffer, "--bogus")
-			usageErr := app.RunContext(t.Context())
-			assertx.ErrorAs[*conga.UsageError](t, usageErr)
-
-			joined := errors.Join(usageErr, completionErr)
-
-			assert.Equal(t, "", app.UsageBlock(joined))
-			assert.Equal(t, "", app.UsageBlock(completionErr))
-
-			app.Exit(joined)
-			newBlockApp[shapeCLI](mode.mode, &completionBuffer).Exit(completionErr)
-
-			assert.Equal(t, "internal completion failure: completion boom\n", joinedBuffer.String())
 			assert.Equal(t, "internal completion failure: completion boom\n", completionBuffer.String())
+
+			joinedRun := runForBlock[blockUsageJoinedWithCompletionCLI](t, mode.mode)
+
+			assert.Error(t, joinedRun.err)
+			assert.Equal(t, "unknown flag \"--bogus\"\ninternal completion failure: completion boom", joinedRun.err.Error())
+			assert.Equal(t, "", joinedRun.block)
+			assert.Equal(t, "internal completion failure: completion boom\n", joinedRun.stderr)
 		})
 
 		t.Run("a nested app's usage error follows the app that prints in "+mode.name, func(t *testing.T) {

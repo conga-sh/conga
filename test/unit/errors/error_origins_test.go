@@ -281,54 +281,80 @@ func TestErrorOrigins_Defaults(t *testing.T) {
 	})
 }
 
+type originDocumentCLI struct {
+	noopRunner
+
+	Host     conga.OptionalFlag[string] `default:"localhost"`
+	Port     conga.OptionalFlag[int]    `default:"8000"`
+	document *conga.ConfigDocument
+}
+
+func (c *originDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
 func TestErrorOrigins_Documents(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name    string
-		build   func(document *conga.ConfigDocument)
-		origins []string
-	}{
-		{
-			name:    "a document label",
-			build:   func(document *conga.ConfigDocument) { document.From("profile dev").String("port", "abc") },
-			origins: []string{`config key "port" set by profile dev`},
-		},
-		{
-			name: "a scoped document value",
-			build: func(document *conga.ConfigDocument) {
-				document.From("profiles.yaml").Scope("dev").String("port", "abc")
-			},
-			origins: []string{`config key "port" set by profiles.yaml › dev`},
-		},
-		{
-			name:    "a document value with an empty origin",
-			build:   func(document *conga.ConfigDocument) { document.From("").String("port", "abc") },
-			origins: []string{`config key "port"`},
-		},
-	}
+	t.Run("a document label", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		var document conga.ConfigDocument
+		document.From("profile dev").String("port", "abc")
 
-			cli := &documentBasicCLI{doc: documentWith(testCase.build)}
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
 
-			app := bootstrapApp(cli).Name("app").Args([]string{})
+		err := app.RunContext(t.Context())
 
-			err := app.RunContext(t.Context())
+		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+		assert.Equal(t, []string{`config key "port" set by profile dev`}, errlines.Origins(err))
+	})
 
-			assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
-			assert.Equal(t, testCase.origins, errlines.Origins(err))
-		})
-	}
+	t.Run("a scoped document value", func(t *testing.T) {
+		t.Parallel()
+
+		var document conga.ConfigDocument
+		document.From("profiles.yaml").Scope("dev").String("port", "abc")
+
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+		assert.Equal(t, []string{`config key "port" set by profiles.yaml › dev`}, errlines.Origins(err))
+	})
+
+	t.Run("a document value with an empty origin", func(t *testing.T) {
+		t.Parallel()
+
+		var document conga.ConfigDocument
+		document.From("").String("port", "abc")
+
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+		assert.Equal(t, []string{`config key "port"`}, errlines.Origins(err))
+	})
 
 	t.Run("a document with an unknown key names the label alone", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("profile dev").String("prot", "1") })}
+		var document conga.ConfigDocument
+		document.From("profile dev").String("prot", "1")
 
-		app := bootstrapApp(cli).Name("app").Args([]string{})
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
 
 		err := app.RunContext(t.Context())
 
@@ -340,26 +366,32 @@ func TestErrorOrigins_Documents(t *testing.T) {
 	t.Run("a scoped document with an unknown key names the label and scope", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) {
-			document.From("profiles.yaml").Scope("dev").String("prot", "1")
-		})}
+		var document conga.ConfigDocument
+		document.From("profiles.yaml").Scope("dev").String("prot", "1")
 
-		app := bootstrapApp(cli).Name("app").Args([]string{})
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
 
 		err := app.RunContext(t.Context())
 
+		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Equal(t, []string{"set by profiles.yaml › dev"}, errlines.Origins(err))
 	})
 
 	t.Run("a document with an empty origin and an unknown key has no origin line", func(t *testing.T) {
 		t.Parallel()
 
-		cli := &documentBasicCLI{doc: documentWith(func(document *conga.ConfigDocument) { document.From("").String("prot", "1") })}
+		var document conga.ConfigDocument
+		document.From("").String("prot", "1")
 
-		app := bootstrapApp(cli).Name("app").Args([]string{})
+		cli := new(originDocumentCLI)
+		cli.document = &document
+		app := conga.New(cli).Name("app").Args([]string{})
 
 		err := app.RunContext(t.Context())
 
+		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
 		assert.Zero(t, errlines.Origins(err))
 	})
 }
@@ -791,19 +823,40 @@ func (m wholeMapSelfValidator) Validate(_ context.Context) error {
 	return errors.New("map policy rejected")
 }
 
+type mapDocumentGroupCLI struct {
+	noopRunner
+
+	Labels conga.OptionalFlag[map[string]int] `name:"labels" xor:"target"`
+	Target conga.OptionalFlag[string]         `name:"target" xor:"target"`
+}
+
+func (c *mapDocumentGroupCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	var document conga.ConfigDocument
+	document.From("profiles.yaml").Scope("dev").Map("labels", map[string]string{"env": "1"})
+	handle.SetConfig(&document)
+
+	return nil
+}
+
+type mapDocumentFilesCLI struct {
+	noopRunner
+
+	Files conga.OptionalFlag[map[string]conga.File] `existing:"true" name:"files"`
+}
+
+func (c *mapDocumentFilesCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	var document conga.ConfigDocument
+	document.From("profile dev").Map("files", map[string]string{"main": "/nonexistent/missing.txt"})
+	handle.SetConfig(&document)
+
+	return nil
+}
+
 func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 	t.Parallel()
 
 	type mapGroupCLI struct {
 		noopRunner
-
-		Labels conga.OptionalFlag[map[string]int] `name:"labels" xor:"target"`
-		Target conga.OptionalFlag[string]         `name:"target" xor:"target"`
-	}
-
-	type mapDocumentGroupCLI struct {
-		noopRunner
-		documentBootstrapper
 
 		Labels conga.OptionalFlag[map[string]int] `name:"labels" xor:"target"`
 		Target conga.OptionalFlag[string]         `name:"target" xor:"target"`
@@ -828,15 +881,12 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 	t.Run("xor group conflict with a map flag from a scoped ConfigDocument names the document", func(t *testing.T) {
 		t.Parallel()
 
-		var document conga.ConfigDocument
-		document.From("profiles.yaml").Scope("dev").Map("labels", map[string]string{"env": "1"})
-
-		cli := &mapDocumentGroupCLI{doc: &document}
-		app := bootstrapApp(cli).Args([]string{"--target", "prod"})
+		app := conga.New[mapDocumentGroupCLI]().Args([]string{"--target", "prod"})
 
 		err := app.RunContext(t.Context())
 
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flags --labels and --target are mutually exclusive", err.Error())
 		assert.Equal(t, []string{`--labels: config key "labels" set by profiles.yaml › dev`}, errlines.Origins(err))
 	})
 
@@ -890,23 +940,11 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 	t.Run("map[string]conga.File from a ConfigDocument names the document", func(t *testing.T) {
 		t.Parallel()
 
-		type fileMapCLI struct {
-			noopRunner
-			documentBootstrapper
-
-			Files conga.OptionalFlag[map[string]conga.File] `existing:"true" name:"files"`
-		}
-
-		missing := filepath.Join(t.TempDir(), "missing.txt")
-
-		var document conga.ConfigDocument
-		document.From("profile dev").Map("files", map[string]string{"main": missing})
-
-		cli := &fileMapCLI{doc: &document}
-		app := bootstrapApp(cli).Args([]string{})
+		app := conga.New[mapDocumentFilesCLI]().Args([]string{})
 
 		err := app.RunContext(t.Context())
 
+		assert.Equal(t, `file "/nonexistent/missing.txt" does not exist for flag --files entry "main"`, err.Error())
 		assert.Equal(t, []string{`config key "files" set by profile dev`}, errlines.Origins(err))
 	})
 
@@ -936,28 +974,67 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 type mapEntryFilesCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Files conga.OptionalFlag[map[string]conga.File] `env:"ME_FILES" existing:"true" name:"files"`
 }
 
 type mapEntryDirsCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Dirs conga.OptionalFlag[map[string]conga.Dir] `env:"ME_DIRS" existing:"true" name:"dirs"`
 }
 
 type mapEntryScoresCLI struct {
 	noopRunner
-	documentBootstrapper
 
 	Scores conga.OptionalFlag[map[string]SelfValidatingScore] `env:"ME_SCORES" name:"scores"`
 }
 
-// mapEntrySpec describes one map element type for the attribution matrix: a
+type mapEntryDocFilesCLI struct {
+	noopRunner
+
+	Files conga.OptionalFlag[map[string]conga.File] `env:"ME_FILES" existing:"true" name:"files"`
+}
+
+func (c *mapEntryDocFilesCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	var document conga.ConfigDocument
+	document.From("profile dev").Map("files", map[string]string{"b": "/nope"})
+	handle.SetConfig(&document)
+
+	return nil
+}
+
+type mapEntryDocDirsCLI struct {
+	noopRunner
+
+	Dirs conga.OptionalFlag[map[string]conga.Dir] `env:"ME_DIRS" existing:"true" name:"dirs"`
+}
+
+func (c *mapEntryDocDirsCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	var document conga.ConfigDocument
+	document.From("profile dev").Map("dirs", map[string]string{"b": "/nope"})
+	handle.SetConfig(&document)
+
+	return nil
+}
+
+type mapEntryDocScoresCLI struct {
+	noopRunner
+
+	Scores conga.OptionalFlag[map[string]SelfValidatingScore] `env:"ME_SCORES" name:"scores"`
+}
+
+func (c *mapEntryDocScoresCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	var document conga.ConfigDocument
+	document.From("profile dev").Map("scores", map[string]string{"b": "999"})
+	handle.SetConfig(&document)
+
+	return nil
+}
+
+// mapEntryMeta describes one map element type for the attribution matrix: a
 // passing entry "a" and a failing entry "b" from each source.
-type mapEntrySpec[T any] struct {
+type mapEntryMeta struct {
 	flagName    string
 	envName     string
 	configKey   string
@@ -966,7 +1043,6 @@ type mapEntrySpec[T any] struct {
 	bad         string
 	wantMessage string
 	wantCause   string
-	newApp      func() (*conga.App[T], func(*conga.ConfigDocument))
 }
 
 func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wantCause string, wantOrigins []string, wantUsage bool, wantExit int) {
@@ -991,109 +1067,127 @@ func assertMapEntryError[T any](t *testing.T, app *conga.App[T], wantMessage, wa
 	assert.Equal(t, "", app.UsageBlock(err))
 }
 
-type mapEntryAttributionCase struct {
-	name       string
-	run        func(t *testing.T)
-	sequential bool
+func runMapEntryParallel[T any, DocT any](t *testing.T, meta mapEntryMeta) {
+	t.Helper()
+
+	configJSON := `{"` + meta.configKey + `": {"b": "` + meta.bad + `"}}`
+	validArg := "a=" + meta.valid
+	badArg := "b=" + meta.bad
+
+	t.Run("command line", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[T]().Args([]string{"--" + meta.flagName, validArg + "," + badArg})
+
+		assertMapEntryError(t, app, meta.wantMessage, meta.wantCause, nil, true, 2)
+	})
+
+	t.Run("config file under a command-line entry", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, configJSON)
+
+		app := conga.New[T]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--" + meta.flagName, validArg})
+
+		assertMapEntryError(
+			t,
+			app,
+			meta.wantMessage,
+			meta.wantCause,
+			[]string{`config key "` + meta.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(meta.column)},
+			false,
+			1,
+		)
+	})
+
+	t.Run("config document under a command-line entry", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[DocT]().Args([]string{"--" + meta.flagName, validArg})
+
+		assertMapEntryError(
+			t,
+			app,
+			meta.wantMessage,
+			meta.wantCause,
+			[]string{`config key "` + meta.configKey + `" set by profile dev`},
+			false,
+			1,
+		)
+	})
 }
 
-func mapEntryAttributionCases[T any](spec mapEntrySpec[T]) []mapEntryAttributionCase {
-	configJSON := `{"` + spec.configKey + `": {"b": "` + spec.bad + `"}}`
-	validArg := "a=" + spec.valid
-	badArg := "b=" + spec.bad
+func runMapEntrySequential[T any](t *testing.T, meta mapEntryMeta) {
+	t.Helper()
 
-	return []mapEntryAttributionCase{
-		{
-			name: "command line",
-			run: func(t *testing.T) {
-				t.Helper()
+	configJSON := `{"` + meta.configKey + `": {"b": "` + meta.bad + `"}}`
+	validArg := "a=" + meta.valid
+	badArg := "b=" + meta.bad
 
-				app, _ := spec.newApp()
+	t.Run("environment variable under a command-line entry", func(t *testing.T) {
+		t.Setenv(meta.envName, badArg)
 
-				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg + "," + badArg}), spec.wantMessage, spec.wantCause, nil, true, 2)
-			},
-		},
-		{
-			name:       "environment variable under a command-line entry",
-			sequential: true,
-			run: func(t *testing.T) {
-				t.Helper()
+		app := conga.New[T]().Args([]string{"--" + meta.flagName, validArg})
 
-				t.Setenv(spec.envName, badArg)
+		assertMapEntryError(
+			t,
+			app,
+			meta.wantMessage,
+			meta.wantCause,
+			[]string{`environment variable ` + meta.envName},
+			false,
+			1,
+		)
+	})
 
-				app, _ := spec.newApp()
+	t.Run(".env file under a command-line entry", func(t *testing.T) {
+		envPath := filepath.Join(t.TempDir(), ".env")
+		assert.NoError(t, os.WriteFile(envPath, []byte(meta.envName+"="+badArg+"\n"), 0o600))
 
-				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-					[]string{`environment variable ` + spec.envName}, false, 1)
-			},
-		},
-		{
-			name:       ".env file under a command-line entry",
-			sequential: true,
-			run: func(t *testing.T) {
-				t.Helper()
+		app := conga.New[T]().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{"--" + meta.flagName, validArg})
 
-				envPath := filepath.Join(t.TempDir(), ".env")
-				assert.NoError(t, os.WriteFile(envPath, []byte(spec.envName+"="+badArg+"\n"), 0o600))
+		assertMapEntryError(
+			t,
+			app,
+			meta.wantMessage,
+			meta.wantCause,
+			[]string{`environment variable ` + meta.envName + ` in .env file "` + envPath + `"`},
+			false,
+			1,
+		)
+	})
 
-				app, _ := spec.newApp()
+	t.Run("search tier config under a command-line entry", func(t *testing.T) {
+		directory := t.TempDir()
 
-				assertMapEntryError(t, app.Dotenv(envPath).SetenvFunc(t.Setenv).Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-					[]string{`environment variable ` + spec.envName + ` in .env file "` + envPath + `"`}, false, 1)
-			},
-		},
-		{
-			name: "config file under a command-line entry",
-			run: func(t *testing.T) {
-				t.Helper()
+		t.Setenv("XDG_CONFIG_HOME", directory)
 
-				path := writeConfigFile(t, configJSON)
+		assert.NoError(t, os.MkdirAll(filepath.Join(directory, "meentry"), 0o700))
 
-				app, _ := spec.newApp()
+		path := filepath.Join(directory, "meentry", "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(configJSON), 0o600))
 
-				assertMapEntryError(t, app.RegisterDecoder(".json", json.Decode).ConfigOptions(conga.ConfigExplicit(path)).
-					Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-					[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
-			},
-		},
-		{
-			name:       "search tier config under a command-line entry",
-			sequential: true,
-			run: func(t *testing.T) {
-				t.Helper()
+		app := conga.New[T]().
+			Name("meentry").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--" + meta.flagName, validArg})
 
-				directory := t.TempDir()
-
-				t.Setenv("XDG_CONFIG_HOME", directory)
-
-				assert.NoError(t, os.MkdirAll(filepath.Join(directory, "meentry"), 0o700))
-
-				path := filepath.Join(directory, "meentry", "config.json")
-				assert.NoError(t, os.WriteFile(path, []byte(configJSON), 0o600))
-
-				app, _ := spec.newApp()
-
-				assertMapEntryError(t, app.Name("meentry").RegisterDecoder(".json", json.Decode).
-					Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-					[]string{`config key "` + spec.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(spec.column)}, false, 1)
-			},
-		},
-		{
-			name: "config document under a command-line entry",
-			run: func(t *testing.T) {
-				t.Helper()
-
-				app, setDocument := spec.newApp()
-
-				var document conga.ConfigDocument
-				document.From("profile dev").Map(spec.configKey, map[string]string{"b": spec.bad})
-				setDocument(&document)
-
-				assertMapEntryError(t, app.Args([]string{"--" + spec.flagName, validArg}), spec.wantMessage, spec.wantCause,
-					[]string{`config key "` + spec.configKey + `" set by profile dev`}, false, 1)
-			},
-		},
-	}
+		assertMapEntryError(
+			t,
+			app,
+			meta.wantMessage,
+			meta.wantCause,
+			[]string{`config key "` + meta.configKey + `" in config file "` + path + `", line 1, column ` + strconv.Itoa(meta.column)},
+			false,
+			1,
+		)
+	})
 }
 
 func mapEntryValidFixtures(t *testing.T) (string, string) {
@@ -1109,8 +1203,8 @@ func mapEntryValidFixtures(t *testing.T) (string, string) {
 	return validFile, validDir
 }
 
-func mapEntryFileSpec(validFile string) mapEntrySpec[mapEntryFilesCLI] {
-	return mapEntrySpec[mapEntryFilesCLI]{
+func mapEntryFileMeta(validFile string) mapEntryMeta {
+	return mapEntryMeta{
 		flagName:    "files",
 		envName:     "ME_FILES",
 		configKey:   "files",
@@ -1119,16 +1213,11 @@ func mapEntryFileSpec(validFile string) mapEntrySpec[mapEntryFilesCLI] {
 		bad:         "/nope",
 		wantMessage: `file "/nope" does not exist for flag --files entry "b"`,
 		wantCause:   `file "/nope" does not exist`,
-		newApp: func() (*conga.App[mapEntryFilesCLI], func(*conga.ConfigDocument)) {
-			cli := &mapEntryFilesCLI{}
-
-			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-		},
 	}
 }
 
-func mapEntryDirSpec(validDir string) mapEntrySpec[mapEntryDirsCLI] {
-	return mapEntrySpec[mapEntryDirsCLI]{
+func mapEntryDirMeta(validDir string) mapEntryMeta {
+	return mapEntryMeta{
 		flagName:    "dirs",
 		envName:     "ME_DIRS",
 		configKey:   "dirs",
@@ -1137,16 +1226,11 @@ func mapEntryDirSpec(validDir string) mapEntrySpec[mapEntryDirsCLI] {
 		bad:         "/nope",
 		wantMessage: `directory "/nope" does not exist for flag --dirs entry "b"`,
 		wantCause:   `directory "/nope" does not exist`,
-		newApp: func() (*conga.App[mapEntryDirsCLI], func(*conga.ConfigDocument)) {
-			cli := &mapEntryDirsCLI{}
-
-			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-		},
 	}
 }
 
-func mapEntryScoresSpec() mapEntrySpec[mapEntryScoresCLI] {
-	return mapEntrySpec[mapEntryScoresCLI]{
+func mapEntryScoresMeta() mapEntryMeta {
+	return mapEntryMeta{
 		flagName:    "scores",
 		envName:     "ME_SCORES",
 		configKey:   "scores",
@@ -1155,11 +1239,6 @@ func mapEntryScoresSpec() mapEntrySpec[mapEntryScoresCLI] {
 		bad:         "999",
 		wantMessage: `score 999 must be between 0 and 100 for flag --scores entry "b"`,
 		wantCause:   `score 999 must be between 0 and 100`,
-		newApp: func() (*conga.App[mapEntryScoresCLI], func(*conga.ConfigDocument)) {
-			cli := &mapEntryScoresCLI{}
-
-			return bootstrapApp(cli), func(doc *conga.ConfigDocument) { cli.doc = doc }
-		},
 	}
 }
 
@@ -1174,49 +1253,19 @@ func TestErrorOrigins_MapEntryAttribution(t *testing.T) {
 	t.Run("file entries", func(t *testing.T) {
 		t.Parallel()
 
-		for _, testCase := range mapEntryAttributionCases(mapEntryFileSpec(validFile)) {
-			if testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-
-				testCase.run(t)
-			})
-		}
+		runMapEntryParallel[mapEntryFilesCLI, mapEntryDocFilesCLI](t, mapEntryFileMeta(validFile))
 	})
 
 	t.Run("dir entries", func(t *testing.T) {
 		t.Parallel()
 
-		for _, testCase := range mapEntryAttributionCases(mapEntryDirSpec(validDir)) {
-			if testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-
-				testCase.run(t)
-			})
-		}
+		runMapEntryParallel[mapEntryDirsCLI, mapEntryDocDirsCLI](t, mapEntryDirMeta(validDir))
 	})
 
 	t.Run("user SelfValidator entries", func(t *testing.T) {
 		t.Parallel()
 
-		for _, testCase := range mapEntryAttributionCases(mapEntryScoresSpec()) {
-			if testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-
-				testCase.run(t)
-			})
-		}
+		runMapEntryParallel[mapEntryScoresCLI, mapEntryDocScoresCLI](t, mapEntryScoresMeta())
 	})
 }
 
@@ -1225,39 +1274,15 @@ func TestErrorOrigins_MapEntryAttribution_Sequential(t *testing.T) {
 	validFile, validDir := mapEntryValidFixtures(t)
 
 	t.Run("file entries", func(t *testing.T) {
-		for _, testCase := range mapEntryAttributionCases(mapEntryFileSpec(validFile)) {
-			if !testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				testCase.run(t)
-			})
-		}
+		runMapEntrySequential[mapEntryFilesCLI](t, mapEntryFileMeta(validFile))
 	})
 
 	t.Run("dir entries", func(t *testing.T) {
-		for _, testCase := range mapEntryAttributionCases(mapEntryDirSpec(validDir)) {
-			if !testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				testCase.run(t)
-			})
-		}
+		runMapEntrySequential[mapEntryDirsCLI](t, mapEntryDirMeta(validDir))
 	})
 
 	t.Run("user SelfValidator entries", func(t *testing.T) {
-		for _, testCase := range mapEntryAttributionCases(mapEntryScoresSpec()) {
-			if !testCase.sequential {
-				continue
-			}
-
-			t.Run(testCase.name, func(t *testing.T) {
-				testCase.run(t)
-			})
-		}
+		runMapEntrySequential[mapEntryScoresCLI](t, mapEntryScoresMeta())
 	})
 }
 
