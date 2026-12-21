@@ -11,7 +11,17 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/errlines"
 )
+
+func assertSchemaRejected(t *testing.T, err error, expected, note, hint string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, expected, err.Error())
+	assert.Equal(t, note, errlines.Note(err))
+	assert.Equal(t, hint, errlines.Hint(err))
+}
 
 type noopRunner struct{}
 

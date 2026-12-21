@@ -74,6 +74,14 @@ func TestMissingInputs_ReportsEveryCategoryInOneRun(t *testing.T) {
 	assert.Equal(t, expectedOutput, buffer.String())
 }
 
+func assertMissingUsage(t *testing.T, err error, expected string) {
+	t.Helper()
+
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, usage.ExitCode())
+	assert.Equal(t, expected, err.Error())
+}
+
 func TestMissingInputs_SingularAndPluralForms(t *testing.T) {
 	t.Parallel()
 
@@ -104,29 +112,55 @@ func TestMissingInputs_SingularAndPluralForms(t *testing.T) {
 		Target conga.RequiredArg[string] `name:"<target>"`
 	}
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-	}{
-		{name: "one flag", run: func() error { return conga.New[oneFlagCLI]().Args(nil).RunContext(t.Context()) }, expected: "flag --host is required"},
-		{name: "two flags", run: func() error { return conga.New[twoFlagsCLI]().Args(nil).RunContext(t.Context()) }, expected: "flags --host and --user are required"},
-		{name: "one argument", run: func() error { return conga.New[oneArgCLI]().Args(nil).RunContext(t.Context()) }, expected: "argument <source> is required"},
-		{name: "three arguments", run: func() error { return conga.New[threeArgsCLI]().Args(nil).RunContext(t.Context()) }, expected: "arguments <source>, <middle> and <target> are required"},
-		{name: "arguments after a given one", run: func() error { return conga.New[threeArgsCLI]().Args([]string{"a"}).RunContext(t.Context()) }, expected: "arguments <middle> and <target> are required"},
-	}
+	t.Run("one flag", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[oneFlagCLI]().Args(nil)
 
-			err := testCase.run()
+		err := app.RunContext(t.Context())
 
-			usage := assertx.ErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, 2, usage.ExitCode())
-			assert.Equal(t, testCase.expected, err.Error())
-		})
-	}
+		assertMissingUsage(t, err, "flag --host is required")
+	})
+
+	t.Run("two flags", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[twoFlagsCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertMissingUsage(t, err, "flags --host and --user are required")
+	})
+
+	t.Run("one argument", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[oneArgCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertMissingUsage(t, err, "argument <source> is required")
+	})
+
+	t.Run("three arguments", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[threeArgsCLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertMissingUsage(t, err, "arguments <source>, <middle> and <target> are required")
+	})
+
+	t.Run("arguments after a given one", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[threeArgsCLI]().Args([]string{"a"})
+
+		err := app.RunContext(t.Context())
+
+		assertMissingUsage(t, err, "arguments <middle> and <target> are required")
+	})
 }
 
 type missingDefaultedArgsCLI struct {
@@ -680,68 +714,85 @@ func TestMissingInputs_DashLedFlagValues(t *testing.T) {
 	})
 }
 
+func assertDashLedUsageDiagnostic(t *testing.T, err error, expectedLine string, expectedNote string, expectedHint string) {
+	t.Helper()
+
+	assertx.ErrorAs[*conga.UsageError](t, err)
+
+	diagnostic := conga.DiagnosticOf(err)
+	assert.Equal(t, expectedLine, diagnostic.Message())
+	assert.Equal(t, expectedNote, diagnostic.Note())
+	assert.Equal(t, expectedHint, diagnostic.Hint())
+}
+
 func TestMissingInputs_DashLedFlagValuesWithBuiltinShorts(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name         string
-		configure    func(*conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI]
-		args         []string
-		expectedLine string
-		expectedNote string
-		expectedHint string
-	}{
-		{
-			name:         "version short on subcommand suppresses hint",
-			configure:    func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] { return app.VersionShortFlag('V') },
-			args:         []string{"list", "-n", "-V"},
-			expectedLine: "flag -n NAMESPACE requires a value",
-		},
-		{
-			name:         "help short with =false suppresses hint",
-			configure:    func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] { return app.HelpShortFlag('h') },
-			args:         []string{"-n", "-h=false"},
-			expectedLine: "flag -n NAMESPACE requires a value",
-		},
-		{
-			name: "disabled help short emits note and hint",
-			configure: func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] {
-				return app.HelpShortFlag('h').DisableHelpFlag()
-			},
-			args:         []string{"-n", "-h"},
-			expectedLine: "flag -n NAMESPACE requires a value",
-			expectedNote: `"-h" starts with "-", so it was parsed as a flag`,
-			expectedHint: "write --namespace=-h to pass it as a value",
-		},
-		{
-			name: "disabled version short emits note and hint",
-			configure: func(app *conga.App[dashLedRootCLI]) *conga.App[dashLedRootCLI] {
-				return app.VersionShortFlag('V').DisableVersionFlag()
-			},
-			args:         []string{"--namespace", "-V"},
-			expectedLine: "flag --namespace=NAMESPACE requires a value",
-			expectedNote: `"-V" starts with "-", so it was parsed as a flag`,
-			expectedHint: "write --namespace=-V to pass it as a value",
-		},
-	}
+	t.Run("version short on subcommand suppresses hint", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[dashLedRootCLI]().
+			Name("tool").
+			VersionShortFlag('V').
+			Args([]string{"list", "-n", "-V"})
 
-			app := conga.New[dashLedRootCLI]().Name("tool")
-			app = testCase.configure(app).Args(testCase.args)
+		err := app.RunContext(t.Context())
 
-			err := app.RunContext(t.Context())
+		assertDashLedUsageDiagnostic(t, err, "flag -n NAMESPACE requires a value", "", "")
+	})
 
-			assertx.ErrorAs[*conga.UsageError](t, err)
+	t.Run("help short with =false suppresses hint", func(t *testing.T) {
+		t.Parallel()
 
-			diagnostic := conga.DiagnosticOf(err)
-			assert.Equal(t, testCase.expectedLine, diagnostic.Message())
-			assert.Equal(t, testCase.expectedNote, diagnostic.Note())
-			assert.Equal(t, testCase.expectedHint, diagnostic.Hint())
-		})
-	}
+		app := conga.New[dashLedRootCLI]().
+			Name("tool").
+			HelpShortFlag('h').
+			Args([]string{"-n", "-h=false"})
+
+		err := app.RunContext(t.Context())
+
+		assertDashLedUsageDiagnostic(t, err, "flag -n NAMESPACE requires a value", "", "")
+	})
+
+	t.Run("disabled help short emits note and hint", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[dashLedRootCLI]().
+			Name("tool").
+			HelpShortFlag('h').
+			DisableHelpFlag().
+			Args([]string{"-n", "-h"})
+
+		err := app.RunContext(t.Context())
+
+		assertDashLedUsageDiagnostic(
+			t,
+			err,
+			"flag -n NAMESPACE requires a value",
+			`"-h" starts with "-", so it was parsed as a flag`,
+			"write --namespace=-h to pass it as a value",
+		)
+	})
+
+	t.Run("disabled version short emits note and hint", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[dashLedRootCLI]().
+			Name("tool").
+			VersionShortFlag('V').
+			DisableVersionFlag().
+			Args([]string{"--namespace", "-V"})
+
+		err := app.RunContext(t.Context())
+
+		assertDashLedUsageDiagnostic(
+			t,
+			err,
+			"flag --namespace=NAMESPACE requires a value",
+			`"-V" starts with "-", so it was parsed as a flag`,
+			"write --namespace=-V to pass it as a value",
+		)
+	})
 
 	for _, args := range [][]string{{"-n", "-h"}, {"-n", "--help"}} {
 		t.Run("help request still renders "+strings.Join(args, " "), func(t *testing.T) {

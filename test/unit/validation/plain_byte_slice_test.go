@@ -9,7 +9,6 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/encoded"
-	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type Blob []byte
@@ -35,220 +34,221 @@ func TestSchema_PlainByteSliceRefused(t *testing.T) {
 		nestedNamedHint   = "implement encoding.TextUnmarshaler on the named type, or use conga.Bytes, encoded.Hex, encoded.Base64, or conga.FileContent" + docsSuffix
 	)
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		hint     string
-	}{
-		{
-			name: "OptionalFlag[[]byte]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+	t.Run("OptionalFlag[[]byte]", func(t *testing.T) {
+		t.Parallel()
 
-					Data conga.OptionalFlag[[]byte]
-				}
+		type CLI struct {
+			noopRunner
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-		{
-			name: "OptionalFlag[[]uint8]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+			Data conga.OptionalFlag[[]byte]
+		}
 
-					Data conga.OptionalFlag[[]uint8]
-				}
+		app := conga.New[CLI]().Args(nil)
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-		{
-			name: "OptionalArg[[]byte]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+		err := app.RunContext(t.Context())
 
-					Data conga.OptionalArg[[]byte]
-				}
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-		{
-			name: "RequiredFlag[Blob]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+	t.Run("OptionalFlag[[]uint8]", func(t *testing.T) {
+		t.Parallel()
 
-					Data conga.RequiredFlag[Blob]
-				}
+		type CLI struct {
+			noopRunner
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type validation_test.Blob",
-			hint:     topNamedHint,
-		},
-		{
-			name: "OptionalFlag[[][]byte]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+			Data conga.OptionalFlag[[]uint8]
+		}
 
-					Data conga.OptionalFlag[[][]byte]
-				}
+		app := conga.New[CLI]().Args(nil)
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported element type []byte",
-			hint:     nestedUnnamedHint,
-		},
-		{
-			name: "OptionalFlag[map[string][]byte]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+		err := app.RunContext(t.Context())
 
-					Data conga.OptionalFlag[map[string][]byte]
-				}
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported map value type []byte",
-			hint:     nestedUnnamedHint,
-		},
-		{
-			name: "OptionalFlag[map[string]Blob]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+	t.Run("OptionalArg[[]byte]", func(t *testing.T) {
+		t.Parallel()
 
-					Data conga.OptionalFlag[map[string]Blob]
-				}
+		type CLI struct {
+			noopRunner
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported map value type validation_test.Blob",
-			hint:     nestedNamedHint,
-		},
-		{
-			name: "OptionalFlag[[]Blob]",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+			Data conga.OptionalArg[[]byte]
+		}
 
-					Data conga.OptionalFlag[[]Blob]
-				}
+		app := conga.New[CLI]().Args(nil)
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported element type validation_test.Blob",
-			hint:     nestedNamedHint,
-		},
-		{
-			name: "refused with registered uint8 parser",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+		err := app.RunContext(t.Context())
 
-					Data conga.OptionalFlag[[]byte]
-				}
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
 
-				return conga.New[CLI]().
-					RegisterType(func(string) (uint8, error) { return 0, nil }).
-					Args(nil).
-					RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-		{
-			name: "refused with registered *[]byte parser",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+	t.Run("RequiredFlag[Blob]", func(t *testing.T) {
+		t.Parallel()
 
-					Data conga.OptionalFlag[[]byte]
-				}
+		type CLI struct {
+			noopRunner
 
-				return conga.New[CLI]().
-					RegisterType(func(string) (*[]byte, error) { return nil, nil }).
-					Args(nil).
-					RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-		{
-			name: "nested map value refused even with registered *[]byte parser",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+			Data conga.RequiredFlag[Blob]
+		}
 
-					Data conga.OptionalFlag[map[string][]byte]
-				}
+		app := conga.New[CLI]().Args(nil)
 
-				return conga.New[CLI]().
-					RegisterType(func(string) (*[]byte, error) { return nil, nil }).
-					Args(nil).
-					RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported map value type []byte",
-			hint:     nestedUnnamedHint,
-		},
-		{
-			name: "nested slice element refused even with registered *[]byte parser",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+		err := app.RunContext(t.Context())
 
-					Data conga.OptionalFlag[[][]byte]
-				}
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type validation_test.Blob", expectedNote, topNamedHint)
+	})
 
-				return conga.New[CLI]().
-					RegisterType(func(string) (*[]byte, error) { return nil, nil }).
-					Args(nil).
-					RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported element type []byte",
-			hint:     nestedUnnamedHint,
-		},
-		{
-			name: "plain byte error fires before len tag validation",
-			run: func() error {
-				type CLI struct {
-					noopRunner
+	t.Run("OptionalFlag[[][]byte]", func(t *testing.T) {
+		t.Parallel()
 
-					Data conga.OptionalFlag[[]byte] `len:"99999999999999999999"`
-				}
+		type CLI struct {
+			noopRunner
 
-				return conga.New[CLI]().Args(nil).RunContext(t.Context())
-			},
-			expected: "struct CLI field Data: unsupported type []byte",
-			hint:     topUnnamedHint,
-		},
-	}
+			Data conga.OptionalFlag[[][]byte]
+		}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[CLI]().Args(nil)
 
-			err := testCase.run()
+		err := app.RunContext(t.Context())
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, expectedNote, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported element type []byte", expectedNote, nestedUnnamedHint)
+	})
+
+	t.Run("OptionalFlag[map[string][]byte]", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[map[string][]byte]
+		}
+
+		app := conga.New[CLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported map value type []byte", expectedNote, nestedUnnamedHint)
+	})
+
+	t.Run("OptionalFlag[map[string]Blob]", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[map[string]Blob]
+		}
+
+		app := conga.New[CLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported map value type validation_test.Blob", expectedNote, nestedNamedHint)
+	})
+
+	t.Run("OptionalFlag[[]Blob]", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[[]Blob]
+		}
+
+		app := conga.New[CLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported element type validation_test.Blob", expectedNote, nestedNamedHint)
+	})
+
+	t.Run("refused with registered uint8 parser", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[[]byte]
+		}
+
+		app := conga.New[CLI]().
+			RegisterType(func(string) (uint8, error) { return 0, nil }).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
+
+	t.Run("refused with registered *[]byte parser", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[[]byte]
+		}
+
+		app := conga.New[CLI]().
+			RegisterType(func(string) (*[]byte, error) { return new([]byte), nil }).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
+
+	t.Run("nested map value refused even with registered *[]byte parser", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[map[string][]byte]
+		}
+
+		app := conga.New[CLI]().
+			RegisterType(func(string) (*[]byte, error) { return new([]byte), nil }).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported map value type []byte", expectedNote, nestedUnnamedHint)
+	})
+
+	t.Run("nested slice element refused even with registered *[]byte parser", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[[][]byte]
+		}
+
+		app := conga.New[CLI]().
+			RegisterType(func(string) (*[]byte, error) { return new([]byte), nil }).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported element type []byte", expectedNote, nestedUnnamedHint)
+	})
+
+	t.Run("plain byte error fires before len tag validation", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Data conga.OptionalFlag[[]byte] `len:"99999999999999999999"`
+		}
+
+		app := conga.New[CLI]().Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assertSchemaRejected(t, err, "struct CLI field Data: unsupported type []byte", expectedNote, topUnnamedHint)
+	})
 }
 
 func TestSchema_PointerByteSliceWithParserWorks(t *testing.T) {

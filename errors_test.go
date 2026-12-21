@@ -549,9 +549,17 @@ func classificationApp() *conga.App[classificationCLI] {
 		Args([]string{})
 }
 
+type classificationDefaultRangeCLI struct {
+	noopRunner
+
+	Count conga.OptionalArg[int] `default:"5000" name:"[count]" range:"1..1000"`
+}
+
 type classificationCase struct {
 	name          string
-	run           func(t *testing.T) classificationRunResult
+	args          []string
+	environ       map[string]string
+	config        string
 	message       string
 	from          []string // a prefix of each origin line, in order
 	note          string
@@ -562,531 +570,55 @@ type classificationCase struct {
 	exitCode      int
 	usageShown    bool
 	skipOnWindows bool
-	sequential    bool
 }
 
-// classificationCases builds the single case table that issue #162 asks for,
-// shared by TestErrorClassificationBySource and
-// TestErrorClassificationBySource_Sequential. One subtest per failure shape
-// asserts the exact message, the error type, the usage classification, the
-// exit code through App.Exit, and whether the usage block renders.
-func classificationCases(t *testing.T) []classificationCase {
+func runClassificationCases[T any](t *testing.T, rows []classificationCase) {
 	t.Helper()
 
-	if runtime.GOOS == "windows" {
-		t.Log("path-kind, executable-bit, and $PATH messages are Unix-specific; those rows are skipped")
-	}
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	missingPath := filepath.Join(t.TempDir(), "missing.txt")
-	noExecPath := filepath.Join(t.TempDir(), "noexec")
-
-	assert.NoError(t, os.WriteFile(noExecPath, []byte("#!/bin/sh\n"), 0o644))
-
-	dirPath := t.TempDir()
-
-	return []classificationCase{
-		{
-			name: "default positional range constraint",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				type CLI struct {
-					noopRunner
-
-					Count conga.OptionalArg[int] `default:"5000" name:"[count]" range:"1..1000"`
-				}
-
-				return runClassification(t, conga.New[CLI]().Args([]string{}))
-			},
-			message:    `value 5000 is out of range [1..1000] for argument [count]`,
-			from:       []string{`default value`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "command-line wrong path kind",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--in", dirPath}))
-			},
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
-			causeType:  "*conga.pathKindError",
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name: "configuration wrong path kind",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().
-					ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"in": "`+dirPath+`"}`))).
-					Args([]string{}))
-			},
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
-			from:       []string{`config key "in"`},
-			causeType:  "*conga.pathKindError",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "command-line existing path missing",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--in", missingPath}))
-			},
-			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
-			cause:      fs.ErrNotExist,
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name:       "environment existing path missing",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_IN", missingPath)
-
-				return runClassification(t, classificationApp())
-			},
-			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
-			from:       []string{`environment variable APP_IN`},
-			cause:      fs.ErrNotExist,
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:          "command-line executable bit missing",
-			skipOnWindows: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--exe", noExecPath}))
-			},
-			message:    fmt.Sprintf("%q is not executable for flag --exe", noExecPath),
-			causeType:  "*conga.executableError",
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name:          "command-line executable lookup miss",
-			skipOnWindows: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--exe", "nosuchtool"}))
-			},
-			message:    `executable "nosuchtool" not found in $PATH for flag --exe`,
-			cause:      exec.ErrNotFound,
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name:          "command-line executable absolute path missing",
-			skipOnWindows: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--exe", missingPath}))
-			},
-			message:    fmt.Sprintf("executable %q does not exist for flag --exe", missingPath),
-			cause:      fs.ErrNotExist,
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name: "command-line file content missing",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--body", missingPath}))
-			},
-			message:    fmt.Sprintf("file %q does not exist for flag --body", missingPath),
-			cause:      fs.ErrNotExist,
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name: "command-line file content wrong kind",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--body", dirPath}))
-			},
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --body", dirPath),
-			causeType:  "*conga.pathKindError",
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name: "unexpected argument",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"extra"}))
-			},
-			message:    `unexpected argument "extra"`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name:       "environment map entry malformed",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_LABELS", "novalue")
-
-				return runClassification(t, classificationApp())
-			},
-			message:    `invalid key-value pair "novalue" for flag --labels`,
-			from:       []string{`environment variable APP_LABELS`},
-			note:       `expected KEY=VALUE`,
-			causeType:  "*coerce.mapPairError",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "negated flag with value",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, classificationApp().Args([]string{"--no-verbose=true"}))
-			},
-			message:    `flag --no-verbose does not take a value`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name: "configuration feature invalid value",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"experiments": {"level": 7}}`))).
-					Args([]string{}))
-			},
-			message:    `invalid value "7" for feature "level"`,
-			from:       []string{`config key "experiments.level"`},
-			note:       `accepted values: 0, 1, 2`,
-			causeType:  "*spec.featureValueError",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:       "environment feature invalid value",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_FEATURES", "level=7")
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					Args([]string{}))
-			},
-			message:    `invalid value "7" for feature "level"`,
-			from:       []string{`environment variable APP_FEATURES`},
-			note:       `accepted values: 0, 1, 2`,
-			causeType:  "*spec.featureValueError",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:       "configuration feature unknown name",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Chdir(t.TempDir())
-				assert.NoError(t, os.WriteFile("config.json", []byte(`{"experiments": {"bogus": true}}`), 0o600))
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit("config.json")).
-					Args([]string{}))
-			},
-			message:    `unknown feature "bogus" in section "experiments"`,
-			from:       []string{`config file "`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:       "environment feature unknown name",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_FEATURES", "bogus=true")
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					Args([]string{}))
-			},
-			message:    `unknown feature "bogus"`,
-			from:       []string{`environment variable APP_FEATURES`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "command-line feature invalid value",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					Args([]string{"--features", "level=7"}))
-			},
-			message:    `invalid value "7" for feature "level"`,
-			note:       `accepted values: 0, 1, 2`,
-			causeType:  "*spec.featureValueError",
-			usage:      true,
-			exitCode:   2,
-			usageShown: false,
-		},
-		{
-			name: "command-line feature unknown name",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationFeaturesCLI]().
-					EnableFeatures().
-					Args([]string{"--features", "bogus=true"}))
-			},
-			message:    `unknown feature "bogus"`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name:          "default-sourced path capability failure",
-			skipOnWindows: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationDefaultFileCLI]().Args([]string{}))
-			},
-			message:    `file "/nonexistent-conga-test/missing.txt" does not exist for flag --in`,
-			from:       []string{`default value`},
-			cause:      fs.ErrNotExist,
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "xor group conflict between command-line members",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationXorCLI]().Args([]string{"--fast", "--slow"}))
-			},
-			message:    `flags --fast and --slow are mutually exclusive`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name:       "xor group conflict between environment members",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_FAST", "true")
-				t.Setenv("APP_SLOW", "true")
-
-				return runClassification(t, conga.New[classificationXorCLI]().Args([]string{}))
-			},
-			message:    `flags --fast and --slow are mutually exclusive`,
-			from:       []string{`--fast: environment variable APP_FAST`, `--slow: environment variable APP_SLOW`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "xor group conflict between configuration members",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationXorCLI]().
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"fast": true, "slow": true}`))).
-					Args([]string{}))
-			},
-			message:    `flags --fast and --slow are mutually exclusive`,
-			from:       []string{`--fast: config key "fast"`, `--slow: config key "slow"`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:       "xor group conflict with one command-line member",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_SLOW", "true")
-
-				return runClassification(t, conga.New[classificationXorCLI]().Args([]string{"--fast"}))
-			},
-			message:    `flags --fast and --slow are mutually exclusive`,
-			from:       []string{`--slow: environment variable APP_SLOW`},
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name: "oneof group conflict between command-line members",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationOneOfCLI]().Args([]string{"--json", "--yaml"}))
-			},
-			message:    `flags --json and --yaml are mutually exclusive`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name:       "oneof group conflict between environment members",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_JSON", "true")
-				t.Setenv("APP_YAML", "true")
-
-				return runClassification(t, conga.New[classificationOneOfCLI]().Args([]string{}))
-			},
-			message:    `flags --json and --yaml are mutually exclusive`,
-			from:       []string{`--json: environment variable APP_JSON`, `--yaml: environment variable APP_YAML`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "oneof group conflict between configuration members",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationOneOfCLI]().
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"json": true, "yaml": true}`))).
-					Args([]string{}))
-			},
-			message:    `flags --json and --yaml are mutually exclusive`,
-			from:       []string{`--json: config key "json"`, `--yaml: config key "yaml"`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name:       "oneof group conflict with one command-line member",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_YAML", "true")
-
-				return runClassification(t, conga.New[classificationOneOfCLI]().Args([]string{"--json"}))
-			},
-			message:    `flags --json and --yaml are mutually exclusive`,
-			from:       []string{`--yaml: environment variable APP_YAML`},
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name: "and group with a command-line member",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationAndCLI]().Args([]string{"--user", "ada"}))
-			},
-			message:    `flag --user must be given together with --pass`,
-			causeType:  "",
-			usage:      true,
-			exitCode:   2,
-			usageShown: true,
-		},
-		{
-			name:       "and group with an environment member",
-			sequential: true,
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				t.Setenv("APP_USER", "ada")
-
-				return runClassification(t, conga.New[classificationAndCLI]().Args([]string{}))
-			},
-			message:    `flag --user must be given together with --pass`,
-			from:       []string{`--user: environment variable APP_USER`},
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
-		{
-			name: "leaf without runner",
-			run: func(t *testing.T) classificationRunResult {
-				t.Helper()
-
-				return runClassification(t, conga.New[classificationNoRunnerCLI]().Args([]string{}))
-			},
-			message:    `struct classificationNoRunnerCLI: runner not implemented`,
-			hint:       `implement conga.Runner: Run(context.Context, *conga.Session) error`,
-			causeType:  "",
-			usage:      false,
-			exitCode:   1,
-			usageShown: false,
-		},
+			assertClassificationRow[T](t, testCase)
+		})
 	}
 }
 
-func runClassificationCase(t *testing.T, testCase classificationCase) {
+func runClassificationCasesSequential[T any](t *testing.T, rows []classificationCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			assertClassificationRow[T](t, testCase)
+		})
+	}
+}
+
+func assertClassificationRow[T any](t *testing.T, testCase classificationCase) {
 	t.Helper()
 
 	if testCase.skipOnWindows && runtime.GOOS == "windows" {
 		t.Skip("Unix-specific path and executable diagnostics")
 	}
 
-	result := testCase.run(t)
+	for key, value := range testCase.environ {
+		t.Setenv(key, value)
+	}
+
+	app := conga.New[T]().Args(testCase.args)
+
+	if testCase.config != "" {
+		app = app.
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, testCase.config)))
+	}
+
+	result := runClassification(t, app)
+	assertClassificationResult(t, result, testCase)
+}
+
+func assertClassificationResult(t *testing.T, result classificationRunResult, testCase classificationCase) {
+	t.Helper()
 
 	assert.Error(t, result.err)
 	assert.Equal(t, testCase.message, result.err.Error())
@@ -1146,30 +678,409 @@ func runClassificationCase(t *testing.T, testCase classificationCase) {
 func TestErrorClassificationBySource(t *testing.T) {
 	t.Parallel()
 
-	for _, testCase := range classificationCases(t) {
-		if testCase.sequential {
-			continue
-		}
-
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			runClassificationCase(t, testCase)
-		})
+	if runtime.GOOS == "windows" {
+		t.Log("path-kind, executable-bit, and $PATH messages are Unix-specific; those rows are skipped")
 	}
+
+	missingPath := filepath.Join(t.TempDir(), "missing.txt")
+	noExecPath := filepath.Join(t.TempDir(), "noexec")
+
+	assert.NoError(t, os.WriteFile(noExecPath, []byte("#!/bin/sh\n"), 0o644))
+
+	dirPath := t.TempDir()
+
+	runClassificationCases[classificationDefaultRangeCLI](t, []classificationCase{
+		{
+			name:       "default positional range constraint",
+			message:    `value 5000 is out of range [1..1000] for argument [count]`,
+			from:       []string{`default value`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
+
+	runClassificationCases[classificationCLI](t, []classificationCase{
+		{
+			name:       "command-line wrong path kind",
+			args:       []string{"--in", dirPath},
+			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
+			causeType:  "*conga.pathKindError",
+			usage:      true,
+			exitCode:   2,
+			usageShown: false,
+		},
+		{
+			name:       "configuration wrong path kind",
+			config:     `{"in": "` + dirPath + `"}`,
+			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
+			from:       []string{`config key "in"`},
+			causeType:  "*conga.pathKindError",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+		{
+			name:       "command-line existing path missing",
+			args:       []string{"--in", missingPath},
+			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
+			cause:      fs.ErrNotExist,
+			usage:      true,
+			exitCode:   2,
+			usageShown: false,
+		},
+		{
+			name:          "command-line executable bit missing",
+			skipOnWindows: true,
+			args:          []string{"--exe", noExecPath},
+			message:       fmt.Sprintf("%q is not executable for flag --exe", noExecPath),
+			causeType:     "*conga.executableError",
+			usage:         true,
+			exitCode:      2,
+			usageShown:    false,
+		},
+		{
+			name:          "command-line executable lookup miss",
+			skipOnWindows: true,
+			args:          []string{"--exe", "nosuchtool"},
+			message:       `executable "nosuchtool" not found in $PATH for flag --exe`,
+			cause:         exec.ErrNotFound,
+			usage:         true,
+			exitCode:      2,
+			usageShown:    false,
+		},
+		{
+			name:          "command-line executable absolute path missing",
+			skipOnWindows: true,
+			args:          []string{"--exe", missingPath},
+			message:       fmt.Sprintf("executable %q does not exist for flag --exe", missingPath),
+			cause:         fs.ErrNotExist,
+			usage:         true,
+			exitCode:      2,
+			usageShown:    false,
+		},
+		{
+			name:       "command-line file content missing",
+			args:       []string{"--body", missingPath},
+			message:    fmt.Sprintf("file %q does not exist for flag --body", missingPath),
+			cause:      fs.ErrNotExist,
+			usage:      true,
+			exitCode:   2,
+			usageShown: false,
+		},
+		{
+			name:       "command-line file content wrong kind",
+			args:       []string{"--body", dirPath},
+			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --body", dirPath),
+			causeType:  "*conga.pathKindError",
+			usage:      true,
+			exitCode:   2,
+			usageShown: false,
+		},
+		{
+			name:       "unexpected argument",
+			args:       []string{"extra"},
+			message:    `unexpected argument "extra"`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+		{
+			name:       "negated flag with value",
+			args:       []string{"--no-verbose=true"},
+			message:    `flag --no-verbose does not take a value`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+	})
+
+	t.Run("configuration feature invalid value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"experiments": {"level": 7}}`))).
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `invalid value "7" for feature "level"`,
+			from:       []string{`config key "experiments.level"`},
+			note:       `accepted values: 0, 1, 2`,
+			causeType:  "*spec.featureValueError",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		})
+	})
+
+	t.Run("command-line feature invalid value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			Args([]string{"--features", "level=7"})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `invalid value "7" for feature "level"`,
+			note:       `accepted values: 0, 1, 2`,
+			causeType:  "*spec.featureValueError",
+			usage:      true,
+			exitCode:   2,
+			usageShown: false,
+		})
+	})
+
+	t.Run("command-line feature unknown name", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			Args([]string{"--features", "bogus=true"})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `unknown feature "bogus"`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		})
+	})
+
+	runClassificationCases[classificationDefaultFileCLI](t, []classificationCase{
+		{
+			name:          "default-sourced path capability failure",
+			skipOnWindows: true,
+			message:       `file "/nonexistent-conga-test/missing.txt" does not exist for flag --in`,
+			from:          []string{`default value`},
+			cause:         fs.ErrNotExist,
+			usage:         false,
+			exitCode:      1,
+			usageShown:    false,
+		},
+	})
+
+	runClassificationCases[classificationXorCLI](t, []classificationCase{
+		{
+			name:       "xor group conflict between command-line members",
+			args:       []string{"--fast", "--slow"},
+			message:    `flags --fast and --slow are mutually exclusive`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+		{
+			name:       "xor group conflict between configuration members",
+			config:     `{"fast": true, "slow": true}`,
+			message:    `flags --fast and --slow are mutually exclusive`,
+			from:       []string{`--fast: config key "fast"`, `--slow: config key "slow"`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
+
+	runClassificationCases[classificationOneOfCLI](t, []classificationCase{
+		{
+			name:       "oneof group conflict between command-line members",
+			args:       []string{"--json", "--yaml"},
+			message:    `flags --json and --yaml are mutually exclusive`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+		{
+			name:       "oneof group conflict between configuration members",
+			config:     `{"json": true, "yaml": true}`,
+			message:    `flags --json and --yaml are mutually exclusive`,
+			from:       []string{`--json: config key "json"`, `--yaml: config key "yaml"`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
+
+	runClassificationCases[classificationAndCLI](t, []classificationCase{
+		{
+			name:       "and group with a command-line member",
+			args:       []string{"--user", "ada"},
+			message:    `flag --user must be given together with --pass`,
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+	})
+
+	runClassificationCases[classificationNoRunnerCLI](t, []classificationCase{
+		{
+			name:       "leaf without runner",
+			message:    `struct classificationNoRunnerCLI: runner not implemented`,
+			hint:       `implement conga.Runner: Run(context.Context, *conga.Session) error`,
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
 }
 
-//nolint:paralleltest // subtests mutate process-wide state (t.Setenv, t.Chdir)
 func TestErrorClassificationBySource_Sequential(t *testing.T) {
-	for _, testCase := range classificationCases(t) {
-		if !testCase.sequential {
-			continue
-		}
+	missingPath := filepath.Join(t.TempDir(), "missing.txt")
 
-		t.Run(testCase.name, func(t *testing.T) {
-			runClassificationCase(t, testCase)
+	runClassificationCasesSequential[classificationCLI](t, []classificationCase{
+		{
+			name:       "environment existing path missing",
+			environ:    map[string]string{"APP_IN": missingPath},
+			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
+			from:       []string{`environment variable APP_IN`},
+			cause:      fs.ErrNotExist,
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+		{
+			name:       "environment map entry malformed",
+			environ:    map[string]string{"APP_LABELS": "novalue"},
+			message:    `invalid key-value pair "novalue" for flag --labels`,
+			from:       []string{`environment variable APP_LABELS`},
+			note:       `expected KEY=VALUE`,
+			causeType:  "*coerce.mapPairError",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
+
+	t.Run("environment feature invalid value", func(t *testing.T) {
+		t.Setenv("APP_FEATURES", "level=7")
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `invalid value "7" for feature "level"`,
+			from:       []string{`environment variable APP_FEATURES`},
+			note:       `accepted values: 0, 1, 2`,
+			causeType:  "*spec.featureValueError",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
 		})
-	}
+	})
+
+	t.Run("configuration feature unknown name", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("config.json", []byte(`{"experiments": {"bogus": true}}`), 0o600))
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit("config.json")).
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `unknown feature "bogus" in section "experiments"`,
+			from:       []string{`config file "`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		})
+	})
+
+	t.Run("environment feature unknown name", func(t *testing.T) {
+		t.Setenv("APP_FEATURES", "bogus=true")
+
+		app := conga.New[classificationFeaturesCLI]().
+			EnableFeatures().
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assertClassificationResult(t, result, classificationCase{
+			message:    `unknown feature "bogus"`,
+			from:       []string{`environment variable APP_FEATURES`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		})
+	})
+
+	runClassificationCasesSequential[classificationXorCLI](t, []classificationCase{
+		{
+			name:       "xor group conflict between environment members",
+			environ:    map[string]string{"APP_FAST": "true", "APP_SLOW": "true"},
+			message:    `flags --fast and --slow are mutually exclusive`,
+			from:       []string{`--fast: environment variable APP_FAST`, `--slow: environment variable APP_SLOW`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+		{
+			name:       "xor group conflict with one command-line member",
+			args:       []string{"--fast"},
+			environ:    map[string]string{"APP_SLOW": "true"},
+			message:    `flags --fast and --slow are mutually exclusive`,
+			from:       []string{`--slow: environment variable APP_SLOW`},
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+	})
+
+	runClassificationCasesSequential[classificationOneOfCLI](t, []classificationCase{
+		{
+			name:       "oneof group conflict between environment members",
+			environ:    map[string]string{"APP_JSON": "true", "APP_YAML": "true"},
+			message:    `flags --json and --yaml are mutually exclusive`,
+			from:       []string{`--json: environment variable APP_JSON`, `--yaml: environment variable APP_YAML`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+		{
+			name:       "oneof group conflict with one command-line member",
+			args:       []string{"--json"},
+			environ:    map[string]string{"APP_YAML": "true"},
+			message:    `flags --json and --yaml are mutually exclusive`,
+			from:       []string{`--yaml: environment variable APP_YAML`},
+			causeType:  "",
+			usage:      true,
+			exitCode:   2,
+			usageShown: true,
+		},
+	})
+
+	runClassificationCasesSequential[classificationAndCLI](t, []classificationCase{
+		{
+			name:       "and group with an environment member",
+			environ:    map[string]string{"APP_USER": "ada"},
+			message:    `flag --user must be given together with --pass`,
+			from:       []string{`--user: environment variable APP_USER`},
+			causeType:  "",
+			usage:      false,
+			exitCode:   1,
+			usageShown: false,
+		},
+	})
 }
 
 func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
@@ -1474,60 +1385,55 @@ func TestErrorClassificationExecutableDotSlashMissingFailsValidation(t *testing.
 	assert.Equal(t, `executable "./nosuchtool" does not exist for flag --exe`, err.Error())
 }
 
-// hookFailureContextKey carries, in the run context, the failure hookFailureCLI
-// produces.
-type hookFailureContextKey struct{}
+// hookStageFailureCLI fails the lifecycle stage named by --fail-at and records
+// the error it returned.
+type hookStageFailureCLI struct {
+	FailAt conga.RequiredFlag[string] `enum:"PreRun,Run,PostRun" name:"fail-at"`
 
-// hookFailure names the lifecycle stage that fails with err, and the error a
-// failing Finally returns.
-type hookFailure struct {
-	stage       string
-	err         error
-	finallyErr  error
-	finallySeen *error
+	hookErr error
 }
 
-// hookFailureCLI fails the stage its run context names.
-type hookFailureCLI struct{}
+func (c *hookStageFailureCLI) PreRun(_ context.Context, _ *conga.Session) error {
+	return c.failIf("PreRun")
+}
 
-func (c *hookFailureCLI) PreRun(ctx context.Context, _ *conga.Session) error {
-	if failure := c.failure(ctx); failure.stage == "PreRun" {
-		return failure.err
+func (c *hookStageFailureCLI) Run(_ context.Context, _ *conga.Session) error {
+	return c.failIf("Run")
+}
+
+func (c *hookStageFailureCLI) PostRun(_ context.Context, _ *conga.Session) error {
+	return c.failIf("PostRun")
+}
+
+func (c *hookStageFailureCLI) failIf(stage string) error {
+	if c.FailAt.Get() == stage {
+		c.hookErr = &hookPassThroughError{message: stage + " failed"}
+
+		return c.hookErr
 	}
 
 	return nil
 }
 
-func (c *hookFailureCLI) Run(ctx context.Context, _ *conga.Session) error {
-	if failure := c.failure(ctx); failure.stage == "Run" {
-		return failure.err
-	}
-
-	return nil
+// hookFinallyFailureCLI fails in Run and in Finally, recording both errors and
+// the error Finally observed.
+type hookFinallyFailureCLI struct {
+	hookErr    error
+	finallyErr error
+	seen       error
 }
 
-func (c *hookFailureCLI) PostRun(ctx context.Context, _ *conga.Session) error {
-	if failure := c.failure(ctx); failure.stage == "PostRun" {
-		return failure.err
-	}
+func (c *hookFinallyFailureCLI) Run(_ context.Context, _ *conga.Session) error {
+	c.hookErr = &hookPassThroughError{message: "Run failed"}
 
-	return nil
+	return c.hookErr
 }
 
-func (c *hookFailureCLI) Finally(ctx context.Context, _ *conga.Session, err error) error {
-	failure := c.failure(ctx)
+func (c *hookFinallyFailureCLI) Finally(_ context.Context, _ *conga.Session, err error) error {
+	c.seen = err
+	c.finallyErr = &hookPassThroughError{message: "Finally failed"}
 
-	if failure.finallySeen != nil {
-		*failure.finallySeen = err
-	}
-
-	return failure.finallyErr
-}
-
-func (c *hookFailureCLI) failure(ctx context.Context) hookFailure {
-	failure, _ := ctx.Value(hookFailureContextKey{}).(hookFailure)
-
-	return failure
+	return c.finallyErr
 }
 
 type hookPassThroughError struct{ message string }
@@ -1541,14 +1447,14 @@ func TestHookErrorsPassThrough(t *testing.T) {
 		t.Run(stage+" error passes through unchanged", func(t *testing.T) {
 			t.Parallel()
 
-			hookErr := &hookPassThroughError{message: stage + " failed"}
+			cli := new(hookStageFailureCLI)
+			app := conga.New(cli).Args([]string{"--fail-at", stage})
 
-			app := conga.New[hookFailureCLI]().Args([]string{})
+			err := app.RunContext(t.Context())
 
-			err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: stage, err: hookErr}))
-
-			assertx.Same(t, hookErr, err)
-			assert.IsError(t, err, hookErr)
+			assert.Error(t, err)
+			assertx.Same(t, cli.hookErr, err)
+			assert.IsError(t, err, cli.hookErr)
 			assert.Equal(t, stage+" failed", err.Error())
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.False(t, spec.IsSchemaError(err))
@@ -1558,20 +1464,16 @@ func TestHookErrorsPassThrough(t *testing.T) {
 	t.Run("a failing Finally is suppressed alongside the hook error", func(t *testing.T) {
 		t.Parallel()
 
-		var (
-			hookErr    = &hookPassThroughError{message: "Run failed"}
-			finallyErr = &hookPassThroughError{message: "Finally failed"}
-			seen       error
-		)
+		cli := new(hookFinallyFailureCLI)
+		app := conga.New(cli).Args([]string{})
 
-		app := conga.New[hookFailureCLI]().Args([]string{})
+		err := app.RunContext(t.Context())
 
-		err := app.RunContext(context.WithValue(t.Context(), hookFailureContextKey{}, hookFailure{stage: "Run", err: hookErr, finallyErr: finallyErr, finallySeen: &seen}))
-
-		assert.IsError(t, err, hookErr)
-		assert.NotIsError(t, err, finallyErr)
+		assert.Error(t, err)
+		assert.IsError(t, err, cli.hookErr)
+		assert.NotIsError(t, err, cli.finallyErr)
 		assert.Equal(t, "Run failed\nFinally failed", err.Error())
-		assertx.Same(t, hookErr, seen)
+		assertx.Same(t, cli.hookErr, cli.seen)
 
 		members := conga.DiagnosticOf(err).Members()
 		assertx.Len(t, members, 2)

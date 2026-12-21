@@ -314,84 +314,107 @@ type interfaceCLI struct {
 	Via conga.OptionalFlag[*net.Interface] `help:"Interface"`
 }
 
+func assertUnsupportedValueType(t *testing.T, err error, expected, hint string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, expected, err.Error())
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, hint, errlines.Hint(err))
+}
+
 func TestSchema_UnsupportedValueType(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name     string
-		run      func() error
-		expected string
-		note     string
-		hint     string
-	}{
-		{
-			name:     "standard library type with a kit binding",
-			run:      func() error { return conga.New[locationCLI]().Args(nil).Run() },
-			expected: "struct locationCLI field Zone: unsupported type *time.Location",
-			hint:     "register a parser with app.Use(timezone.RegisterLocation)",
-		},
-		{
-			name:     "type without a kit binding",
-			run:      func() error { return conga.New[networkCLI]().Args(nil).Run() },
-			expected: "struct networkCLI field Allow: unsupported type net.IPNet",
-			hint:     "register a parser with app.RegisterType",
-		},
-		{
-			name:     "slice element",
-			run:      func() error { return conga.New[locationSliceCLI]().Args(nil).Run() },
-			expected: "struct locationSliceCLI field Zones: unsupported element type *time.Location",
-			hint:     "register a parser with app.Use(timezone.RegisterLocation)",
-		},
-		{
-			name:     "map value",
-			run:      func() error { return conga.New[networkMapCLI]().Args(nil).Run() },
-			expected: "struct networkMapCLI field Routes: unsupported map value type net.IPNet",
-			hint:     "register a parser with app.RegisterType",
-		},
-		{
-			name:     "nested collection",
-			run:      func() error { return conga.New[nestedSliceMapCLI]().Args(nil).Run() },
-			expected: "struct nestedSliceMapCLI field Groups: unsupported map value type []string",
-			hint:     "give the slice a named type that implements encoding.TextUnmarshaler",
-		},
-		{
-			name:     "positional argument",
-			run:      func() error { return conga.New[channelArgCLI]().Args(nil).Run() },
-			expected: "struct channelArgCLI field Channel: unsupported type chan int",
-			hint:     "register a parser with app.RegisterType",
-		},
-		{
-			name:     "hidden flag",
-			run:      func() error { return conga.New[hiddenUserCLI]().Args(nil).Run() },
-			expected: "struct hiddenUserCLI field As: unsupported type *user.User",
-			hint:     "register a parser with app.Use(system.RegisterUser)",
-		},
-		{
-			name:     "feature-gated flag",
-			run:      func() error { return conga.New[gatedGroupCLI]().EnableFeatures().Args(nil).Run() },
-			expected: "struct gatedGroupCLI field Group: unsupported type *user.Group",
-			hint:     "register a parser with app.Use(system.RegisterGroup)",
-		},
-		{
-			name:     "network interface",
-			run:      func() error { return conga.New[interfaceCLI]().Args(nil).Run() },
-			expected: "struct interfaceCLI field Via: unsupported type *net.Interface",
-			hint:     "register a parser with app.Use(network.RegisterInterface)",
-		},
-	}
+	t.Run("standard library type with a kit binding", func(t *testing.T) {
+		t.Parallel()
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+		app := conga.New[locationCLI]().Args(nil)
 
-			err := testCase.run()
+		err := app.Run()
 
-			assert.Error(t, err)
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, testCase.hint, errlines.Hint(err))
-		})
-	}
+		assertUnsupportedValueType(t, err, "struct locationCLI field Zone: unsupported type *time.Location", "register a parser with app.Use(timezone.RegisterLocation)")
+	})
+
+	t.Run("type without a kit binding", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[networkCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct networkCLI field Allow: unsupported type net.IPNet", "register a parser with app.RegisterType")
+	})
+
+	t.Run("slice element", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[locationSliceCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct locationSliceCLI field Zones: unsupported element type *time.Location", "register a parser with app.Use(timezone.RegisterLocation)")
+	})
+
+	t.Run("map value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[networkMapCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct networkMapCLI field Routes: unsupported map value type net.IPNet", "register a parser with app.RegisterType")
+	})
+
+	t.Run("nested collection", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[nestedSliceMapCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct nestedSliceMapCLI field Groups: unsupported map value type []string", "give the slice a named type that implements encoding.TextUnmarshaler")
+	})
+
+	t.Run("positional argument", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[channelArgCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct channelArgCLI field Channel: unsupported type chan int", "register a parser with app.RegisterType")
+	})
+
+	t.Run("hidden flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[hiddenUserCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct hiddenUserCLI field As: unsupported type *user.User", "register a parser with app.Use(system.RegisterUser)")
+	})
+
+	t.Run("feature-gated flag", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[gatedGroupCLI]().EnableFeatures().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct gatedGroupCLI field Group: unsupported type *user.Group", "register a parser with app.Use(system.RegisterGroup)")
+	})
+
+	t.Run("network interface", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[interfaceCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct interfaceCLI field Via: unsupported type *net.Interface", "register a parser with app.Use(network.RegisterInterface)")
+	})
 }
 
 type stringMapsCLI struct {

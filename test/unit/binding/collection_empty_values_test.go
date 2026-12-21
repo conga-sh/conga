@@ -205,8 +205,6 @@ type collectionOutcome struct {
 	source   conga.ValueSource
 }
 
-type collectionRunner func(kind collectionKind, invocation collectionInvocation) collectionOutcome
-
 func runCollectionApp[T any](kind collectionKind, invocation collectionInvocation) collectionOutcome {
 	cli := new(T)
 
@@ -247,35 +245,6 @@ func runCollectionApp[T any](kind collectionKind, invocation collectionInvocatio
 		value:    field.MethodByName("Get").Call(nil)[0].Interface(),
 		set:      field.MethodByName("IsSet").Call(nil)[0].Bool(),
 		source:   source,
-	}
-}
-
-type collectionVariant struct {
-	separator string
-	defaults  string
-}
-
-// collectionRunners lists one runner per separator and default.
-func collectionRunners() map[collectionVariant]collectionRunner {
-	return map[collectionVariant]collectionRunner{
-		{"comma", "none"}:  runCollectionApp[collectionCommaPlainRoot],
-		{"comma", "blank"}: runCollectionApp[collectionCommaBlankRoot],
-		{"comma", "items"}: runCollectionApp[collectionCommaItemsRoot],
-		{"semi", "none"}:   runCollectionApp[collectionSemiPlainRoot],
-		{"semi", "blank"}:  runCollectionApp[collectionSemiBlankRoot],
-		{"semi", "items"}:  runCollectionApp[collectionSemiItemsRoot],
-		{"none", "none"}:   runCollectionApp[collectionNonePlainRoot],
-		{"none", "blank"}:  runCollectionApp[collectionNoneBlankRoot],
-		{"none", "items"}:  runCollectionApp[collectionNoneItemsRoot],
-		{"dash", "none"}:   runCollectionApp[collectionDashPlainRoot],
-		{"dash", "blank"}:  runCollectionApp[collectionDashBlankRoot],
-		{"dash", "items"}:  runCollectionApp[collectionDashItemsRoot],
-		{"off", "none"}:    runCollectionApp[collectionOffPlainRoot],
-		{"off", "blank"}:   runCollectionApp[collectionOffBlankRoot],
-		{"off", "items"}:   runCollectionApp[collectionOffItemsRoot],
-		{"empty", "none"}:  runCollectionApp[collectionEmptyPlainRoot],
-		{"empty", "blank"}: runCollectionApp[collectionEmptyBlankRoot],
-		{"empty", "items"}: runCollectionApp[collectionEmptyItemsRoot],
 	}
 }
 
@@ -396,17 +365,6 @@ type collectionSeparator struct {
 	disabled bool
 }
 
-func collectionSeparators() []collectionSeparator {
-	return []collectionSeparator{
-		{"comma", false},
-		{"semi", false},
-		{"none", true},
-		{"dash", true},
-		{"off", true},
-		{"empty", true},
-	}
-}
-
 // collectionSource renders an input for one source and names where an error
 // from it points.
 type collectionSource struct {
@@ -415,29 +373,33 @@ type collectionSource struct {
 	env bool
 	// file is the config file name, when the source is a file.
 	file string
-	// render writes the file content for an input.
-	render func(command, input string) string
+	// format formats the file content with command and quoted input.
+	format string
 	// position is the ", line N, column N" the error carries.
 	position string
 	// document is true for a ConfigDocument String.
 	document bool
-	// args builds the command line.
-	args func(input string) []string
+	// arg is the CLI flag spelling; a trailing "=" attaches the input.
+	arg string
+}
+
+func (source collectionSource) cliArgs(input string) []string {
+	if strings.HasSuffix(source.arg, "=") {
+		return []string{source.arg + input}
+	}
+
+	return []string{source.arg, input}
 }
 
 func collectionSources() []collectionSource {
-	section := func(format string) func(command, input string) string {
-		return func(command, input string) string { return fmt.Sprintf(format, command, strconv.Quote(input)) }
-	}
-
 	return []collectionSource{
-		{name: "cli equals", args: func(input string) []string { return []string{"--value=" + input} }},
-		{name: "cli separate", args: func(input string) []string { return []string{"--value", input} }},
+		{name: "cli equals", arg: "--value="},
+		{name: "cli separate", arg: "--value"},
 		{name: "env", env: true},
-		{name: "json", file: "c.json", render: section("{\n  %q: {\n    \"value\": %s\n  }\n}\n"), position: ", line 3, column 14"},
-		{name: "yaml", file: "c.yaml", render: section("%s:\n  value: %s\n"), position: ", line 2, column 10"},
-		{name: "toml", file: "c.toml", render: section("[%s]\nvalue = %s\n")},
-		{name: "hcl", file: "c.hcl", render: section("%s {\n  value = %s\n}\n"), position: ", line 2, column 11"},
+		{name: "json", file: "c.json", format: "{\n  %q: {\n    \"value\": %s\n  }\n}\n", position: ", line 3, column 14"},
+		{name: "yaml", file: "c.yaml", format: "%s:\n  value: %s\n", position: ", line 2, column 10"},
+		{name: "toml", file: "c.toml", format: "[%s]\nvalue = %s\n"},
+		{name: "hcl", file: "c.hcl", format: "%s {\n  value = %s\n}\n", position: ", line 2, column 11"},
 		{name: "document", document: true},
 	}
 }
@@ -459,7 +421,7 @@ func (kind collectionKind) wantFor(input collectionInput, separator collectionSe
 // environment variable for every kind. A config string for a list reaches the
 // collection check and fails.
 func (kind collectionKind) skipped(source collectionSource, input collectionInput) bool {
-	if input.text != "" || source.args != nil {
+	if input.text != "" || source.arg != "" {
 		return false
 	}
 
@@ -469,30 +431,37 @@ func (kind collectionKind) skipped(source collectionSource, input collectionInpu
 func TestCollectionEmptyValue_Matrix(t *testing.T) {
 	t.Parallel()
 
+	runCollectionMatrix[collectionCommaPlainRoot](t, collectionSeparator{"comma", false})
+	runCollectionMatrix[collectionSemiPlainRoot](t, collectionSeparator{"semi", false})
+	runCollectionMatrix[collectionNonePlainRoot](t, collectionSeparator{"none", true})
+	runCollectionMatrix[collectionDashPlainRoot](t, collectionSeparator{"dash", true})
+	runCollectionMatrix[collectionOffPlainRoot](t, collectionSeparator{"off", true})
+	runCollectionMatrix[collectionEmptyPlainRoot](t, collectionSeparator{"empty", true})
+}
+
+func runCollectionMatrix[T any](t *testing.T, separator collectionSeparator) {
+	t.Helper()
+
 	for _, source := range collectionSources() {
 		if source.env {
 			continue
 		}
 
 		for _, kind := range collectionKinds() {
-			for _, separator := range collectionSeparators() {
-				runner := collectionRunners()[collectionVariant{separator.name, "none"}]
-
-				for _, input := range kind.inputs {
-					text := input.text
-					if !separator.disabled {
-						text = strings.ReplaceAll(text, ",", collectionSeparatorChar(separator))
-					}
-
-					name := fmt.Sprintf("%s/%s/%s/%s", source.name, kind.name, separator.name, input.name)
-
-					t.Run(name, func(t *testing.T) {
-						t.Parallel()
-
-						input.text = text
-						assertCollectionRow(t, kind, separator, source, input, runner)
-					})
+			for _, input := range kind.inputs {
+				text := input.text
+				if !separator.disabled {
+					text = strings.ReplaceAll(text, ",", collectionSeparatorChar(separator))
 				}
+
+				name := fmt.Sprintf("%s/%s/%s/%s", source.name, kind.name, separator.name, input.name)
+
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+
+					input.text = text
+					assertCollectionRow[T](t, kind, separator, source, input)
+				})
 			}
 		}
 	}
@@ -500,28 +469,35 @@ func TestCollectionEmptyValue_Matrix(t *testing.T) {
 
 //nolint:paralleltest // uses t.Setenv
 func TestCollectionEmptyValue_Matrix_Sequential(t *testing.T) {
+	runCollectionMatrixSequential[collectionCommaPlainRoot](t, collectionSeparator{"comma", false})
+	runCollectionMatrixSequential[collectionSemiPlainRoot](t, collectionSeparator{"semi", false})
+	runCollectionMatrixSequential[collectionNonePlainRoot](t, collectionSeparator{"none", true})
+	runCollectionMatrixSequential[collectionDashPlainRoot](t, collectionSeparator{"dash", true})
+	runCollectionMatrixSequential[collectionOffPlainRoot](t, collectionSeparator{"off", true})
+	runCollectionMatrixSequential[collectionEmptyPlainRoot](t, collectionSeparator{"empty", true})
+}
+
+func runCollectionMatrixSequential[T any](t *testing.T, separator collectionSeparator) {
+	t.Helper()
+
 	for _, source := range collectionSources() {
 		if !source.env {
 			continue
 		}
 
 		for _, kind := range collectionKinds() {
-			for _, separator := range collectionSeparators() {
-				runner := collectionRunners()[collectionVariant{separator.name, "none"}]
-
-				for _, input := range kind.inputs {
-					text := input.text
-					if !separator.disabled {
-						text = strings.ReplaceAll(text, ",", collectionSeparatorChar(separator))
-					}
-
-					name := fmt.Sprintf("%s/%s/%s/%s", source.name, kind.name, separator.name, input.name)
-
-					t.Run(name, func(t *testing.T) {
-						input.text = text
-						assertCollectionRow(t, kind, separator, source, input, runner)
-					})
+			for _, input := range kind.inputs {
+				text := input.text
+				if !separator.disabled {
+					text = strings.ReplaceAll(text, ",", collectionSeparatorChar(separator))
 				}
+
+				name := fmt.Sprintf("%s/%s/%s/%s", source.name, kind.name, separator.name, input.name)
+
+				t.Run(name, func(t *testing.T) {
+					input.text = text
+					assertCollectionRow[T](t, kind, separator, source, input)
+				})
 			}
 		}
 	}
@@ -535,13 +511,12 @@ func collectionSeparatorChar(separator collectionSeparator) string {
 	return ","
 }
 
-func assertCollectionRow(
+func assertCollectionRow[T any](
 	t *testing.T,
 	kind collectionKind,
 	separator collectionSeparator,
 	source collectionSource,
 	input collectionInput,
-	runner collectionRunner,
 ) {
 	t.Helper()
 
@@ -558,14 +533,15 @@ func assertCollectionRow(
 		invocation.document.From("doc").Section(kind.command).String("value", input.text)
 		origin = `config key "` + kind.command + `.value" set by doc`
 	case source.file != "":
-		path := writeConfigFixture(t, source.file, []byte(source.render(kind.command, input.text)))
+		content := fmt.Sprintf(source.format, kind.command, strconv.Quote(input.text))
+		path := writeConfigFixture(t, source.file, []byte(content))
 		invocation.configPath = path
 		origin = `config key "` + kind.command + `.value" in config file "` + path + `"` + source.position
 	default:
-		invocation.args = source.args(input.text)
+		invocation.args = source.cliArgs(input.text)
 	}
 
-	outcome := runner(kind, invocation)
+	outcome := runCollectionApp[T](kind, invocation)
 
 	if kind.skipped(source, input) {
 		assert.NoError(t, outcome.err)
@@ -604,7 +580,7 @@ func assertCollectionOutcome(
 	assert.Equal(t, want.note, diagnostic.Note())
 	assert.Equal(t, "", diagnostic.Hint())
 
-	if source.args != nil {
+	if source.arg != "" {
 		assertx.ErrorAs[*conga.UsageError](t, outcome.err)
 		assert.Equal(t, 2, outcome.exitCode)
 		assert.Equal(t, []string(nil), diagnostic.Origins())
@@ -621,7 +597,7 @@ func collectionBoundSource(source collectionSource) conga.ValueSource {
 	switch {
 	case source.env:
 		return conga.SourceEnv
-	case source.args != nil:
+	case source.arg != "":
 		return conga.SourceCLI
 	default:
 		return conga.SourceConfig
@@ -631,41 +607,53 @@ func collectionBoundSource(source collectionSource) conga.ValueSource {
 func TestCollectionEmptyValue_MatrixDefaults(t *testing.T) {
 	t.Parallel()
 
+	runCollectionDefaults[collectionCommaBlankRoot](t, collectionSeparator{"comma", false}, "blank")
+	runCollectionDefaults[collectionCommaItemsRoot](t, collectionSeparator{"comma", false}, "items")
+	runCollectionDefaults[collectionSemiBlankRoot](t, collectionSeparator{"semi", false}, "blank")
+	runCollectionDefaults[collectionSemiItemsRoot](t, collectionSeparator{"semi", false}, "items")
+	runCollectionDefaults[collectionNoneBlankRoot](t, collectionSeparator{"none", true}, "blank")
+	runCollectionDefaults[collectionNoneItemsRoot](t, collectionSeparator{"none", true}, "items")
+	runCollectionDefaults[collectionDashBlankRoot](t, collectionSeparator{"dash", true}, "blank")
+	runCollectionDefaults[collectionDashItemsRoot](t, collectionSeparator{"dash", true}, "items")
+	runCollectionDefaults[collectionOffBlankRoot](t, collectionSeparator{"off", true}, "blank")
+	runCollectionDefaults[collectionOffItemsRoot](t, collectionSeparator{"off", true}, "items")
+	runCollectionDefaults[collectionEmptyBlankRoot](t, collectionSeparator{"empty", true}, "blank")
+	runCollectionDefaults[collectionEmptyItemsRoot](t, collectionSeparator{"empty", true}, "items")
+}
+
+func runCollectionDefaults[T any](t *testing.T, separator collectionSeparator, variant string) {
+	t.Helper()
+
 	for _, kind := range collectionKinds() {
-		for _, separator := range collectionSeparators() {
-			blank := collectionInput{collectionCaseBlank, " ", kind.inputs[1].disabled}
-			items := collectionInput{"items", "a,", kind.itemsDefaultOff}
-
+		input := collectionInput{collectionCaseBlank, " ", kind.inputs[1].disabled}
+		if variant == "items" {
+			input = collectionInput{"items", "a,", kind.itemsDefaultOff}
 			if separator.name == "semi" {
-				items.text = "a;"
-			}
-
-			for variant, input := range map[string]collectionInput{"blank": blank, "items": items} {
-				runner := collectionRunners()[collectionVariant{separator.name, variant}]
-
-				t.Run(fmt.Sprintf("%s/%s/%s", kind.name, separator.name, variant), func(t *testing.T) {
-					t.Parallel()
-
-					outcome := runner(kind, collectionInvocation{})
-					want := kind.wantFor(input, separator)
-
-					if want.message == "" {
-						assert.NoError(t, outcome.err)
-						assert.Equal(t, want.bound, outcome.value)
-						assert.Equal(t, conga.SourceDefault, outcome.source)
-
-						return
-					}
-
-					assert.EqualError(t, outcome.err, want.message)
-					assertx.NotErrorAs[*conga.UsageError](t, outcome.err)
-					assert.Equal(t, 1, outcome.exitCode)
-					assert.Equal(t, []string{"default value"}, conga.DiagnosticOf(outcome.err).Origins())
-					assert.Equal(t, want.note, conga.DiagnosticOf(outcome.err).Note())
-					assert.Equal(t, "", conga.DiagnosticOf(outcome.err).Hint())
-				})
+				input.text = "a;"
 			}
 		}
+
+		t.Run(fmt.Sprintf("%s/%s/%s", kind.name, separator.name, variant), func(t *testing.T) {
+			t.Parallel()
+
+			outcome := runCollectionApp[T](kind, collectionInvocation{})
+			want := kind.wantFor(input, separator)
+
+			if want.message == "" {
+				assert.NoError(t, outcome.err)
+				assert.Equal(t, want.bound, outcome.value)
+				assert.Equal(t, conga.SourceDefault, outcome.source)
+
+				return
+			}
+
+			assert.EqualError(t, outcome.err, want.message)
+			assertx.NotErrorAs[*conga.UsageError](t, outcome.err)
+			assert.Equal(t, 1, outcome.exitCode)
+			assert.Equal(t, []string{"default value"}, conga.DiagnosticOf(outcome.err).Origins())
+			assert.Equal(t, want.note, conga.DiagnosticOf(outcome.err).Note())
+			assert.Equal(t, "", conga.DiagnosticOf(outcome.err).Hint())
+		})
 	}
 }
 
@@ -1380,56 +1368,50 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 		}
 	})
 
-	configRows := []struct {
-		name    string
-		file    string
-		content string
-		message string
-		note    string
-		origin  string
-	}{
+	configRows := []collectionFeatureConfigRow{
 		{"string trailing", "app.yaml", "features: \"http3=true,\"\n", `empty item in "http3=true," for section "features"`, "", `, line 1, column 11`},
 		{"string without key", "app.yaml", "features: \"=true\"\n", `empty key in key-value pair "=true" for section "features"`, "", `, line 1, column 11`},
 		{"empty key", "app.json", `{"features": {"": "true"}}`, `invalid string key for section "features"`, "key is empty", `, line 1, column 15`},
 		{"list empty item", "app.json", `{"features": ["http3=true", ""]}`, `invalid key-value pair for section "features"`, "item 2 is empty", `, line 1, column 29`},
 	}
 
-	for _, row := range configRows {
-		for name, cli := range map[string]func(string) error{
-			"with a flag tag": func(path string) error {
-				return conga.New[collectionFeaturesTaggedCLI]().
-					Name("app").
-					EnableFeatures().
-					RegisterDecoder(".yaml", yaml.Decode).
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(path)).
-					Args(nil).
-					Run()
-			},
-			"without a flag tag": func(path string) error {
-				return conga.New[collectionFeaturesPlainCLI]().
-					Name("app").
-					EnableFeatures().
-					RegisterDecoder(".yaml", yaml.Decode).
-					RegisterDecoder(".json", json.Decode).
-					ConfigOptions(conga.ConfigExplicit(path)).
-					Args(nil).
-					Run()
-			},
-		} {
-			t.Run("config "+row.name+" "+name, func(t *testing.T) {
-				t.Parallel()
-				path := writeConfigFixture(t, row.file, []byte(row.content))
+	runCollectionFeatureConfigRows[collectionFeaturesTaggedCLI](t, "with a flag tag", configRows)
+	runCollectionFeatureConfigRows[collectionFeaturesPlainCLI](t, "without a flag tag", configRows)
+}
 
-				err := cli(path)
+type collectionFeatureConfigRow struct {
+	name    string
+	file    string
+	content string
+	message string
+	note    string
+	origin  string
+}
 
-				assert.EqualError(t, err, row.message)
-				assertx.NotErrorAs[*conga.UsageError](t, err)
-				assert.Equal(t, 1, conga.New[collectionCLI]().ExitCode(err))
-				assert.Equal(t, []string{`config key "features" in config file "` + path + `"` + row.origin}, errlines.Origins(err))
-				assert.Equal(t, row.note, errlines.Note(err))
-			})
-		}
+func runCollectionFeatureConfigRows[T any](t *testing.T, label string, rows []collectionFeatureConfigRow) {
+	t.Helper()
+
+	for _, row := range rows {
+		t.Run("config "+row.name+" "+label, func(t *testing.T) {
+			t.Parallel()
+
+			path := writeConfigFixture(t, row.file, []byte(row.content))
+			app := conga.New[T]().
+				Name("app").
+				EnableFeatures().
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(path)).
+				Args(nil)
+
+			err := app.Run()
+
+			assert.EqualError(t, err, row.message)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, []string{`config key "features" in config file "` + path + `"` + row.origin}, errlines.Origins(err))
+			assert.Equal(t, row.note, errlines.Note(err))
+		})
 	}
 }
 

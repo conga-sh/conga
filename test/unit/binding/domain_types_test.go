@@ -78,13 +78,14 @@ func TestEmptyPathCommandLine(t *testing.T) {
 	// text: an attached empty value, a separate empty token, whitespace, and an
 	// unset environment variable.
 	spellings := []struct {
-		name string
-		args func(flag string) []string
+		name     string
+		value    string
+		attached bool
 	}{
-		{name: "attached empty", args: func(flag string) []string { return []string{"--" + flag + "="} }},
-		{name: "separate empty", args: func(flag string) []string { return []string{"--" + flag, ""} }},
-		{name: "whitespace", args: func(flag string) []string { return []string{"--" + flag, "   "} }},
-		{name: "unset variable", args: func(flag string) []string { return []string{"--" + flag, "$CONGA_EMPTY_PATH_UNSET_VARIABLE"} }},
+		{name: "attached empty", value: "", attached: true},
+		{name: "separate empty", value: ""},
+		{name: "whitespace", value: "   "},
+		{name: "unset variable", value: "$CONGA_EMPTY_PATH_UNSET_VARIABLE"},
 	}
 
 	for _, flag := range flags {
@@ -92,8 +93,13 @@ func TestEmptyPathCommandLine(t *testing.T) {
 			t.Run(flag+" "+spelling.name, func(t *testing.T) {
 				t.Parallel()
 
+				args := []string{"--" + flag, spelling.value}
+				if spelling.attached {
+					args = []string{"--" + flag + "=" + spelling.value}
+				}
+
 				cli := new(emptyPathCLI)
-				app := conga.New(cli).Args(spelling.args(flag))
+				app := conga.New(cli).Args(args)
 
 				result := runClassification(t, app)
 

@@ -262,46 +262,25 @@ func (c *matrixBootstrapDefaultEnumCLI) Bootstrap(context.Context, *conga.Bootst
 	return nil
 }
 
+type matrixOrigin struct {
+	key string
+	col int
+}
+
 type matrixCase struct {
-	name     string
-	environ  map[string]string
-	run      func(t *testing.T) (classificationRunResult, string)
-	accept   bool
-	message  string
-	from     string
-	note     string
-	hint     string
-	usage    bool
-	exitCode int
-}
-
-func matrixFlagsRunner(args ...string) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		app := conga.New[matrixFlagsCLI]().Args(args)
-
-		return runClassification(t, app), ""
-	}
-}
-
-func matrixFlagsJSONRunner(content, key string, col int) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		configPath := writeConfigFile(t, content)
-		app := conga.New[matrixFlagsCLI]().
-			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(configPath)).
-			Args(nil)
-
-		var origin string
-		if col > 0 {
-			origin = fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, key, configPath, col)
-		}
-
-		return runClassification(t, app), origin
-	}
+	name               string
+	args               []string
+	environ            map[string]string
+	config             string
+	origin             matrixOrigin
+	expectBootstrapped bool
+	accept             bool
+	message            string
+	from               string
+	note               string
+	hint               string
+	usage              bool
+	exitCode           int
 }
 
 type bootstrapObserver interface {
@@ -313,1004 +292,104 @@ func (c *matrixBootstrapDefaultRangeCLI) isBootstrapped() bool { return c.bootst
 func (c *matrixBootstrapDefaultLenCLI) isBootstrapped() bool   { return c.bootstrapped }
 func (c *matrixBootstrapDefaultEnumCLI) isBootstrapped() bool  { return c.bootstrapped }
 
-func matrixBootstrapRunner[T any, PT interface {
-	*T
-	bootstrapObserver
-}](expectBootstrapped bool, args ...string) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		var cli T
-
-		ptr := PT(&cli)
-		app := conga.New(ptr).Args(args)
-
-		result := runClassification(t, app)
-		assert.Equal(t, expectBootstrapped, ptr.isBootstrapped())
-
-		return result, ""
-	}
-}
-
-func matrixRunner[T any](args ...string) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		app := conga.New[T]().Args(args)
-
-		return runClassification(t, app), ""
-	}
-}
-
-func matrixSubJSONRunner[T any](content, key string, col int, args ...string) func(t *testing.T) (classificationRunResult, string) {
-	return func(t *testing.T) (classificationRunResult, string) {
-		t.Helper()
-
-		configPath := writeConfigFile(t, content)
-		app := conga.New[T]().
-			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(configPath)).
-			Args(args)
-
-		origin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, key, configPath, col)
-
-		return runClassification(t, app), origin
-	}
-}
-
-// matrixCases covers constraint (range, len, items, enum) x shape (scalar flag,
-// slice flag element, slice flag items, map flag items, required arg, optional
-// arg, slice arg element, slice arg items, map arg items) x source (CLI
-// separate, CLI attached, CLI short, env, JSON config, default), plus
-// subcommand, implicit subcommand, and bootstrap-tagged scalar flags.
-//
-// The ConfigDocument cells (8 root flag, 3 subcommand, 3 implicit subcommand)
-// live in TestConstraintMatrix_ConfigDocument: each subtest builds its document,
-// and the command's Bootstrap hook passes it to SetConfig.
-//
-// Skipped cells already covered by test/unit/errors/error_sources_test.go (13):
-//   - scalar flag range: CLI separate, env, JSON config, default
-//   - scalar flag len: CLI separate, env
-//   - scalar flag enum: CLI separate, env, JSON config
-//   - slice flag items: CLI separate, JSON config
-//   - map flag items: default
-//   - required arg range: CLI separate
-//
-// Impossible cells:
-//   - items on scalar flag, required arg, optional arg (scalar values have no item count)
-//   - range, len, enum on map flag items and map arg items (maps validate item count only)
-//   - CLI attached, CLI short, env, JSON config, ConfigDocument on positionals (required/optional/slice/map args)
-//   - JSON config, ConfigDocument on bootstrap-tagged flags (bootstrap runs before config resolution)
-func matrixCases() []matrixCase {
-	return []matrixCase{
-		// Accepting boundary rows: both endpoints of every constraint.
-		{
-			name:   "accept/range min bound",
-			run:    matrixFlagsRunner("--size", "2"),
-			accept: true,
-		},
-		{
-			name:   "accept/range max bound",
-			run:    matrixFlagsRunner("--size", "5"),
-			accept: true,
-		},
-		{
-			name:   "accept/len min bound",
-			run:    matrixFlagsRunner("--label", "ab"),
-			accept: true,
-		},
-		{
-			name:   "accept/len max bound",
-			run:    matrixFlagsRunner("--label", "abcd"),
-			accept: true,
-		},
-		{
-			name:   "accept/items slice min bound",
-			run:    matrixFlagsRunner("--zones", "a,b"),
-			accept: true,
-		},
-		{
-			name:   "accept/items slice max bound",
-			run:    matrixFlagsRunner("--zones", "a,b,c"),
-			accept: true,
-		},
-		{
-			name:   "accept/items map min bound",
-			run:    matrixFlagsRunner("--labels", "a=1,b=2"),
-			accept: true,
-		},
-		{
-			name:   "accept/items map max bound",
-			run:    matrixFlagsRunner("--labels", "a=1,b=2,c=3"),
-			accept: true,
-		},
-		{
-			name:   "accept/enum first value",
-			run:    matrixFlagsRunner("--level", "low"),
-			accept: true,
-		},
-		{
-			name:   "accept/enum second value",
-			run:    matrixFlagsRunner("--level", "high"),
-			accept: true,
-		},
-
-		// Scalar flag: range (CLI separate, env, JSON config, default in error_sources_test.go).
-		{
-			name:     "scalar flag/range/cli attached",
-			run:      matrixFlagsRunner("--size=6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/range/cli short",
-			run:      matrixFlagsRunner("-s", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-
-		// Scalar flag: len (CLI separate, env in error_sources_test.go).
-		{
-			name:     "scalar flag/len/cli attached",
-			run:      matrixFlagsRunner("--label=a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/len/cli short",
-			run:      matrixFlagsRunner("-l", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/len/json config",
-			run:      matrixFlagsJSONRunner(`{"label": "a"}`, "label", 11),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			exitCode: 1,
-		},
-		{
-			name:     "scalar flag/len/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Scalar flag: enum (CLI separate, env, JSON config in error_sources_test.go).
-		{
-			name:     "scalar flag/enum/cli attached",
-			run:      matrixFlagsRunner("--level=mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/enum/cli short",
-			run:      matrixFlagsRunner("-e", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "scalar flag/enum/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Slice flag element: range.
-		{
-			name:     "slice flag element/range/cli separate",
-			run:      matrixFlagsRunner("--nums", "2,6"),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/range/cli attached",
-			run:      matrixFlagsRunner("--nums=2,6"),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/range/cli short",
-			run:      matrixFlagsRunner("-n", "2,6"),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/range/env",
-			environ:  map[string]string{"MATRIX_NUMS": "2,6"},
-			run:      matrixFlagsRunner(),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			from:     "environment variable MATRIX_NUMS",
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/range/json config",
-			run:      matrixFlagsJSONRunner(`{"nums": [2, 6]}`, "nums", 10),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/range/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"),
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Slice flag element: len.
-		{
-			name:     "slice flag element/len/cli separate",
-			run:      matrixFlagsRunner("--words", "ab,a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/len/cli attached",
-			run:      matrixFlagsRunner("--words=ab,a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/len/cli short",
-			run:      matrixFlagsRunner("-w", "ab,a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/len/env",
-			environ:  map[string]string{"MATRIX_WORDS": "ab,a"},
-			run:      matrixFlagsRunner(),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			from:     "environment variable MATRIX_WORDS",
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/len/json config",
-			run:      matrixFlagsJSONRunner(`{"words": ["ab", "a"]}`, "words", 11),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/len/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--modes", "low,high", "--zones", "a,b"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Slice flag element: enum.
-		{
-			name:     "slice flag element/enum/cli separate",
-			run:      matrixFlagsRunner("--modes", "low,mid"),
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/enum/cli attached",
-			run:      matrixFlagsRunner("--modes=low,mid"),
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/enum/cli short",
-			run:      matrixFlagsRunner("-o", "low,mid"),
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag element/enum/env",
-			environ:  map[string]string{"MATRIX_MODES": "low,mid"},
-			run:      matrixFlagsRunner(),
-			message:  `invalid value "mid" for flag --modes`,
-			from:     "environment variable MATRIX_MODES",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/enum/json config",
-			run:      matrixFlagsJSONRunner(`{"modes": ["low", "mid"]}`, "modes", 11),
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag element/enum/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--zones", "a,b"),
-			message:  `invalid value "mid" for flag --modes`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Slice flag items (CLI separate, JSON config in error_sources_test.go).
-		{
-			name:     "slice flag items/items/cli attached",
-			run:      matrixFlagsRunner("--zones=a"),
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag items/items/cli short",
-			run:      matrixFlagsRunner("-z", "a"),
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice flag items/items/env",
-			environ:  map[string]string{"MATRIX_ZONES": "a"},
-			run:      matrixFlagsRunner(),
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			from:     "environment variable MATRIX_ZONES",
-			exitCode: 1,
-		},
-		{
-			name:     "slice flag items/items/default",
-			run:      matrixRunner[matrixDefaultFlagsCLI]("--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high"),
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Map flag items (default in error_sources_test.go; env and JSON config
-		// intentionally report empty Origins() because a map merges keys across
-		// tiers).
-		{
-			name:     "map flag items/items/cli separate",
-			run:      matrixFlagsRunner("--labels", "a=1"),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "map flag items/items/cli attached",
-			run:      matrixFlagsRunner("--labels=a=1"),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "map flag items/items/cli short",
-			run:      matrixFlagsRunner("-m", "a=1"),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "map flag items/items/env",
-			environ:  map[string]string{"MATRIX_LABELS": "a=1"},
-			run:      matrixFlagsRunner(),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			exitCode: 1,
-		},
-		{
-			name:     "map flag items/items/json config",
-			run:      matrixFlagsJSONRunner(`{"labels": {"a": "1"}}`, "labels", 0),
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			exitCode: 1,
-		},
-
-		// Required arg: range (CLI separate in error_sources_test.go), len, enum.
-		{
-			name:   "accept/required arg range bounds",
-			run:    matrixRunner[matrixReqRangeArgCLI]("2"),
-			accept: true,
-		},
-		{
-			name:   "accept/required arg range max bound",
-			run:    matrixRunner[matrixReqRangeArgCLI]("5"),
-			accept: true,
-		},
-		{
-			name:     "required arg/range/default",
-			run:      matrixRunner[matrixReqRangeArgDefaultCLI](),
-			message:  "value 6 is out of range [2..5] for argument <val>",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "required arg/len/cli separate",
-			run:      matrixRunner[matrixReqLenArgCLI]("a"),
-			message:  `value "a" length 1 is out of range [2..4] for argument <val>`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "required arg/len/default",
-			run:      matrixRunner[matrixReqLenArgDefaultCLI](),
-			message:  `value "a" length 1 is out of range [2..4] for argument <val>`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "required arg/enum/cli separate",
-			run:      matrixRunner[matrixReqEnumArgCLI]("mid"),
-			message:  `invalid value "mid" for argument <val>`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "required arg/enum/default",
-			run:      matrixRunner[matrixReqEnumArgDefaultCLI](),
-			message:  `invalid value "mid" for argument <val>`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Optional arg: range, len, enum.
-		{
-			name:     "optional arg/range/cli separate",
-			run:      matrixRunner[matrixOptRangeArgCLI]("6"),
-			message:  "value 6 is out of range [2..5] for argument [val]",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "optional arg/range/default",
-			run:      matrixRunner[matrixOptRangeArgDefaultCLI](),
-			message:  "value 6 is out of range [2..5] for argument [val]",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "optional arg/len/cli separate",
-			run:      matrixRunner[matrixOptLenArgCLI]("a"),
-			message:  `value "a" length 1 is out of range [2..4] for argument [val]`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "optional arg/len/default",
-			run:      matrixRunner[matrixOptLenArgDefaultCLI](),
-			message:  `value "a" length 1 is out of range [2..4] for argument [val]`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "optional arg/enum/cli separate",
-			run:      matrixRunner[matrixOptEnumArgCLI]("mid"),
-			message:  `invalid value "mid" for argument [val]`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "optional arg/enum/default",
-			run:      matrixRunner[matrixOptEnumArgDefaultCLI](),
-			message:  `invalid value "mid" for argument [val]`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Slice arg element: range, len, enum.
-		{
-			name:     "slice arg element/range/cli separate",
-			run:      matrixRunner[matrixSliceRangeArgCLI]("2", "6"),
-			message:  "value 6 is out of range [2..5] for argument [vals...]",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice arg element/range/default",
-			run:      matrixRunner[matrixSliceRangeArgDefaultCLI](),
-			message:  "value 6 is out of range [2..5] for argument [vals...]",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "slice arg element/len/cli separate",
-			run:      matrixRunner[matrixSliceLenArgCLI]("ab", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for argument [vals...]`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice arg element/len/default",
-			run:      matrixRunner[matrixSliceLenArgDefaultCLI](),
-			message:  `value "a" length 1 is out of range [2..4] for argument [vals...]`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "slice arg element/enum/cli separate",
-			run:      matrixRunner[matrixSliceEnumArgCLI]("low", "mid"),
-			message:  `invalid value "mid" for argument [vals...]`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice arg element/enum/default",
-			run:      matrixRunner[matrixSliceEnumArgDefaultCLI](),
-			message:  `invalid value "mid" for argument [vals...]`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Slice arg items.
-		{
-			name:   "accept/slice arg items bounds",
-			run:    matrixRunner[matrixSliceItemsArgCLI]("a", "b"),
-			accept: true,
-		},
-		{
-			name:   "accept/slice arg items max bound",
-			run:    matrixRunner[matrixSliceItemsArgCLI]("a", "b", "c"),
-			accept: true,
-		},
-		{
-			name:     "slice arg items/items/cli separate",
-			run:      matrixRunner[matrixSliceItemsArgCLI]("a"),
-			message:  "item count 1 is out of range [2..3] for argument [vals...]",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "slice arg items/items/default",
-			run:      matrixRunner[matrixSliceItemsArgDefaultCLI](),
-			message:  "item count 1 is out of range [2..3] for argument [vals...]",
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Map arg items.
-		{
-			name:   "accept/map arg items min bound",
-			run:    matrixRunner[matrixMapItemsArgCLI]("a=1", "b=2"),
-			accept: true,
-		},
-		{
-			name:   "accept/map arg items max bound",
-			run:    matrixRunner[matrixMapItemsArgCLI]("a=1", "b=2", "c=3"),
-			accept: true,
-		},
-		{
-			name:     "map arg items/items/cli separate",
-			run:      matrixRunner[matrixMapItemsArgCLI]("a=1"),
-			message:  "item count 1 is out of range [2..3] for argument [labels...]",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "map arg items/items/default",
-			run:      matrixRunner[matrixMapItemsArgDefaultCLI](),
-			message:  "item count 1 is out of range [2..3] for argument [labels...]",
-			from:     "default value",
-			exitCode: 1,
-		},
-
-		// Subcommand scalar flag: range, len, enum across all 7 sources.
-		{
-			name:   "accept/subcommand scalar range bounds",
-			run:    matrixRunner[matrixSubRootCLI]("sub", "--size", "2"),
-			accept: true,
-		},
-		{
-			name:     "subcommand scalar/range/cli separate",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--size", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/range/cli attached",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--size=6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/range/cli short",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "-s", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/range/env",
-			environ:  map[string]string{"MATRIX_SUB_SIZE": "6"},
-			run:      matrixRunner[matrixSubRootCLI]("sub"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "environment variable MATRIX_SUB_SIZE",
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/range/json config",
-			run:      matrixSubJSONRunner[matrixSubRootCLI](`{"sub": {"size": 6}}`, "sub.size", 18, "sub"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/range/default",
-			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--label", "ab", "--level", "low"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/len/cli separate",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--label", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/len/cli attached",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--label=a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/len/cli short",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "-l", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/len/env",
-			environ:  map[string]string{"MATRIX_SUB_LABEL": "a"},
-			run:      matrixRunner[matrixSubRootCLI]("sub"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "environment variable MATRIX_SUB_LABEL",
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/len/json config",
-			run:      matrixSubJSONRunner[matrixSubRootCLI](`{"sub": {"label": "a"}}`, "sub.label", 19, "sub"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/len/default",
-			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--size", "2", "--level", "low"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/enum/cli separate",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--level", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/enum/cli attached",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "--level=mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/enum/cli short",
-			run:      matrixRunner[matrixSubRootCLI]("sub", "-e", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "subcommand scalar/enum/env",
-			environ:  map[string]string{"MATRIX_SUB_LEVEL": "mid"},
-			run:      matrixRunner[matrixSubRootCLI]("sub"),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "environment variable MATRIX_SUB_LEVEL",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/enum/json config",
-			run:      matrixSubJSONRunner[matrixSubRootCLI](`{"sub": {"level": "mid"}}`, "sub.level", 19, "sub"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "subcommand scalar/enum/default",
-			run:      matrixRunner[matrixSubDefaultRootCLI]("sub", "--size", "2", "--label", "ab"),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Implicit subcommand scalar flag: range, len, enum across all 7 sources.
-		{
-			name:   "accept/implicit subcommand scalar range bound",
-			run:    matrixRunner[matrixImplicitRootCLI]("--size", "5"),
-			accept: true,
-		},
-		{
-			name:     "implicit subcommand scalar/range/cli separate",
-			run:      matrixRunner[matrixImplicitRootCLI]("--size", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/range/cli attached",
-			run:      matrixRunner[matrixImplicitRootCLI]("--size=6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/range/cli short",
-			run:      matrixRunner[matrixImplicitRootCLI]("-s", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/range/env",
-			environ:  map[string]string{"MATRIX_SUB_SIZE": "6"},
-			run:      matrixRunner[matrixImplicitRootCLI](),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "environment variable MATRIX_SUB_SIZE",
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/range/json config",
-			run:      matrixSubJSONRunner[matrixImplicitRootCLI](`{"run": {"size": 6}}`, "run.size", 18),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/range/default",
-			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--label", "ab", "--level", "low"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/len/cli separate",
-			run:      matrixRunner[matrixImplicitRootCLI]("--label", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/len/cli attached",
-			run:      matrixRunner[matrixImplicitRootCLI]("--label=a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/len/cli short",
-			run:      matrixRunner[matrixImplicitRootCLI]("-l", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/len/env",
-			environ:  map[string]string{"MATRIX_SUB_LABEL": "a"},
-			run:      matrixRunner[matrixImplicitRootCLI](),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "environment variable MATRIX_SUB_LABEL",
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/len/json config",
-			run:      matrixSubJSONRunner[matrixImplicitRootCLI](`{"run": {"label": "a"}}`, "run.label", 19),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/len/default",
-			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--size", "2", "--level", "low"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/cli separate",
-			run:      matrixRunner[matrixImplicitRootCLI]("--level", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/cli attached",
-			run:      matrixRunner[matrixImplicitRootCLI]("--level=mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/cli short",
-			run:      matrixRunner[matrixImplicitRootCLI]("-e", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/env",
-			environ:  map[string]string{"MATRIX_SUB_LEVEL": "mid"},
-			run:      matrixRunner[matrixImplicitRootCLI](),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "environment variable MATRIX_SUB_LEVEL",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/json config",
-			run:      matrixSubJSONRunner[matrixImplicitRootCLI](`{"run": {"level": "mid"}}`, "run.level", 19),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "implicit subcommand scalar/enum/default",
-			run:      matrixRunner[matrixImplicitDefaultRootCLI]("--size", "2", "--label", "ab"),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-
-		// Bootstrap-tagged scalar flag: range, len, enum across the 5 possible
-		// sources (CLI separate, CLI attached, CLI short, env, default).
-		{
-			name:   "accept/bootstrap scalar bounds",
-			run:    matrixBootstrapRunner[matrixBootstrapScalarCLI](true, "--size", "2", "--label", "abcd", "--level", "high"),
-			accept: true,
-		},
-		{
-			name:     "bootstrap scalar/range/cli separate",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--size", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/range/cli attached",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--size=6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/range/cli short",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "-s", "6"),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/range/env",
-			environ:  map[string]string{"MATRIX_BOOT_SIZE": "6"},
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "environment variable MATRIX_BOOT_SIZE",
-			exitCode: 1,
-		},
-		{
-			name:     "bootstrap scalar/range/default",
-			run:      matrixBootstrapRunner[matrixBootstrapDefaultRangeCLI](false),
-			message:  "value 6 is out of range [2..5] for flag --size",
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "bootstrap scalar/len/cli separate",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--label", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/len/cli attached",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--label=a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/len/cli short",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "-l", "a"),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/len/env",
-			environ:  map[string]string{"MATRIX_BOOT_LABEL": "a"},
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "environment variable MATRIX_BOOT_LABEL",
-			exitCode: 1,
-		},
-		{
-			name:     "bootstrap scalar/len/default",
-			run:      matrixBootstrapRunner[matrixBootstrapDefaultLenCLI](false),
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			from:     "default value",
-			exitCode: 1,
-		},
-		{
-			name:     "bootstrap scalar/enum/cli separate",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--level", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/enum/cli attached",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "--level=mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/enum/cli short",
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false, "-e", "mid"),
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
-		},
-		{
-			name:     "bootstrap scalar/enum/env",
-			environ:  map[string]string{"MATRIX_BOOT_LEVEL": "mid"},
-			run:      matrixBootstrapRunner[matrixBootstrapScalarCLI](false),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "environment variable MATRIX_BOOT_LEVEL",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-		{
-			name:     "bootstrap scalar/enum/default",
-			run:      matrixBootstrapRunner[matrixBootstrapDefaultEnumCLI](false),
-			message:  `invalid value "mid" for flag --level`,
-			from:     "default value",
-			note:     matrixEnumNote,
-			exitCode: 1,
-		},
-	}
-}
-
-func assertMatrixCase(t *testing.T, testCase matrixCase) {
+func runConstraintCases[T any](t *testing.T, rows []matrixCase) {
 	t.Helper()
 
-	result, dynamicOrigin := testCase.run(t)
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertConstraintRow[T](t, testCase)
+		})
+	}
+}
+
+func runConstraintCasesSequential[T any](t *testing.T, rows []matrixCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			assertConstraintRow[T](t, testCase)
+		})
+	}
+}
+
+func runConstraintBootstrapCases[T any, PT interface {
+	*T
+	bootstrapObserver
+}](t *testing.T, rows []matrixCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertConstraintBootstrapRow[T, PT](t, testCase)
+		})
+	}
+}
+
+func runConstraintBootstrapCasesSequential[T any, PT interface {
+	*T
+	bootstrapObserver
+}](t *testing.T, rows []matrixCase) {
+	t.Helper()
+
+	for _, testCase := range rows {
+		t.Run(testCase.name, func(t *testing.T) {
+			assertConstraintBootstrapRow[T, PT](t, testCase)
+		})
+	}
+}
+
+func assertConstraintRow[T any](t *testing.T, testCase matrixCase) {
+	t.Helper()
+
+	for key, value := range testCase.environ {
+		t.Setenv(key, value)
+	}
+
+	app := conga.New[T]().Args(testCase.args)
+
+	var dynamicOrigin string
+
+	if testCase.config != "" {
+		configPath := writeConfigFile(t, testCase.config)
+		app = app.
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath))
+
+		if testCase.origin.col > 0 {
+			dynamicOrigin = fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.origin.key, configPath, testCase.origin.col)
+		}
+	}
+
+	result := runClassification(t, app)
+	assertConstraintOutcome(t, result, dynamicOrigin, testCase)
+}
+
+func assertConstraintBootstrapRow[T any, PT interface {
+	*T
+	bootstrapObserver
+}](t *testing.T, testCase matrixCase) {
+	t.Helper()
+
+	for key, value := range testCase.environ {
+		t.Setenv(key, value)
+	}
+
+	var cli T
+
+	ptr := PT(&cli)
+	app := conga.New(ptr).Args(testCase.args)
+
+	result := runClassification(t, app)
+	assert.Equal(t, testCase.expectBootstrapped, ptr.isBootstrapped())
+	assertConstraintOutcome(t, result, "", testCase)
+}
+
+func assertConstraintOutcome(t *testing.T, result classificationRunResult, dynamicOrigin string, testCase matrixCase) {
+	t.Helper()
 
 	if testCase.accept {
 		assert.NoError(t, result.err)
@@ -1710,36 +789,1017 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 	})
 }
 
+// TestConstraintMatrix covers constraint (range, len, items, enum) x shape
+// (scalar flag, slice flag element, slice flag items, map flag items, required
+// arg, optional arg, slice arg element, slice arg items, map arg items) x
+// source (CLI separate, CLI attached, CLI short, env, JSON config, default),
+// plus subcommand, implicit subcommand, and bootstrap-tagged scalar flags.
+//
+// The ConfigDocument cells (8 root flag, 3 subcommand, 3 implicit subcommand)
+// live in TestConstraintMatrix_ConfigDocument: each subtest builds its document,
+// and the command's Bootstrap hook passes it to SetConfig.
+//
+// Skipped cells already covered by test/unit/errors/error_sources_test.go (13):
+//   - scalar flag range: CLI separate, env, JSON config, default
+//   - scalar flag len: CLI separate, env
+//   - scalar flag enum: CLI separate, env, JSON config
+//   - slice flag items: CLI separate, JSON config
+//   - map flag items: default
+//   - required arg range: CLI separate
+//
+// Impossible cells:
+//   - items on scalar flag, required arg, optional arg (scalar values have no item count)
+//   - range, len, enum on map flag items and map arg items (maps validate item count only)
+//   - CLI attached, CLI short, env, JSON config, ConfigDocument on positionals (required/optional/slice/map args)
+//   - JSON config, ConfigDocument on bootstrap-tagged flags (bootstrap runs before config resolution)
 func TestConstraintMatrix(t *testing.T) {
 	t.Parallel()
 
-	for _, testCase := range matrixCases() {
-		if len(testCase.environ) > 0 {
-			continue
-		}
+	runConstraintCases[matrixFlagsCLI](t, []matrixCase{
+		{
+			name:   "accept/range min bound",
+			args:   []string{"--size", "2"},
+			accept: true,
+		},
+		{
+			name:   "accept/range max bound",
+			args:   []string{"--size", "5"},
+			accept: true,
+		},
+		{
+			name:   "accept/len min bound",
+			args:   []string{"--label", "ab"},
+			accept: true,
+		},
+		{
+			name:   "accept/len max bound",
+			args:   []string{"--label", "abcd"},
+			accept: true,
+		},
+		{
+			name:   "accept/items slice min bound",
+			args:   []string{"--zones", "a,b"},
+			accept: true,
+		},
+		{
+			name:   "accept/items slice max bound",
+			args:   []string{"--zones", "a,b,c"},
+			accept: true,
+		},
+		{
+			name:   "accept/items map min bound",
+			args:   []string{"--labels", "a=1,b=2"},
+			accept: true,
+		},
+		{
+			name:   "accept/items map max bound",
+			args:   []string{"--labels", "a=1,b=2,c=3"},
+			accept: true,
+		},
+		{
+			name:   "accept/enum first value",
+			args:   []string{"--level", "low"},
+			accept: true,
+		},
+		{
+			name:   "accept/enum second value",
+			args:   []string{"--level", "high"},
+			accept: true,
+		},
+		{
+			name:     "scalar flag/range/cli attached",
+			args:     []string{"--size=6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "scalar flag/range/cli short",
+			args:     []string{"-s", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "scalar flag/len/cli attached",
+			args:     []string{"--label=a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "scalar flag/len/cli short",
+			args:     []string{"-l", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "scalar flag/len/json config",
+			config:   `{"label": "a"}`,
+			origin:   matrixOrigin{key: "label", col: 11},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			exitCode: 1,
+		},
+		{
+			name:     "scalar flag/enum/cli attached",
+			args:     []string{"--level=mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "scalar flag/enum/cli short",
+			args:     []string{"-e", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/range/cli separate",
+			args:     []string{"--nums", "2,6"},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/range/cli attached",
+			args:     []string{"--nums=2,6"},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/range/cli short",
+			args:     []string{"-n", "2,6"},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/range/json config",
+			config:   `{"nums": [2, 6]}`,
+			origin:   matrixOrigin{key: "nums", col: 10},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/len/cli separate",
+			args:     []string{"--words", "ab,a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/len/cli attached",
+			args:     []string{"--words=ab,a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/len/cli short",
+			args:     []string{"-w", "ab,a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/len/json config",
+			config:   `{"words": ["ab", "a"]}`,
+			origin:   matrixOrigin{key: "words", col: 11},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/enum/cli separate",
+			args:     []string{"--modes", "low,mid"},
+			message:  `invalid value "mid" for flag --modes`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/enum/cli attached",
+			args:     []string{"--modes=low,mid"},
+			message:  `invalid value "mid" for flag --modes`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/enum/cli short",
+			args:     []string{"-o", "low,mid"},
+			message:  `invalid value "mid" for flag --modes`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag element/enum/json config",
+			config:   `{"modes": ["low", "mid"]}`,
+			origin:   matrixOrigin{key: "modes", col: 11},
+			message:  `invalid value "mid" for flag --modes`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag items/items/cli attached",
+			args:     []string{"--zones=a"},
+			message:  "item count 1 is out of range [2..3] for flag --zones",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "slice flag items/items/cli short",
+			args:     []string{"-z", "a"},
+			message:  "item count 1 is out of range [2..3] for flag --zones",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "map flag items/items/cli separate",
+			args:     []string{"--labels", "a=1"},
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "map flag items/items/cli attached",
+			args:     []string{"--labels=a=1"},
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "map flag items/items/cli short",
+			args:     []string{"-m", "a=1"},
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "map flag items/items/json config",
+			config:   `{"labels": {"a": "1"}}`,
+			origin:   matrixOrigin{key: "labels", col: 0},
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			exitCode: 1,
+		},
+	})
 
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
+	runConstraintCases[matrixDefaultFlagsCLI](t, []matrixCase{
+		{
+			name:     "scalar flag/len/default",
+			args:     []string{"--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "scalar flag/enum/default",
+			args:     []string{"--label", "ab", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/range/default",
+			args:     []string{"--label", "ab", "--level", "low", "--words", "ab,cd", "--modes", "low,high", "--zones", "a,b"},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/len/default",
+			args:     []string{"--label", "ab", "--level", "low", "--nums", "2,3", "--modes", "low,high", "--zones", "a,b"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/enum/default",
+			args:     []string{"--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--zones", "a,b"},
+			message:  `invalid value "mid" for flag --modes`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag items/items/default",
+			args:     []string{"--label", "ab", "--level", "low", "--nums", "2,3", "--words", "ab,cd", "--modes", "low,high"},
+			message:  "item count 1 is out of range [2..3] for flag --zones",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
 
-			assertMatrixCase(t, testCase)
-		})
-	}
+	runConstraintCases[matrixReqRangeArgCLI](t, []matrixCase{
+		{
+			name:   "accept/required arg range bounds",
+			args:   []string{"2"},
+			accept: true,
+		},
+		{
+			name:   "accept/required arg range max bound",
+			args:   []string{"5"},
+			accept: true,
+		},
+	})
+
+	runConstraintCases[matrixReqRangeArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "required arg/range/default",
+			message:  "value 6 is out of range [2..5] for argument <val>",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixReqLenArgCLI](t, []matrixCase{
+		{
+			name:     "required arg/len/cli separate",
+			args:     []string{"a"},
+			message:  `value "a" length 1 is out of range [2..4] for argument <val>`,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixReqLenArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "required arg/len/default",
+			message:  `value "a" length 1 is out of range [2..4] for argument <val>`,
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixReqEnumArgCLI](t, []matrixCase{
+		{
+			name:     "required arg/enum/cli separate",
+			args:     []string{"mid"},
+			message:  `invalid value "mid" for argument <val>`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixReqEnumArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "required arg/enum/default",
+			message:  `invalid value "mid" for argument <val>`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixOptRangeArgCLI](t, []matrixCase{
+		{
+			name:     "optional arg/range/cli separate",
+			args:     []string{"6"},
+			message:  "value 6 is out of range [2..5] for argument [val]",
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixOptRangeArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "optional arg/range/default",
+			message:  "value 6 is out of range [2..5] for argument [val]",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixOptLenArgCLI](t, []matrixCase{
+		{
+			name:     "optional arg/len/cli separate",
+			args:     []string{"a"},
+			message:  `value "a" length 1 is out of range [2..4] for argument [val]`,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixOptLenArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "optional arg/len/default",
+			message:  `value "a" length 1 is out of range [2..4] for argument [val]`,
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixOptEnumArgCLI](t, []matrixCase{
+		{
+			name:     "optional arg/enum/cli separate",
+			args:     []string{"mid"},
+			message:  `invalid value "mid" for argument [val]`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixOptEnumArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "optional arg/enum/default",
+			message:  `invalid value "mid" for argument [val]`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSliceRangeArgCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/range/cli separate",
+			args:     []string{"2", "6"},
+			message:  "value 6 is out of range [2..5] for argument [vals...]",
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixSliceRangeArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/range/default",
+			message:  "value 6 is out of range [2..5] for argument [vals...]",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSliceLenArgCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/len/cli separate",
+			args:     []string{"ab", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for argument [vals...]`,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixSliceLenArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/len/default",
+			message:  `value "a" length 1 is out of range [2..4] for argument [vals...]`,
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSliceEnumArgCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/enum/cli separate",
+			args:     []string{"low", "mid"},
+			message:  `invalid value "mid" for argument [vals...]`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixSliceEnumArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "slice arg element/enum/default",
+			message:  `invalid value "mid" for argument [vals...]`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSliceItemsArgCLI](t, []matrixCase{
+		{
+			name:   "accept/slice arg items bounds",
+			args:   []string{"a", "b"},
+			accept: true,
+		},
+		{
+			name:   "accept/slice arg items max bound",
+			args:   []string{"a", "b", "c"},
+			accept: true,
+		},
+		{
+			name:     "slice arg items/items/cli separate",
+			args:     []string{"a"},
+			message:  "item count 1 is out of range [2..3] for argument [vals...]",
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixSliceItemsArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "slice arg items/items/default",
+			message:  "item count 1 is out of range [2..3] for argument [vals...]",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixMapItemsArgCLI](t, []matrixCase{
+		{
+			name:   "accept/map arg items min bound",
+			args:   []string{"a=1", "b=2"},
+			accept: true,
+		},
+		{
+			name:   "accept/map arg items max bound",
+			args:   []string{"a=1", "b=2", "c=3"},
+			accept: true,
+		},
+		{
+			name:     "map arg items/items/cli separate",
+			args:     []string{"a=1"},
+			message:  "item count 1 is out of range [2..3] for argument [labels...]",
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintCases[matrixMapItemsArgDefaultCLI](t, []matrixCase{
+		{
+			name:     "map arg items/items/default",
+			message:  "item count 1 is out of range [2..3] for argument [labels...]",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSubRootCLI](t, []matrixCase{
+		{
+			name:   "accept/subcommand scalar range bounds",
+			args:   []string{"sub", "--size", "2"},
+			accept: true,
+		},
+		{
+			name:     "subcommand scalar/range/cli separate",
+			args:     []string{"sub", "--size", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/range/cli attached",
+			args:     []string{"sub", "--size=6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/range/cli short",
+			args:     []string{"sub", "-s", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/range/json config",
+			args:     []string{"sub"},
+			config:   `{"sub": {"size": 6}}`,
+			origin:   matrixOrigin{key: "sub.size", col: 18},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/len/cli separate",
+			args:     []string{"sub", "--label", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/len/cli attached",
+			args:     []string{"sub", "--label=a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/len/cli short",
+			args:     []string{"sub", "-l", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/len/json config",
+			args:     []string{"sub"},
+			config:   `{"sub": {"label": "a"}}`,
+			origin:   matrixOrigin{key: "sub.label", col: 19},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/enum/cli separate",
+			args:     []string{"sub", "--level", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/enum/cli attached",
+			args:     []string{"sub", "--level=mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/enum/cli short",
+			args:     []string{"sub", "-e", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "subcommand scalar/enum/json config",
+			args:     []string{"sub"},
+			config:   `{"sub": {"level": "mid"}}`,
+			origin:   matrixOrigin{key: "sub.level", col: 19},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixSubDefaultRootCLI](t, []matrixCase{
+		{
+			name:     "subcommand scalar/range/default",
+			args:     []string{"sub", "--label", "ab", "--level", "low"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/len/default",
+			args:     []string{"sub", "--size", "2", "--level", "low"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/enum/default",
+			args:     []string{"sub", "--size", "2", "--label", "ab"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixImplicitRootCLI](t, []matrixCase{
+		{
+			name:   "accept/implicit subcommand scalar range bound",
+			args:   []string{"--size", "5"},
+			accept: true,
+		},
+		{
+			name:     "implicit subcommand scalar/range/cli separate",
+			args:     []string{"--size", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/range/cli attached",
+			args:     []string{"--size=6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/range/cli short",
+			args:     []string{"-s", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/range/json config",
+			config:   `{"run": {"size": 6}}`,
+			origin:   matrixOrigin{key: "run.size", col: 18},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/len/cli separate",
+			args:     []string{"--label", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/len/cli attached",
+			args:     []string{"--label=a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/len/cli short",
+			args:     []string{"-l", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/len/json config",
+			config:   `{"run": {"label": "a"}}`,
+			origin:   matrixOrigin{key: "run.label", col: 19},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/cli separate",
+			args:     []string{"--level", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/cli attached",
+			args:     []string{"--level=mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/cli short",
+			args:     []string{"-e", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/json config",
+			config:   `{"run": {"level": "mid"}}`,
+			origin:   matrixOrigin{key: "run.level", col: 19},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintCases[matrixImplicitDefaultRootCLI](t, []matrixCase{
+		{
+			name:     "implicit subcommand scalar/range/default",
+			args:     []string{"--label", "ab", "--level", "low"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/len/default",
+			args:     []string{"--size", "2", "--level", "low"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "default value",
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/default",
+			args:     []string{"--size", "2", "--label", "ab"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintBootstrapCases[matrixBootstrapScalarCLI, *matrixBootstrapScalarCLI](t, []matrixCase{
+		{
+			name:               "accept/bootstrap scalar bounds",
+			args:               []string{"--size", "2", "--label", "abcd", "--level", "high"},
+			expectBootstrapped: true,
+			accept:             true,
+		},
+		{
+			name:     "bootstrap scalar/range/cli separate",
+			args:     []string{"--size", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/range/cli attached",
+			args:     []string{"--size=6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/range/cli short",
+			args:     []string{"-s", "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/len/cli separate",
+			args:     []string{"--label", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/len/cli attached",
+			args:     []string{"--label=a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/len/cli short",
+			args:     []string{"-l", "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/enum/cli separate",
+			args:     []string{"--level", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/enum/cli attached",
+			args:     []string{"--level=mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+		{
+			name:     "bootstrap scalar/enum/cli short",
+			args:     []string{"-e", "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			note:     matrixEnumNote,
+			usage:    true,
+			exitCode: 2,
+		},
+	})
+
+	runConstraintBootstrapCases[matrixBootstrapDefaultRangeCLI, *matrixBootstrapDefaultRangeCLI](t, []matrixCase{
+		{
+			name:     "bootstrap scalar/range/default",
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintBootstrapCases[matrixBootstrapDefaultLenCLI, *matrixBootstrapDefaultLenCLI](t, []matrixCase{
+		{
+			name:     "bootstrap scalar/len/default",
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "default value",
+			exitCode: 1,
+		},
+	})
+
+	runConstraintBootstrapCases[matrixBootstrapDefaultEnumCLI, *matrixBootstrapDefaultEnumCLI](t, []matrixCase{
+		{
+			name:     "bootstrap scalar/enum/default",
+			message:  `invalid value "mid" for flag --level`,
+			from:     "default value",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
 }
 
+//nolint:paralleltest // subtests mutate process-wide state (t.Setenv)
 func TestConstraintMatrix_Sequential(t *testing.T) {
-	for _, testCase := range matrixCases() {
-		if len(testCase.environ) == 0 {
-			continue
-		}
+	runConstraintCasesSequential[matrixFlagsCLI](t, []matrixCase{
+		{
+			name:     "slice flag element/range/env",
+			environ:  map[string]string{"MATRIX_NUMS": "2,6"},
+			message:  "value 6 is out of range [2..5] for flag --nums",
+			from:     "environment variable MATRIX_NUMS",
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/len/env",
+			environ:  map[string]string{"MATRIX_WORDS": "ab,a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
+			from:     "environment variable MATRIX_WORDS",
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag element/enum/env",
+			environ:  map[string]string{"MATRIX_MODES": "low,mid"},
+			message:  `invalid value "mid" for flag --modes`,
+			from:     "environment variable MATRIX_MODES",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+		{
+			name:     "slice flag items/items/env",
+			environ:  map[string]string{"MATRIX_ZONES": "a"},
+			message:  "item count 1 is out of range [2..3] for flag --zones",
+			from:     "environment variable MATRIX_ZONES",
+			exitCode: 1,
+		},
+		{
+			name:     "map flag items/items/env",
+			environ:  map[string]string{"MATRIX_LABELS": "a=1"},
+			message:  "item count 1 is out of range [2..3] for flag --labels",
+			exitCode: 1,
+		},
+	})
 
-		t.Run(testCase.name, func(t *testing.T) {
-			for key, value := range testCase.environ {
-				t.Setenv(key, value)
-			}
+	runConstraintCasesSequential[matrixSubRootCLI](t, []matrixCase{
+		{
+			name:     "subcommand scalar/range/env",
+			args:     []string{"sub"},
+			environ:  map[string]string{"MATRIX_SUB_SIZE": "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "environment variable MATRIX_SUB_SIZE",
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/len/env",
+			args:     []string{"sub"},
+			environ:  map[string]string{"MATRIX_SUB_LABEL": "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "environment variable MATRIX_SUB_LABEL",
+			exitCode: 1,
+		},
+		{
+			name:     "subcommand scalar/enum/env",
+			args:     []string{"sub"},
+			environ:  map[string]string{"MATRIX_SUB_LEVEL": "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "environment variable MATRIX_SUB_LEVEL",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
 
-			assertMatrixCase(t, testCase)
-		})
-	}
+	runConstraintCasesSequential[matrixImplicitRootCLI](t, []matrixCase{
+		{
+			name:     "implicit subcommand scalar/range/env",
+			environ:  map[string]string{"MATRIX_SUB_SIZE": "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "environment variable MATRIX_SUB_SIZE",
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/len/env",
+			environ:  map[string]string{"MATRIX_SUB_LABEL": "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "environment variable MATRIX_SUB_LABEL",
+			exitCode: 1,
+		},
+		{
+			name:     "implicit subcommand scalar/enum/env",
+			environ:  map[string]string{"MATRIX_SUB_LEVEL": "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "environment variable MATRIX_SUB_LEVEL",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
+
+	runConstraintBootstrapCasesSequential[matrixBootstrapScalarCLI, *matrixBootstrapScalarCLI](t, []matrixCase{
+		{
+			name:     "bootstrap scalar/range/env",
+			environ:  map[string]string{"MATRIX_BOOT_SIZE": "6"},
+			message:  "value 6 is out of range [2..5] for flag --size",
+			from:     "environment variable MATRIX_BOOT_SIZE",
+			exitCode: 1,
+		},
+		{
+			name:     "bootstrap scalar/len/env",
+			environ:  map[string]string{"MATRIX_BOOT_LABEL": "a"},
+			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
+			from:     "environment variable MATRIX_BOOT_LABEL",
+			exitCode: 1,
+		},
+		{
+			name:     "bootstrap scalar/enum/env",
+			environ:  map[string]string{"MATRIX_BOOT_LEVEL": "mid"},
+			message:  `invalid value "mid" for flag --level`,
+			from:     "environment variable MATRIX_BOOT_LEVEL",
+			note:     matrixEnumNote,
+			exitCode: 1,
+		},
+	})
 }
 
 type bootstrapTolerantFeatureSet struct {
