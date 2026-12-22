@@ -104,9 +104,9 @@ func (p Predictor) Include(values ...string) Predictor {
 
 // Invoke evaluates the Predictor against the given Context and returns the resolved Result.
 func (p Predictor) Invoke(ctx Context) Result {
-	base, hasCustomSubcommandCompletion := p.evaluateBase(ctx)
+	result, _ := p.resolve(ctx, true)
 
-	return p.applyModifiers(base, ctx, hasCustomSubcommandCompletion)
+	return result
 }
 
 // KeepOrder asks the shell to keep the candidate order instead of sorting it.
@@ -126,7 +126,13 @@ func (p Predictor) NoSpace() Predictor {
 	return p
 }
 
-// Prefix prepends a prefix string to all candidate values.
+// Prefix prepends a prefix string to all candidate values. The children of a
+// dynamic predictor (a callback, a batch, a Timeout alternative, or MultiParts
+// segments) see the typed word without the prefix in Context.ToComplete, so
+// they match and scan on their own part of the word. A word that is only part
+// of the prefix reaches them as "", and a word that can't match the prefix
+// reaches them unchanged. A MultiParts splits that text and passes its
+// segment function the current segment.
 func (p Predictor) Prefix(prefix string) Predictor {
 	p.prefix += prefix
 
@@ -329,7 +335,49 @@ type multiPartsConfig struct {
 	fn        func(ctx Context) Predictor
 }
 
-func (p Predictor) applyModifiers(base Result, ctx Context, hasCustomSubcommandCompletion bool) Result {
+// resolve evaluates the predictor with its own prefix cut from the word the
+// children see, then applies the modifiers with the full word. filterWord
+// selects the implicit filter on the typed word. Callbacks, batches, and
+// Timeout alternatives leave it to their parent, and a segmented predictor
+// skips it because each segment filters on its own part. The bool result
+// reports a segmented base.
+func (p Predictor) resolve(ctx Context, filterWord bool) (Result, bool) {
+	rest, matched := p.cutPrefix(ctx.ToComplete)
+
+	childCtx := ctx
+	childCtx.ToComplete = rest
+
+	base, segmented := p.evaluateBase(childCtx)
+
+	// Segments are not filtered again, so this is their only prefix check.
+	if segmented && !matched {
+		base.Items = nil
+	}
+
+	return p.applyModifiers(base, ctx, segmented || !filterWord), segmented
+}
+
+// cutPrefix returns the part of word after the predictor's prefix and whether
+// word matches the prefix, with smart case judged on the whole word. A word
+// that is part of the prefix leaves "", as does a word of only quote characters
+// under a non-empty prefix, and a word that can't match is returned unchanged.
+func (p Predictor) cutPrefix(word string) (string, bool) {
+	lowerWord := strings.ToLower(word)
+	// A shell may pass the opening quote of an unterminated word through.
+	bareQuote := p.prefix != "" && strings.Trim(word, `'"`) == ""
+	if bareQuote || matchesSmartCase(p.prefix, word, lowerWord) {
+		return "", true
+	}
+
+	prefix := p.prefix
+	if word == lowerWord {
+		prefix = strings.ToLower(prefix)
+	}
+
+	return strings.CutPrefix(word, prefix)
+}
+
+func (p Predictor) applyModifiers(base Result, ctx Context, skipWordFilter bool) Result {
 	items := slices.Clone(base.Items)
 	directive := base.Directive
 
@@ -369,7 +417,7 @@ func (p Predictor) applyModifiers(base Result, ctx Context, hasCustomSubcommandC
 		directive |= DirectiveKeepOrder
 	}
 
-	items = p.filterItems(items, ctx, hasCustomSubcommandCompletion)
+	items = p.filterItems(items, ctx, skipWordFilter)
 
 	if p.onlyPartials(items) {
 		directive |= DirectiveNoSpace
@@ -401,9 +449,9 @@ func (p Predictor) evaluateBase(ctx Context) (Result, bool) {
 
 func (p Predictor) evaluateBaseWithTimeout(ctx Context, timeout time.Duration) (Result, bool) {
 	type evalResult struct {
-		result           Result
-		customSubcommand bool
-		panicValue       any
+		result     Result
+		segmented  bool
+		panicValue any
 	}
 
 	resultChan := make(chan evalResult, 1)
@@ -419,8 +467,8 @@ func (p Predictor) evaluateBaseWithTimeout(ctx Context, timeout time.Duration) (
 			}
 		}()
 
-		base, hasCustomSubcommand := p.evaluateBaseRaw(ctx)
-		resultChan <- evalResult{result: base, customSubcommand: hasCustomSubcommand}
+		base, segmented := p.evaluateBaseRaw(ctx)
+		resultChan <- evalResult{result: base, segmented: segmented}
 	}()
 
 	timer := time.NewTimer(timeout)
@@ -432,12 +480,10 @@ func (p Predictor) evaluateBaseWithTimeout(ctx Context, timeout time.Duration) (
 			panic(evaluated.panicValue)
 		}
 
-		return evaluated.result, evaluated.customSubcommand
+		return evaluated.result, evaluated.segmented
 	case <-timer.C:
 		if p.timeoutAlt != nil {
-			base, hasCustomSubcommandCompletion := p.timeoutAlt.evaluateBase(ctx)
-
-			return p.timeoutAlt.applyModifiers(base, ctx, hasCustomSubcommandCompletion), hasCustomSubcommandCompletion
+			return p.timeoutAlt.resolve(ctx, false)
 		}
 
 		return Result{
@@ -528,9 +574,9 @@ func (p Predictor) onlyPartials(items []Item) bool {
 	})
 }
 
-func (p Predictor) filterItems(items []Item, ctx Context, hasCustomSubcommandCompletion bool) []Item {
+func (p Predictor) filterItems(items []Item, ctx Context, skipWordFilter bool) []Item {
 	filterTerm := p.filterText
-	if filterTerm == "" && !hasCustomSubcommandCompletion && ctx.ToComplete != "" {
+	if filterTerm == "" && !skipWordFilter && ctx.ToComplete != "" {
 		filterTerm = ctx.ToComplete
 	}
 
@@ -559,7 +605,7 @@ func (p Predictor) invokeBatch(ctx Context) Result {
 	)
 
 	for _, subPred := range p.batch {
-		subRes := subPred.Invoke(ctx)
+		subRes, _ := subPred.resolve(ctx, false)
 		directive |= subRes.Directive
 
 		if subRes.Usage != "" && usage == "" {
@@ -582,7 +628,7 @@ func (p Predictor) invokeBatch(ctx Context) Result {
 }
 
 func (p Predictor) invokeCallback(ctx Context) Result {
-	childRes := p.callback(ctx).Invoke(ctx)
+	childRes, _ := p.callback(ctx).resolve(ctx, false)
 
 	return Result{
 		Items:     childRes.Items,

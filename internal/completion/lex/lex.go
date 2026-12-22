@@ -134,7 +134,8 @@ func (l Line) RedirectAtEnd() bool {
 
 // WordbreakPrefix returns the quotes-resolved part of the last word that
 // readline leaves in place when it inserts a completion: the text up to and
-// including the last wordbreak rune outside quotes and not escaped, or up to
+// including the last wordbreak rune outside quotes and not escaped (up to but
+// not including it when that rune is '@', which readline replaces), or up to
 // a quote left open at the end of the word, whichever comes later (`--env=`
 // for `--env=pro`, `--env=` for `--env="pro`, "" for `"My Dir/in` and
 // `My\ Dir/in`). wordbreaks is the rune set, normally the COMP_WORDBREAKS
@@ -172,12 +173,17 @@ func WordsUpTo(line string, point int) []string {
 }
 
 // LastWordbreakPrefix returns the prefix of word up to and including its
-// last occurrence of any rune in wordbreaks, or "" when none occurs.
+// last occurrence of any rune in wordbreaks, or "" when none occurs. When that
+// rune is '@' the prefix ends before it, because readline replaces the '@'.
 func LastWordbreakPrefix(word string, wordbreaks string) string {
 	prefix := ""
 
 	for index, r := range word {
-		if strings.ContainsRune(wordbreaks, r) {
+		switch {
+		case !strings.ContainsRune(wordbreaks, r):
+		case r == '@':
+			prefix = word[:index]
+		default:
 			prefix = word[:index+utf8.RuneLen(r)]
 		}
 	}
@@ -433,8 +439,9 @@ func (w *wordBuilder) scanEscape(scan *lexer) {
 
 // replacementPrefix resolves raw (one word's source text) and returns the
 // resolved value up to readline's replacement start: after the last
-// wordbreak rune outside quotes and escapes, or after a quote still open at
-// the end of raw. Quote and escape rules match the lexer's.
+// wordbreak rune outside quotes and escapes (at the rune when it is '@'), or
+// after a quote still open at the end of raw. Quote and escape rules match the
+// lexer's.
 func replacementPrefix(raw string, wordbreaks string) string { //nolint:cyclop,gocyclo // one scan whose switch is the quote/escape state table; splitting it would hide the state transitions
 	var value strings.Builder
 
@@ -466,6 +473,10 @@ func replacementPrefix(raw string, wordbreaks string) string { //nolint:cyclop,g
 
 			if strings.IndexByte(wordbreaks, char) >= 0 {
 				keep = value.Len()
+				// Readline replaces an '@' along with the text after it.
+				if char == '@' {
+					keep--
+				}
 			}
 		}
 	}

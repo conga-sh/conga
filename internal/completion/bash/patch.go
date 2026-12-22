@@ -42,8 +42,9 @@ type Session struct {
 	compType string
 	// wordbreakPrefix is the quotes-resolved prefix of the word being
 	// completed that readline keeps in place: up to and including its last
-	// unquoted, unescaped COMP_WORDBREAKS rune, or up to a quote still open
-	// (`--env=` for both `--env=pro` and `--env="pro`).
+	// unquoted, unescaped COMP_WORDBREAKS rune (up to but not including it
+	// when that rune is '@', which readline replaces), or up to a quote still
+	// open (`--env=` for both `--env=pro` and `--env="pro`).
 	wordbreakPrefix string
 	// openQuote is the quote character left open in the word being
 	// completed ('\'' or '"'), or 0.

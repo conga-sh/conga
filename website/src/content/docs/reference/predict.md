@@ -57,7 +57,7 @@ Hidden entries are offered only when the typed name starts with `.`. A typed `..
 
 | Combinator | Purpose |
 |------------|---------|
-| `Prefix(s)` / `Suffix(s)` | Decorate every candidate. On a `MultiParts` predictor they also decorate the partial candidates, so call `Suffix` on the predictor the last segment returns to decorate finished values only |
+| `Prefix(s)` / `Suffix(s)` | Decorate every candidate. On a `MultiParts` predictor they also decorate the partial candidates, so call `Suffix` on the predictor the last segment returns to decorate finished values only. Under a `Prefix`, callbacks inside the predictor see the word without the prefix in [`Context.ToComplete`](#context), and `MultiParts` segment functions see the current segment of that word |
 | `Include(values ...string)` | Keep only candidates whose value, the text the shell inserts after `Prefix`/`Suffix`, matches one of `values`. On a `MultiParts` predictor it also keeps a partial candidate that ends with the delimiter and starts a value in every `Include` list (`api-gateway:` for `api-gateway:latest`). A `MultiParts` reached through a callback, a batch, or a `Timeout` alternative matches whole values only. Applies to whatever the predictor produces, callbacks and batches included. Each call narrows further, so `Include()` with no values keeps nothing. Candidates keep the predictor's order |
 | `Exclude(values ...string)` | Remove candidates whose value, the text the shell inserts after `Prefix`/`Suffix`, matches one of `values`. Applies to whatever the predictor produces, callbacks and batches included. On a `MultiParts` predictor the value is the whole text built so far, so to remove one segment, call `Exclude` on the predictor the segment function returns |
 | `FilterText(toComplete)` | Pre-filter by query |
@@ -94,6 +94,11 @@ A positional argument with no predictor and no `enum` shows its placeholder, fol
 
 ```go
 type Context struct {
+	// ToComplete is the word fragment under the cursor. Under a Prefix, the
+	// callbacks inside the predictor see only the text after the prefix. They
+	// see "" while the word is still part of the prefix, and the whole word
+	// when it can't match the prefix. A MultiParts segment function sees the
+	// current segment of that text.
 	ToComplete      string
 	Args            []string
 	Parts           []string

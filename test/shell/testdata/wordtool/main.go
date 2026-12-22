@@ -1,6 +1,7 @@
 // Command wordtool is a shell-completion fixture for word handling: a file
 // flag for paths containing spaces and an enum whose values need quoting,
-// including an ASCII and a Unicode (U+2019) apostrophe.
+// including an ASCII and a Unicode (U+2019) apostrophe, and an enum value
+// holding an '@', which bash breaks words on.
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 type CLI struct {
 	Kubeconfig conga.OptionalFlag[conga.File] `help:"Kubeconfig file"`
 	Env        conga.OptionalFlag[string]     `enum:"my env,a!b,prod,it's,it’s"  help:"Target environment"`
+	Image      conga.OptionalFlag[string]     `enum:"pkg@1.2.0"                  help:"Package image"`
 	Completion conga.CompletionCommand
 }
 

@@ -10,9 +10,11 @@ import (
 
 // TestWordHandlingSymmetry pins completion of a value containing a space or
 // a history '!' in bash, zsh, fish, and PowerShell: an escaped space, an
-// open quote, and a shared prefix that ends in a space. The bash harness
-// buffer is simulated from a naive word split, so bash asserts the inserted
-// text (COMPREPLY); the PTY tests check the bash and zsh buffers on screen.
+// open quote, and a shared prefix that ends in a space. It also pins that bash
+// keeps the '@' of a typed word. The bash harness buffer is simulated from a
+// naive word split, so bash asserts the inserted text (COMPREPLY), except for
+// the '@' case, which asserts the simulated buffer because only the buffer
+// shows a lost '@'. The PTY tests check the bash and zsh buffers on screen.
 // PowerShell's escape character is the backtick, so `My\ D` is not a
 // PowerShell spelling and only the quoted forms run there.
 func TestWordHandlingSymmetry(t *testing.T) {
@@ -71,6 +73,15 @@ func TestWordHandlingSymmetry(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "wordtool", `wordtool --env a`)
 
 		assert.Equal(t, []string{`a\!b`}, result.Items)
+		assert.Equal(t, "", result.StdoutLeak)
+	})
+
+	t.Run("bash at sign stays in the buffer", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunBashCompletion(t, "wordtool", `wordtool --image pkg@1`)
+
+		assert.Equal(t, "wordtool --image pkg@1.2.0", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 

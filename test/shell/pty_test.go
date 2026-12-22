@@ -728,9 +728,10 @@ func TestPtyZshOrder(t *testing.T) {
 // directory, an open quote is continued and closed without doubling, a
 // quoted directory keeps its path when completing inside it, and a non-ASCII
 // word before the cursor in a UTF-8 locale does not shift the cursor offset.
-// A backslash typed inside a double quote reaches zsh's PREFIX already
-// backslash-quoted, which the zsh harness does not model, and a '!' inside
-// double quotes keeps its backslash only while banghist is on.
+// It also pins that bash keeps the '@' of a typed value. A backslash typed
+// inside a double quote reaches zsh's PREFIX already backslash-quoted, which
+// the zsh harness does not model, and a '!' inside double quotes keeps its
+// backslash only while banghist is on.
 func TestPtyWordHandling(t *testing.T) {
 	t.Parallel()
 
@@ -745,6 +746,7 @@ func TestPtyWordHandling(t *testing.T) {
 		"bash open quote value":                 {"bash", false, "", []string{`wordtool --env "m`}, `wordtool --env "my env"`},
 		"bash inside quoted directory":          {"bash", false, "", []string{`wordtool --kubeconfig "My Dir/i`}, `wordtool --kubeconfig "My Dir/inner.yaml"`},
 		"bash non-ascii word before cursor":     {"bash", true, "", []string{"wordtool --kubeconfig héé --env p"}, "wordtool --kubeconfig héé --env prod"},
+		"bash at sign in value":                 {"bash", false, "", []string{"wordtool --image pkg@1"}, "wordtool --image pkg@1.2.0"},
 		"zsh shared prefix then directory":      {"zsh", false, "", []string{"wordtool --kubeconfig My", "D"}, `wordtool --kubeconfig My\ Dir/`},
 		"zsh open quote value":                  {"zsh", false, "", []string{`wordtool --env "m`}, `wordtool --env "my env"`},
 		"zsh inside quoted directory":           {"zsh", false, "", []string{`wordtool --kubeconfig "My Dir/i`}, `wordtool --kubeconfig "My Dir/inner.yaml"`},

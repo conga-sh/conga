@@ -36,7 +36,7 @@ fi
 export COMP_LINE="$CMD_LINE"
 export COMP_POINT="${#CMD_LINE}"
 export COMP_TYPE="$COMP_TYPE_VAL"
-export COMP_WORDBREAKS=$' \t\n"\'><=;|&(:'
+export COMP_WORDBREAKS=$' \t\n"\'@><=;|&(:'
 
 # Parse words into COMP_WORDS array
 IFS=' ' read -r -a COMP_WORDS <<< "$CMD_LINE"
@@ -85,9 +85,10 @@ rm -f "$compopt_log"
 
 # Simulate Readline buffer mutation. Readline replaces only the end of the
 # word under the cursor: the text after its last COMP_WORDBREAKS character
-# outside quotes and not escaped, or after a quote still open at the end of
-# the word, whichever comes later. COMP_WORDS above is split on spaces only,
-# so the replaced text is found by scanning the word.
+# outside quotes and not escaped (from that character when it is '@'), or
+# after a quote still open at the end of the word, whichever comes later.
+# COMP_WORDS above is split on spaces only, so the replaced text is found by
+# scanning the word.
 word="${COMP_WORDS[COMP_CWORD]}"
 replace_start=0
 open_quote=""
@@ -107,6 +108,8 @@ for (( i = 0; i < ${#word}; i++ )); do
     elif [[ "$char" == "'" || "$char" == '"' ]]; then
         open_quote="$char"
         quote_start=$(( i + 1 ))
+    elif [[ "$char" == '@' && "$COMP_WORDBREAKS" == *@* ]]; then
+        replace_start=$i
     elif [[ "$COMP_WORDBREAKS" == *"$char"* ]]; then
         replace_start=$(( i + 1 ))
     fi
