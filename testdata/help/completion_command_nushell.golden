@@ -1,0 +1,19 @@
+Generate the shell completion script for the nushell shell.
+
+To load completions in your current shell session, run:
+
+	mkdir ($nu.default-config-dir | path join "autoload"); myapp completion nushell | save -f ($nu.default-config-dir | path join "autoload/myapp.nu")
+	source ($nu.default-config-dir | path join "autoload/myapp.nu")
+
+To load completions in every new session, save the completion script once. Nushell 0.102 or later loads it at startup:
+
+	mkdir ($nu.default-config-dir | path join "autoload")
+	myapp completion nushell | save -f ($nu.default-config-dir | path join "autoload/myapp.nu")
+
+Note: restart your shell for the changes to take effect.
+
+Usage:
+  myapp completion nushell
+
+Flags:
+      --help  Show help

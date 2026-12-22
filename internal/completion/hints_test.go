@@ -142,21 +142,14 @@ func TestEnableInstructions_NushellAutoloadFormat(t *testing.T) {
 func TestEnableInstructions_BashUpgradeNote(t *testing.T) {
 	t.Parallel()
 
-	t.Run("note rendered when bash needs upgrade", func(t *testing.T) {
-		t.Parallel()
+	without := EnableInstructions(ShellBash, "myapp", EnableOptions{})
+	with := EnableInstructions(ShellBash, "myapp", EnableOptions{BashNeedsUpgrade: true})
 
-		out := EnableInstructions(ShellBash, "myapp", EnableOptions{BashNeedsUpgrade: true})
-
-		assert.Contains(t, out, "Bash completion requires bash 4.4+")
-	})
-
-	t.Run("note omitted when bash is modern", func(t *testing.T) {
-		t.Parallel()
-
-		out := EnableInstructions(ShellBash, "myapp", EnableOptions{})
-
-		assert.NotContains(t, out, "Bash completion requires bash 4.4+")
-	})
+	assert.Equal(t,
+		"Bash completion requires bash 4.4+. macOS's bundled /bin/bash is still 3.2.57,\n"+
+			"so install a newer bash via Homebrew (or use zsh, the default since Catalina).\n\n"+
+			without,
+		with)
 }
 
 func TestEnableInstructions_ZshHomebrewTarget(t *testing.T) {

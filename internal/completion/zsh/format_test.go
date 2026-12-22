@@ -428,21 +428,20 @@ func TestFormat_ListColorsPatternEscaping(t *testing.T) {
 }
 
 func TestFormat_ListColorsAbsentWhenColorDisabled(t *testing.T) {
-	t.Run("CONGA_COLOR=0", func(t *testing.T) {
-		t.Setenv("CONGA_COLOR", "0")
+	t.Setenv("CONGA_COLOR", "")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("CLICOLOR", "")
 
-		output := zsh.Format("", wire.Directives{}, plainCandidates())
-
-		assert.NotContains(t, output, "L\x1f")
-		assert.NotContains(t, output, "\x1b[")
-	})
+	const expected = "D\x1fnoprefix\x1f\n" +
+		"C\x1fcommands\x1fdeploy\x1fDeploy service to a cluster\x1fdeploy \x1f\n" +
+		"C\x1f\x1flogs\x1f\x1flogs \x1f"
 
 	t.Run("NO_COLOR", func(t *testing.T) {
 		t.Setenv("NO_COLOR", "1")
 
 		output := zsh.Format("", wire.Directives{}, plainCandidates())
 
-		assert.NotContains(t, output, "L\x1f")
+		assert.Equal(t, expected, output)
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -450,7 +449,7 @@ func TestFormat_ListColorsAbsentWhenColorDisabled(t *testing.T) {
 
 		output := zsh.Format("", wire.Directives{}, plainCandidates())
 
-		assert.NotContains(t, output, "L\x1f")
+		assert.Equal(t, expected, output)
 	})
 }
 

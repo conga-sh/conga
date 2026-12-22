@@ -484,13 +484,7 @@ func TestComplete_ImplicitCommandTerminatorCandidates(t *testing.T) {
 
 	result := spec.Complete(root, []string{"--", ""}, spec.CompleteOptions{})
 
-	values := make([]string, 0, len(result.Items))
-	for _, item := range result.Items {
-		values = append(values, item.Value)
-	}
-
-	assert.SliceContains(t, values, "a.ts")
-	assert.SliceContains(t, values, "b.ts")
+	assert.Equal(t, []string{"a.ts", "b.ts"}, itemValues(result.Items))
 }
 
 func TestAnalyzeCompletion_ImplicitTerminatorChain(t *testing.T) {
@@ -647,11 +641,7 @@ func TestComplete_FlagSelectedImplicitNarrowsSiblingSurface(t *testing.T) {
 
 	result := spec.Complete(root, []string{"-n", ""}, spec.CompleteOptions{})
 
-	values := itemValues(result.Items)
-
-	assert.SliceContains(t, values, "a.ts")
-	assert.SliceContains(t, values, "b.ts")
-	assert.NotSliceContains(t, values, "build")
+	assert.Equal(t, []string{"a.ts", "b.ts"}, itemValues(result.Items))
 }
 
 func TestComplete_FlagSelectedHiddenImplicitOffersOperands(t *testing.T) {
@@ -727,13 +717,7 @@ func TestComplete_BuiltinBeforeTerminatorOmitsImplicitOperands(t *testing.T) {
 
 	result := spec.Complete(root, []string{"--help", "--", ""}, spec.CompleteOptions{})
 
-	values := make([]string, 0, len(result.Items))
-	for _, item := range result.Items {
-		values = append(values, item.Value)
-	}
-
-	assert.NotSliceContains(t, values, "a.ts")
-	assert.NotSliceContains(t, values, "b.ts")
+	assert.Zero(t, result.Items)
 }
 
 func TestAnalyzeCompletion_BareTerminatorKeepsRunnableChain(t *testing.T) {
@@ -767,13 +751,7 @@ func TestComplete_BareTerminatorTreatsFragmentAsOperand(t *testing.T) {
 
 	result := spec.Complete(root, []string{"--", ""}, spec.CompleteOptions{})
 
-	values := make([]string, 0, len(result.Items))
-	for _, item := range result.Items {
-		values = append(values, item.Value)
-	}
-
-	assert.SliceContains(t, values, "a.ts")
-	assert.SliceContains(t, values, "b.ts")
+	assert.Equal(t, []string{"a.ts", "b.ts"}, itemValues(result.Items))
 }
 
 func TestAnalyzeCompletion_NegativeNumberRoutesToImplicit(t *testing.T) {
@@ -814,15 +792,7 @@ func TestComplete_HiddenImplicitCommandSurfaceSuppressed(t *testing.T) {
 
 		result := spec.Complete(root, []string{""}, spec.CompleteOptions{})
 
-		values := make([]string, 0, len(result.Items))
-		for _, item := range result.Items {
-			values = append(values, item.Value)
-		}
-
-		assert.NotSliceContains(t, values, "secret-a.ts")
-		assert.NotSliceContains(t, values, "secret-b.ts")
-		assert.NotSliceContains(t, values, "run")
-		assert.SliceContains(t, values, "build")
+		assert.Equal(t, []string{"build"}, itemValues(result.Items))
 	})
 
 	t.Run("flag candidates", func(t *testing.T) {
@@ -832,21 +802,11 @@ func TestComplete_HiddenImplicitCommandSurfaceSuppressed(t *testing.T) {
 
 		hiddenResult := spec.Complete(root, []string{"--hidden"}, spec.CompleteOptions{})
 
-		hiddenValues := make([]string, 0, len(hiddenResult.Items))
-		for _, item := range hiddenResult.Items {
-			hiddenValues = append(hiddenValues, item.Value)
-		}
-
-		assert.NotSliceContains(t, hiddenValues, "--hidden-flag")
+		assert.Zero(t, hiddenResult.Items)
 
 		visibleResult := spec.Complete(root, []string{"--verb"}, spec.CompleteOptions{})
 
-		visibleValues := make([]string, 0, len(visibleResult.Items))
-		for _, item := range visibleResult.Items {
-			visibleValues = append(visibleValues, item.Value)
-		}
-
-		assert.SliceContains(t, visibleValues, "--verbose")
+		assert.Equal(t, []string{"--verbose"}, itemValues(visibleResult.Items))
 	})
 }
 
@@ -857,15 +817,7 @@ func TestComplete_DeprecatedImplicitCommandSurfaceSuppressed(t *testing.T) {
 
 	result := spec.Complete(root, []string{""}, spec.CompleteOptions{})
 
-	values := make([]string, 0, len(result.Items))
-	for _, item := range result.Items {
-		values = append(values, item.Value)
-	}
-
-	assert.NotSliceContains(t, values, "old-a.ts")
-	assert.NotSliceContains(t, values, "old-b.ts")
-	assert.NotSliceContains(t, values, "run")
-	assert.SliceContains(t, values, "build")
+	assert.Equal(t, []string{"build"}, itemValues(result.Items))
 }
 
 func TestComplete_VersionFlagLiteralRootOnly(t *testing.T) {
@@ -878,7 +830,7 @@ func TestComplete_VersionFlagLiteralRootOnly(t *testing.T) {
 
 		result := spec.Complete(root, []string{"-n", "-"}, spec.CompleteOptions{})
 
-		assert.NotSliceContains(t, itemValues(result.Items), "--version")
+		assert.Equal(t, []string{"--help", "--why", "-h"}, itemValues(result.Items))
 	})
 
 	t.Run("root flag keeps the root-only candidate", func(t *testing.T) {
@@ -888,7 +840,7 @@ func TestComplete_VersionFlagLiteralRootOnly(t *testing.T) {
 
 		result := spec.Complete(root, []string{"-v", "-"}, spec.CompleteOptions{})
 
-		assert.SliceContains(t, itemValues(result.Items), "--version")
+		assert.Equal(t, []string{"--help", "--version", "--why"}, itemValues(result.Items))
 	})
 
 	t.Run("implicit operand enters the child", func(t *testing.T) {
@@ -898,7 +850,7 @@ func TestComplete_VersionFlagLiteralRootOnly(t *testing.T) {
 
 		result := spec.Complete(root, []string{"script.ts", "-"}, spec.CompleteOptions{})
 
-		assert.NotSliceContains(t, itemValues(result.Items), "--version")
+		assert.Equal(t, []string{"--dry-run", "--help", "--why", "-n", "-h"}, itemValues(result.Items))
 	})
 
 	t.Run("explicit name enters the child", func(t *testing.T) {
@@ -908,7 +860,7 @@ func TestComplete_VersionFlagLiteralRootOnly(t *testing.T) {
 
 		result := spec.Complete(root, []string{"run", "-"}, spec.CompleteOptions{})
 
-		assert.NotSliceContains(t, itemValues(result.Items), "--version")
+		assert.Equal(t, []string{"--dry-run", "--help", "--why", "-n", "-h"}, itemValues(result.Items))
 	})
 }
 
@@ -964,8 +916,7 @@ func TestComplete_ExplicitRawLeafDashWordOffersRawArgs(t *testing.T) {
 
 	values := completeRawImplicit(t, []string{"run", "-n", "-"})
 
-	assert.SliceContains(t, values, "--help")
-	assert.SliceContains(t, values, "-LEAF-RAW")
+	assert.Equal(t, []string{"--help", "--why", "-LEAF-RAW"}, values)
 }
 
 func TestComplete_FlagSelectedRawLeafDashWordOffersRawArgs(t *testing.T) {
@@ -973,8 +924,7 @@ func TestComplete_FlagSelectedRawLeafDashWordOffersRawArgs(t *testing.T) {
 
 	values := completeRawImplicit(t, []string{"-n", "-"})
 
-	assert.SliceContains(t, values, "--help")
-	assert.SliceContains(t, values, "-LEAF-RAW")
+	assert.Equal(t, []string{"--help", "--why", "-LEAF-RAW"}, values)
 }
 
 func TestComplete_ExplicitRawLeafUnknownFlagEntersRawMode(t *testing.T) {

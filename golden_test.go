@@ -33,7 +33,29 @@ var (
 	//go:embed testdata/help/bootstrap_invocations_plain.golden
 	goldenHelpBootstrapInvocationsPlain string
 
-	// Golden per-shell zsh completion help screen.
+	// Golden per-shell completion help screens.
+	//go:embed testdata/help/completion_command_bash.golden
+	goldenHelpCompletionCommandBash string
+
+	//go:embed testdata/help/completion_command_elvish.golden
+	goldenHelpCompletionCommandElvish string
+
+	//go:embed testdata/help/completion_command_fish.golden
+	goldenHelpCompletionCommandFish string
+
+	//go:embed testdata/help/completion_command_nushell.golden
+	goldenHelpCompletionCommandNushell string
+
+	//go:embed testdata/help/completion_command_powershell.golden
+	goldenHelpCompletionCommandPowershell string
+
+	//go:embed testdata/help/completion_command_zsh.golden
+	goldenHelpCompletionCommandZsh string
+
+	// Golden root --help screen for RequiredFlagsCLI.
+	//go:embed testdata/help/completion_required_flags.golden
+	goldenHelpCompletionRequiredFlags string
+
 	//go:embed testdata/help/completion_zsh.golden
 	goldenHelpCompletionZsh string
 
@@ -135,6 +157,9 @@ var (
 	goldenHelpRoot string
 
 	// Golden help screens, usage screens and section excerpts covering sections, shorts, built-in shadows, wrapping and widths.
+	//go:embed testdata/help/section_arguments_shell.golden
+	goldenHelpSectionArgumentsShell string
+
 	//go:embed testdata/help/section_flags_help.golden
 	goldenHelpSectionFlagsHelp string
 
@@ -155,6 +180,9 @@ var (
 
 	//go:embed testdata/help/section_usage_completion_flag.golden
 	goldenHelpSectionUsageCompletionFlag string
+
+	//go:embed testdata/help/section_usage_myapp_completion.golden
+	goldenHelpSectionUsageMyappCompletion string
 
 	//go:embed testdata/help/section_usage_myapp_completion_flag.golden
 	goldenHelpSectionUsageMyappCompletionFlag string
@@ -228,6 +256,9 @@ var (
 
 	//go:embed testdata/errors/subcommand_required.golden
 	goldenErrorsSubcommandRequired string
+
+	//go:embed testdata/errors/unknown_shell.golden
+	goldenErrorsUnknownShell string
 
 	//go:embed testdata/errors/usage_default.golden
 	goldenErrorsUsageDefault string

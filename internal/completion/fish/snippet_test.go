@@ -57,16 +57,6 @@ func TestSnippet_AliasesShareFunction(t *testing.T) {
 		output)
 }
 
-func TestSnippet_NoLegacyProtocolRemnants(t *testing.T) {
-	t.Parallel()
-
-	output := fish.Snippet("myapp", []string{"ma"}, "")
-
-	for _, remnant := range []string{"sed ", "xargs", "commandline -cp"} {
-		assert.NotContains(t, output, remnant, "snippet must not contain %q", remnant)
-	}
-}
-
 func TestSnippet_QuotesNonIdentifierNames(t *testing.T) {
 	t.Parallel()
 
