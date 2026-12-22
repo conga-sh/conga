@@ -1,0 +1,12 @@
+Value provenance for "shop":
+
+  FLAG     VALUE    SOURCE               ENV   CONFIG PATH
+  --port   ██████   config (shop.json)   -     port
+  --name            unset                -     name
+
+Config decoders: .hcl, .json, .yaml
+
+Config paths:
+  <PATH>   loaded
+
+values shown as ██████ are hidden by the application

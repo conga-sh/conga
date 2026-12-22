@@ -216,10 +216,25 @@ func TestDecode_WhitespaceOnlyIsEmptyConfig(t *testing.T) {
 func TestDecode_NonJSONWhitespaceIsSyntaxError(t *testing.T) {
 	t.Parallel()
 
-	for _, input := range []string{"\f", "\v", " ", " \f "} {
-		_, err := json.Decode([]byte(input))
+	testCases := []struct {
+		input    string
+		position string
+	}{
+		{"\f", "line 1, column 1"},
+		{"\v", "line 1, column 1"},
+		{"\u00a0", "line 1, column 1"},
+		{" \f ", "line 1, column 2"},
+	}
 
-		assertx.ErrorAs[*jsontext.SyntacticError](t, err, "input %q", input)
+	for _, testCase := range testCases {
+		_, err := json.Decode([]byte(testCase.input))
+
+		assert.Error(t, err, "input %q", testCase.input)
+		syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err, "input %q", testCase.input)
+		assert.Equal(t, testCase.position+": "+syntacticErr.Err.Error(), err.Error(), "input %q", testCase.input)
+		assert.Equal(t, []string(nil), errlines.Origins(err), "input %q", testCase.input)
+		assert.Equal(t, "", errlines.Note(err), "input %q", testCase.input)
+		assert.Equal(t, "", errlines.Hint(err), "input %q", testCase.input)
 	}
 }
 

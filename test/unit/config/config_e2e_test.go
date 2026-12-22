@@ -20,11 +20,24 @@ import (
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/signals"
+	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/system"
 )
 
-//go:embed testdata/fixtures/subcommand_namespace.yaml
-var fixtureSubcommandNamespace []byte
+var (
+	//go:embed testdata/fixtures/subcommand_namespace.yaml
+	fixtureSubcommandNamespace []byte
+
+	// Golden help screens for a config-file flag with and without registered decoders.
+	//go:embed testdata/help/config_file_decoderless.golden
+	goldenHelpConfigFileDecoderless string
+
+	//go:embed testdata/help/config_file_with_decoder.golden
+	goldenHelpConfigFileWithDecoder string
+
+	//go:embed testdata/why/target_malformed_env.golden
+	goldenWhyTargetMalformedEnv string
+)
 
 func TestConfigFile_DefaultFlagNameAndAccessors(t *testing.T) {
 	t.Parallel()
@@ -325,8 +338,13 @@ func TestConfigFile_SchemaValidation_ReservedPseudoTagsRejected(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct PseudoTagCLI field Config: struct tag "~explicit" is reserved for CONGA's app-level configuration settings`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `declare it via app.ConfigOptions(...) instead`, errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("cascading pseudo-tag on plain flag", func(t *testing.T) {
@@ -344,7 +362,13 @@ func TestConfigFile_SchemaValidation_ReservedPseudoTagsRejected(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `struct tag "~cascading" is reserved`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct PseudoTagFlagCLI field Port: struct tag "~cascading" is reserved for CONGA's app-level configuration settings`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `declare it via app.ConfigOptions(...) instead`, errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 
@@ -420,8 +444,7 @@ func TestConfigFile_DecoderlessHelpWarns(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--config-file=PATH")
-	assert.Contains(t, buffer.String(), "Config file (no configuration decoder registered)")
+	assert.Equal(t, goldenHelpConfigFileDecoderless, buffer.String())
 }
 
 func TestConfigFile_WithDecoderHelpOmitsWarning(t *testing.T) {
@@ -443,9 +466,7 @@ func TestConfigFile_WithDecoderHelpOmitsWarning(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "--config-file=PATH")
-	assert.Contains(t, buffer.String(), "Config file [decoders: .json]")
-	assert.NotContains(t, buffer.String(), "no configuration decoder registered")
+	assert.Equal(t, goldenHelpConfigFileWithDecoder, buffer.String())
 }
 
 func TestConfigFile_DecoderlessExplicitTargetErrors(t *testing.T) {
@@ -1187,7 +1208,12 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `config file "a," does not exist`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `config file "a," does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("empty variable is skipped", func(t *testing.T) {
@@ -1222,26 +1248,25 @@ func TestConfigTargets_BlankAndMalformedEnvironment(t *testing.T) {
 	})
 
 	t.Run("why with a flag lists no skipped line for a malformed variable", func(t *testing.T) {
+		t.Chdir(filepath.Dir(good))
 		t.Setenv("PROBE_CONFIG", "a.json,")
 
-		var stdout bytes.Buffer
+		var buffer bytes.Buffer
 
 		app := conga.New[configTargetMultiCLI]().
 			EnvPrefix("PROBE_").
 			EnableWhy().
 			RegisterDecoder(".json", json.Decode).
-			Stdout(&stdout).
+			Stdout(&buffer).
 			Args([]string{
-				"--config-file", good,
+				"--config-file", "good.json",
 				"--why",
 			})
 
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, stdout.String(), good+"   loaded")
-		assert.NotContains(t, stdout.String(), "a.json")
-		assert.NotContains(t, stdout.String(), "skipped")
+		assert.Equal(t, goldenWhyTargetMalformedEnv, buffer.String())
 	})
 }
 
@@ -1441,7 +1466,12 @@ func TestConfigTargets_Flag(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `config file "a," does not exist`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `config file "a," does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("single value keeps a comma in the path", func(t *testing.T) {
@@ -1454,7 +1484,12 @@ func TestConfigTargets_Flag(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), `config file "a," does not exist`)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `config file "a," does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }
 

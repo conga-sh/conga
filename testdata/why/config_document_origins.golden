@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+  FLAG        VALUE       SOURCE    ENV   CONFIG PATH
+  --host      localhost   default   -     host
+  --port      8000        default   -     port
+  --headers   (1 key)               -     headers
+              └─ region=██████   config (taskrc)
+
+Config paths:
+  taskrc   loaded
+
+values shown as ██████ are hidden by the application

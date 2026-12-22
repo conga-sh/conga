@@ -84,9 +84,13 @@ func TestConfigKeyCase_CoercionErrorNamesCasedKey(t *testing.T) {
 
 	err := app.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "many" for flag --max-conns`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "deploy_app.max_conns"`)
+	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy_app.max_conns" in config file %q, line 1, column 30`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, conga.SourceNone, cli.DeployApp.Get().MaxConns.Source())
 	assert.Equal(t, 0, cli.DeployApp.Get().MaxConns.Get())
 }

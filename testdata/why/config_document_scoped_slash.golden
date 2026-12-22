@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+  FLAG        VALUE    SOURCE                                               ENV   CONFIG PATH
+  --host      ██████   config (/srv/prod/.../pipeline.yaml › jobs/deploy)   -     host
+  --port      ██████   config (/srv/dev/.../pipeline.yaml › jobs/release)   -     port
+  --headers            unset                                                -     headers
+
+Config paths:
+  /srv/prod/pipelines/pipeline.yaml   loaded
+  /srv/dev/pipelines/pipeline.yaml    loaded
+
+values shown as ██████ are hidden by the application

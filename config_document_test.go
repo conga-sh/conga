@@ -7,7 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strings"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1669,13 +1669,8 @@ func TestConfigDocument_Origins(t *testing.T) {
 
 		err := app.Run()
 
-		output := stdoutBuffer.String()
-
 		assert.NoError(t, err)
-		assert.Contains(t, output, "--headers")
-		assert.Contains(t, output, "config (taskrc)")
-		assert.Contains(t, output, "loaded")
-		assert.NotContains(t, output, "loaded: taskrc")
+		assert.Equal(t, goldenWhyConfigDocumentOrigins, stdoutBuffer.String())
 	})
 
 	t.Run("scoped origin separates detail from the config path", func(t *testing.T) {
@@ -1699,14 +1694,7 @@ func TestConfigDocument_Origins(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, "pipeline.local.yaml › pipeline deploy", cli.Port.SourceDetail())
-
-		rows, configPaths, found := strings.Cut(stdoutBuffer.String(), "Config paths:")
-
-		assert.True(t, found)
-		assert.Contains(t, rows, "config (pipeline.local.yaml › pipeline deploy)")
-		assert.Contains(t, configPaths, "pipeline.local.yaml")
-		assert.Contains(t, configPaths, "loaded")
-		assert.NotContains(t, configPaths, "pipeline deploy")
+		assert.Equal(t, goldenWhyConfigDocumentScopedOrigin, stdoutBuffer.String())
 	})
 
 	t.Run("scoped section separates detail from the config path", func(t *testing.T) {
@@ -1729,14 +1717,7 @@ func TestConfigDocument_Origins(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		rows, configPaths, found := strings.Cut(stdoutBuffer.String(), "Config paths:")
-
-		assert.True(t, found)
-		assert.Contains(t, rows, "region=██████")
-		assert.Contains(t, rows, "config (taskrc › profile dev)")
-		assert.Contains(t, configPaths, "taskrc")
-		assert.NotContains(t, configPaths, "profile dev")
+		assert.Equal(t, goldenWhyConfigDocumentScopedSection, stdoutBuffer.String())
 	})
 
 	t.Run("scoped origin with a slash and colliding basenames", func(t *testing.T) {
@@ -1762,15 +1743,7 @@ func TestConfigDocument_Origins(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "/srv/prod/pipelines/pipeline.yaml › jobs/deploy", cli.Host.SourceDetail())
 		assert.Equal(t, "/srv/dev/pipelines/pipeline.yaml › jobs/release", cli.Port.SourceDetail())
-
-		output := stdoutBuffer.String()
-
-		assert.Contains(t, output, "config (/srv/prod/.../pipeline.yaml › jobs/deploy)")
-		assert.Contains(t, output, "config (/srv/dev/.../pipeline.yaml › jobs/release)")
-		assert.NotContains(t, output, "config (deploy)")
-		assert.NotContains(t, output, "config (release)")
-		assert.Contains(t, output, "/srv/prod/pipelines/pipeline.yaml")
-		assert.Contains(t, output, "/srv/dev/pipelines/pipeline.yaml")
+		assert.Equal(t, goldenWhyConfigDocumentScopedSlash, stdoutBuffer.String())
 	})
 }
 
@@ -1949,7 +1922,7 @@ func TestBootstrapper_Invocations(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(1), cli.Invocations.Load())
-		assert.Contains(t, stdoutBuffer.String(), "Value provenance")
+		assert.Equal(t, goldenWhyBootstrapInvocations, stdoutBuffer.String())
 	})
 
 	t.Run("runs for help when features are enabled", func(t *testing.T) {
@@ -1967,7 +1940,7 @@ func TestBootstrapper_Invocations(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(1), cli.Invocations.Load())
-		assert.Contains(t, stdoutBuffer.String(), "--force-all")
+		assert.Equal(t, goldenHelpBootstrapInvocationsFeatures, stdoutBuffer.String())
 	})
 
 	t.Run("help without features skips bootstrap", func(t *testing.T) {
@@ -1984,7 +1957,7 @@ func TestBootstrapper_Invocations(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(0), cli.Invocations.Load())
-		assert.Contains(t, stdoutBuffer.String(), "Usage:")
+		assert.Equal(t, goldenHelpBootstrapInvocationsPlain, stdoutBuffer.String())
 	})
 
 	t.Run("version skips bootstrap", func(t *testing.T) {
@@ -2003,7 +1976,7 @@ func TestBootstrapper_Invocations(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(0), cli.Invocations.Load())
-		assert.Contains(t, stdoutBuffer.String(), "has version 1.2.3")
+		assert.Equal(t, "app has version 1.2.3 built with "+runtime.Version()+"\n", stdoutBuffer.String())
 	})
 
 	t.Run("completion runs bootstrap once", func(t *testing.T) {

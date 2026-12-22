@@ -67,7 +67,10 @@ func TestValidateCommandConfig_UnknownSection(t *testing.T) {
 	err := validateMap(map[string]any{"cache": map[string]any{"ttl": "30"}}, cmd, dest, "config.yaml")
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown section "cache" in command "app"`)
+	assert.Equal(t, `unknown section "cache" in command "app"`, err.Error())
+	assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestValidateCommandConfig_UnknownKeyInNamespace(t *testing.T) {
@@ -82,7 +85,10 @@ func TestValidateCommandConfig_UnknownKeyInNamespace(t *testing.T) {
 	err := validateMap(map[string]any{"cache": map[string]any{"port": "80"}}, cmd, dest, "config.yaml")
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown key "port" in namespace "cache"`)
+	assert.Equal(t, `unknown key "port" in namespace "cache"`, err.Error())
+	assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestValidateCommandConfig_MapMergesAcrossFiles(t *testing.T) {
@@ -343,7 +349,10 @@ func TestValidateCommandConfig_SubcommandNamespaceErrorLabel(t *testing.T) {
 	}, root, dest, "app.toml")
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown key "bogus" in namespace "deploy.cache"`)
+	assert.Equal(t, `unknown key "bogus" in namespace "deploy.cache"`, err.Error())
+	assert.Equal(t, []string{`config file "app.toml"`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestValidateCommandConfig_ExcludedMapSectionRejected(t *testing.T) {
@@ -359,7 +368,10 @@ func TestValidateCommandConfig_ExcludedMapSectionRejected(t *testing.T) {
 	err := validateMap(map[string]any{"tags": map[string]any{"a": "1"}}, cmd, dest, "app.toml")
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), `key "tags" is excluded from config files in command "app"`)
+	assert.Equal(t, `key "tags" is excluded from config files in command "app"`, err.Error())
+	assert.Equal(t, []string{`config file "app.toml"`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 	assert.False(t, dest.HasKey("tags"))
 }
 
@@ -449,7 +461,10 @@ func TestValidateDocument_ScopedOriginNamesLabelAndScope(t *testing.T) {
 	err := validateDocumentMap(map[string]any{"hots": "x"}, cmd, configdata.New(), "profiles.yaml", "dev")
 
 	assert.Error(t, err)
+	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
 	assert.Equal(t, []string{`set by profiles.yaml › dev`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "host"?`, errlines.Hint(err))
 }
 
 func TestValidateDocument_EmptyOriginHasNoOriginLine(t *testing.T) {
@@ -465,6 +480,8 @@ func TestValidateDocument_EmptyOriginHasNoOriginLine(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, `unknown key "hots" in command "app"`, err.Error())
 	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "host"?`, errlines.Hint(err))
 }
 
 func TestValidateDocument_StoresOriginAndScope(t *testing.T) {
@@ -526,7 +543,6 @@ func TestHandleNestedSection_ScalarFlagReportsGotAMap(t *testing.T) {
 	assert.Equal(t, "got a map", errlines.Note(err))
 	assert.Equal(t, []string{`config key "port" in config file "taskrc"`}, errlines.Origins(err))
 	assert.Equal(t, ``, errlines.Hint(err))
-	assert.NotContains(t, err.Error(), "did you mean")
 }
 
 func TestValidateCommandConfig_OtherSpellingsRejected(t *testing.T) {

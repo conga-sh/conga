@@ -1,0 +1,14 @@
+Value provenance for "app":
+
+  FLAG          VALUE   SOURCE   ENV   CONFIG PATH
+  --force-all           unset    -     force-all
+
+Features:
+
+  FEATURE     VALUE   SOURCE
+  force-all   true    config (taskrc)
+
+Set with the "experiments" config section.
+
+Config paths:
+  taskrc   loaded
