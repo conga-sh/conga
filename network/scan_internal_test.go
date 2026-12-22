@@ -9,10 +9,15 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/style"
+	"github.com/conga-sh/conga/predict"
 )
 
 //go:embed testdata/fixtures/hosts
 var fixtureHosts []byte
+
+//go:embed testdata/fixtures/ssh_config_comments
+var fixtureSSHConfigComments []byte
 
 func TestParseHostsReader(t *testing.T) {
 	t.Parallel()
@@ -39,4 +44,28 @@ func TestParseHostsReader(t *testing.T) {
 
 	assert.Equal(t, "hosts", items[0].Tag)
 	assert.Equal(t, "blue", items[0].Style)
+}
+
+func TestParseSSHConfigReader(t *testing.T) {
+	t.Parallel()
+
+	items := parseSSHConfigReader(bytes.NewReader(fixtureSSHConfigComments))
+
+	wantHost := func(name string) predict.Item {
+		return predict.Item{
+			Value:       name,
+			Display:     name,
+			Description: "SSH config host",
+			Style:       style.Default,
+			Tag:         "hosts",
+		}
+	}
+
+	assert.Equal(t, []predict.Item{
+		wantHost("web-1"),
+		wantHost("api-1"),
+		wantHost("api-2"),
+		wantHost("db-1"),
+		wantHost("web#1"),
+	}, items)
 }
