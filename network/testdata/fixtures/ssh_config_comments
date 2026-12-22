@@ -1,0 +1,15 @@
+# ~/.ssh/config fixture with trailing comments on Host lines
+Host web-1 # production
+    HostName 10.0.1.1
+
+Host api-1 api-2 # cluster nodes
+    User deploy
+
+Host db-1 #primary
+    Port 5432
+
+Host web#1 # hash inside name
+    User ops
+
+Host # comment only
+    User nobody

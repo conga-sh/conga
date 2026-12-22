@@ -83,6 +83,10 @@ func parseSSHConfigReader(r io.Reader) []predict.Item {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && strings.EqualFold(fields[0], "Host") {
 			for _, pat := range fields[1:] {
+				if strings.HasPrefix(pat, "#") {
+					break
+				}
+
 				if isHostPattern(pat) {
 					continue
 				}
