@@ -621,7 +621,10 @@ func TestDotenv_ParseErrors(t *testing.T) {
 		_, err := dotenv.Parse(fixtureGarbageAfterQuote)
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "unexpected characters after closing quote")
+		assert.Equal(t, "line 1: unexpected characters after closing quote: extra_garbage_here", err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 
@@ -641,7 +644,8 @@ func TestDotenv_FileSizeLimitExceeded(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.IsError(t, err, filex.ErrFileSizeLimitExceeded)
-	assert.Contains(t, err.Error(), "exceeds")
+	assert.Equal(t, fmt.Sprintf("cannot read .env file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", largeFile), err.Error())
+	assert.Zero(t, errlines.Origins(err))
 }
 
 func TestDotenv_ParseUnicode(t *testing.T) {
@@ -740,8 +744,10 @@ func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
 	readErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, missing)
 	parseErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, broken)
 
-	assert.Contains(t, readErr.Error(), `.env file "`+missing+`" does not exist`)
+	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), readErr.Error())
 	assert.Zero(t, errlines.Origins(readErr))
+	assert.Equal(t, "", errlines.Note(readErr))
+	assert.Equal(t, "", errlines.Hint(readErr))
 	assert.Equal(t, fmt.Sprintf(".env file %q, line 1: empty key name", broken), parseErr.Error())
 	assert.Zero(t, errlines.Origins(parseErr))
 }

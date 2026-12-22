@@ -3,8 +3,12 @@ package timezone_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +127,78 @@ func TestLocation_Completion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `"value":"America/New_York"`)
+
+	var result exportResult
+
+	assert.NoError(t, json.Unmarshal(buffer.Bytes(), &result))
+	assert.Equal(t, exportDirectives{
+		KeepOrder: false,
+		Messages:  []string{},
+		NoPrefix:  false,
+		NoSpace:   false,
+	}, result.Directives)
+	assert.Equal(t, "", result.Usage)
+
+	index := slices.IndexFunc(result.Candidates, func(candidate exportCandidate) bool {
+		return candidate.Value == "America/New_York"
+	})
+	assertx.GreaterOrEqual(t, index, 0)
+	assert.Equal(t, exportCandidate{
+		Value:       "America/New_York",
+		Display:     "America/New_York",
+		Description: expectedZoneDescription("America/New_York"),
+		Tag:         "timezones",
+	}, result.Candidates[index])
+}
+
+type exportCandidate struct {
+	Value       string `json:"value"`
+	Display     string `json:"display"`
+	Description string `json:"description"`
+	Style       string `json:"style"`
+	Tag         string `json:"tag"`
+	Alias       bool   `json:"alias"`
+}
+
+type exportDirectives struct {
+	KeepOrder bool     `json:"keeporder"`
+	Messages  []string `json:"messages"`
+	NoPrefix  bool     `json:"noprefix"`
+	NoSpace   bool     `json:"nospace"`
+}
+
+type exportResult struct {
+	Candidates []exportCandidate `json:"candidates"`
+	Directives exportDirectives  `json:"directives"`
+	Usage      string            `json:"usage"`
+}
+
+func expectedZoneDescription(zoneName string) string {
+	for _, baseDir := range []string{
+		"/usr/share/zoneinfo",
+		"/usr/share/lib/zoneinfo",
+		"/usr/lib/zoneinfo",
+		"/etc/zoneinfo",
+		"/var/db/timezone/zoneinfo",
+	} {
+		for _, tabName := range []string{"zone1970.tab", "zone.tab"} {
+			data, err := os.ReadFile(filepath.Join(baseDir, tabName))
+			if err != nil {
+				continue
+			}
+
+			for line := range strings.SplitSeq(string(data), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) >= 4 && fields[2] == zoneName {
+					return strings.Join(fields[3:], " ")
+				}
+			}
+
+			return ""
+		}
+	}
+
+	return ""
 }
 
 type timezoneTestCLI struct {

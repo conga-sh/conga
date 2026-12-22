@@ -685,7 +685,7 @@ func TestTimeout(t *testing.T) {
 
 		pred := predict.Values("base")
 
-		assert.Panics(t, func() {
+		assertx.PanicsWithValue(t, "predict: Timeout accepts at most 1 alternative predictor", func() {
 			pred.Timeout(50*time.Millisecond, predict.Values("alt1"), predict.Values("alt2"))
 		})
 	})

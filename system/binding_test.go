@@ -3,6 +3,7 @@ package system_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/user"
 	"runtime"
@@ -43,7 +44,11 @@ func TestSignal_InvalidName(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "NOTASIGNAL")
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `unknown or invalid signal "NOTASIGNAL" for flag --sig`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestSignal_Completion(t *testing.T) {
@@ -60,7 +65,24 @@ func TestSignal_Completion(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `"value":"SIGTERM"`)
+
+	var result exportResult
+
+	assert.NoError(t, json.Unmarshal(buffer.Bytes(), &result))
+	assert.Equal(t, exportDirectives{
+		KeepOrder: false,
+		Messages:  []string{},
+		NoPrefix:  false,
+		NoSpace:   false,
+	}, result.Directives)
+	assert.Equal(t, "", result.Usage)
+	assert.SliceContains(t, result.Candidates, exportCandidate{
+		Value:       "SIGTERM",
+		Display:     "SIGTERM",
+		Description: "Termination signal (graceful shutdown request)",
+		Style:       "yellow",
+		Tag:         "signals",
+	})
 }
 
 func TestSignal_EnumNarrowsCompletion(t *testing.T) {
@@ -97,8 +119,31 @@ func TestSignal_WithoutEnumCompletesEverySignal(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `{"value":"SIGTERM","display":"SIGTERM","description":"Termination signal (graceful shutdown request)","style":"yellow","tag":"signals"}`)
-	assert.Contains(t, buffer.String(), `{"value":"KILL","display":"KILL",`)
+
+	var result exportResult
+
+	assert.NoError(t, json.Unmarshal(buffer.Bytes(), &result))
+	assert.Equal(t, exportDirectives{
+		KeepOrder: false,
+		Messages:  []string{},
+		NoPrefix:  false,
+		NoSpace:   false,
+	}, result.Directives)
+	assert.Equal(t, "Signal name or number (e.g. SIGTERM, 9)", result.Usage)
+	assert.SliceContains(t, result.Candidates, exportCandidate{
+		Value:       "SIGTERM",
+		Display:     "SIGTERM",
+		Description: "Termination signal (graceful shutdown request)",
+		Style:       "yellow",
+		Tag:         "signals",
+	})
+	assert.SliceContains(t, result.Candidates, exportCandidate{
+		Value:       "KILL",
+		Display:     "KILL",
+		Description: "Kill signal (cannot be caught or ignored)",
+		Style:       "red",
+		Tag:         "signals",
+	})
 }
 
 func TestUser(t *testing.T) {
@@ -130,7 +175,12 @@ func TestUser_UnknownUser(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "no-such-user-conga-test")
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `unknown user "no-such-user-conga-test" for flag --usr`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[user.UnknownUserError](t, err)
 }
 
 func TestGroup(t *testing.T) {
@@ -165,7 +215,12 @@ func TestGroup_UnknownGroup(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "no-such-group-conga-test")
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `unknown group "no-such-group-conga-test" for flag --grp`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[user.UnknownGroupError](t, err)
 }
 
 func TestDefaultTypeHelp(t *testing.T) {
@@ -200,6 +255,28 @@ func TestDefaultTypeHelp(t *testing.T) {
 			assert.Contains(t, output, testCase.want)
 		})
 	}
+}
+
+type exportCandidate struct {
+	Value       string `json:"value"`
+	Display     string `json:"display"`
+	Description string `json:"description"`
+	Style       string `json:"style"`
+	Tag         string `json:"tag"`
+	Alias       bool   `json:"alias"`
+}
+
+type exportDirectives struct {
+	KeepOrder bool     `json:"keeporder"`
+	Messages  []string `json:"messages"`
+	NoPrefix  bool     `json:"noprefix"`
+	NoSpace   bool     `json:"nospace"`
+}
+
+type exportResult struct {
+	Candidates []exportCandidate `json:"candidates"`
+	Directives exportDirectives  `json:"directives"`
+	Usage      string            `json:"usage"`
 }
 
 type sysHelpCLI struct {

@@ -85,10 +85,9 @@ func TestNearestIndexed(t *testing.T) {
 func TestNearestIndexedTieResolvesLowestIndex(t *testing.T) {
 	t.Parallel()
 
-	// RGB 0x2f (47): distance to ramp 8+10*4=48 is 1; no closer entry exists,
-	// but 47 is also distance 1 from... verify the grayscale midpoint rule:
-	// 0x3a (58) hits ramp entry 58 exactly: 8+10*5 -> index 237.
-	assert.Equal(t, 237, style.NearestIndexed(0x3a, 0x3a, 0x3a))
+	// RGB 0x3f (63) has squared distance 75 to both ramp entries 237 (58) and
+	// 238 (68); the next closest entries are 236 (48) and 239 (78) at 675.
+	assert.Equal(t, 237, style.NearestIndexed(0x3f, 0x3f, 0x3f))
 }
 
 func TestTruecolorRGB(t *testing.T) {

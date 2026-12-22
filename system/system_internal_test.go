@@ -55,10 +55,11 @@ func TestScanLocales_AllOfferedParse(t *testing.T) {
 func TestFallbackLocales_DefensiveClone(t *testing.T) {
 	t.Parallel()
 
+	orig := slices.Clone(fallbackLocales())
 	first := fallbackLocales()
 	first[0] = "mutated"
 
-	assert.NotEqual(t, first[0], fallbackLocales()[0])
+	assert.Equal(t, orig, fallbackLocales())
 }
 
 func TestParsePasswdReader(t *testing.T) {
@@ -136,7 +137,8 @@ func TestUserAndGroup_Lookup(t *testing.T) {
 		_, err := missing.Lookup()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "user lookup")
+		assert.Equal(t, "user lookup: "+user.UnknownUserError("no-such-user-conga-test").Error(), err.Error())
+		assertx.ErrorAs[user.UnknownUserError](t, err)
 	})
 
 	t.Run("current user resolved", func(t *testing.T) {
@@ -170,6 +172,7 @@ func TestUserAndGroup_Lookup(t *testing.T) {
 		_, err := missing.Lookup()
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "group lookup")
+		assert.Equal(t, "group lookup: "+user.UnknownGroupError("no-such-group-conga-test").Error(), err.Error())
+		assertx.ErrorAs[user.UnknownGroupError](t, err)
 	})
 }

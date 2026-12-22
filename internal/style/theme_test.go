@@ -39,29 +39,18 @@ func TestThemePaletteDefaults(t *testing.T) {
 func TestThemeHighlightLevels(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		level    int
-		expected string
-	}{
-		{level: 0, expected: style.Blue},
-		{level: 1, expected: style.Yellow},
-		{level: 2, expected: style.Magenta},
-		{level: 3, expected: style.Cyan},
-		{level: 4, expected: style.Green},
-		{level: 5, expected: "dim blue"},
-		{level: 6, expected: "dim yellow"},
-		{level: 7, expected: "dim magenta"},
-		{level: 8, expected: "dim cyan"},
-		{level: 9, expected: "dim green"},
-		{level: 10, expected: style.Bold},
-		{level: 11, expected: "dim bold"},
+	palette := style.Palette{
+		Highlights: [12]string{
+			"h0", "h1", "h2", "h3", "h4", "h5",
+			"h6", "h7", "h8", "h9", "h10", "h11",
+		},
 	}
 
-	for _, tt := range tests {
-		t.Run(strconv.Itoa(tt.level), func(t *testing.T) {
+	for level := range 12 {
+		t.Run(strconv.Itoa(level), func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.expected, style.Theme.Highlight(tt.level))
+			assert.Equal(t, "h"+strconv.Itoa(level), palette.Highlight(level))
 		})
 	}
 }

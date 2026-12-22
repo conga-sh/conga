@@ -2,13 +2,16 @@ package filex_test
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/filex"
 )
 
@@ -74,11 +77,18 @@ func TestReadLimited(t *testing.T) {
 	t.Run("returns non-limit error for directory input", func(t *testing.T) {
 		t.Parallel()
 
-		data, err := filex.ReadLimited(t.TempDir(), 100)
+		dir := t.TempDir()
+
+		data, err := filex.ReadLimited(dir, 100)
 
 		assert.Error(t, err)
 		assert.NotIsError(t, err, filex.ErrFileSizeLimitExceeded)
 		assert.Zero(t, data)
+
+		pathErr := assertx.ErrorAs[*fs.PathError](t, err)
+		assert.Equal(t, "read", pathErr.Op)
+		assert.Equal(t, dir, pathErr.Path)
+		assert.IsError(t, err, syscall.EISDIR)
 	})
 }
 
