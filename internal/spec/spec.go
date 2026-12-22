@@ -626,6 +626,12 @@ type Options struct {
 	// leaves the default parser alone, and a nil return from the hook for
 	// unhandled types also falls through to the default parser.
 	ValidateTextRangeBound func(targetType reflect.Type, tags FieldTags, raw string) error
+	// ValidateTagValue reads one tag value, such as an enum value, as an input
+	// of a field of targetType with the declared custom tags, and returns the
+	// parser's error. It is supplied by the caller (the root package), which
+	// owns the parsers, so schema build and the binder read a value alike. A nil
+	// hook skips the check.
+	ValidateTagValue func(targetType reflect.Type, tags FieldTags, raw string) error
 	// ValidateValueType rejects a declared flag or positional argument whose
 	// value type the binder cannot decode, naming the registration that fixes
 	// it. It is supplied by the caller (the root package), which owns the
@@ -633,9 +639,9 @@ type Options struct {
 	// be a *SchemaError; schema build adds the struct and field context.
 	ValidateValueType func(targetType reflect.Type) error
 	// HasTypeParser reports whether the app registered a parser for a value
-	// type. An integer type with a registered parser reads its enum values in
-	// that parser's grammar, so schema build leaves them unparsed. A nil hook
-	// reports no registered parsers.
+	// type. A type with a registered parser reads its enum values in that
+	// parser's grammar, which may look at the machine, so schema build leaves
+	// them unchecked. A nil hook reports no registered parsers.
 	HasTypeParser func(targetType reflect.Type) bool
 	// ProcessFeatures processes a conga.Features container field during schema build.
 	ProcessFeatures func(builder any, structField reflect.StructField, fieldAddr any, classification container.Classification) error

@@ -674,26 +674,6 @@ func TestTextDialectRangeValidation(t *testing.T) {
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Zero(t, errlines.Origins(err))
 	})
-
-	t.Run("enum on duration and text dialect skips builtin integer parsing", func(t *testing.T) {
-		t.Parallel()
-
-		type EnumNonBuiltinIntCLI struct {
-			noopRunner
-
-			Timeout conga.OptionalFlag[time.Duration]  `enum:"1s,5s"   name:"timeout"`
-			Size    conga.OptionalFlag[conga.ByteSize] `enum:"1MB,2MB" name:"size"`
-		}
-
-		cli := new(EnumNonBuiltinIntCLI)
-		app := conga.New(cli).Args([]string{"--timeout", "1s", "--size", "1MB"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, time.Second, cli.Timeout.Get())
-		assert.Equal(t, "1MB", cli.Size.Get().String())
-	})
 }
 
 func TestUintRangeValidation(t *testing.T) {

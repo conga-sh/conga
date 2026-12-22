@@ -15,7 +15,7 @@ CONGA derives the CLI schema from struct fields and their tags. Schema build val
 | `config` | ✅ | ✅ | ✅ | Config file key feeding the flag, matched exactly as written (default: a key derived from the flag name, spelled in the app's key casing, so `--api-endpoint` reads `api-endpoint`, or `api_endpoint` under `conga.ConfigKeyCase(conga.SnakeCase)`). The tag replaces the name, and aliases never match. A dotted key such as `db.host` is read from nested sections, `host` inside `db`. `config:"-"` excludes the field from config files. A `config` tag other than `config:"-"` cannot be combined with `bootstrap`. Schema build fails with a `*spec.SchemaError`, `tag "bootstrap" cannot be combined with tag "config"`, with the note `bootstrap fields are read before config files load`. |
 | `default` | ✅ | – | – | Default value when no other source provides one. Coerced with the same parser as CLI input. Rejected on required flags and `oneof` members. |
 | `deprecated` | ✅ | – | ✅ | Deprecation notice; suppresses flag from completion. |
-| `enum` | ✅ | ✅ | – | Comma-separated allowed values, checked against the coerced value, rendered in help as `[enum: …]`. Not allowed on path fields (`conga.File`, `conga.Dir`, `conga.FileContent`, types implementing `predict.FileFilterable`, `DirFilterable`, or `PathFilterable`, and `file`, `dir`, `exec`, or `symlink` predictor tags). |
+| `enum` | ✅ | ✅ | – | Comma-separated allowed values, [compared with the parsed input](#enum-values), rendered in help as `[enum: …]`. Not allowed on path fields (`conga.File`, `conga.Dir`, `conga.FileContent`, types implementing `predict.FileFilterable`, `DirFilterable`, or `PathFilterable`, and `file`, `dir`, `exec`, or `symlink` predictor tags). |
 | `enumhint` | ✅ | ✅ | – | Set to `-` to suppress the automatic `[enum: …]` help hint while keeping values validated and completed. |
 | `env` | ✅ | ✅ | ✅ | Comma-separated environment variable names; the first one set to a non-empty value wins. `env:"-"` disables environment binding. Explicit names ignore all prefixes. |
 | `feature` | ✅ | – | ✅ | Feature-gate expression: the flag exists only while the expression is satisfied (see [Feature toggles](#feature-toggles-congafeaturest)). Required flags reject this tag. |
@@ -47,7 +47,31 @@ Plain struct fields and exported non-container fields are ignored by schema buil
 
 A map flag merges key by key across sources. A config value written as a nested map binds per key without `sep` splitting, so a `labels` section containing `hosts: a,b` keeps `a,b` as one value, while the string value `labels: hosts=a,b` is split on `sep` (`none`, `off`, `-` and `""` stop the split). An empty map or list (`labels: {}`, `labels: []`) fails `empty value for flag --labels`. An empty string, an empty item (`labels: "a=1,"`) and a token without a key or without `=` fail when the config file loads, naming the key and, for JSON, YAML and HCL files, the line and column. A list item that is empty fails `invalid key-value pair for flag --labels` with `note: item 2 is empty`, and an empty or whitespace-only key in a nested map fails `invalid string key for flag --labels` with `note: key is empty`. On the command line, `--labels =1` fails `empty key in key-value pair "=1" for flag --labels`. See [About value precedence](/explanation/value-precedence/).
 
-The `enum` tag validates against the field's coerced value. When a type's `UnmarshalText` normalizes input (such as `get` to `GET`), validation compares against that normalized form, so declared enum values must match the normalized output. On an integer field, the values follow the [integer syntax](#integer-syntax) and compare as numbers.
+### `enum` values
+
+CONGA reads each `enum` value the way the field reads its input and compares the text forms of the two parsed values, so `enum:"1m,5m"` on a `time.Duration` field accepts `1m`, `60s`, and `1m0s`. An input whose text form equals an `enum` value as written is also accepted. On a slice field, each element is compared. Write each `enum` value as a user types it.
+
+A value's text form comes from its `MarshalText` method, or from its `String` method when it has no `MarshalText`. A value with neither is compared as `fmt` prints it, so a custom type whose `fmt` output doesn't tell its values apart needs one of the two methods. `system.Signal`, `network.Host`, `network.MIMEType`, and `system.Locale` keep the spelling they are given, so `enum` compares that spelling and `enum:"example.com"` rejects `Example.COM`.
+
+Two kinds of value compare as numbers. On an integer field with no parser of its own, the `enum` values follow the [integer syntax](#integer-syntax). A type with a `Bytes() int64` method, such as `conga.ByteSize`, compares by byte count, so `enum:"1MB"` accepts `1000000`.
+
+Schema build parses the `enum` values for the following types, and for slices of them, when the type has no parser registered through `app.RegisterType`:
+
+- `bool`, integer, and float types with no `UnmarshalText` or `UnmarshalTextWithContext` method
+- `time.Duration`
+- `conga.ByteSize`, `network.Port`, and other types that have an `UnmarshalText` method and either a numeric kind or a `Bytes() int64` method
+
+A pointer to a type in the last group, such as `*conga.ByteSize`, is checked the same way.
+
+On these fields, a value the type cannot parse fails at startup, even when it matches the type's printed form. With `enum:"1m,5x"` on a `time.Duration` field:
+
+```sh error={2}
+$ app
+app: error: struct CLI field Timeout: enum value "5x" is not a valid time.Duration
+  note: accepted units: ns, us (or µs), ms, s, m, h
+```
+
+For fields of any other type, or with a registered parser, CONGA parses the `enum` values only when checking an input. An `enum` value that fails to parse then accepts only an input whose text form equals it.
 
 ### Derived flag names
 
@@ -71,7 +95,7 @@ Positional arguments bind to command-line input. They belong to leaf commands. A
 |-----|:--------:|:--------:|---------|
 | `bootstrap` | ✅ | ✅ | Bind the argument before the bootstrap phase runs and expose it typed to `Bootstrap`. Same restrictions as bootstrap flags. |
 | `default` | ✅ | – | Default value for optional arguments. |
-| `enum` | ✅ | ✅ | Comma-separated allowed values, checked against the coerced value, rendered in help as `[enum: …]`. Not allowed on path fields, as on flags. |
+| `enum` | ✅ | ✅ | Comma-separated allowed values, [compared with the parsed input](#enum-values), rendered in help as `[enum: …]`. Not allowed on path fields, as on flags. |
 | `enumhint` | ✅ | ✅ | Set to `-` to suppress the automatic `[enum: …]` help hint while keeping values validated and completed. |
 | `help` | ✅ | ✅ | Help text. Supports [help variables](#help-variables). |
 | `items` | ✅ | ✅ | Element count bound for slices or maps. |

@@ -136,7 +136,7 @@ type ContextAwareTextUnmarshaler interface {
 }
 ```
 
-CONGA passes `UnmarshalTextWithContext` a `conga.DecodeContext` with the field's tag values in `Tags`, and the session's `Stdin` and `Stdout` for a type that reads or writes them.
+CONGA passes `UnmarshalTextWithContext` a `conga.DecodeContext` with the field's tag values in `Tags`, and the session's `Stdin` and `Stdout` for a type that reads or writes them. CONGA also calls it to read a field's `enum` values, at startup for a type with `UnmarshalText` and a numeric kind or a `Bytes() int64` method, and during a run when the input's text form matches no listed value. Those calls get the field's `Tags`, an empty `Stdin`, and a nil `Stdout`.
 
 :::caution
 CONGA calls the unmarshaler for every occurrence of a repeated flag, and twice for a `bootstrap` field, once in each binding pass. An unmarshaler that reads a file or `Stdin` reads it each time. CONGA can't tell that a custom type does this, so keep the unmarshaler free of side effects and do the reading in `Run`, as `conga.File` does with `Reader`.

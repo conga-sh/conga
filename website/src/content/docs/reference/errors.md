@@ -312,6 +312,7 @@ Programmer errors during schema construction abort at startup before execution b
 - Declaring the `bootstrap` tag on unsupported field types (structs, pointers, interfaces).
 - Inconsistent `stage` tags violating the all-or-nothing requirement on feature structs.
 - Declaring `enum` on a path field (`conga.File`, `conga.Dir`, `conga.FileContent`, a filterable type, or a `file`, `dir`, `exec`, or `symlink` predictor tag): `struct Deploy field Manifest: tag "enum" is not supported on conga.File`, with a `hint: use tag "glob" to filter completion candidates, or a string field with tag "enum" to accept a fixed set of names` line.
+- An `enum` value that the field's type cannot parse, for the types listed under [`enum` values](/reference/struct-tags/#enum-values): `struct CLI field Timeout: enum value "5x" is not a valid time.Duration`, with the parser's `note:` line.
 - Setting `enumhint:"-"` on a field without declared enums, or where the `help` tag already references `{{enum}}`.
 - Ancestor flag shadowing across command-subcommand hierarchies, including the built-in version command's `--json` and a CLI-exposed `Features[T]` flag.
 - Built-in short flag collisions: assigning a short rune via `app.HelpShortFlag` or `app.VersionShortFlag` that collides with an application flag, or assigning the same rune to both built-in flags.

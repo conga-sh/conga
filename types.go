@@ -151,6 +151,7 @@ type SelfValidator interface {
 // The coercion pipeline prefers ContextAwareTextUnmarshaler over [encoding.TextUnmarshaler].
 // The passed [DecodeContext] contains custom tags parsed and validated at schema build
 // (see [TagSpecProvider]) and the standard streams configured via [App.Stdin] and [App.Stdout].
+// A call that reads an enum tag value gets an empty Stdin and a nil Stdout instead.
 //
 // Direct invocations with a zero [DecodeContext] behave identically to standard text unmarshaling.
 type ContextAwareTextUnmarshaler interface {
@@ -236,7 +237,8 @@ type TypeParser[U any] = coerce.TypeParser[U]
 
 // DecodeContext carries ambient metadata for coercing a raw string into a domain type:
 // the owning field's declared custom tags and the engine-configured standard streams
-// ([App.Stdin] / [App.Stdout]).
+// ([App.Stdin] / [App.Stdout]). A DecodeContext for reading an enum tag value has
+// an empty Stdin and a nil Stdout.
 //
 // The zero value selects no tags and standard process streams ([os.Stdin] / [os.Stdout]).
 // Unlike [context.Context], DecodeContext carries no cancellation or deadlines.
