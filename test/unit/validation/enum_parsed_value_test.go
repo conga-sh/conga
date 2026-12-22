@@ -3,6 +3,7 @@ package validation_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -1777,7 +1778,7 @@ func (d *DiskSize) UnmarshalText(text []byte) error {
 	return d.size.UnmarshalText(text)
 }
 
-func (d *DiskSize) Bytes() int64 { return d.size.Bytes() }
+func (d *DiskSize) Canonical() string { return strconv.FormatInt(d.size.Bytes(), 10) }
 
 func (d *DiskSize) String() string { return d.typed }
 
@@ -1789,7 +1790,7 @@ type enumDiskCLI struct {
 	Reserve conga.OptionalFlag[*DiskSize]  `enum:"1MB,5MB" name:"reserve"`
 }
 
-func TestEnum_PointerReceiverBytes(t *testing.T) {
+func TestEnum_CanonicalOnPointerReceiver(t *testing.T) {
 	t.Parallel()
 
 	reject := func(t *testing.T, flagName string) {
@@ -1813,7 +1814,7 @@ func TestEnum_PointerReceiverBytes(t *testing.T) {
 		assert.NoError(t, err)
 
 		quota := cli.Quota.Get()
-		assert.Equal(t, int64(1_000_000), quota.Bytes())
+		assert.Equal(t, int64(1_000_000), quota.size.Bytes())
 		assert.Equal(t, "1000000", quota.String())
 	})
 
@@ -1835,7 +1836,7 @@ func TestEnum_PointerReceiverBytes(t *testing.T) {
 
 		volumes := cli.Volumes.Get()
 		assertx.Len(t, volumes, 1)
-		assert.Equal(t, int64(1_000_000), volumes[0].Bytes())
+		assert.Equal(t, int64(1_000_000), volumes[0].size.Bytes())
 	})
 
 	t.Run("slice flag rejects 2MB", func(t *testing.T) {
@@ -1853,12 +1854,749 @@ func TestEnum_PointerReceiverBytes(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Equal(t, int64(1_000_000), cli.Reserve.Get().Bytes())
+		assert.Equal(t, int64(1_000_000), cli.Reserve.Get().size.Bytes())
 	})
 
 	t.Run("pointer flag rejects 2MB", func(t *testing.T) {
 		t.Parallel()
 
 		reject(t, "reserve")
+	})
+}
+
+// CacheSize prints the typed text and compares by its byte count.
+type CacheSize struct {
+	typed string
+	bytes int64
+}
+
+func (c *CacheSize) UnmarshalText(text []byte) error {
+	raw := string(text)
+
+	var factor int64
+
+	number, found := strings.CutSuffix(raw, "k")
+	if found {
+		factor = 1 << 10
+	} else if number, found = strings.CutSuffix(raw, "m"); found {
+		factor = 1 << 20
+	} else {
+		return errors.New("size needs a k or m unit")
+	}
+
+	count, err := strconv.ParseInt(number, 10, 64)
+	c.typed = raw
+	c.bytes = count * factor
+
+	return err
+}
+
+func (c CacheSize) String() string { return c.typed }
+
+func (c CacheSize) Canonical() string { return strconv.FormatInt(c.bytes, 10) }
+
+var _ conga.Canonicalizer = CacheSize{}
+
+type enumCacheCLI struct {
+	noopRunner
+
+	Cache   conga.OptionalFlag[CacheSize]   `enum:"1m,2m" name:"cache"`
+	Caches  conga.OptionalFlag[[]CacheSize] `enum:"1m,2m" name:"caches"`
+	Scratch conga.OptionalFlag[*CacheSize]  `enum:"1m,2m" name:"scratch"`
+	Buffer  conga.OptionalArg[CacheSize]    `enum:"1m,2m" name:"buffer"`
+}
+
+type enumCacheItemsCLI struct {
+	noopRunner
+
+	Buffers conga.OptionalArg[[]CacheSize] `enum:"1m,2m" name:"cache"`
+}
+
+// TestEnum_Canonical and TestEnum_Canonical_Sources cover the comparison of
+// canonical forms over field shapes and sources. See also the shape matrix
+// comment above TestEnum_Duration. The later tests vary the type to change what
+// is compared. The source has no effect on that, so they read the command line.
+// Those that vary only how a type gets its method use one scalar flag. An
+// argument has no environment or config source.
+func TestEnum_Canonical(t *testing.T) {
+	t.Parallel()
+
+	accept := func(t *testing.T, args ...string) *enumCacheCLI {
+		t.Helper()
+
+		cli := new(enumCacheCLI)
+		app := conga.New(cli).Args(args)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		return cli
+	}
+
+	reject := func(t *testing.T, input string, args ...string) {
+		t.Helper()
+
+		app := conga.New[enumCacheCLI]().Args(args)
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "3m" for `+input, "accepted values: 1m, 2m")
+	}
+
+	t.Run("flag accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--cache", "1024k")
+
+		assert.Equal(t, "1024k", cli.Cache.Get().String())
+	})
+
+	t.Run("slice flag accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--caches", "2m,1024k")
+
+		caches := cli.Caches.Get()
+		assertx.Len(t, caches, 2)
+		assert.Equal(t, "1024k", caches[1].String())
+	})
+
+	t.Run("pointer flag accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--scratch", "1024k")
+
+		assert.Equal(t, "1024k", cli.Scratch.Get().String())
+	})
+
+	t.Run("argument accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "1024k")
+
+		assert.Equal(t, "1024k", cli.Buffer.Get().String())
+	})
+
+	t.Run("flag rejects 3m", func(t *testing.T) {
+		t.Parallel()
+
+		reject(t, "flag --cache", "--cache", "3m")
+	})
+
+	t.Run("slice flag rejects its second item", func(t *testing.T) {
+		t.Parallel()
+
+		reject(t, "flag --caches", "--caches", "1024k,3m")
+	})
+
+	t.Run("pointer flag rejects 3m", func(t *testing.T) {
+		t.Parallel()
+
+		reject(t, "flag --scratch", "--scratch", "3m")
+	})
+
+	t.Run("argument rejects 3m", func(t *testing.T) {
+		t.Parallel()
+
+		reject(t, "argument buffer", "3m")
+	})
+
+	t.Run("slice argument accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumCacheItemsCLI)
+		app := conga.New(cli).Args([]string{"2m", "1024k"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		buffers := cli.Buffers.Get()
+		assertx.Len(t, buffers, 2)
+		assert.Equal(t, "1024k", buffers[1].String())
+	})
+
+	t.Run("slice argument rejects its second item", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumCacheItemsCLI]().Args([]string{"1024k", "3m"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "3m" for argument cache`, "accepted values: 1m, 2m")
+	})
+}
+
+type enumCacheSourcesCLI struct {
+	noopRunner
+
+	Cache   conga.OptionalFlag[CacheSize]   `enum:"1m,2m" env:"CONGA_TEST_ENUM_CACHE"   name:"cache"`
+	Caches  conga.OptionalFlag[[]CacheSize] `enum:"1m,2m" env:"CONGA_TEST_ENUM_CACHES"  name:"caches"`
+	Scratch conga.OptionalFlag[*CacheSize]  `enum:"1m,2m" env:"CONGA_TEST_ENUM_SCRATCH" name:"scratch"`
+}
+
+type enumCacheDefaultCLI struct {
+	noopRunner
+
+	Cache   conga.OptionalFlag[CacheSize]   `default:"1024k"    enum:"1m,2m" name:"cache"`
+	Caches  conga.OptionalFlag[[]CacheSize] `default:"2m,1024k" enum:"1m,2m" name:"caches"`
+	Scratch conga.OptionalFlag[*CacheSize]  `default:"1024k"    enum:"1m,2m" name:"scratch"`
+	Buffer  conga.OptionalArg[CacheSize]    `default:"1024k"    enum:"1m,2m" name:"buffer"`
+}
+
+type enumCacheBadDefaultCLI struct {
+	noopRunner
+
+	Cache conga.OptionalFlag[CacheSize] `default:"3m" enum:"1m,2m" name:"cache"`
+}
+
+func assertEnumSourceRejected[T any](t *testing.T, app *conga.App[T], err error, flagName, origin string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, `invalid value "3m" for flag --`+flagName, err.Error())
+	assert.Equal(t, []string{origin}, errlines.Origins(err))
+	assert.Equal(t, "accepted values: 1m, 2m", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+
+	_, isUsage := errors.AsType[*conga.UsageError](err)
+	assert.False(t, isUsage)
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+func TestEnum_Canonical_Sources(t *testing.T) {
+	t.Parallel()
+
+	withConfig := func(app *conga.App[enumCacheSourcesCLI], path string) *conga.App[enumCacheSourcesCLI] {
+		return app.
+			Args([]string{}).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path))
+	}
+
+	t.Run("config accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, `{"cache": "1024k", "caches": ["2m", "1024k"], "scratch": "1024k"}`)
+		cli := new(enumCacheSourcesCLI)
+		app := withConfig(conga.New(cli), path)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1024k", cli.Cache.Get().String())
+		assert.Equal(t, conga.SourceConfig, cli.Cache.Source())
+
+		caches := cli.Caches.Get()
+		assertx.Len(t, caches, 2)
+		assert.Equal(t, "1024k", caches[1].String())
+		assert.Equal(t, "1024k", cli.Scratch.Get().String())
+	})
+
+	for _, rejected := range []struct{ flagName, content, position string }{
+		{"cache", `{"cache": "3m"}`, "line 1, column 11"},
+		{"caches", `{"caches": ["1024k", "3m"]}`, "line 1, column 12"},
+		{"scratch", `{"scratch": "3m"}`, "line 1, column 13"},
+	} {
+		t.Run("config rejects 3m for "+rejected.flagName, func(t *testing.T) {
+			t.Parallel()
+
+			path := writeConfigFile(t, rejected.content)
+			app := withConfig(conga.New[enumCacheSourcesCLI](), path)
+
+			err := app.Run()
+
+			origin := fmt.Sprintf("config key %q in config file %q, %s", rejected.flagName, path, rejected.position)
+			assertEnumSourceRejected(t, app, err, rejected.flagName, origin)
+		})
+	}
+
+	t.Run("default accepts 1024k", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumCacheDefaultCLI)
+		app := conga.New(cli).Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1024k", cli.Cache.Get().String())
+		assert.Equal(t, conga.SourceDefault, cli.Cache.Source())
+
+		caches := cli.Caches.Get()
+		assertx.Len(t, caches, 2)
+		assert.Equal(t, "1024k", caches[1].String())
+		assert.Equal(t, "1024k", cli.Scratch.Get().String())
+		assert.Equal(t, "1024k", cli.Buffer.Get().String())
+	})
+
+	t.Run("default rejects 3m", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumCacheBadDefaultCLI]().Args([]string{})
+
+		err := app.Run()
+
+		assertEnumSourceRejected(t, app, err, "cache", "default value")
+	})
+}
+
+func TestEnum_Canonical_Sources_Sequential(t *testing.T) {
+	t.Run("environment accepts 1024k", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_ENUM_CACHE", "1024k")
+		t.Setenv("CONGA_TEST_ENUM_CACHES", "2m,1024k")
+		t.Setenv("CONGA_TEST_ENUM_SCRATCH", "1024k")
+
+		cli := new(enumCacheSourcesCLI)
+		app := conga.New(cli).Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1024k", cli.Cache.Get().String())
+		assert.Equal(t, conga.SourceEnv, cli.Cache.Source())
+
+		caches := cli.Caches.Get()
+		assertx.Len(t, caches, 2)
+		assert.Equal(t, "1024k", caches[1].String())
+		assert.Equal(t, "1024k", cli.Scratch.Get().String())
+	})
+
+	for _, rejected := range []struct{ flagName, envName, value string }{
+		{"cache", "CONGA_TEST_ENUM_CACHE", "3m"},
+		{"caches", "CONGA_TEST_ENUM_CACHES", "1024k,3m"},
+		{"scratch", "CONGA_TEST_ENUM_SCRATCH", "3m"},
+	} {
+		t.Run("environment rejects 3m for "+rejected.flagName, func(t *testing.T) {
+			t.Setenv(rejected.envName, rejected.value)
+
+			app := conga.New[enumCacheSourcesCLI]().Args([]string{})
+
+			err := app.Run()
+
+			assertEnumSourceRejected(t, app, err, rejected.flagName, "environment variable "+rejected.envName)
+		})
+	}
+}
+
+// RoundedSize prints megabytes with one decimal place and compares by its byte
+// count.
+type RoundedSize struct{ size conga.ByteSize }
+
+func (s *RoundedSize) UnmarshalText(text []byte) error { return s.size.UnmarshalText(text) }
+
+func (s RoundedSize) String() string {
+	return strconv.FormatFloat(float64(s.size.Bytes())/1e6, 'f', 1, 64) + "MB"
+}
+
+func (s RoundedSize) Canonical() string { return s.size.Canonical() }
+
+type enumRoundedCLI struct {
+	noopRunner
+
+	Size conga.OptionalFlag[RoundedSize] `enum:"1.0MB" name:"size"`
+}
+
+func TestEnum_CanonicalOverText(t *testing.T) {
+	t.Parallel()
+
+	t.Run("accepts 1MB", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumRoundedCLI)
+		app := conga.New(cli).Args([]string{"--size", "1MB"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, int64(1_000_000), cli.Size.Get().size.Bytes())
+	})
+
+	t.Run("rejects 1.04MB", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumRoundedCLI]().Args([]string{"--size", "1.04MB"})
+
+		err := app.Run()
+
+		// The message quotes the value's text form, not the text the user typed.
+		assertEnumRejected(t, err, `invalid value "1.0MB" for flag --size`, "accepted values: 1.0MB")
+	})
+}
+
+// Env has no parser and treats production as another name for prod.
+type Env string
+
+func (e Env) Canonical() string {
+	if e == "production" {
+		return "prod"
+	}
+
+	return string(e)
+}
+
+type enumEnvCLI struct {
+	noopRunner
+
+	Target  conga.OptionalFlag[Env]   `enum:"prod,dev" name:"target"`
+	Targets conga.OptionalFlag[[]Env] `enum:"prod,dev" name:"targets"`
+	Stage   conga.OptionalArg[Env]    `enum:"prod,dev" name:"stage"`
+}
+
+// A pointer field cannot occur here, because schema build rejects a pointer to
+// a string type that has no parser.
+func TestEnum_CanonicalWithoutParser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flag accepts production", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumEnvCLI)
+		app := conga.New(cli).Args([]string{"--target", "production"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, Env("production"), cli.Target.Get())
+	})
+
+	t.Run("slice flag accepts production", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumEnvCLI)
+		app := conga.New(cli).Args([]string{"--targets", "dev,production"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, []Env{"dev", "production"}, cli.Targets.Get())
+	})
+
+	t.Run("argument accepts production", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumEnvCLI)
+		app := conga.New(cli).Args([]string{"production"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, Env("production"), cli.Stage.Get())
+	})
+
+	t.Run("argument rejects staging", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumEnvCLI]().Args([]string{"staging"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "staging" for argument stage`, "accepted values: prod, dev")
+	})
+
+	t.Run("flag rejects staging", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumEnvCLI]().Args([]string{"--target", "staging"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "staging" for flag --target`, "accepted values: prod, dev")
+	})
+}
+
+// Tier is a plain integer whose Canonical groups values by ten.
+type Tier int
+
+func (t Tier) Canonical() string { return strconv.Itoa(int(t) / 10) }
+
+type enumTierCLI struct {
+	noopRunner
+
+	Tier conga.OptionalFlag[Tier] `enum:"10,20" name:"tier"`
+}
+
+func TestEnum_IntegerIgnoresCanonical(t *testing.T) {
+	t.Parallel()
+
+	t.Run("accepts 10", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumTierCLI)
+		app := conga.New(cli).Args([]string{"--tier", "10"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, Tier(10), cli.Tier.Get())
+	})
+
+	t.Run("rejects 11", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumTierCLI]().Args([]string{"--tier", "11"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "11" for flag --tier`, "accepted values: 10, 20")
+	})
+}
+
+func TestEnum_IntegerWithParserUsesCanonical(t *testing.T) {
+	t.Parallel()
+
+	withTiers := func(app *conga.App[enumTierCLI]) *conga.App[enumTierCLI] {
+		return app.RegisterType(func(raw string) (Tier, error) {
+			number, err := strconv.Atoi(raw)
+
+			return Tier(number), err
+		})
+	}
+
+	t.Run("accepts 11", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumTierCLI)
+		app := withTiers(conga.New(cli)).Args([]string{"--tier", "11"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, Tier(11), cli.Tier.Get())
+	})
+
+	t.Run("rejects 30", func(t *testing.T) {
+		t.Parallel()
+
+		app := withTiers(conga.New[enumTierCLI]()).Args([]string{"--tier", "30"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "30" for flag --tier`, "accepted values: 10, 20")
+	})
+}
+
+// Volume is a name and a size. Bytes returns the size.
+type Volume struct {
+	name string
+	size conga.ByteSize
+}
+
+func (v *Volume) UnmarshalText(text []byte) error {
+	name, size, _ := strings.Cut(string(text), ":")
+	v.name = name
+
+	return v.size.UnmarshalText([]byte(size))
+}
+
+func (v Volume) Bytes() int64 { return v.size.Bytes() }
+
+func (v Volume) String() string { return v.name + ":" + v.size.String() }
+
+type enumVolumeCLI struct {
+	noopRunner
+
+	Volume  conga.OptionalFlag[Volume]   `enum:"data:1MB,logs:2MB" name:"volume"`
+	Volumes conga.OptionalFlag[[]Volume] `enum:"data:1MB,logs:2MB" name:"volumes"`
+	Mount   conga.OptionalFlag[*Volume]  `enum:"data:1MB,logs:2MB" name:"mount"`
+	Backup  conga.OptionalArg[Volume]    `enum:"data:1MB,logs:2MB" name:"backup"`
+}
+
+func TestEnum_SizeIsNotIdentity(t *testing.T) {
+	t.Parallel()
+
+	accept := func(t *testing.T, args ...string) *enumVolumeCLI {
+		t.Helper()
+
+		cli := new(enumVolumeCLI)
+		app := conga.New(cli).Args(args)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		return cli
+	}
+
+	t.Run("flag accepts data:1MB", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--volume", "data:1MB")
+
+		assert.Equal(t, "data:1MB", cli.Volume.Get().String())
+	})
+
+	t.Run("slice flag accepts data:1MB", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--volumes", "data:1MB")
+
+		volumes := cli.Volumes.Get()
+		assertx.Len(t, volumes, 1)
+		assert.Equal(t, "data:1MB", volumes[0].String())
+	})
+
+	t.Run("pointer flag accepts data:1MB", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--mount", "data:1MB")
+
+		assert.Equal(t, "data:1MB", cli.Mount.Get().String())
+	})
+
+	t.Run("argument accepts data:1MB", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "data:1MB")
+
+		assert.Equal(t, "data:1MB", cli.Backup.Get().String())
+	})
+
+	t.Run("flag accepts data:1000kB, which prints as listed", func(t *testing.T) {
+		t.Parallel()
+
+		cli := accept(t, "--volume", "data:1000kB")
+
+		assert.Equal(t, "data:1MB", cli.Volume.Get().String())
+	})
+
+	t.Run("flag rejects data:1000000, which prints in bytes", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumVolumeCLI]().Args([]string{"--volume", "data:1000000"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "data:1000000B" for flag --volume`,
+			"accepted values: data:1MB, logs:2MB")
+	})
+
+	for _, raw := range []string{"cache:1MB", "data:2MB"} {
+		reject := func(t *testing.T, input string, args ...string) {
+			t.Helper()
+
+			app := conga.New[enumVolumeCLI]().Args(args)
+
+			err := app.Run()
+
+			assertEnumRejected(t, err, `invalid value "`+raw+`" for `+input, "accepted values: data:1MB, logs:2MB")
+		}
+
+		t.Run("flag rejects "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			reject(t, "flag --volume", "--volume", raw)
+		})
+
+		t.Run("slice flag rejects "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			reject(t, "flag --volumes", "--volumes", "data:1MB,"+raw)
+		})
+
+		t.Run("pointer flag rejects "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			reject(t, "flag --mount", "--mount", raw)
+		})
+
+		t.Run("argument rejects "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			reject(t, "argument backup", raw)
+		})
+	}
+}
+
+// NamedSize embeds conga.ByteSize, adds a name, and declares its own parsing,
+// printing and Canonical methods, so that the name takes part.
+type NamedSize struct {
+	conga.ByteSize
+
+	name string
+}
+
+func (s *NamedSize) UnmarshalTextWithContext(text []byte, decodeContext conga.DecodeContext) error {
+	name, size, _ := strings.Cut(string(text), ":")
+	s.name = name
+
+	return s.ByteSize.UnmarshalTextWithContext([]byte(size), decodeContext)
+}
+
+func (s NamedSize) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+func (s NamedSize) String() string { return s.name + ":" + s.ByteSize.String() }
+
+func (s NamedSize) Canonical() string { return s.name + ":" + s.ByteSize.Canonical() }
+
+type enumNamedSizeCLI struct {
+	noopRunner
+
+	Volume conga.OptionalFlag[NamedSize] `enum:"data:1MB,logs:2MB" name:"volume"`
+}
+
+func TestEnum_CanonicalOverEmbedded(t *testing.T) {
+	t.Parallel()
+
+	t.Run("accepts data:1000000", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(enumNamedSizeCLI)
+		app := conga.New(cli).Args([]string{"--volume", "data:1000000"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "data:1000000B", cli.Volume.Get().String())
+	})
+
+	t.Run("rejects cache:1MB", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumNamedSizeCLI]().Args([]string{"--volume", "cache:1MB"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "cache:1MB" for flag --volume`,
+			"accepted values: data:1MB, logs:2MB")
+	})
+}
+
+// WrappedSize embeds conga.ByteSize and adds nothing, so the promoted methods
+// serve it.
+type WrappedSize struct{ conga.ByteSize }
+
+type enumWrappedSizeCLI struct {
+	noopRunner
+
+	Size conga.OptionalFlag[WrappedSize] `enum:"1MB" name:"size"`
+}
+
+func TestEnum_CanonicalPromoted(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"1000000", "1000kB"} {
+		t.Run("accepts "+raw, func(t *testing.T) {
+			t.Parallel()
+
+			cli := new(enumWrappedSizeCLI)
+			app := conga.New(cli).Args([]string{"--size", raw})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, int64(1_000_000), cli.Size.Get().Bytes())
+		})
+	}
+
+	t.Run("rejects 2MB", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[enumWrappedSizeCLI]().Args([]string{"--size", "2MB"})
+
+		err := app.Run()
+
+		assertEnumRejected(t, err, `invalid value "2MB" for flag --size`, "accepted values: 1MB")
 	})
 }

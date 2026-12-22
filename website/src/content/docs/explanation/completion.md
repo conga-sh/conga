@@ -34,7 +34,7 @@ type StopCmd struct {
 }
 ```
 
-The shell offers `HUP`, `INT`, and `TERM` for `--signal`, each with the description `system.Signal` gives it. Without the `enum`, it offers 90 candidates, starting with `SIGHUP`, `HUP`, and `1`. The `enum` reads each listed value the way the field reads its input and [compares the text forms](/reference/struct-tags/#enum-values) of that value and the input. `system.Signal` keeps the spelling the user typed, so `SIGINT` and `2`, two spellings of `INT` that it parses, fail:
+The shell offers `HUP`, `INT`, and `TERM` for `--signal`, each with the description `system.Signal` gives it. Without the `enum`, it offers 90 candidates, starting with `SIGHUP`, `HUP`, and `1`. The `enum` reads each listed value the way the field reads its input. `system.Signal` has no `Canonical` method, so the `enum` [compares the text form](/reference/struct-tags/#enum-values) of each listed value with that of the input. The type keeps the spelling the user typed, so `SIGINT` and `2`, two spellings of `INT` that it parses, fail:
 
 ```sh error={2}
 $ cloudctl stop --signal SIGINT

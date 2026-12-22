@@ -2115,6 +2115,29 @@ func TestByteSizeNotComparable(t *testing.T) {
 	assert.False(t, reflect.TypeFor[conga.ByteSize]().Comparable())
 }
 
+func TestByteSize_Canonical(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"1MB", "1000kB", "1000000", "1000000B"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			var size conga.ByteSize
+
+			err := size.UnmarshalText([]byte(raw))
+
+			assert.NoError(t, err)
+			assert.Equal(t, "1000000B", size.Canonical())
+		})
+	}
+
+	t.Run("zero value", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "0B", conga.ByteSize{}.Canonical())
+	})
+}
+
 // TestByteSizeEqualAndCompare verifies that quantity equality and ordering
 // ignore the captured render family.
 func TestByteSizeEqualAndCompare(t *testing.T) {

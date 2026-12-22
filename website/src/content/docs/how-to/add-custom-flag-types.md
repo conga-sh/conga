@@ -3,7 +3,7 @@ title: How to add custom flag types
 description: Decode flag, environment, and config values into any type that implements encoding.TextUnmarshaler, declare tags that let each field customize a type, register a TypeParser with RegisterType, and use custom types as map values.
 ---
 
-This guide builds a `relay` command with four flags, each of a type outside CONGA's built-in parsing: a port range, a route name checked against a pattern, a CIDR network, and a map of named port ranges.
+This guide builds a `relay` command with five flags, each of a type outside CONGA's built-in parsing: a port range, a route name checked against a pattern, a CIDR network, a map of named port ranges, and a cache size.
 
 ## Implement `encoding.TextUnmarshaler`
 
@@ -136,7 +136,7 @@ type ContextAwareTextUnmarshaler interface {
 }
 ```
 
-CONGA passes `UnmarshalTextWithContext` a `conga.DecodeContext` with the field's tag values in `Tags`, and the session's `Stdin` and `Stdout` for a type that reads or writes them. CONGA also calls it to read a field's `enum` values, at startup for a type with `UnmarshalText` and a numeric kind or a `Bytes() int64` method, and during a run when the input's text form matches no listed value. Those calls get the field's `Tags`, an empty `Stdin`, and a nil `Stdout`.
+CONGA passes `UnmarshalTextWithContext` a `conga.DecodeContext` with the field's tag values in `Tags`, and the session's `Stdin` and `Stdout` for a type that reads or writes them. CONGA also calls it to read a field's `enum` values, at startup for a type with `UnmarshalText` and a numeric kind or a `Bytes() int64` method, and during a run when the type has a `Canonical` method or the input's text form matches no listed value. Those calls get the field's `Tags`, an empty `Stdin`, and a nil `Stdout`. See [when CONGA parses the listed values](/reference/struct-tags/#when-conga-parses-the-listed-values).
 
 :::caution
 CONGA calls the unmarshaler for every occurrence of a repeated flag, and twice for a `bootstrap` field, once in each binding pass. An unmarshaler that reads a file or `Stdin` reads it each time. CONGA can't tell that a custom type does this, so keep the unmarshaler free of side effects and do the reading in `Run`, as `conga.File` does with `Reader`.
@@ -304,6 +304,74 @@ relay: error: value for key "web": invalid port range "80", expected START-END f
 With `parseCIDR` registered, a `map[string]net.IPNet` flag decodes its values through it too.
 
 A slice or map type that implements `UnmarshalText`, such as `net.IP`, is one value: its unmarshaler decodes the whole flag value.
+
+## Accept equal values that print differently
+
+An [`enum` tag](/reference/struct-tags/#enum-values) accepts an input that is the same value as one it lists. Two values are the same when their canonical forms are equal. The canonical form is what a type's `Canonical() string` method (`conga.Canonicalizer`) returns. A type without that method is compared by its text form.
+
+Here `CacheSize` prints the size as the user typed it, so the equal sizes `1024k` and `1m` have different text forms. `Canonical` returns the byte count, which is the same for both:
+
+```go title="main.go" ins={33}
+type CacheSize struct {
+	text  string
+	bytes uint64
+}
+
+var _ conga.Canonicalizer = CacheSize{}
+
+func (c *CacheSize) UnmarshalText(text []byte) error {
+	units := map[byte]uint64{'k': 1 << 10, 'm': 1 << 20}
+
+	if last := len(text) - 1; last >= 0 {
+		count, err := strconv.ParseUint(string(text[:last]), 10, 32)
+		if unit, ok := units[text[last]]; ok && err == nil {
+			c.text, c.bytes = string(text), count*unit
+
+			return nil
+		}
+	}
+
+	return fmt.Errorf("invalid cache size %q, expected a number ending in k or m", text)
+}
+
+func (c CacheSize) String() string {
+	return c.text
+}
+
+func (c CacheSize) Canonical() string {
+	return strconv.FormatUint(c.bytes, 10)
+}
+
+type Relay struct {
+	// ...
+	Cache conga.OptionalFlag[CacheSize] `help:"Response cache size" enum:"1m,2m"`
+}
+```
+
+The `var _` line makes a misspelled `Canonical` method a compile error. `Run` prints `caching <size>` when the flag is set, and the `enum` accepts `1024k` as the listed `1m`:
+
+```sh
+$ relay --ports 8000-8100 --route checkout-api --cache 1024k
+listening on ports 8000-8100
+route checkout-api
+caching 1024k
+```
+
+A size equal to none of the listed values fails:
+
+```sh error={2}
+$ relay --ports 8000-8100 --route checkout-api --cache 3m
+relay: error: invalid value "3m" for flag --cache
+  note: accepted values: 1m, 2m
+```
+
+:::caution
+CONGA parses `CacheSize`'s `enum` values only while it checks an input, because `CacheSize` is a struct with no `Bytes() int64` method. A misspelled value therefore does not stop the program. With `enum:"1m,2g"`, the program runs, no input matches `2g`, and the rejection note still lists it. See [when CONGA parses the listed values](/reference/struct-tags/#when-conga-parses-the-listed-values).
+:::
+
+:::caution
+A type that embeds another type gets the embedded type's methods, including `UnmarshalTextWithContext`, `MarshalText`, `String` and `Canonical`. If your outer type adds fields, declare these methods on it, so that it parses, prints and compares the added fields.
+:::
 
 ## Know what users see
 

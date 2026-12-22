@@ -106,7 +106,7 @@ type Cache struct {
 
 ### Byte size comparison
 
-Compare `ByteSize` values with `Equal`, order with `Compare`, and retrieve raw magnitudes with `Bytes()`. The type is non-comparable via Go's `==` operator to preserve unit-family independence.
+Compare `ByteSize` values with `Equal`, order with `Compare`, and retrieve raw magnitudes with `Bytes()`. The type is non-comparable via Go's `==` operator to preserve unit-family independence. An [`enum` check](/reference/struct-tags/#enum-values) compares `ByteSize` values through `Canonical()`, which returns the exact byte count, such as `1000000B`.
 
 ### File streaming
 
@@ -221,6 +221,7 @@ An explicit `help:"..."` tag replaces the type-derived description. Without one,
 | `TagSpecProvider` | `TagSpecs() []TagSpec` | Registers the custom field tags the type accepts |
 | `ContextAwareTextUnmarshaler` | `UnmarshalTextWithContext(text []byte, decodeContext DecodeContext) error` | Decode-time access to the declared tags and configured streams |
 | `SelfValidator` | `Validate(ctx context.Context) error` | Post-cascade validation of the resolved value |
+| `Canonicalizer` | `Canonical() string` | Canonical text that [`enum` checks](/reference/struct-tags/#enum-values) compare |
 
 Implement exactly one form of each tag-aware pair. Filesystem-derived types can additionally participate in shell-side filtering through `FileFilterable`, `DirFilterable`, and `PathFilterable`.
 
@@ -269,6 +270,10 @@ type ContextAwareTextUnmarshaler interface {
 
 type SelfValidator interface {
 	Validate(ctx context.Context) error
+}
+
+type Canonicalizer interface {
+	Canonical() string
 }
 
 type TagSpecProvider interface {

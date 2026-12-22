@@ -145,6 +145,34 @@ type SelfValidator interface {
 	Validate(ctx context.Context) error
 }
 
+// Canonicalizer is implemented by custom flag and argument types that say which
+// of their values are equal. An enum check treats two values of a field as the
+// same when their canonical forms are equal, and a type without Canonical is
+// compared by its text form. Errors, help and completion never show the
+// canonical form.
+//
+// A type that prints what the user typed can print equal sizes differently, such
+// as 1024k and 1m. Its Canonical returns one text for both:
+//
+//	func (c CacheSize) Canonical() string { return strconv.FormatInt(c.bytes, 10) }
+//
+// Go promotes the methods of an embedded type, Canonical included. A struct that
+// embeds such a type and adds fields must declare its own Canonical, or values
+// that differ only in the added fields compare as equal.
+//
+// CONGA parses enum values at startup only for some types, among them a type
+// with no registered parser that has UnmarshalText and either a numeric kind or
+// a Bytes method returning int64. For a struct with no Bytes method, such as
+// CacheSize, the program starts even when an enum value does not parse, and
+// that value matches no input.
+//
+// An integer field with no parser of its own compares as a number and does not
+// call Canonical.
+type Canonicalizer interface {
+	// Canonical returns the same text for equal values.
+	Canonical() string
+}
+
 // ContextAwareTextUnmarshaler is implemented by custom domain types that require
 // the owning field's declared custom tags and/or engine standard streams during decoding.
 //

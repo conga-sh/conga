@@ -64,6 +64,7 @@ var (
 	_ ContextAwareTextUnmarshaler = (*Dir)(nil)
 
 	_ fmt.Stringer                = ByteSize{}
+	_ Canonicalizer               = ByteSize{}
 	_ encoding.TextMarshaler      = ByteSize{}
 	_ encoding.TextUnmarshaler    = (*ByteSize)(nil)
 	_ ContextAwareTextUnmarshaler = (*ByteSize)(nil)
@@ -660,7 +661,10 @@ func (d Dir) Help(tags FieldTags) string {
 // The byte count is available through [ByteSize.Bytes]. ByteSize values are deliberately
 // non-comparable and cannot be used as map keys: the captured render family is not part
 // of a size's identity. Express equality and ordering through [ByteSize.Equal],
-// [ByteSize.Compare], or [ByteSize.Bytes].
+// [ByteSize.Compare], or [ByteSize.Bytes]. An enum check compares values through
+// [ByteSize.Canonical], so 1MB, 1000kB and 1000000 are the same value. A struct
+// that embeds ByteSize and adds fields must declare its own Canonical (see
+// [Canonicalizer]).
 //
 // # Field tags
 //
@@ -724,6 +728,12 @@ func (b *ByteSize) TagSpecs() []TagSpec {
 // Bytes returns the size in bytes.
 func (b ByteSize) Bytes() int64 {
 	return b.bytes
+}
+
+// Canonical returns the exact byte count, such as 1000000B, so that equal sizes
+// written in different units compare as equal (see [Canonicalizer]).
+func (b ByteSize) Canonical() string {
+	return strconv.FormatInt(b.bytes, 10) + "B"
 }
 
 // String formats the byte size into a deterministic, lossless human-readable string.

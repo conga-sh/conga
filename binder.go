@@ -1365,16 +1365,6 @@ type valueCheck struct {
 	origin valueOrigin
 }
 
-// enum reports text that is not one of enum's values; an empty enum accepts
-// everything.
-func (check valueCheck) enum(enum []string, text string) error {
-	if len(enum) == 0 || slices.Contains(enum, text) {
-		return nil
-	}
-
-	return check.notOneOf(text, enum)
-}
-
 // enumValue checks value against the enum. A built-in integer compares as a
 // number: its decimal form against the decimal form of each enum value, while
 // the error lists the values as the tag spells them. Any other value compares
@@ -1399,24 +1389,34 @@ func (check valueCheck) enumValue(constraints constraintSet, value any, index in
 	return check.notOneOf(spelling, constraints.enum)
 }
 
-// parsedEnum accepts value when its text form is one of the enum values as
-// written, or matches one of them read as the field's input (see
-// sameEnumValue). An enum value that does not parse here is skipped, because a
-// parser may depend on the machine.
+// parsedEnum accepts value when its canonical form (see canonicalForm) equals
+// that of an enum value read as the field's input. For a type without Canonical,
+// it also accepts value when its text form is one of the enum values as written.
+// An enum value that does not parse here is skipped, because a parser may depend
+// on the machine. An empty enum accepts everything.
 func (check valueCheck) parsedEnum(constraints constraintSet, value any) error {
-	rejection := check.enum(constraints.enum, stringx.Stringify(value))
-	if rejection == nil {
+	if len(constraints.enum) == 0 {
+		return nil
+	}
+
+	canonical, declared := canonicalForm(value)
+	if !declared && slices.Contains(constraints.enum, canonical) {
 		return nil
 	}
 
 	for _, raw := range constraints.enum {
 		parsed, err := constraints.parseEnum(raw)
-		if err == nil && sameEnumValue(parsed, value) {
+		if err != nil {
+			continue
+		}
+
+		parsedCanonical, _ := canonicalForm(parsed)
+		if parsedCanonical == canonical {
 			return nil
 		}
 	}
 
-	return rejection
+	return check.notOneOf(stringx.Stringify(value), constraints.enum)
 }
 
 // notOneOf reports text, quoted as given, as outside the accepted values.
@@ -3500,25 +3500,12 @@ func parseTagValue(raw string, targetType reflect.Type, parsers coerce.Registry,
 	return coerce.ScalarWith(raw, targetType, parsers, decodeContext)
 }
 
-// sameEnumValue reports whether a parsed enum value and a bound value are the
-// same: by byte count when both have one, and by text form otherwise.
-func sameEnumValue(parsed, value any) bool {
-	parsedBytes, parsedOK := byteCount(parsed)
-	valueBytes, valueOK := byteCount(value)
-
-	if parsedOK && valueOK {
-		return parsedBytes == valueBytes
-	}
-
-	return stringx.Stringify(parsed) == stringx.Stringify(value)
-}
-
-// byteCount returns value's Bytes() count, finding a method declared on the
-// value or on a pointer to it. ok is false when there is no such method or value
-// is nil.
-func byteCount(value any) (int64, bool) {
+// canonicalForm returns value's Canonical() text and true, finding a method
+// declared on the value or on a pointer to it. It returns the text form and
+// false when there is no such method or value is nil.
+func canonicalForm(value any) (string, bool) {
 	if value == nil {
-		return 0, false
+		return stringx.Stringify(value), false
 	}
 
 	pointer := reflect.ValueOf(value)
@@ -3527,12 +3514,12 @@ func byteCount(value any) (int64, bool) {
 		pointer.Elem().Set(reflect.ValueOf(value))
 	}
 
-	sized, ok := reflect.TypeAssert[interface{ Bytes() int64 }](pointer)
+	canonicalizer, ok := reflect.TypeAssert[Canonicalizer](pointer)
 	if !ok || pointer.IsNil() {
-		return 0, false
+		return stringx.Stringify(value), false
 	}
 
-	return sized.Bytes(), true
+	return canonicalizer.Canonical(), true
 }
 
 func checkTypedRange[T cmp.Ordered](value T, rangeSpec *spec.Range, parse func(string) (T, error)) (string, bool) {
