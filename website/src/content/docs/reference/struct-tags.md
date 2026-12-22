@@ -49,21 +49,33 @@ A map flag merges key by key across sources. A config value written as a nested 
 
 ### `enum` values
 
-CONGA reads each `enum` value the way the field reads its input and compares the text forms of the two parsed values, so `enum:"1m,5m"` on a `time.Duration` field accepts `1m`, `60s`, and `1m0s`. An input whose text form equals an `enum` value as written is also accepted. On a slice field, each element is compared. Write each `enum` value as a user types it.
+An input is accepted when it is the same value as one the `enum` tag lists. CONGA reads each listed value the way the field reads its input, and two values are the same when their canonical forms are equal. On a slice field, each element is compared. Write each value as a user types it.
 
-A value's text form comes from its `MarshalText` method, or from its `String` method when it has no `MarshalText`. A value with neither is compared as `fmt` prints it, so a custom type whose `fmt` output doesn't tell its values apart needs one of the two methods. `system.Signal`, `network.Host`, `network.MIMEType`, and `system.Locale` keep the spelling they are given, so `enum` compares that spelling and `enum:"example.com"` rejects `Example.COM`.
+| Field's type | Canonical form | Example |
+|---|---|---|
+| Integer with no parser of its own | The number. Listed values follow the [integer syntax](#integer-syntax), and CONGA does not call `Canonical`. | `enum:"0x10"` accepts `16` |
+| Type with a `Canonical() string` method ([`conga.Canonicalizer`](/reference/domain-types/#domain-type-interfaces)) | What the method returns. `conga.ByteSize` returns the exact byte count. | `enum:"1MB"` on a `conga.ByteSize` accepts `1000000` |
+| Any other type | Its text form | `enum:"1m,5m"` on a `time.Duration` accepts `60s` |
 
-Two kinds of value compare as numbers. On an integer field with no parser of its own, the `enum` values follow the [integer syntax](#integer-syntax). A type with a `Bytes() int64` method, such as `conga.ByteSize`, compares by byte count, so `enum:"1MB"` accepts `1000000`.
+For a type in the last row, an input whose text form equals an `enum` value as written is also accepted.
 
-Schema build parses the `enum` values for the following types, and for slices of them, when the type has no parser registered through `app.RegisterType`:
+A value's text form comes from its `MarshalText` method, or from its `String` method when it has no `MarshalText`. A value with neither is compared as `fmt` prints it, so a custom type whose `fmt` output doesn't tell its values apart needs a `Canonical`, `MarshalText`, or `String` method. `system.Signal`, `network.Host`, `network.MIMEType`, and `system.Locale` keep the spelling they are given, so `enum` compares that spelling and `enum:"example.com"` rejects `Example.COM`.
 
-- `bool`, integer, and float types with no `UnmarshalText` or `UnmarshalTextWithContext` method
-- `time.Duration`
-- `conga.ByteSize`, `network.Port`, and other types that have an `UnmarshalText` method and either a numeric kind or a `Bytes() int64` method
+#### When CONGA parses the listed values
 
-A pointer to a type in the last group, such as `*conga.ByteSize`, is checked the same way.
+For some field types, CONGA parses the listed values at startup, so that a value the type cannot parse stops the program before any command runs. For the others, it parses them only while it checks an input, because their parsers can depend on the machine. The parser that `system.RegisterGroup` adds, for example, looks a name up among the host's groups. The table shows which field types are checked at startup:
 
-On these fields, a value the type cannot parse fails at startup, even when it matches the type's printed form. With `enum:"1m,5x"` on a `time.Duration` field:
+| Field's type, or a slice's element type | Parsed at startup |
+|---|---|
+| `bool`, integer, or float with no `UnmarshalText` or `UnmarshalTextWithContext` method | Yes |
+| `time.Duration` | Yes |
+| Type with an `UnmarshalText` method and either a numeric kind or a `Bytes() int64` method, such as `conga.ByteSize` or `network.Port` | Yes |
+| Any other type, such as `netip.Addr`, `url.URL`, `system.Signal`, or your own struct or `string` type with `UnmarshalText` | No |
+| Any type with a parser registered through `app.RegisterType`, or through a kit function such as `system.RegisterSignal`, whichever row above it matches | No |
+
+A pointer to a type in the third row, such as `*conga.ByteSize`, is checked the same way. A `string` field with no parser accepts any text, so none of its listed values can fail.
+
+On a field checked at startup, a listed value that the type cannot parse stops the program, even when it matches the type's printed form. With `enum:"1m,5x"` on a `time.Duration` field:
 
 ```sh error={2}
 $ app
@@ -71,7 +83,19 @@ app: error: struct CLI field Timeout: enum value "5x" is not a valid time.Durati
   note: accepted units: ns, us (or µs), ms, s, m, h
 ```
 
-For fields of any other type, or with a registered parser, CONGA parses the `enum` values only when checking an input. An `enum` value that fails to parse then accepts only an input whose text form equals it.
+On any other field, the program starts, and CONGA skips a listed value that the type cannot parse. Help and the rejection note still list it, and so does completion on a field with no predictor. With this field:
+
+```go
+Gateway conga.OptionalFlag[netip.Addr] `enum:"10.0.0.1,10.0.0.300"`
+```
+
+```sh error={2}
+$ app --gateway 10.0.0.2
+app: error: invalid value "10.0.0.2" for flag --gateway
+  note: accepted values: 10.0.0.1, 10.0.0.300
+```
+
+For a type without a `Canonical` method, an input whose text form equals the skipped value is still accepted. For a type with one, no input matches the skipped value.
 
 ### Derived flag names
 

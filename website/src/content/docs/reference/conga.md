@@ -92,7 +92,7 @@ func WithPredictor(p predict.Predictor) RegistrationOption
 | `Finalizer` | `Finally(ctx, session, err) error` | Guaranteed teardown on stage errors, signals, and panics. Returns its own failure only, suppressed behind a failing stage or the first failing `Finally` hook |
 | `DescriptionProvider` / `ExampleProvider` | `Description()` / `Examples()` | Custom command metadata |
 
-Command lifecycle interfaces (`Bootstrapper`, `Validator`, `PreRunner`, `Runner`, `PostRunner`, `Finalizer`) must be implemented on pointer receivers (`*T`). Value-embedded mixins with pointer-receiver methods stay allowed, and schema build rejects value-receiver implementations, embedded pointer mixins, and embedded lifecycle interfaces. Value-shape interfaces (`SelfValidator`, `HelpProvider`, `TagAwareHelpProvider`, `ContextAwareTextUnmarshaler`) and the predictor hooks are cataloged in [Domain types](/reference/domain-types/#domain-type-interfaces).
+Command lifecycle interfaces (`Bootstrapper`, `Validator`, `PreRunner`, `Runner`, `PostRunner`, `Finalizer`) must be implemented on pointer receivers (`*T`). Value-embedded mixins with pointer-receiver methods stay allowed, and schema build rejects value-receiver implementations, embedded pointer mixins, and embedded lifecycle interfaces. Value-shape interfaces (`SelfValidator`, `Canonicalizer`, `HelpProvider`, `TagAwareHelpProvider`, `ContextAwareTextUnmarshaler`) and the predictor hooks are cataloged in [Domain types](/reference/domain-types/#domain-type-interfaces).
 
 ## Session and hierarchy accessors
 
