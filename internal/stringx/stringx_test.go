@@ -35,6 +35,10 @@ type unhandledType struct {
 	field int
 }
 
+type namedString string
+
+type namedInt int
+
 type customTextMarshaler struct {
 	text string
 }
@@ -204,6 +208,100 @@ func TestStringify(t *testing.T) {
 		assert.Equal(t, "", stringx.Stringify([]string{}))
 		assert.Equal(t, "raw-bytes", stringx.Stringify([]byte("raw-bytes")))
 		assert.Equal(t, "[65, 66]", stringx.Stringify([]octet{65, 66}))
+	})
+
+	t.Run("pointer to a named string", func(t *testing.T) {
+		t.Parallel()
+
+		value := namedString("prod")
+
+		assert.Equal(t, "prod", stringx.Stringify(&value))
+	})
+
+	t.Run("pointer to a named int", func(t *testing.T) {
+		t.Parallel()
+
+		value := namedInt(3)
+
+		assert.Equal(t, "3", stringx.Stringify(&value))
+	})
+
+	t.Run("pointer to a struct without methods", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "{10}", stringx.Stringify(&unhandledType{field: 10}))
+	})
+
+	t.Run("nil pointer without methods", func(t *testing.T) {
+		t.Parallel()
+
+		var pointer *unhandledType
+
+		assert.Equal(t, "", stringx.Stringify(pointer))
+	})
+
+	t.Run("slice of pointers", func(t *testing.T) {
+		t.Parallel()
+
+		first := namedString("a")
+		second := namedString("b")
+
+		assert.Equal(t, "[b, a]", stringx.Stringify([]*namedString{&second, &first}))
+	})
+
+	t.Run("slice of pointers with a nil element", func(t *testing.T) {
+		t.Parallel()
+
+		first := namedInt(1)
+		last := namedInt(3)
+
+		assert.Equal(t, "[1, , 3]", stringx.Stringify([]*namedInt{&first, nil, &last}))
+	})
+
+	t.Run("map of pointers", func(t *testing.T) {
+		t.Parallel()
+
+		first := namedString("x")
+		second := namedString("y")
+
+		assert.Equal(t, "a=x, b=y", stringx.Stringify(map[string]*namedString{"b": &second, "a": &first}))
+	})
+
+	t.Run("map of pointers with a nil value", func(t *testing.T) {
+		t.Parallel()
+
+		value := namedString("x")
+
+		assert.Equal(t, "a=x, b=", stringx.Stringify(map[string]*namedString{"a": &value, "b": nil}))
+	})
+
+	t.Run("pointer to a pointer", func(t *testing.T) {
+		t.Parallel()
+
+		value := namedString("prod")
+		pointer := &value
+
+		assert.Equal(t, "prod", stringx.Stringify(&pointer))
+	})
+
+	t.Run("pointer to bytes", func(t *testing.T) {
+		t.Parallel()
+
+		value := []byte("hello")
+
+		assert.Equal(t, "hello", stringx.Stringify(&value))
+	})
+
+	t.Run("pointer to slice", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "[a, b]", stringx.Stringify(&[]string{"a", "b"}))
+	})
+
+	t.Run("pointer to map", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "k=v", stringx.Stringify(&map[string]string{"k": "v"}))
 	})
 
 	t.Run("unhandled fallback to fmt.Sprint", func(t *testing.T) {

@@ -1,0 +1,14 @@
+Value provenance for "whyapp":
+
+  FLAG        VALUE        SOURCE   ENV   CONFIG PATH
+  --env       prod         cli      -     env
+  --regions   (3 values)   cli      -     regions
+              ├─ eu
+              ├─ 
+              └─ us
+  --labels    (2 keys)              -     labels
+              ├─ owner=      cli
+              └─ team=core   cli
+  --levels    (2 values)   cli      -     levels
+              ├─ 1
+              └─ 2

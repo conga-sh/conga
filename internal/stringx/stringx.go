@@ -20,6 +20,9 @@ import (
 // (time.Time renders as RFC 3339, not its String form). When MarshalText
 // fails, a fmt.Stringer implementation is used instead. Both are checked for
 // typed nil pointers before being called.
+//
+// A pointer with neither method renders as the value it points to, or "" when
+// nil.
 func Stringify(value any) string {
 	switch typedValue := value.(type) {
 	case string:
@@ -53,9 +56,10 @@ func Stringify(value any) string {
 
 // stringifyReflect renders values without a fast path. Pointer-receiver
 // fmt.Stringer and encoding.TextMarshaler implementations are reached
-// through an addressable copy; maps and slices render in canonical CLI format
-// (sorted key=value pairs and comma-joined brackets); everything else falls
-// back to fmt.Sprint.
+// through an addressable copy. Maps and slices render in canonical CLI format
+// (sorted key=value pairs and comma-joined brackets). A pointer, whose own
+// methods Stringify has already tried, renders as the value it points to, or
+// "" when nil. Everything else falls back to fmt.Sprint.
 func stringifyReflect(value any) string {
 	if value == nil {
 		return "<nil>"
@@ -75,6 +79,12 @@ func stringifyReflect(value any) string {
 		return stringifyMap(reflected)
 	case reflect.Slice:
 		return stringifySlice(reflected)
+	case reflect.Pointer:
+		if reflected.IsNil() {
+			return ""
+		}
+
+		return Stringify(reflected.Elem().Interface())
 	default:
 		return fmt.Sprint(value)
 	}

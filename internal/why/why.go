@@ -22,6 +22,7 @@ import (
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/jsonwire"
 	"github.com/conga-sh/conga/internal/spec"
+	"github.com/conga-sh/conga/internal/stringx"
 )
 
 // Redacted is the fixed-width placeholder shown for every value whose field is
@@ -1496,7 +1497,7 @@ func appendKindValueJSON(buffer []byte, value reflect.Value) []byte {
 	case reflect.Map:
 		return appendMapValueJSON(buffer, value)
 	default:
-		return jsonwire.AppendString(buffer, fmt.Sprint(value.Interface()))
+		return jsonwire.AppendString(buffer, stringx.Stringify(value.Interface()))
 	}
 }
 

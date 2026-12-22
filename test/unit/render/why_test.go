@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1051,6 +1052,76 @@ func TestWhy_SliceValuesRenderedVertically(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, goldenWhySliceValues, buffer.String())
+}
+
+// The pointer fields cover scalar, slice and map shapes of a named string, and a
+// slice of a named int, with a nil item and a nil map value. A map key cannot be
+// a pointer. Positionals never appear in the report. The command line stands for
+// the other sources, because the report reads the resolved value.
+func TestWhy_PointerValues(t *testing.T) {
+	t.Parallel()
+
+	type code string
+
+	type level int
+
+	type deployCLI struct {
+		noopRunner
+
+		Env     conga.OptionalFlag[*code]            `help:"Env"     safe:"true"`
+		Regions conga.OptionalFlag[[]*code]          `help:"Regions" safe:"true"`
+		Labels  conga.OptionalFlag[map[string]*code] `help:"Labels"  safe:"true"`
+		Levels  conga.OptionalFlag[[]*level]         `help:"Levels"  safe:"true"`
+	}
+
+	run := func(t *testing.T, why string) string {
+		t.Helper()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[deployCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy(conga.WhyOptionJSON()).
+			Args([]string{"--env", "prod", "--regions", "eu,nil,us", "--labels", "owner=nil,team=core", "--levels", "1,2", why})
+		app.RegisterType(func(raw string) (*code, error) {
+			var pointer *code
+
+			if raw != "nil" {
+				value := code(raw)
+				pointer = &value
+			}
+
+			return pointer, nil
+		})
+		app.RegisterType(func(raw string) (level, error) {
+			number, err := strconv.Atoi(raw)
+
+			return level(number), err
+		})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		return buffer.String()
+	}
+
+	t.Run("text report", func(t *testing.T) {
+		t.Parallel()
+
+		output := run(t, "--why")
+
+		assert.Equal(t, goldenWhyPointerValues, output)
+	})
+
+	t.Run("JSON report", func(t *testing.T) {
+		t.Parallel()
+
+		output := run(t, "--why=json")
+
+		assertx.EqualJSON(t, goldenWhyPointerValuesJSON, output, whyJSONChecks())
+	})
 }
 
 func TestWhy_ConfigPathsChecked_NothingFound(t *testing.T) {
