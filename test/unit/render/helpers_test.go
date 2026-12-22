@@ -238,6 +238,12 @@ var (
 	//go:embed testdata/why/pointer_text_marshaler_json.golden
 	goldenWhyPointerTextMarshalerJSON string
 
+	//go:embed testdata/why/pointer_values.golden
+	goldenWhyPointerValues string
+
+	//go:embed testdata/why/pointer_values_json.golden
+	goldenWhyPointerValuesJSON string
+
 	//go:embed testdata/why/predict_not_called.golden
 	goldenWhyPredictNotCalled string
 
