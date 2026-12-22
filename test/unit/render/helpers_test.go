@@ -106,8 +106,14 @@ var (
 	//go:embed testdata/why/bootstrap_config_key_invalid.golden
 	goldenWhyBootstrapConfigKeyInvalid string
 
+	//go:embed testdata/why/bootstrap_config_key_invalid_json.golden
+	goldenWhyBootstrapConfigKeyInvalidJSON string
+
 	//go:embed testdata/why/bootstrap_config_path_dash.golden
 	goldenWhyBootstrapConfigPathDash string
+
+	//go:embed testdata/why/bootstrap_config_path_omitted_json.golden
+	goldenWhyBootstrapConfigPathOmittedJSON string
 
 	//go:embed testdata/why/config_examples_existing.golden
 	goldenWhyConfigExamplesExisting string
@@ -181,6 +187,9 @@ var (
 	//go:embed testdata/why/feature_env_tags.golden
 	goldenWhyFeatureEnvTags string
 
+	//go:embed testdata/why/feature_env_tags_json.golden
+	goldenWhyFeatureEnvTagsJSON string
+
 	//go:embed testdata/why/feature_flag_origin.golden
 	goldenWhyFeatureFlagOrigin string
 
@@ -190,11 +199,17 @@ var (
 	//go:embed testdata/why/field_env_override.golden
 	goldenWhyFieldEnvOverride string
 
+	//go:embed testdata/why/field_env_source_json.golden
+	goldenWhyFieldEnvSourceJSON string
+
 	//go:embed testdata/why/hidden_flag.golden
 	goldenWhyHiddenFlag string
 
 	//go:embed testdata/why/hoist_resolves_config_once.golden
 	goldenWhyHoistResolvesConfigOnce string
+
+	//go:embed testdata/why/map_and_features_json.golden
+	goldenWhyMapAndFeaturesJSON string
 
 	//go:embed testdata/why/map_cascade_merge.golden
 	goldenWhyMapCascadeMerge string
@@ -220,6 +235,9 @@ var (
 	//go:embed testdata/why/no_positional_args.golden
 	goldenWhyNoPositionalArgs string
 
+	//go:embed testdata/why/pointer_text_marshaler_json.golden
+	goldenWhyPointerTextMarshalerJSON string
+
 	//go:embed testdata/why/predict_not_called.golden
 	goldenWhyPredictNotCalled string
 
@@ -237,6 +255,9 @@ var (
 
 	//go:embed testdata/why/repeated_format_text.golden
 	goldenWhyRepeatedFormatText string
+
+	//go:embed testdata/why/scalar_and_domain_types_json.golden
+	goldenWhyScalarAndDomainTypesJSON string
 
 	//go:embed testdata/why/scalar_cascade_merge.golden
 	goldenWhyScalarCascadeMerge string
