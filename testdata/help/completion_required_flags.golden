@@ -1,0 +1,16 @@
+Usage:
+  constraints-demo --api-key=STRING [flags]
+
+Flags:
+  -k, --api-key=STRING    API key for authentication
+      --username=STRING   Username [and: --password]
+      --password=STRING   Password [and: --username]
+      --json              JSON [xor: --yaml, --table]
+      --yaml              YAML [xor: --json, --table]
+      --table             Table [xor: --json, --yaml]
+      --zones=STRING,...  Zones [items: 2..3]
+      --port=8080         Port [1..65535]
+      --env="dev"         Env [enum: dev, staging, prod]
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

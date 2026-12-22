@@ -1,0 +1,22 @@
+Generate the shell completion script for the bash shell.
+
+To load completions in your current shell session, run:
+
+	source <(myapp completion bash)
+
+To load completions in every new session, append the following to ~/.bashrc:
+
+	echo 'source <(myapp completion bash)' >> ~/.bashrc
+
+For faster startup with the bash-completion package installed, write the completion file once instead. bash-completion loads it the first time you press Tab:
+
+	mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+	myapp completion bash > "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/myapp"
+
+Note: restart your shell for the changes to take effect.
+
+Usage:
+  myapp completion bash
+
+Flags:
+      --help  Show help

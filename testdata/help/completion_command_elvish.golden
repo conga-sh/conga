@@ -1,0 +1,18 @@
+Generate the shell completion script for the elvish shell.
+
+To load completions in your current shell session, run:
+
+	eval (myapp completion elvish | slurp)
+
+To load completions in every new session, add the session command to ~/.config/elvish/rc.elv. Run once:
+
+	mkdir -p ~/.config/elvish
+	echo 'eval (myapp completion elvish | slurp)' >> ~/.config/elvish/rc.elv
+
+Note: restart your shell for the changes to take effect.
+
+Usage:
+  myapp completion elvish
+
+Flags:
+      --help  Show help

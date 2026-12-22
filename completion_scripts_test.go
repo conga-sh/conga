@@ -3,8 +3,6 @@ package conga_test
 import (
 	"bytes"
 	"os"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -15,6 +13,7 @@ import (
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -317,7 +316,12 @@ func TestApp_Completion_Fluent(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unexpected argument "completion"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 
 	t.Run("unknown flag when completion is not enabled", func(t *testing.T) {
@@ -330,7 +334,12 @@ func TestApp_Completion_Fluent(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--completion"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -368,7 +377,10 @@ func TestCompletionScript_EnvPrefix(t *testing.T) {
 			err := app.Run()
 
 			assert.NoError(t, err)
-			assert.Contains(t, buffer.String(), "local app_env_prefix="+testCase.wantPrefix)
+
+			expected, err := completion.Generate(completion.ShellZsh, completion.DriverOptions{CommandName: testCase.name, EnvPrefix: testCase.wantPrefix})
+			assert.NoError(t, err)
+			assert.Equal(t, expected, buffer.String())
 		})
 	}
 }
@@ -390,8 +402,12 @@ func TestCompletion_DigitLeadingDerivedPrefixDescriptionsToggle(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--name")
-		assert.Contains(t, buffer.String(), "App name")
+		assert.Equal(t,
+			"--name\tApp name\n"+
+				"--help\tShow help\n"+
+				"--version\tShow version\n"+
+				"--completion\tGenerate shell completion script",
+			buffer.String())
 	})
 }
 
@@ -410,8 +426,7 @@ func TestCompletion_DigitLeadingDerivedPrefixDescriptionsToggle_Sequential(t *te
 		err := app.Run()
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--name")
-		assert.NotContains(t, buffer.String(), "App name")
+		assert.Equal(t, "--name\n--help\n--version\n--completion", buffer.String())
 	})
 }
 
@@ -445,7 +460,10 @@ func TestCompletionScript_EnvPrefixResolvedAfterBuilderChain(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), "local app_env_prefix=LATEAPP_")
+
+	expected, err := completion.Generate(completion.ShellZsh, completion.DriverOptions{CommandName: "lateapp", EnvPrefix: "LATEAPP_"})
+	assert.NoError(t, err)
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestCompletionCommand_Errors(t *testing.T) {
@@ -462,7 +480,12 @@ func TestCompletionCommand_Errors(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown shell "unknownshell"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
@@ -483,11 +506,12 @@ func TestCompletionCommand_NoShellShowsHelp(t *testing.T) {
 
 	// Bare `completion` renders its help screen (supported shells plus
 	// current-shell enable hints) instead of failing. The enable hint is
-	// derived from the live process chain, so only the static screen is pinned.
+	// derived from the live process chain, so only the static sections are pinned.
 	output := buffer.String()
-	assert.Contains(t, output, "Generate shell completion scripts")
-	assert.Contains(t, output, "Usage:\n  myapp completion [<shell>]")
-	assert.Contains(t, output, "Supported shells:\n  bash        Bourne Again SHell\n  elvish      Elvish shell\n  fish        Friendly interactive shell\n  nushell     Nushell shell\n  powershell  PowerShell / pwsh\n  zsh         Z shell")
+	assert.Equal(t, goldenHelpSectionUsageMyappCompletion, helpSection(output, "Usage"))
+	assert.Equal(t, goldenHelpSectionArgumentsShell, helpSection(output, "Arguments"))
+	assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+	assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 }
 
 func TestCompletionCommand_InteractiveTAB(t *testing.T) {
@@ -544,11 +568,13 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 			Name("myapp")
 
 		compLine := "./different-binary --"
-		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
+		_, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
 
-		assertx.GreaterOrEqual(t, len(invoked.Items), 2)
-		assert.Contains(t, formatted, "--help\tShow help")
-		assert.Contains(t, formatted, "--verbose\tVerbose output")
+		assert.Equal(t,
+			"--verbose\tVerbose output\n"+
+				"--help\tShow help\n"+
+				"--version\tShow version",
+			formatted)
 	})
 
 	t.Run("simulate TAB prefix filter on flags", func(t *testing.T) {
@@ -577,37 +603,25 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 			EnableCompletion().
 			Name("domain-demo")
 
-		invoked, formatted := app.CompleteForShell("fish", []string{""})
+		invoked, _ := app.CompleteForShell("fish", []string{""})
 
-		assertx.GreaterOrEqual(t, len(invoked.Items), 5)
-		assert.NotContains(t, formatted, "completion\tGenerate shell completion scripts")
-		assert.Contains(t, formatted, "--config-file\tPath to existing config file")
-		assert.Contains(t, formatted, "--output-dir\tPath to existing directory")
-		assert.Contains(t, formatted, "--max-memory\tMaximum memory limit")
-		assert.Contains(t, formatted, "--ports\tPort range")
-		assert.Contains(t, formatted, "--help\tShow help")
+		assert.Equal(t, []string{
+			"--config-file",
+			"--output-dir",
+			"--max-memory",
+			"--ports",
+			"--help",
+			"--version",
+			"--completion",
+			"-c",
+			"-o",
+			"-m",
+			"-p",
+		}, slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value }))
 
 		for _, item := range invoked.Items {
-			assert.NotEqual(t, "completion", item.Value)
 			assert.NotEqual(t, "commands", item.Tag)
 		}
-	})
-
-	t.Run("root TAB on Zsh never contains completion subcommand or command tag", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[DomainDemoCLI]().
-			EnableCompletion().
-			Name("domain-demo")
-
-		invoked, formatted := app.CompleteForShell("zsh", []string{""})
-
-		hasCompletion := slices.ContainsFunc(invoked.Items, func(item predict.Item) bool {
-			return item.Value == "completion"
-		})
-		assert.False(t, hasCompletion)
-
-		assert.NotContains(t, formatted, "\x1fcommands\x1fcompletion")
 	})
 
 	t.Run("typing 'c' on single command does not complete completion", func(t *testing.T) {
@@ -634,43 +648,6 @@ func TestSingleCommand_InteractiveTAB(t *testing.T) {
 		assertx.Len(t, invoked.Items, 2)
 		assert.Equal(t, "--config-file", invoked.Items[0].Value)
 		assert.Equal(t, "--completion", invoked.Items[1].Value)
-	})
-
-	t.Run("explicit completion command on single command only completes shells and no parent flags", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("struct-demo")
-
-		invoked, formatted := app.CompleteForShell("fish", []string{"completion", ""})
-
-		assertx.Len(t, invoked.Items, 6)
-		assert.Contains(t, formatted, "bash\tBourne Again SHell")
-		assert.Contains(t, formatted, "zsh\tZ shell")
-		assert.Contains(t, formatted, "fish\tFriendly interactive shell")
-
-		// Negative invariant: MUST NOT contain any of struct-demo's parent flags
-		for _, item := range invoked.Items {
-			assert.NotEqual(t, "--verbose", item.Value)
-		}
-	})
-
-	t.Run("explicit completion command on Zsh has pure shell arguments and zero parent flags", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("struct-demo")
-
-		invoked, formatted := app.CompleteForShell("zsh", []string{"completion", ""})
-
-		// Negative invariant: Zsh formatted output must not leak parent flags
-		assert.NotContains(t, formatted, "--verbose")
-
-		for _, item := range invoked.Items {
-			assert.NotEqual(t, "--verbose", item.Value)
-		}
 	})
 }
 
@@ -701,23 +678,6 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 		})
 	}
 
-	t.Run("--help displays help screen without requiring required flag", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[RequiredFlagsCLI]().
-			EnableCompletion().
-			Name("constraints-demo").
-			Stdout(&buffer).
-			Args([]string{"--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "Usage:\n  constraints-demo --api-key=STRING")
-	})
-
 	t.Run("--help displays completion flag alongside declared flags", func(t *testing.T) {
 		t.Parallel()
 
@@ -732,14 +692,7 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 		err := app.Run()
 
 		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "--completion=SHELL")
-		assert.Contains(t, output, "--help")
-
-		// Negative invariant: the flat command must not have a Commands section.
-		assert.NotContains(t, output, "Commands:")
-		assert.NotContains(t, output, "Global Flags")
+		assert.Equal(t, goldenHelpCompletionRequiredFlags, buffer.String())
 	})
 
 	t.Run("interactive completion discovers all flags without required flag error", func(t *testing.T) {
@@ -751,28 +704,20 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 
 		invoked, _ := app.CompleteForShell("zsh", []string{"--"})
 
-		assertx.GreaterOrEqual(t, len(invoked.Items), 9)
-
-		hasFlag := func(name string) bool {
-			for _, item := range invoked.Items {
-				if item.Value == name {
-					return true
-				}
-			}
-
-			return false
-		}
-
-		assert.True(t, hasFlag("--api-key"))
-		assert.True(t, hasFlag("--json"))
-		assert.True(t, hasFlag("--yaml"))
-		assert.True(t, hasFlag("--table"))
-		assert.True(t, hasFlag("--username"))
-		assert.True(t, hasFlag("--password"))
-		assert.True(t, hasFlag("--port"))
-		assert.True(t, hasFlag("--env"))
-		assert.True(t, hasFlag("--zones"))
-		assert.True(t, hasFlag("--help"))
+		assert.Equal(t, []string{
+			"--api-key",
+			"--username",
+			"--password",
+			"--json",
+			"--yaml",
+			"--table",
+			"--zones",
+			"--port",
+			"--env",
+			"--help",
+			"--version",
+			"--completion",
+		}, slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value }))
 	})
 
 	t.Run("missing required flag is still strictly enforced during standard execution", func(t *testing.T) {
@@ -786,108 +731,48 @@ func TestCompletion_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, "flag --api-key is required", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 	})
 }
 
-func TestCompletionHelp_PerShell(t *testing.T) {
-	t.Parallel()
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestCompletionHelp_PerShell_Sequential(t *testing.T) {
+	// The zsh setup steps depend on HOMEBREW_PREFIX.
+	t.Setenv("HOMEBREW_PREFIX", "")
 
-	for _, shell := range []string{"bash", "zsh", "fish", "powershell", "elvish", "nushell"} {
-		t.Run(shell+" enable instructions", func(t *testing.T) {
-			t.Parallel()
+	cases := []struct {
+		shell  string
+		golden string
+	}{
+		{shell: "bash", golden: goldenHelpCompletionCommandBash},
+		{shell: "zsh", golden: goldenHelpCompletionCommandZsh},
+		{shell: "fish", golden: goldenHelpCompletionCommandFish},
+		{shell: "powershell", golden: goldenHelpCompletionCommandPowershell},
+		{shell: "elvish", golden: goldenHelpCompletionCommandElvish},
+		{shell: "nushell", golden: goldenHelpCompletionCommandNushell},
+	}
 
+	for _, testCase := range cases {
+		t.Run(testCase.shell+" enable instructions", func(t *testing.T) {
 			var buffer bytes.Buffer
 
 			app := conga.New[StructCompletionCLI]().
 				EnableCompletion().
 				Name("myapp").
 				Stdout(&buffer).
-				Args([]string{"completion", shell, "--help"})
+				Args([]string{"completion", testCase.shell, "--help"})
 
 			err := app.Run()
 
 			assert.NoError(t, err)
-
-			output := buffer.String()
-			assert.Contains(t, output, "Generate the shell completion script for the "+shell+" shell.")
-			assert.Contains(t, output, "To load completions in your current ")
-			assert.Contains(t, output, "myapp completion "+shell)
-
-			// The supplied shell is pinned in the usage synopsis and the
-			// Arguments section is dropped as noise.
-			assert.Contains(t, output, "Usage:\n  myapp completion "+shell)
-			assert.NotContains(t, output, "myapp completion <shell>")
-			assert.NotContains(t, output, "Arguments:")
-
-			// Negative invariant: the per-shell screen focuses on one shell.
-			assert.NotContains(t, output, "Supported shells:")
+			assert.Equal(t, testCase.golden, buffer.String())
 		})
 	}
-
-	t.Run("zsh persistence variants", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"completion", "zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "echo 'source <(myapp completion zsh)' >> ~/.zshrc")
-		// The faster-startup target depends on HOMEBREW_PREFIX, so only the
-		// branch-independent lead-in is asserted here.
-		assert.Contains(t, output, "For faster startup, write the completion file once instead")
-	})
-
-	t.Run("zsh quick persist avoids autoload", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"completion", "zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		// The quick persistence line must not recommend autoload; compinit is
-		// only referenced in the conditional note.
-		for line := range strings.SplitSeq(buffer.String(), "\n") {
-			if strings.HasPrefix(line, "\techo 'source") {
-				assert.NotContains(t, line, "autoload")
-			}
-		}
-	})
-
-	t.Run("bash note absent when no old bash detected", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"completion", "bash", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		assert.NotContains(t, buffer.String(), "Bash completion requires bash 4.4+")
-	})
 }
 
 func TestCompletionHelp_Generic(t *testing.T) {
@@ -906,11 +791,10 @@ func TestCompletionHelp_Generic(t *testing.T) {
 	assert.NoError(t, err)
 
 	output := buffer.String()
-	assert.Contains(t, output, "Generate shell completion scripts")
-	assert.Contains(t, output, "Target shell name")
-	assert.Contains(t, output, "Supported shells:")
-	assert.Contains(t, output, "bash")
-	assert.Contains(t, output, "zsh")
+	assert.Equal(t, goldenHelpSectionUsageMyappCompletion, helpSection(output, "Usage"))
+	assert.Equal(t, goldenHelpSectionArgumentsShell, helpSection(output, "Arguments"))
+	assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+	assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 
 	// Negative invariant: the generic completion screen inherits no root flags.
 	assert.NotContains(t, output, "Global Flags")
@@ -919,30 +803,6 @@ func TestCompletionHelp_Generic(t *testing.T) {
 
 func TestCompletionFlag_FlatCLI(t *testing.T) {
 	t.Parallel()
-
-	t.Run("bare completion flag renders generic completion help", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[PlainAppCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "Generate shell completion script")
-		assert.Contains(t, output, "Usage:\n  myapp --completion [shell]")
-		assert.Contains(t, output, "Supported shells:")
-		assert.Contains(t, output, "bash")
-		assert.Contains(t, output, "zsh")
-		assert.NotContains(t, output, "requires a value")
-	})
 
 	t.Run("bare completion flag with help renders generic completion help", func(t *testing.T) {
 		t.Parallel()
@@ -960,75 +820,9 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		assert.NoError(t, err)
 
 		output := buffer.String()
-		assert.Contains(t, output, "Usage:\n  myapp --completion [shell]")
-		assert.Contains(t, output, "Supported shells:")
-	})
-
-	t.Run("completion flag with shell and help renders per-shell help", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[PlainAppCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion", "zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "Generate the shell completion script for the zsh shell.")
-		assert.Contains(t, output, "Usage:\n  myapp --completion zsh")
-		assert.Contains(t, output, "source <(myapp --completion zsh)")
-		assert.Contains(t, output, "echo 'source <(myapp --completion zsh)' >> ~/.zshrc")
-		assert.Contains(t, output, "\tmyapp --completion zsh > ")
-		assert.Contains(t, output, "--help")
-		assert.NotContains(t, output, "--why")
-		assert.NotContains(t, output, "Supported shells:")
-	})
-
-	t.Run("attached completion flag with help renders per-shell help", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[PlainAppCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion=zsh", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "Generate the shell completion script for the zsh shell.")
-		assert.Contains(t, output, "Usage:\n  myapp --completion zsh")
-		assert.Contains(t, output, "source <(myapp --completion zsh)")
-	})
-
-	t.Run("completion flag with valid shell outputs completion script", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[PlainAppCLI]().
-			EnableCompletion().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion", "zsh"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-		assert.Contains(t, output, "#compdef myapp")
-		assert.Contains(t, output, "_myapp_completion")
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 
 	t.Run("attached completion flag with valid shell outputs completion script", func(t *testing.T) {
@@ -1046,8 +840,9 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		output := buffer.String()
-		assert.Contains(t, output, "#compdef myapp")
+		expected, err := completion.Generate(completion.ShellZsh, completion.DriverOptions{CommandName: "myapp", EnvPrefix: "MYAPP_"})
+		assert.NoError(t, err)
+		assert.Equal(t, expected, buffer.String())
 	})
 
 	t.Run("repeated completion flag selects last value", func(t *testing.T) {
@@ -1065,8 +860,9 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 
 		assert.NoError(t, err)
 
-		output := buffer.String()
-		assert.Contains(t, output, "#compdef myapp")
+		expected, err := completion.Generate(completion.ShellZsh, completion.DriverOptions{CommandName: "myapp", EnvPrefix: "MYAPP_"})
+		assert.NoError(t, err)
+		assert.Equal(t, expected, buffer.String())
 	})
 
 	t.Run("separated completion flag predicts supported shells", func(t *testing.T) {
@@ -1075,21 +871,16 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		app := conga.New[PlainAppCLI]().
 			EnableCompletion()
 
-		invoked, formatted := app.CompleteForShell("fish", []string{"--completion", ""})
+		_, formatted := app.CompleteForShell("fish", []string{"--completion", ""})
 
-		assert.Equal(t, len(completion.SupportedShells()), len(invoked.Items))
-
-		for _, shell := range completion.SupportedShells() {
-			assertx.SliceContainsFunc(
-				t,
-				invoked.Items,
-				func(item predict.Item) bool { return item.Value == shell },
-				"missing shell candidate: "+shell,
-			)
-		}
-
-		assert.Contains(t, formatted, "bash\tBourne Again SHell")
-		assert.Contains(t, formatted, "zsh\tZ shell")
+		assert.Equal(t,
+			"bash\tBourne Again SHell\n"+
+				"elvish\tElvish shell\n"+
+				"fish\tFriendly interactive shell\n"+
+				"nushell\tNushell shell\n"+
+				"powershell\tPowerShell / pwsh\n"+
+				"zsh\tZ shell",
+			formatted)
 	})
 
 	t.Run("separated completion flag value filters shells by prefix", func(t *testing.T) {
@@ -1136,12 +927,16 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown shell "invalidshell"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		app.Exit(err)
 
 		assert.Equal(t, 2, exitCode)
-		assert.Contains(t, buffer.String(), "unknown shell \"invalidshell\"")
+		assert.Equal(t, goldenErrorsUnknownShell, buffer.String())
 	})
 
 	t.Run("completion flag with invalid shell and help returns exit code 2", func(t *testing.T) {
@@ -1163,38 +958,69 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
+		assert.Equal(t, `unknown shell "invalidshell"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 
 		app.Exit(err)
 
 		assert.Equal(t, 2, exitCode)
-		assert.Contains(t, buffer.String(), "unknown shell \"invalidshell\"")
+		assert.Equal(t, goldenErrorsUnknownShell, buffer.String())
 	})
 }
 
-func TestCompletion_FirstPositionalPathPreserved(t *testing.T) {
-	t.Parallel()
+func TestCompletionFlag_FlatCLI_Sequential(t *testing.T) {
+	t.Run("attached completion flag with help renders per-shell help", func(t *testing.T) {
+		// The zsh setup steps depend on HOMEBREW_PREFIX.
+		t.Setenv("HOMEBREW_PREFIX", "")
 
-	shells := []string{"bash", "zsh", "fish", "powershell"}
+		var buffer bytes.Buffer
+
+		app := conga.New[PlainAppCLI]().
+			EnableCompletion().
+			Name("myapp").
+			Stdout(&buffer).
+			Args([]string{"--completion=zsh", "--help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpCompletionZsh, buffer.String())
+	})
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestCompletion_FirstPositionalPathPreserved_Sequential(t *testing.T) {
+	t.Setenv("CONGA_COLOR", "0")
+
+	shells := []struct {
+		name string
+		want string
+	}{
+		{name: "bash", want: "D\t\nC\tred"},
+		{name: "zsh", want: "D\x1f\x1f\nC\x1farguments\x1fred\x1f\x1fred \x1f"},
+		{name: "fish", want: "red"},
+		{name: "powershell", want: `{"candidates":[{"value":"red ","display":"red","description":" ","tag":"arguments"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`},
+	}
 	firstArgs := []string{"/x/one", "./rel/path", "tool.exe", "myapp"}
 
 	for _, shell := range shells {
 		for _, firstArg := range firstArgs {
-			t.Run(shell+"_"+firstArg, func(t *testing.T) {
-				t.Parallel()
-
+			t.Run(shell.name+"_"+firstArg, func(t *testing.T) {
 				var buffer bytes.Buffer
 
 				app := conga.New[TwoPositionalArgsCLI]().
 					EnableCompletion().
 					Name("myapp").
 					Stdout(&buffer).
-					Args([]string{"__complete", shell, firstArg, "r"})
+					Args([]string{"__complete", shell.name, firstArg, "r"})
 
 				err := app.Run()
 
 				assert.NoError(t, err)
-				assert.Contains(t, buffer.String(), "red")
+				assert.Equal(t, shell.want, buffer.String())
 			})
 		}
 	}

@@ -6,7 +6,6 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/fish"
 	"github.com/conga-sh/conga/internal/completion/wire"
 )
@@ -36,14 +35,6 @@ func TestFormat_DescriptionOmitted(t *testing.T) {
 
 	assert.Equal(t, "deploy\tDeploy service\nlogs", output)
 	assert.NotContains(t, output, "\t\n", "no line may end with a bare tab separator")
-}
-
-func TestFormat_NoTrailingNewline(t *testing.T) {
-	t.Parallel()
-
-	output := fish.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy", Display: "deploy"}})
-
-	assertx.NotHasSuffix(t, output, "\n", "the feed must not end with a trailing newline")
 }
 
 func TestFormat_EmptyCandidateList(t *testing.T) {

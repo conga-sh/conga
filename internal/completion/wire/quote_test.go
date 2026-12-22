@@ -1,6 +1,8 @@
 package wire_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -127,7 +129,10 @@ func TestExecTarget(t *testing.T) {
 	t.Run("empty name resolves executable", func(t *testing.T) {
 		t.Parallel()
 
-		assert.NotZero(t, wire.ExecTarget(""), "empty name must resolve to the running executable")
+		exe, err := os.Executable()
+		assert.NoError(t, err)
+
+		assert.Equal(t, filepath.Base(exe), wire.ExecTarget(""))
 	})
 }
 

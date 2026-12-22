@@ -49,6 +49,7 @@ func TestSnippet_LegacyProtocolRemoved(t *testing.T) {
 
 	snippet := powershell.Snippet("myapp", []string{"ma", "app"}, "")
 
+	assert.Contains(t, snippet, `& $elems[0] __complete powershell $words`)
 	assert.NotContains(t, snippet, "CONGA_", "the shell is passed via argv, not the environment")
 }
 

@@ -1,6 +1,7 @@
 package completion_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -231,8 +232,9 @@ func TestSnippetRejectsUnsupportedShells(t *testing.T) {
 
 			assert.Error(t, err)
 			assert.Equal(t, "", snippet)
-			assert.Contains(t, err.Error(), "unknown shell")
+			assert.Equal(t, fmt.Sprintf("unknown shell %q", shell), err.Error())
 			assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
 }

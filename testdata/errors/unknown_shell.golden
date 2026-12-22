@@ -1,0 +1,7 @@
+app: error: unknown shell "invalidshell"
+  note: supported shells: bash, elvish, fish, nushell, powershell, zsh
+
+Usage:
+  app [flags]
+
+Run 'app --help' for more information.

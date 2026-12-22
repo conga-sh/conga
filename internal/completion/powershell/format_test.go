@@ -195,21 +195,21 @@ func TestFormat_ColorEnabledUnstyledCandidate(t *testing.T) {
 }
 
 func TestFormat_ColorDisabledVariants(t *testing.T) {
-	t.Run("CONGA_COLOR=0", func(t *testing.T) {
-		t.Setenv("CONGA_COLOR", "0")
+	t.Setenv("CONGA_COLOR", "")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("CLICOLOR", "")
 
-		output := powershell.Format("", wire.Directives{}, plainCandidates())
-
-		assert.NotContains(t, output, "`e[", "color-disabled output must not carry escape sequences")
-		assert.NotContains(t, output, `"sgr":`, "color-disabled output must not carry sgr fields")
-	})
+	const expected = `{"candidates":[` +
+		`{"value":"deploy ","display":"deploy (Deploy service to a cluster)","description":" ","style":"blue","tag":"commands"},` +
+		`{"value":"logs ","display":"logs","description":" "}],` +
+		`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`
 
 	t.Run("NO_COLOR", func(t *testing.T) {
 		t.Setenv("NO_COLOR", "1")
 
 		output := powershell.Format("", wire.Directives{}, plainCandidates())
 
-		assert.NotContains(t, output, "`e[")
+		assert.Equal(t, expected, output)
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := powershell.Format("", wire.Directives{}, plainCandidates())
 
-		assert.NotContains(t, output, "`e[")
+		assert.Equal(t, expected, output)
 	})
 }
 

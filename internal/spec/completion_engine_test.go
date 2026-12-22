@@ -626,11 +626,11 @@ func TestCompletion_WhyFormats(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{DisableWhy: true})
 		assert.NoError(t, err)
 
-		invoked := spec.Complete(cmdSpec, []string{"completion", "--why"}, spec.CompleteOptions{})
+		invoked := spec.Complete(cmdSpec, []string{"completion", "--"}, spec.CompleteOptions{})
 
-		assertx.NotSliceContainsFunc(t, invoked.Items, func(item predict.Item) bool {
-			return strings.Contains(item.Value, "why")
-		})
+		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
+
+		assert.Equal(t, []string{"--help"}, values)
 	})
 
 	t.Run("disabled why yields no attached value candidates on synthesized subcommand", func(t *testing.T) {
@@ -643,9 +643,8 @@ func TestCompletion_WhyFormats(t *testing.T) {
 
 		invoked := spec.Complete(cmdSpec, []string{"completion", "--why="}, spec.CompleteOptions{})
 
-		assertx.NotSliceContainsFunc(t, invoked.Items, func(item predict.Item) bool {
-			return strings.Contains(item.Value, "why")
-		})
+		assert.Zero(t, invoked.Items)
+		assert.Equal(t, "", invoked.Usage)
 	})
 }
 

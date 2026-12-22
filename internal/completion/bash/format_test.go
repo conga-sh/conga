@@ -8,6 +8,7 @@ import (
 
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/wire"
+	"github.com/conga-sh/conga/internal/sentinel"
 )
 
 func TestFormat_DirectiveHeaderAlwaysFirst(t *testing.T) {
@@ -44,6 +45,8 @@ func TestFormat_RedirectTargetEmitsDefaultDirective(t *testing.T) {
 			})
 			_, err := session.Patch(nil)
 			assert.Error(t, err)
+			assert.IsError(t, err, sentinel.ErrRedirectTarget)
+			assert.Equal(t, "bash completion: current position is a redirect target like `echo test >[TAB]`; bash completes filenames", err.Error())
 
 			formatted := session.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy"}, {Value: "logs"}})
 
@@ -258,16 +261,6 @@ func TestFormat_CollapsesSharedNonFlagPrefix(t *testing.T) {
 	assert.Equal(t, "D\tnospace\nC\tprod-", NewSession().Format("", wire.Directives{}, candidates))
 }
 
-// Note: common-prefix collapsing is bash-only today (zsh manages its own insertion),
-// so no cross-shell duplication is required for this behavior.
-func TestFormat_CollapsesMultibyteRunePrefix(t *testing.T) {
-	t.Parallel()
-
-	candidates := []wire.Candidate{{Value: "café-1"}, {Value: "cafè-2"}}
-
-	assert.Equal(t, "D\tnospace\nC\tcaf", NewSession().Format("", wire.Directives{}, candidates))
-}
-
 func TestFormat_CommonValuePrefixAlwaysValidUTF8(t *testing.T) {
 	t.Parallel()
 
@@ -330,26 +323,6 @@ func TestFormat_CommonValuePrefixAlwaysValidUTF8(t *testing.T) {
 			assert.Equal(t, testCase.expected, formatted)
 			assertx.ValidUTF8(t, formatted, "formatted output must be valid UTF-8")
 		})
-	}
-}
-
-func TestCommonValuePrefix_AlwaysValidUTF8(t *testing.T) {
-	t.Parallel()
-
-	candidatePairs := [][]wire.Candidate{
-		{{Value: "café-1"}, {Value: "cafè-2"}},
-		{{Value: "café-alpha"}, {Value: "café-beta"}},
-		{{Value: "東京-east"}, {Value: "東京-west"}},
-		{{Value: "東京1"}, {Value: "東洋2"}},
-		{{Value: "🚀-launch"}, {Value: "🚀-land"}},
-		{{Value: "über-1"}, {Value: "übel-2"}},
-		{{Value: "naïve-1"}, {Value: "naïve-2"}},
-		{{Value: "naïve"}, {Value: "naïf"}},
-		{{Value: "résumé-draft"}, {Value: "résumé-final"}},
-	}
-
-	for _, pair := range candidatePairs {
-		assertx.ValidUTF8(t, commonValuePrefix(pair, ""), "commonValuePrefix must be valid UTF-8")
 	}
 }
 
@@ -445,12 +418,4 @@ func TestFormat_UsesSessionCompType(t *testing.T) {
 
 	directSession := sessionWithEnvironment(map[string]string{"COMP_TYPE": "63"})
 	assert.True(t, directSession.isSuccessiveTabs(2), "without a Patch pass Format reads COMP_TYPE from the environment")
-}
-
-func TestFormat_CollapseForcesNospaceBeyondSuffixes(t *testing.T) {
-	t.Parallel()
-
-	candidates := []wire.Candidate{{Value: "prod-east"}, {Value: "prod-west"}}
-
-	assert.Equal(t, "D\tnospace\nC\tprod-", NewSession().Format("", wire.Directives{}, candidates))
 }

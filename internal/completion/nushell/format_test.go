@@ -239,12 +239,14 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 		{Value: "bright", Display: "bright", Style: "bright-red bold"},
 	}
 
+	const expected = `[{"value":"red ","display":"red"},{"value":"bright ","display":"bright"}]`
+
 	t.Run("CONGA_COLOR=0", func(t *testing.T) {
 		t.Setenv("CONGA_COLOR", "0")
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
+		assert.Equal(t, expected, output)
 	})
 
 	t.Run("NO_COLOR", func(t *testing.T) {
@@ -252,7 +254,7 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
+		assert.Equal(t, expected, output)
 	})
 
 	t.Run("CLICOLOR=0", func(t *testing.T) {
@@ -260,6 +262,6 @@ func TestFormat_ColorDisabledVariants(t *testing.T) {
 
 		output := nushell.Format("", wire.Directives{}, candidates)
 
-		assert.NotContains(t, output, `"style":`, "color-disabled output must not carry style records")
+		assert.Equal(t, expected, output)
 	})
 }

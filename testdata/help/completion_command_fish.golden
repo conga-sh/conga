@@ -1,0 +1,18 @@
+Generate the shell completion script for the fish shell.
+
+To load completions in your current shell session, run:
+
+	myapp completion fish | source
+
+To load completions in every new session, run once:
+
+	mkdir -p ~/.config/fish/completions
+	myapp completion fish > ~/.config/fish/completions/myapp.fish
+
+Note: restart your shell for the changes to take effect.
+
+Usage:
+  myapp completion fish
+
+Flags:
+      --help  Show help

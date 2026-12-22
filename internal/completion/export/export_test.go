@@ -5,7 +5,6 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
-	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/completion/export"
 	"github.com/conga-sh/conga/internal/completion/wire"
 	"github.com/conga-sh/conga/predict"
@@ -133,15 +132,6 @@ func TestFormat_JsonEscaping(t *testing.T) {
 			`{"value":"unié","display":"d"}],`+
 			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
 		output)
-}
-
-func TestFormat_SingleLineNoTrailingNewline(t *testing.T) {
-	t.Parallel()
-
-	output := export.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy", Display: "deploy"}})
-
-	assert.NotContains(t, output, "\n", "export framing must be a single line")
-	assertx.NotHasSuffix(t, output, "\n", "export framing must not end with a newline")
 }
 
 func TestFormat_IgnoresToComplete(t *testing.T) {

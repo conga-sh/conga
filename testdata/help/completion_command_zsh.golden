@@ -1,0 +1,30 @@
+Generate the shell completion script for the zsh shell.
+
+zsh's completion system (compinit) must be active for completions to load. If tab completion doesn't work, enable it once:
+
+	echo 'autoload -U compinit; compinit' >> ~/.zshrc
+
+To load completions in your current shell session, run:
+
+	source <(myapp completion zsh)
+
+To load completions in every new session, append the following to ~/.zshrc:
+
+	echo 'source <(myapp completion zsh)' >> ~/.zshrc
+
+For faster startup, write the completion file once instead:
+
+	mkdir -p ~/.zfunc
+	myapp completion zsh > ~/.zfunc/_myapp
+
+Make sure ~/.zshrc adds ~/.zfunc to fpath before compinit runs, since compinit reads fpath only when it starts:
+
+	fpath=(~/.zfunc $fpath)
+
+Note: restart your shell for the changes to take effect.
+
+Usage:
+  myapp completion zsh
+
+Flags:
+      --help  Show help

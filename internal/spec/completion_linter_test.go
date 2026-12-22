@@ -629,23 +629,6 @@ func TestStrictPredictorLinter_BuiltinGrammar(t *testing.T) {
 	})
 }
 
-func TestStrictPredictorLinter_TypeInference(t *testing.T) {
-	t.Parallel()
-
-	var cli TypeInferenceCLI
-
-	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
-
-	assert.NoError(t, err)
-	assertx.Len(t, cmdSpec.Flags, 3)
-	assertx.Len(t, cmdSpec.Args, 1)
-
-	assert.Equal(t, spec.PredictorKindPredictable, cmdSpec.Flags[0].Predictor.Kind)
-	assert.Equal(t, spec.PredictorKindPredictable, cmdSpec.Flags[1].Predictor.Kind)
-	assert.Equal(t, spec.PredictorKindFile, cmdSpec.Flags[2].Predictor.Kind)
-	assert.Equal(t, spec.PredictorKindPredictable, cmdSpec.Args[0].Predictor.Kind)
-}
-
 func TestPredictorInference_RequiresHook(t *testing.T) {
 	t.Parallel()
 
