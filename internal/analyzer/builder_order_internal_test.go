@@ -1,10 +1,12 @@
 package analyzer
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -46,14 +48,30 @@ func TestParseBuilderCallOrder(t *testing.T) {
 		name      string
 		specValue string
 		wantOrder []string
-		wantErr   bool
+		wantErr   error
+		wantMsg   string
 	}{
 		{name: "empty selects the default order", specValue: "", wantOrder: defaultBuilderCallOrder()},
 		{name: "comma separated", specValue: "Version, Name", wantOrder: []string{"Version", "Name"}},
 		{name: "newlines and comments", specValue: "# identity\nName\nVersion # order\n", wantOrder: []string{"Name", "Version"}},
-		{name: "unknown method", specValue: "Nope", wantErr: true},
-		{name: "duplicate method", specValue: "Name,Name", wantErr: true},
-		{name: "comments only", specValue: "# nothing here", wantErr: true},
+		{
+			name:      "unknown method",
+			specValue: "Nope",
+			wantErr:   errBuilderOrderSpec,
+			wantMsg:   fmt.Sprintf(`invalid builder order spec: unknown App method "Nope" (known methods: %s)`, strings.Join(defaultBuilderCallOrder(), ", ")),
+		},
+		{
+			name:      "duplicate method",
+			specValue: "Name,Name",
+			wantErr:   errBuilderOrderSpec,
+			wantMsg:   `invalid builder order spec: duplicate App method "Name"`,
+		},
+		{
+			name:      "comments only",
+			specValue: "# nothing here",
+			wantErr:   errBuilderOrderSpec,
+			wantMsg:   "invalid builder order spec: no method names listed",
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -62,8 +80,10 @@ func TestParseBuilderCallOrder(t *testing.T) {
 
 			order, err := parseBuilderCallOrder(testCase.specValue)
 
-			if testCase.wantErr {
+			if testCase.wantErr != nil {
 				assert.Error(t, err)
+				assert.IsError(t, err, testCase.wantErr)
+				assert.Equal(t, testCase.wantMsg, err.Error())
 
 				return
 			}
@@ -79,6 +99,7 @@ func TestParseBuilderCallOrderFile(t *testing.T) {
 
 	directory := t.TempDir()
 	filename := filepath.Join(directory, "order.txt")
+	missing := filepath.Join(directory, "missing.txt")
 
 	assert.NoError(t, os.WriteFile(filename, []byte("# custom order\nVersion\n\nName\n"), 0o600))
 
@@ -87,9 +108,14 @@ func TestParseBuilderCallOrderFile(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"Version", "Name"}, order)
 
-	_, err = parseBuilderCallOrder("@" + filepath.Join(directory, "missing.txt"))
+	_, readErr := os.ReadFile(missing)
+
+	_, err = parseBuilderCallOrder("@" + missing)
 
 	assert.Error(t, err)
+	assert.IsError(t, err, errBuilderOrderSpec)
+	assert.IsError(t, err, os.ErrNotExist)
+	assert.Equal(t, fmt.Sprintf("invalid builder order spec: reading order file: %v", readErr), err.Error())
 }
 
 func TestBuilderOrderSpecSet(t *testing.T) {

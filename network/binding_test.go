@@ -3,7 +3,10 @@ package network_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -145,7 +148,23 @@ func TestInterface_Completion(t *testing.T) {
 	err = app.Run()
 
 	assert.NoError(t, err)
-	assert.Contains(t, buffer.String(), `"value":"`+ifaces[0].Name+`"`)
+
+	var result exportResult
+
+	assert.NoError(t, json.Unmarshal(buffer.Bytes(), &result))
+	assert.Equal(t, exportDirectives{
+		KeepOrder: false,
+		Messages:  []string{},
+		NoPrefix:  false,
+		NoSpace:   false,
+	}, result.Directives)
+	assert.Equal(t, "", result.Usage)
+
+	index := slices.IndexFunc(result.Candidates, func(candidate exportCandidate) bool {
+		return candidate.Value == ifaces[0].Name
+	})
+	assertx.GreaterOrEqual(t, index, 0)
+	assert.Equal(t, expectedInterfaceCandidate(ifaces[0]), result.Candidates[index])
 }
 
 func TestDefaultTypeHelp(t *testing.T) {
@@ -178,6 +197,67 @@ func TestDefaultTypeHelp(t *testing.T) {
 
 			assert.Contains(t, output, testCase.want)
 		})
+	}
+}
+
+type exportCandidate struct {
+	Value       string `json:"value"`
+	Display     string `json:"display"`
+	Description string `json:"description"`
+	Style       string `json:"style"`
+	Tag         string `json:"tag"`
+	Alias       bool   `json:"alias"`
+}
+
+type exportDirectives struct {
+	KeepOrder bool     `json:"keeporder"`
+	Messages  []string `json:"messages"`
+	NoPrefix  bool     `json:"noprefix"`
+	NoSpace   bool     `json:"nospace"`
+}
+
+type exportResult struct {
+	Candidates []exportCandidate `json:"candidates"`
+	Directives exportDirectives  `json:"directives"`
+	Usage      string            `json:"usage"`
+}
+
+func expectedInterfaceCandidate(iface net.Interface) exportCandidate {
+	var flagParts []string
+
+	itemStyle := "yellow"
+
+	if iface.Flags&net.FlagUp != 0 {
+		flagParts = append(flagParts, "up")
+		itemStyle = "green"
+	} else {
+		flagParts = append(flagParts, "down")
+	}
+
+	if iface.Flags&net.FlagLoopback != 0 {
+		flagParts = append(flagParts, "loopback")
+		itemStyle = "blue"
+	}
+
+	if iface.Flags&net.FlagBroadcast != 0 {
+		flagParts = append(flagParts, "broadcast")
+	}
+
+	if iface.Flags&net.FlagMulticast != 0 {
+		flagParts = append(flagParts, "multicast")
+	}
+
+	description := strings.Join(flagParts, ", ")
+	if len(iface.HardwareAddr) > 0 {
+		description += " [" + iface.HardwareAddr.String() + "]"
+	}
+
+	return exportCandidate{
+		Value:       iface.Name,
+		Display:     iface.Name,
+		Description: description,
+		Style:       itemStyle,
+		Tag:         "network interfaces",
 	}
 }
 

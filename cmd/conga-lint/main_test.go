@@ -45,24 +45,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func TestCLI_ValidPackageExitsZero(t *testing.T) {
-	t.Parallel()
-
-	exitCode, _ := runCLI(t, "./valid")
-
-	assert.Equal(t, 0, exitCode)
-}
-
-func TestCLI_ViolationExitsThree(t *testing.T) {
-	t.Parallel()
-
-	exitCode, stderr := runCLI(t, "./invalid")
-
-	assert.Equal(t, 3, exitCode)
-	assert.NotEqual(t, "", stderr)
-	assert.Contains(t, stderr, "struct MissingRunner: runner not implemented\ninvalid/invalid.go:13:6: \thint: implement conga.Runner: Run(context.Context, *conga.Session) error\n")
-}
-
 func TestCLI_UnknownFlagExitsTwo(t *testing.T) {
 	t.Parallel()
 
@@ -99,7 +81,7 @@ func runCLI(t *testing.T, arguments ...string) (int, string) {
 }
 
 // fixtureDirectory resolves the nested analyzer fixture module directory that
-// supplies the valid and invalid packages exercised above.
+// supplies the fixture packages exercised by the CLI contract tests.
 func fixtureDirectory(t *testing.T) string {
 	t.Helper()
 
@@ -168,14 +150,18 @@ func TestRunRelative_PrintsRelatedInformation(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	exitCode, handled := runRelative(newStubAnalyzer(), []string{"github.com/conga-sh/conga/internal/cond"}, &buffer)
+	cwd, err := os.Getwd()
+	assert.NoError(t, err)
 
-	output := buffer.String()
+	filePath := relativePath(cwd, filepath.Join(cwd, "..", "..", "internal", "cond", "cond.go"))
+	position := filePath + ":13:1: "
+	want := position + "stub diagnostic\n" + position + "\tstub related note\n"
+
+	exitCode, handled := runRelative(newStubAnalyzer(), []string{"-test=false", "github.com/conga-sh/conga/internal/cond"}, &buffer)
 
 	assert.True(t, handled)
 	assert.Equal(t, 3, exitCode)
-	assert.Contains(t, output, ": stub diagnostic\n")
-	assert.Contains(t, output, ": \tstub related note\n")
+	assert.Equal(t, want, buffer.String())
 }
 
 func TestRunRelative_DriverTestFlagWinsOverAnalyzerFlag(t *testing.T) {

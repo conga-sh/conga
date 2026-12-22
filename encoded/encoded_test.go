@@ -119,9 +119,15 @@ func TestHex(t *testing.T) {
 		t.Parallel()
 
 		value := encoded.Hex{0xca, 0xfe}
+
 		err := value.UnmarshalText([]byte("zz"))
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid hex value "zz"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "encoding/hex: invalid byte: U+007A 'z'", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.ErrorCause(t, err, hex.InvalidByteError('z'))
 		assert.Equal(t, encoded.Hex{0xca, 0xfe}, value)
 	})
 
@@ -303,9 +309,15 @@ func TestBase64(t *testing.T) {
 		t.Parallel()
 
 		value := encoded.Base64("keep")
+
 		err := value.UnmarshalText([]byte("a$"))
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid base64 value "a$"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "illegal base64 data at input byte 1", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.ErrorCause(t, err, base64.CorruptInputError(1))
 		assert.Equal(t, encoded.Base64("keep"), value)
 	})
 
