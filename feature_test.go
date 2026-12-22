@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -17,7 +18,9 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder"
+	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
@@ -37,6 +40,39 @@ var (
 	//go:embed testdata/fixtures/feature_cascade_sys.yml
 	fixtureFeatureCascadeSys []byte
 
+	// Invalid bool, signed, and unsigned feature values in HCL and TOML encodings.
+	//go:embed testdata/fixtures/feature_decoders_invalid.hcl
+	fixtureFeatureDecodersInvalidHCL []byte
+
+	//go:embed testdata/fixtures/feature_decoders_invalid.toml
+	fixtureFeatureDecodersInvalidTOML []byte
+
+	//go:embed testdata/fixtures/feature_decoders_invalid_bool.hcl
+	fixtureFeatureDecodersInvalidBoolHCL []byte
+
+	//go:embed testdata/fixtures/feature_decoders_invalid_bool.toml
+	fixtureFeatureDecodersInvalidBoolTOML []byte
+
+	//go:embed testdata/fixtures/feature_decoders_invalid_signed.hcl
+	fixtureFeatureDecodersInvalidSignedHCL []byte
+
+	//go:embed testdata/fixtures/feature_decoders_invalid_signed.toml
+	fixtureFeatureDecodersInvalidSignedTOML []byte
+
+	// Unknown feature key typo in HCL and TOML encodings.
+	//go:embed testdata/fixtures/feature_decoders_typo.hcl
+	fixtureFeatureDecodersTypoHCL []byte
+
+	//go:embed testdata/fixtures/feature_decoders_typo.toml
+	fixtureFeatureDecodersTypoTOML []byte
+
+	// Valid bool, signed, and unsigned features in HCL and TOML encodings.
+	//go:embed testdata/fixtures/feature_decoders_valid.hcl
+	fixtureFeatureDecodersValidHCL []byte
+
+	//go:embed testdata/fixtures/feature_decoders_valid.toml
+	fixtureFeatureDecodersValidTOML []byte
+
 	//go:embed testdata/fixtures/feature_gentle_force.yml
 	fixtureFeatureGentleForce []byte
 
@@ -52,11 +88,17 @@ var (
 	//go:embed testdata/fixtures/feature_multi_active.yml
 	fixtureFeatureMultiActive []byte
 
+	//go:embed testdata/fixtures/feature_nested_pruned_subtree.yml
+	fixtureFeatureNestedPrunedSubtree []byte
+
 	//go:embed testdata/fixtures/feature_packages.yml
 	fixtureFeaturePackages []byte
 
 	//go:embed testdata/fixtures/feature_pruned_subtree.yml
 	fixtureFeaturePrunedSubtree []byte
+
+	//go:embed testdata/fixtures/feature_qualified_sub_key.yml
+	fixtureFeatureQualifiedSubKey []byte
 
 	//go:embed testdata/fixtures/feature_scoped_config_key.yml
 	fixtureFeatureScopedConfigKey []byte
@@ -78,6 +120,15 @@ var (
 
 	//go:embed testdata/fixtures/feature_typo.yml
 	fixtureFeatureTypo []byte
+
+	//go:embed testdata/fixtures/feature_unsigned_valid.yml
+	fixtureFeatureUnsignedValid []byte
+
+	//go:embed testdata/help/feature_gated_config_file.golden
+	goldenHelpFeatureGatedConfigFile string
+
+	//go:embed testdata/why/feature_unsigned_level_json.golden
+	goldenWhyFeatureUnsignedLevelJSON string
 )
 
 type featureExperiments struct {
@@ -1244,6 +1295,9 @@ func TestFeature_FieldEnv_SparseMergeWithConfig(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, cli.Ran)
 	assert.True(t, cli.ActiveGentle)
+	assert.True(t, cli.Features.Get().Packages)
+	assert.Equal(t, conga.SourceEnv, cli.Features.Source())
+	assert.Equal(t, "CONGA_TEST_TASK_X_GENTLE_FORCE", cli.Features.SourceDetail())
 }
 
 // TestFeature_FieldEnv_OverridesDefault pins that a per-feature env variable
@@ -4089,8 +4143,11 @@ func TestFeature_LevelBeyondItsTypeListsTheAcceptedLevels(t *testing.T) {
 
 			assert.Error(t, err)
 			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
 			assert.Equal(t, test.message, err.Error())
+			assert.Equal(t, []string(nil), errlines.Origins(err))
 			assert.Equal(t, test.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 		})
 	}
 }
@@ -4149,8 +4206,12 @@ func TestFeature_EnumTagKeepsItsWordingForAnOutOfTypeLevel(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `struct featureEnumOverflow field Level: invalid feature enum value "300"`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
 	assert.Equal(t, "is out of range for the feature's integer type", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
@@ -4162,7 +4223,9 @@ func TestFeature_NegativeSignedEnumIsRejectedAtSchemaBuild(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `struct featureNegativeSignedEnum field Level: feature "level" enum value "-2" is below the off level 0`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -4175,7 +4238,12 @@ func TestFeature_MissingEnumIsReportedBeforeTheDefault(t *testing.T) {
 	err := app.RunContext(t.Context())
 
 	assert.Error(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `struct featureDefaultWithoutEnum field Level: feature "level" is an integer feature and requires an enum tag listing its positive levels`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }
 
 type featureErrorMatrixSet struct {
@@ -4382,4 +4450,1172 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 			assertRendered(t, err, testCase.message, origin, testCase.note)
 		})
 	}
+}
+
+func TestFeature_MalformedMapInput(t *testing.T) {
+	t.Parallel()
+
+	cliCases := []struct {
+		name    string
+		args    []string
+		message string
+		note    string
+	}{
+		{
+			name:    "separate empty value",
+			args:    []string{"--feature-gates", ""},
+			message: "empty value for flag --feature-gates",
+		},
+		{
+			name:    "separate missing equals",
+			args:    []string{"--feature-gates", "x"},
+			message: `invalid key-value pair "x" for flag --feature-gates`,
+			note:    "expected KEY=VALUE",
+		},
+		{
+			name:    "attached missing equals",
+			args:    []string{"--feature-gates=x"},
+			message: `invalid key-value pair "x" for flag --feature-gates`,
+			note:    "expected KEY=VALUE",
+		},
+		{
+			name:    "separate missing key",
+			args:    []string{"--feature-gates", "=true"},
+			message: `empty key in key-value pair "=true" for flag --feature-gates`,
+		},
+		{
+			name:    "attached missing key",
+			args:    []string{"--feature-gates==true"},
+			message: `empty key in key-value pair "=true" for flag --feature-gates`,
+		},
+	}
+
+	for _, testCase := range cliCases {
+		t.Run("cli/"+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[featureErrorMatrixCombinedCLI]().
+				Name("task").
+				EnableFeatures().
+				Args(testCase.args)
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string(nil), errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
+
+	configCases := []struct {
+		name     string
+		document string
+		message  string
+		note     string
+		column   int
+	}{
+		{
+			name:     "string token missing equals",
+			document: `{"features": "x"}`,
+			message:  `invalid key-value pair "x" for section "features"`,
+			note:     "expected KEY=VALUE",
+			column:   14,
+		},
+		{
+			name:     "list token missing equals",
+			document: `{"features": ["x"]}`,
+			message:  `invalid key-value pair "x" for section "features"`,
+			note:     "expected KEY=VALUE",
+			column:   15,
+		},
+	}
+
+	for _, testCase := range configCases {
+		t.Run("config/"+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			configPath := writeConfigFile(t, testCase.document)
+			app := conga.New[featureErrorMatrixCombinedCLI]().
+				Name("task").
+				EnableFeatures().
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.message, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q, line 1, column %d`, configPath, testCase.column)}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+	}
+}
+
+func TestFeature_MalformedMapInput_Sequential(t *testing.T) {
+	t.Run("combined env missing equals", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_MATRIX_FEATURES", "x")
+
+		app := conga.New[featureErrorMatrixCombinedCLI]().
+			Name("task").
+			EnableFeatures().
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid key-value pair "x" for flag --feature-gates`, err.Error())
+		assert.Equal(t, []string{"environment variable CONGA_TEST_MATRIX_FEATURES"}, errlines.Origins(err))
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+func TestFeature_CLIRepeatedFlags(t *testing.T) {
+	t.Parallel()
+
+	t.Run("combines distinct keys across separate and attached forms", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "gentle-force=true",
+				"--feature-gates=packages=true",
+				"--force-all",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Ran)
+		assert.True(t, cli.ActiveGentle)
+		assert.True(t, cli.ActivePackages)
+		assert.True(t, cli.ForceAll.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Features.Source())
+	})
+
+	t.Run("later separate flag overrides earlier attached flag", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates=gentle-force=true",
+				"--feature-gates", "gentle-force=false",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Ran)
+		assert.False(t, cli.ActiveGentle)
+		assert.Equal(t, conga.SourceCLI, cli.Features.Source())
+	})
+
+	t.Run("later attached flag overrides earlier separate flag", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureTestCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "gentle-force=false",
+				"--feature-gates=gentle-force=true",
+				"--force-all",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Ran)
+		assert.True(t, cli.ActiveGentle)
+		assert.True(t, cli.ForceAll.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Features.Source())
+	})
+}
+
+type featureUnsignedSet struct {
+	Level uint8 `default:"1" enum:"1,2" help:"Unsigned level (0 = off)"`
+}
+
+type featureUnsignedCombinedCLI struct {
+	noopRunner
+
+	Features conga.Features[featureUnsignedSet] `config:"experiments" env:"CONGA_TEST_UNSIGNED_FEATURES" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"level" help:"Gated option"`
+}
+
+type featureUnsignedPerFeatureCLI struct {
+	noopRunner
+
+	Features conga.Features[featureUnsignedSet] `envprefix:"CONGA_TEST_UNSIGNED" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"level" help:"Gated option"`
+}
+
+type featureUnsignedDocValidCLI struct {
+	noopRunner
+
+	Features conga.Features[featureUnsignedSet] `config:"experiments" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"level" help:"Gated option"`
+}
+
+func (c *featureUnsignedDocValidCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Section("experiments").Int("level", 2)
+	handle.SetConfig(document)
+
+	return nil
+}
+
+type featureUnsignedDocInvalidCLI struct {
+	noopRunner
+
+	Features conga.Features[featureUnsignedSet] `config:"experiments" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"level" help:"Gated option"`
+}
+
+func (c *featureUnsignedDocInvalidCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Section("experiments").Int("level", -1)
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestFeature_UnsignedLevel(t *testing.T) {
+	t.Parallel()
+
+	t.Run("non-zero default enables gate", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "on"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(1), cli.Features.Get().Level)
+		assert.Equal(t, "on", cli.Gated.Get())
+	})
+
+	t.Run("cli sets level 2 and enables gate", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "level=2",
+				"--gated", "high",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceCLI, cli.Features.Source())
+		assert.Equal(t, "high", cli.Gated.Get())
+	})
+
+	t.Run("cli level 0 disables gate", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{
+				"--feature-gates", "level=0",
+				"--gated", "high",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, `flag --gated requires feature "level"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("config document valid", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureUnsignedDocValidCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "doc"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceConfig, cli.Features.Source())
+		assert.Equal(t, "doc", cli.Gated.Get())
+	})
+
+	t.Run("config document invalid", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureUnsignedDocInvalidCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid unsigned integer value "-1" for feature "level"`, err.Error())
+		assert.Equal(t, []string{`config key "experiments.level" set by embedded`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("json valid", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"experiments": {"level": 2}}`)
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--gated", "json"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceConfig, cli.Features.Source())
+		assert.Equal(t, "json", cli.Gated.Get())
+	})
+
+	t.Run("yaml valid", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "task.yml")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureUnsignedValid, 0o600))
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".yml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--gated", "yaml"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceConfig, cli.Features.Source())
+		assert.Equal(t, "yaml", cli.Gated.Get())
+	})
+
+	t.Run("why json renders active unsigned level and omits inactive gated flag", func(t *testing.T) {
+		t.Parallel()
+
+		type whyUnsignedCLI struct {
+			noopRunner
+
+			Features conga.Features[featureUnsignedSet] `config:"experiments" flag:"feature-gates"`
+
+			Gated    conga.OptionalFlag[string] `feature:"level"  help:"Gated option"`
+			Inactive conga.OptionalFlag[string] `feature:"!level" help:"Opposite option"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyUnsignedCLI]().
+			Name("task").
+			EnableFeatures().
+			EnableWhy(conga.WhyOptionJSON()).
+			Stdout(&buffer).
+			Args([]string{
+				"--feature-gates", "level=2",
+				"--why=json",
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assertx.EqualJSON(
+			t,
+			goldenWhyFeatureUnsignedLevelJSON,
+			buffer.String(),
+			map[string]func(string) error{
+				"<TIMESTAMP>": func(value string) error {
+					_, err := time.Parse(time.RFC3339, value)
+
+					return err
+				},
+				"<WORKDIR>": func(value string) error {
+					if filepath.IsAbs(value) {
+						return nil
+					}
+
+					return fmt.Errorf("working directory %q is not absolute", value)
+				},
+			},
+		)
+	})
+}
+
+func TestFeature_UnsignedLevel_Sequential(t *testing.T) {
+	t.Run("combined env enables gate at level 2", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_UNSIGNED_FEATURES", "level=2")
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "env"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceEnv, cli.Features.Source())
+		assert.Equal(t, "env", cli.Gated.Get())
+	})
+
+	t.Run("combined env disables gate at level 0", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_UNSIGNED_FEATURES", "level=0")
+
+		var cli featureUnsignedCombinedCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "env"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, `flag --gated requires feature "level"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("per-feature env enables gate at level 2", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_UNSIGNED_LEVEL", "2")
+
+		var cli featureUnsignedPerFeatureCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "field-env"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, uint8(2), cli.Features.Get().Level)
+		assert.Equal(t, conga.SourceEnv, cli.Features.Source())
+		assert.Equal(t, "CONGA_TEST_UNSIGNED_LEVEL", cli.Features.SourceDetail())
+		assert.Equal(t, "field-env", cli.Gated.Get())
+	})
+
+	t.Run("per-feature env disables gate at level 0", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_UNSIGNED_LEVEL", "0")
+
+		var cli featureUnsignedPerFeatureCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "field-env"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, `flag --gated requires feature "level"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+type featureSignedSet struct {
+	Syntax int8 `enum:"1,2" help:"Signed syntax version (0 = off)"`
+}
+
+type featureSignedDocValidCLI struct {
+	noopRunner
+
+	Features conga.Features[featureSignedSet] `config:"experiments" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"syntax" help:"Gated option"`
+}
+
+func (c *featureSignedDocValidCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Section("experiments").Int("syntax", int8(2))
+	handle.SetConfig(document)
+
+	return nil
+}
+
+type featureSignedDocInvalidCLI struct {
+	noopRunner
+
+	Features conga.Features[featureSignedSet] `config:"experiments" flag:"feature-gates"`
+
+	Gated conga.OptionalFlag[string] `feature:"syntax" help:"Gated option"`
+}
+
+func (c *featureSignedDocInvalidCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Section("experiments").Int("syntax", int8(-1))
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestFeature_SignedLevel_ConfigDocument(t *testing.T) {
+	t.Parallel()
+
+	t.Run("config document valid", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureSignedDocValidCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{"--gated", "doc"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, int8(2), cli.Features.Get().Syntax)
+		assert.Equal(t, conga.SourceConfig, cli.Features.Source())
+		assert.Equal(t, "doc", cli.Gated.Get())
+	})
+
+	t.Run("config document invalid", func(t *testing.T) {
+		t.Parallel()
+
+		var cli featureSignedDocInvalidCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid value "-1" for feature "syntax"`, err.Error())
+		assert.Equal(t, []string{`config key "experiments.syntax" set by embedded`}, errlines.Origins(err))
+		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+type featureDecodersSet struct {
+	GentleForce bool  `help:"Forces all dependent tasks"`
+	Syntax      int8  `enum:"1,2"                        help:"Syntax version (0 = off)"`
+	Quota       uint8 `enum:"1,2"                        help:"Quota level (0 = off)"`
+}
+
+type featureDecodersCLI struct {
+	noopRunner
+
+	Features conga.Features[featureDecodersSet] `config:"experiments" flag:"feature-gates"`
+
+	ForceAll conga.OptionalFlag[bool]   `feature:"gentle-force" help:"Forces all dependent tasks"`
+	SyntaxV2 conga.OptionalFlag[string] `feature:"syntax"       help:"Syntax v2 configuration"`
+	MaxQuota conga.OptionalFlag[int]    `feature:"quota"        help:"Quota limit"`
+}
+
+func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
+	t.Parallel()
+
+	decoders := []struct {
+		name       string
+		extension  string
+		decode     decoder.Func
+		valid      []byte
+		invalid    []byte
+		invalidPos string
+		typo       []byte
+		typoPos    string
+	}{
+		{
+			name:       "toml",
+			extension:  ".toml",
+			decode:     toml.Decode,
+			valid:      fixtureFeatureDecodersValidTOML,
+			invalid:    fixtureFeatureDecodersInvalidTOML,
+			invalidPos: "",
+			typo:       fixtureFeatureDecodersTypoTOML,
+			typoPos:    "",
+		},
+		{
+			name:       "hcl",
+			extension:  ".hcl",
+			decode:     hcl.Decode,
+			valid:      fixtureFeatureDecodersValidHCL,
+			invalid:    fixtureFeatureDecodersInvalidHCL,
+			invalidPos: ", line 2, column 11",
+			typo:       fixtureFeatureDecodersTypoHCL,
+			typoPos:    ", line 2, column 3",
+		},
+	}
+
+	for _, testCase := range decoders {
+		t.Run("valid/"+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			configPath := filepath.Join(t.TempDir(), "task"+testCase.extension)
+			assert.NoError(t, os.WriteFile(configPath, testCase.valid, 0o600))
+
+			var cli featureDecodersCLI
+
+			app := conga.New(&cli).
+				Name("task").
+				EnableFeatures().
+				RegisterDecoder(testCase.extension, testCase.decode).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.True(t, cli.Features.Get().GentleForce)
+			assert.Equal(t, int8(2), cli.Features.Get().Syntax)
+			assert.Equal(t, uint8(1), cli.Features.Get().Quota)
+			assert.True(t, cli.ForceAll.Get())
+			assert.Equal(t, "on", cli.SyntaxV2.Get())
+			assert.Equal(t, 10, cli.MaxQuota.Get())
+		})
+
+		t.Run("invalid/"+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			configPath := filepath.Join(t.TempDir(), "task"+testCase.extension)
+			assert.NoError(t, os.WriteFile(configPath, testCase.invalid, 0o600))
+
+			var cli featureDecodersCLI
+
+			app := conga.New(&cli).
+				Name("task").
+				EnableFeatures().
+				RegisterDecoder(testCase.extension, testCase.decode).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, `invalid value "3" for feature "quota"`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.quota" in config file %q%s`, configPath, testCase.invalidPos)}, errlines.Origins(err))
+			assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+		})
+
+		t.Run("typo/"+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			configPath := filepath.Join(t.TempDir(), "task"+testCase.extension)
+			assert.NoError(t, os.WriteFile(configPath, testCase.typo, 0o600))
+
+			var cli featureDecodersCLI
+
+			app := conga.New(&cli).
+				Name("task").
+				EnableFeatures().
+				RegisterDecoder(testCase.extension, testCase.decode).
+				ConfigOptions(conga.ConfigExplicit(configPath)).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, `unknown feature "gentl-force" in section "experiments"`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config file %q%s`, configPath, testCase.typoPos)}, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+		})
+	}
+
+	t.Run("invalid signed/toml", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "task.toml")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureDecodersInvalidSignedTOML, 0o600))
+
+		var cli featureDecodersCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid value "3" for feature "syntax"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.syntax" in config file %q`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("invalid signed/hcl", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "task.hcl")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureDecodersInvalidSignedHCL, 0o600))
+
+		var cli featureDecodersCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid value "3" for feature "syntax"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.syntax" in config file %q, line 2, column 12`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("invalid bool/toml", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "task.toml")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureDecodersInvalidBoolTOML, 0o600))
+
+		var cli featureDecodersCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid boolean value "maybe" for feature "gentle-force"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.gentle-force" in config file %q`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("invalid bool/hcl", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "task.hcl")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureDecodersInvalidBoolHCL, 0o600))
+
+		var cli featureDecodersCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid boolean value "maybe" for feature "gentle-force"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.gentle-force" in config file %q, line 2, column 18`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process environment.
+func TestFeature_Dotenv_ErrorOrigins(t *testing.T) {
+	t.Run("invalid per-feature unsigned env value names dotenv file", func(t *testing.T) {
+		envPath := filepath.Join(t.TempDir(), ".env")
+		assert.NoError(t, os.WriteFile(envPath, []byte("CONGA_TEST_UNSIGNED_LEVEL=300\n"), 0o600))
+
+		app := conga.New[featureUnsignedPerFeatureCLI]().
+			Name("task").
+			EnableFeatures().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `invalid value "300" for feature "level"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("environment variable CONGA_TEST_UNSIGNED_LEVEL in .env file %q", envPath)}, errlines.Origins(err))
+		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("unknown combined-env feature names dotenv file", func(t *testing.T) {
+		envPath := filepath.Join(t.TempDir(), ".env")
+		assert.NoError(t, os.WriteFile(envPath, []byte("CONGA_TEST_UNSIGNED_FEATURES=leval=2\n"), 0o600))
+
+		app := conga.New[featureUnsignedCombinedCLI]().
+			Name("task").
+			EnableFeatures().
+			Dotenv(envPath).
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `unknown feature "leval"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("environment variable CONGA_TEST_UNSIGNED_FEATURES in .env file %q", envPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "level"?`, errlines.Hint(err))
+	})
+}
+
+func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root flag with config dash fails as excluded key", func(t *testing.T) {
+		t.Parallel()
+
+		type excludedCLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Excluded conga.OptionalFlag[bool] `config:"-" feature:"gentle-force" help:"Excluded flag"`
+		}
+
+		configPath := writeConfigFile(t, `{"excluded": true}`)
+		app := conga.New[excludedCLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `key "excluded" is excluded from config files in command "task"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.NotContains(t, err.Error(), "requires feature")
+	})
+
+	t.Run("root flag with config dash does not shadow active sibling claiming the key", func(t *testing.T) {
+		t.Parallel()
+
+		type excludedSiblingCLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Active   conga.OptionalFlag[bool] `config:"excluded" help:"Active sibling claiming the config key"`
+			Excluded conga.OptionalFlag[bool] `config:"-"        feature:"gentle-force"                        help:"Excluded flag"`
+		}
+
+		configPath := writeConfigFile(t, `{"excluded": true}`)
+
+		var cli excludedSiblingCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.True(t, cli.Active.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Active.Source())
+		assert.False(t, cli.Excluded.IsSet())
+	})
+
+	t.Run("root flag with explicit config key rejects custom key", func(t *testing.T) {
+		t.Parallel()
+
+		type customKeyCLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			ForceAll conga.OptionalFlag[bool] `config:"custom-key" feature:"gentle-force" help:"Custom key flag"`
+		}
+
+		configPath := writeConfigFile(t, `{"custom-key": true}`)
+		app := conga.New[customKeyCLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("subcommand flag with already-qualified config key", func(t *testing.T) {
+		t.Parallel()
+
+		type qualifiedSubCmd struct {
+			noopRunner
+
+			Beta conga.OptionalFlag[string] `config:"sub.qualified-key" help:"Qualified key flag"`
+		}
+
+		type qualifiedCLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Sub conga.Command[qualifiedSubCmd] `feature:"packages" summary:"Subcommand"`
+		}
+
+		configPath := filepath.Join(t.TempDir(), "task.yml")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureQualifiedSubKey, 0o600))
+
+		app := conga.New[qualifiedCLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".yml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `flag --beta requires feature "packages"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("nested pruned subcommand subtree rejects grandchild flag key", func(t *testing.T) {
+		t.Parallel()
+
+		type leafNodeCmd struct {
+			noopRunner
+
+			Wait conga.OptionalFlag[string] `help:"Wait timeout"`
+		}
+
+		type midClusterSubCmd struct {
+			Node conga.Command[leafNodeCmd] `summary:"Node"`
+		}
+
+		type nestedPrunedCLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Cluster conga.Command[midClusterSubCmd] `feature:"packages" summary:"Cluster"`
+		}
+
+		configPath := filepath.Join(t.TempDir(), "task.yml")
+		assert.NoError(t, os.WriteFile(configPath, fixtureFeatureNestedPrunedSubtree, 0o600))
+
+		app := conga.New[nestedPrunedCLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".yml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `flag --wait requires feature "packages"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 3, column 5", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+type featureGatedConfigFileCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile `feature:"gentle-force" help:"Config file"`
+
+	Features conga.Features[featureExperiments] `config:"experiments" flag:"feature-gates"`
+
+	Host conga.OptionalFlag[string] `help:"Target host"`
+}
+
+func TestFeature_GatedConfigFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("inactive help omits config file flag", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[featureGatedConfigFileCLI]().
+			Name("task").
+			EnableFeatures().
+			Stdout(&buffer).
+			Args([]string{"--help"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpFeatureGatedConfigFile, buffer.String())
+		assert.NotContains(t, buffer.String(), "--config-file")
+	})
+
+	t.Run("inactive rejects config file flag on CLI", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"host": "example.com"}`)
+		app := conga.New[featureGatedConfigFileCLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", configPath})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, `flag --config-file requires feature "gentle-force"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("inactive with explicit config binds normal flags without populating container", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"host": "explicit.example"}`)
+
+		var cli featureGatedConfigFileCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "explicit.example", cli.Host.Get())
+		assert.False(t, cli.Config.IsSet())
+		assert.Equal(t, "", cli.Config.Path())
+	})
+
+	t.Run("active loads config file flag and binds flags", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"host": "active.example"}`)
+
+		var cli featureGatedConfigFileCLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{
+				"--feature-gates", "gentle-force=true",
+				"--config-file", configPath,
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "active.example", cli.Host.Get())
+		assert.True(t, cli.Config.IsSet())
+		assert.Equal(t, configPath, cli.Config.Path())
+	})
 }
