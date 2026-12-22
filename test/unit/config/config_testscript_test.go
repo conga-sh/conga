@@ -2,8 +2,11 @@ package config_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -76,5 +79,41 @@ func TestScripts(t *testing.T) {
 
 	testscript.Run(t, testscript.Params{
 		Dir: "testdata/config",
+		Cmds: map[string]func(testScript *testscript.TestScript, neg bool, args []string){
+			"exit-status": exitStatusCmd,
+		},
 	})
+}
+
+func exitStatusCmd(testScript *testscript.TestScript, neg bool, args []string) {
+	if len(args) < 2 {
+		testScript.Fatalf("usage: exit-status <code> <program> [args...]")
+	}
+
+	expected, err := strconv.Atoi(args[0])
+	if err != nil {
+		testScript.Fatalf("invalid exit code %q: %v", args[0], err)
+	}
+
+	err = testScript.Exec(args[1], args[2:]...)
+
+	actual := 0
+
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		actual = exitErr.ExitCode()
+	} else if err != nil {
+		testScript.Fatalf("exec %s: %v", args[1], err)
+	}
+
+	if neg {
+		if actual == expected {
+			testScript.Fatalf("unexpected exit status %d from %s", actual, args[1])
+		}
+
+		return
+	}
+
+	if actual != expected {
+		testScript.Fatalf("expected exit status %d from %s, got %d", expected, args[1], actual)
+	}
 }

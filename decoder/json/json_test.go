@@ -415,3 +415,14 @@ func TestDecode_ColumnsCountCharacters(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, want, result)
 }
+
+// The empty-string key ensures object != nil in reader.wrap so the
+// ErrDuplicateName && object != nil guard is exercised for a non-duplicate error.
+func TestDecode_NonDuplicateSyntaxErrorInsideObject(t *testing.T) {
+	t.Parallel()
+
+	_, err := json.Decode([]byte(`{"": 1, }`))
+
+	assert.EqualError(t, err, "line 1, column 7: invalid character ',' at start of value")
+	assertx.ErrorAs[*jsontext.SyntacticError](t, err)
+}

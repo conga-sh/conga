@@ -1738,3 +1738,307 @@ func TestTextValueHint(t *testing.T) {
 		})
 	}
 }
+
+func TestValidate_MutationGuards(t *testing.T) {
+	t.Parallel()
+
+	t.Run("null command entries for subcommand and namespace bind nothing", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:        "app",
+			Flags:       []*spec.Flag{{Name: "host", ConfigKey: "db.host"}},
+			Subcommands: []*spec.Command{{Name: "deploy"}},
+		}
+
+		object := decoder.NewObject()
+		object.Set("deploy").Null()
+		object.Set("db").Null()
+
+		err := validateCommandConfig(object, cmd, configdata.New(), "config.json")
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("null command entry for unknown key fails", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:        "app",
+			Flags:       []*spec.Flag{{Name: "host", ConfigKey: "db.host"}},
+			Subcommands: []*spec.Command{{Name: "deploy"}},
+		}
+
+		bad := decoder.NewObject()
+		bad.Set("bogus").Null()
+
+		err := validateCommandConfig(bad, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, `unknown key "bogus" in command "app"`)
+		assert.Equal(t, []string{`config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("namespace map flag binds valid entries", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "labels", ConfigKey: "db.labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}},
+		}
+
+		okObj := decoder.NewObject()
+		okObj.Section("db").Section("labels").Set("env").String("prod")
+
+		err := validateCommandConfig(okObj, cmd, configdata.New(), "config.json")
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("namespace map flag rejects null value", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "labels", ConfigKey: "db.labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}},
+		}
+
+		badObj := decoder.NewObject()
+		badObj.Section("db").Set("labels").Null()
+
+		err := validateCommandConfig(badObj, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "empty value for flag --labels")
+		assert.Equal(t, []string{`config key "db.labels" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("namespace map flag rejects list entry", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "labels", ConfigKey: "db.labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}},
+		}
+
+		badEntry := decoder.NewObject()
+		badEntry.Section("db").Section("labels").Set("env").List(decoder.String("x"))
+
+		err := validateCommandConfig(badEntry, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "invalid string value for flag --labels")
+		assert.Equal(t, []string{`config key "db.labels" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, `entry "env" is a list`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("nested namespace null skips cleanly", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "pool-size", ConfigKey: "db.pool.size"}},
+		}
+
+		okObj := decoder.NewObject()
+		okObj.Section("db").Set("pool").Null()
+
+		err := validateCommandConfig(okObj, cmd, configdata.New(), "config.json")
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("nested namespace scalar fails", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "pool-size", ConfigKey: "db.pool.size"}},
+		}
+
+		badObj := decoder.NewObject()
+		badObj.Section("db").Set("pool").String("nope")
+
+		err := validateCommandConfig(badObj, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, `namespace "db.pool" takes a section, but got a single value`)
+		assert.Equal(t, []string{`config key "db.pool" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("slice list rejects nested list item", func(t *testing.T) {
+		t.Parallel()
+
+		sliceFlag := &spec.Flag{Name: "tags", IsSlice: true, TargetType: reflect.TypeFor[[]string]()}
+		cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{sliceFlag}}
+
+		listNested := decoder.NewObject()
+		listNested.Set("tags").List(decoder.List(decoder.String("a")))
+
+		err := validateCommandConfig(listNested, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "invalid string value for flag --tags")
+		assert.Equal(t, []string{`config key "tags" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "item 1 is a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("map token list rejects null item", func(t *testing.T) {
+		t.Parallel()
+
+		mapFlag := &spec.Flag{Name: "labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}
+		cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{mapFlag}}
+
+		mapNull := decoder.NewObject()
+		mapNull.Set("labels").List(decoder.Null())
+
+		err := validateCommandConfig(mapNull, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "invalid key-value pair for flag --labels")
+		assert.Equal(t, []string{`config key "labels" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "item 1 is null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("map token list rejects list item", func(t *testing.T) {
+		t.Parallel()
+
+		mapFlag := &spec.Flag{Name: "labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}
+		cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{mapFlag}}
+
+		mapList := decoder.NewObject()
+		mapList.Set("labels").List(decoder.List(decoder.String("a=1")))
+
+		err := validateCommandConfig(mapList, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "invalid key-value pair for flag --labels")
+		assert.Equal(t, []string{`config key "labels" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "item 1 is a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("map entry rejects null value", func(t *testing.T) {
+		t.Parallel()
+
+		mapFlag := &spec.Flag{Name: "labels", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}
+		cmd := &spec.Command{Name: "app", Flags: []*spec.Flag{mapFlag}}
+
+		mapEntryNull := decoder.NewObject()
+		mapEntryNull.Section("labels").Set("a").Null()
+
+		err := validateCommandConfig(mapEntryNull, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, "invalid string value for flag --labels")
+		assert.Equal(t, []string{`config key "labels" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, `entry "a" is null`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("featureNoun returns type noun", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "integer", featureNoun(&spec.FeatureField{Name: "count", IsInt: true, IsUnsigned: false}))
+		assert.Equal(t, "unsigned integer", featureNoun(&spec.FeatureField{Name: "limit", IsInt: true, IsUnsigned: true}))
+		assert.Equal(t, "boolean", featureNoun(&spec.FeatureField{Name: "debug", IsInt: false, IsUnsigned: false}))
+	})
+
+	t.Run("feature entry rejects list shape", func(t *testing.T) {
+		t.Parallel()
+
+		featureFlag := &spec.Flag{Name: "features", ConfigKey: "features", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}
+		cmd := &spec.Command{
+			Name:          "app",
+			Flags:         []*spec.Flag{featureFlag},
+			FeatureFlag:   featureFlag,
+			FeatureFields: []*spec.FeatureField{{Name: "count", IsInt: true, IsUnsigned: false}},
+		}
+
+		shapeObj := decoder.NewObject()
+		shapeObj.Section("features").Set("count").List(decoder.String("1"))
+
+		err := validateCommandConfig(shapeObj, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, `invalid integer value for feature "count"`)
+		assert.Equal(t, []string{`config key "features.count" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "got a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("feature entry rejects null value", func(t *testing.T) {
+		t.Parallel()
+
+		featureFlag := &spec.Flag{Name: "features", ConfigKey: "features", IsMap: true, TargetType: reflect.TypeFor[map[string]string]()}
+		cmd := &spec.Command{
+			Name:          "app",
+			Flags:         []*spec.Flag{featureFlag},
+			FeatureFlag:   featureFlag,
+			FeatureFields: []*spec.FeatureField{{Name: "debug", IsInt: false, IsUnsigned: false}},
+		}
+
+		nullObj := decoder.NewObject()
+		nullObj.Section("features").Set("debug").Null()
+
+		err := validateCommandConfig(nullObj, cmd, configdata.New(), "config.json")
+
+		assert.EqualError(t, err, `invalid boolean value for feature "debug"`)
+		assert.Equal(t, []string{`config key "features.debug" in config file "config.json"`}, errlines.Origins(err))
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("relativeConfigPath trims command prefix", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{"host"}, relativeConfigPath("db", &spec.Flag{Name: "host", ConfigKey: "db.host"}))
+		assert.Equal(t, []string{"host"}, relativeConfigPath("", &spec.Flag{Name: "host", ConfigKey: "host"}))
+	})
+
+	t.Run("flagConfigKeys omits empty and excluded config tags", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{"port"}, flagConfigKeys("", &spec.Flag{Name: "port"}))
+		assert.Equal(t, []string{"secret"}, flagConfigKeys("", &spec.Flag{Name: "secret", ConfigKey: "-"}))
+	})
+
+	t.Run("findClosestSuggestion skips excluded and config-file flags and matches namespace keys", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name: "app",
+			Flags: []*spec.Flag{
+				{Name: "secret", ConfigKey: "-"},
+				{Name: "config-file", IsConfigFile: true},
+				{Name: "db", ConfigKey: "db"},
+				{Name: "host", ConfigKey: "db.host"},
+			},
+		}
+
+		assert.Equal(t, "", findClosestSuggestion(cmd, "", nil, "secrt", spec.KeyCase(0)))
+		assert.Equal(t, "", findClosestSuggestion(cmd, "", nil, "config-fil", spec.KeyCase(0)))
+		assert.Equal(t, "host", findClosestSuggestion(cmd, "", []string{"db"}, "hsto", spec.KeyCase(0)))
+	})
+
+	t.Run("two-level root namespace validates cleanly", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name:  "app",
+			Flags: []*spec.Flag{{Name: "pool-size", ConfigKey: "db.pool.size"}},
+		}
+
+		object := decoder.NewObject()
+		object.Section("db").Section("pool").Set("size").String("4")
+
+		dest := configdata.New()
+		err := validateCommandConfig(object, cmd, dest, "config.json")
+
+		assert.NoError(t, err)
+
+		value, ok := dest.ScalarValue("db.pool.size")
+		assert.True(t, ok)
+		assert.Equal(t, "4", value.Raw)
+	})
+}

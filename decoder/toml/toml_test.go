@@ -275,7 +275,48 @@ func TestDecode_ValueTextIsExactAndParseable(t *testing.T) {
 func TestDecode_ColumnCountsRunes(t *testing.T) {
 	t.Parallel()
 
-	_, err := toml.Decode([]byte("a = \"üüü\" x\n"))
+	t.Run("first line with trailing newline", func(t *testing.T) {
+		t.Parallel()
 
-	assert.EqualError(t, err, "line 1, column 11: expected newline but got U+0078 'x'")
+		_, err := toml.Decode([]byte("a = \"üüü\" x\n"))
+
+		assert.EqualError(t, err, "line 1, column 11: expected newline but got U+0078 'x'")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 1, row)
+		assert.Equal(t, 14, column)
+	})
+
+	t.Run("last line without trailing newline", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("a = 1\nb = \"üüü\" x"))
+
+		assert.EqualError(t, err, "line 2, column 11: expected newline but got U+0078 'x'")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 2, row)
+		assert.Equal(t, 14, column)
+	})
+
+	t.Run("newline after multibyte runes", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("a = \"üüü\n"))
+
+		assert.EqualError(t, err, "line 1, column 9: basic strings cannot have new lines")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 1, row)
+		assert.Equal(t, 12, column)
+	})
 }

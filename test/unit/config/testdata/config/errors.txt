@@ -1,11 +1,11 @@
 # Test config file errors
 
-# 1. Missing config file fails with non-zero exit code
-! exec test-app --config-file nonexistent.yaml
+# 1. Missing config file fails with exit code 1
+exit-status 1 test-app --config-file nonexistent.yaml
 stderr 'config file "nonexistent\.yaml" does not exist'
 
-# 2. Unknown key in config file fails strict validation
-! exec test-app --config-file invalid.yaml
+# 2. Unknown key in config file fails strict validation with exit code 1
+exit-status 1 test-app --config-file invalid.yaml
 stderr 'unknown key "unrecognized_setting"'
 
 -- invalid.yaml --

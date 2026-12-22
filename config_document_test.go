@@ -7,7 +7,10 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
@@ -2140,3 +2144,317 @@ func TestConfigDocument_BuilderPanics(t *testing.T) {
 type documentPanickingText struct{}
 
 func (documentPanickingText) MarshalText() ([]byte, error) { panic("MarshalText called") }
+
+type documentWithFileCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile                  `multi:"true"`
+	Host       conga.OptionalFlag[string]        `default:"localhost" env:"CONGA_TEST_DOC_FILE_HOST"`
+	Port       conga.OptionalFlag[int]           `default:"8000"`
+	Region     conga.OptionalFlag[string]        `default:"eu"`
+	Timeout    conga.OptionalFlag[time.Duration] `default:"5s"`
+	Headers    conga.OptionalFlag[map[string]string]
+}
+
+func (c *documentWithFileCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").
+		String("host", "document.example.com").
+		Int("port", 9000).
+		Map("headers", map[string]string{"shared": "document", "from-doc": "yes"})
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestConfigDocument_WithConfigFile(t *testing.T) {
+	t.Parallel()
+
+	writeFile := func(t *testing.T, name, content string) string {
+		t.Helper()
+
+		path := filepath.Join(t.TempDir(), name)
+		assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+		return path
+	}
+
+	t.Run("scalar overlay document wins and file key survives", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, "server.json", `{"host": "file.example.com", "region": "us"}`)
+		cli := &documentWithFileCLI{}
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "document.example.com", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, 9000, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "us", cli.Region.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Region.Source())
+		assert.Equal(t, 5*time.Second, cli.Timeout.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Timeout.Source())
+	})
+
+	t.Run("cascading files and document", func(t *testing.T) {
+		t.Parallel()
+
+		lowPath := writeFile(t, "low.json", `{"host": "low.example.com", "region": "low-region", "timeout": "30s"}`)
+		highPath := writeFile(t, "high.json", `{"host": "high.example.com", "region": "high-region"}`)
+		cli := &documentWithFileCLI{}
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highPath, lowPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "document.example.com", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, 9000, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "high-region", cli.Region.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Region.Source())
+		assert.Equal(t, 30*time.Second, cli.Timeout.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Timeout.Source())
+	})
+
+	t.Run("map key merge", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, "server.json", `{"headers": {"shared": "file", "from-file": "yes"}}`)
+		cli := &documentWithFileCLI{}
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"shared": "document", "from-file": "yes", "from-doc": "yes"}, cli.Headers.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Headers.Source())
+	})
+
+	t.Run("command line overrides document and file", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, "server.json", `{"host": "file.example.com", "region": "us"}`)
+		cli := &documentWithFileCLI{}
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"--host", "cli.example.com"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "cli.example.com", cli.Host.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Host.Source())
+		assert.Equal(t, 9000, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "us", cli.Region.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Region.Source())
+	})
+}
+
+func TestConfigDocument_WithConfigFile_Sequential(t *testing.T) {
+	t.Run("environment overrides document and file", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_DOC_FILE_HOST", "env.example.com")
+
+		cfgPath := filepath.Join(t.TempDir(), "server.json")
+		assert.NoError(t, os.WriteFile(cfgPath, []byte(`{"host": "file.example.com", "region": "us"}`), 0o600))
+
+		cli := &documentWithFileCLI{}
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "env.example.com", cli.Host.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Host.Source())
+		assert.Equal(t, 9000, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "us", cli.Region.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Region.Source())
+	})
+}
+
+func TestConfigDocument_FirstBadKeyInWriteOrder(t *testing.T) {
+	t.Parallel()
+
+	document := &conga.ConfigDocument{}
+	document.From("taskrc").String("zeta", "1").String("alpha", "2")
+
+	cli := &documentScalarShapesCLI{}
+	cli.document = document
+
+	app := conga.New(cli).
+		Name("app").
+		Args([]string{})
+
+	err := app.Run()
+
+	assertDocumentError(t, app, err,
+		`unknown key "zeta" in command "app"`,
+		"",
+		[]string{`set by taskrc`},
+	)
+}
+
+type documentStdinCLI struct {
+	noopRunner
+
+	Inputs conga.OptionalFlag[[]conga.File] `stdin:"true"`
+}
+
+func (c *documentStdinCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("taskrc").List("inputs", []string{"-", "-"})
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestConfigDocument_StdinTwiceInListFails(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[documentStdinCLI]().
+		Stdin(strings.NewReader("")).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertDocumentError(t, app, err,
+		`stdin can only be read once`,
+		`--inputs uses "-" twice`,
+		nil,
+	)
+}
+
+type documentCascadeEmptyCLI struct {
+	noopRunner
+
+	document *conga.ConfigDocument
+
+	Port conga.OptionalFlag[int]
+	Tags conga.OptionalFlag[[]string]
+}
+
+func (c *documentCascadeEmptyCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	handle.SetConfig(c.document)
+
+	return nil
+}
+
+func TestConfigDocument_CascadeEmptyString(t *testing.T) {
+	t.Parallel()
+
+	writeFile := func(t *testing.T, content string) string {
+		t.Helper()
+
+		path := filepath.Join(t.TempDir(), "server.json")
+		assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+		return path
+	}
+
+	t.Run("file port under document empty string fails", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, `{"port": 1}`)
+		document := &conga.ConfigDocument{}
+		document.From("taskrc").String("port", "")
+
+		cli := &documentCascadeEmptyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assertDocumentError(t, app, err,
+			`invalid integer value "" for flag --port`,
+			"",
+			[]string{`config key "port" set by taskrc`},
+		)
+	})
+
+	t.Run("file list under document empty string fails", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, `{"tags": ["a"]}`)
+		document := &conga.ConfigDocument{}
+		document.From("taskrc").String("tags", "")
+
+		cli := &documentCascadeEmptyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assertDocumentError(t, app, err,
+			`empty value for flag --tags`,
+			"",
+			[]string{`config key "tags" set by taskrc`},
+		)
+	})
+
+	t.Run("file typed empty string under document port binds the document value", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeFile(t, `{"port": ""}`)
+		document := &conga.ConfigDocument{}
+		document.From("taskrc").Int("port", 8080)
+
+		cli := &documentCascadeEmptyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 8080, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+	})
+
+	t.Run("document empty string under --port binds the command line", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("taskrc").String("port", "")
+
+		cli := &documentCascadeEmptyCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Args([]string{"--port", "1"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 1, cli.Port.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Port.Source())
+	})
+}
