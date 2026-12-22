@@ -1,6 +1,8 @@
 package hcl
 
 import (
+	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -66,5 +68,29 @@ func TestDiagnosticsError_Rendering(t *testing.T) {
 
 		assert.Equal(t, (hcl.Diagnostics{}).Error(), err.Error())
 		assert.Equal(t, "", err.Note())
+	})
+}
+
+func TestFormatOversized_Boundary(t *testing.T) {
+	t.Parallel()
+
+	t.Run("40 digits stays plain", func(t *testing.T) {
+		t.Parallel()
+
+		digits := "1" + strings.Repeat("0", 39)
+		value, ok := new(big.Float).SetPrec(256).SetString(digits)
+		assert.True(t, ok)
+
+		assert.Equal(t, digits, formatOversized(value))
+	})
+
+	t.Run("41 digits uses exponent form", func(t *testing.T) {
+		t.Parallel()
+
+		digits := "1" + strings.Repeat("0", 40)
+		value, ok := new(big.Float).SetPrec(256).SetString(digits)
+		assert.True(t, ok)
+
+		assert.Equal(t, "1e+40", formatOversized(value))
 	})
 }

@@ -787,6 +787,95 @@ func TestConfig_EnvConfigVar_ConfigFileEnvTagReplacesPrefixVariable(t *testing.T
 	assert.Equal(t, "profile-b", cli.Config.Get())
 }
 
+func TestConfig_EnvConfigVar_ConfigFileEnvTagIgnoresPrefixConfigFile(t *testing.T) {
+	type taggedConfigOnlyCLI struct {
+		noopRunner
+
+		ConfigFile conga.ConfigFile           `env:"CONGA_TEST_CFGTAG_CUSTOM" help:"Config file"`
+		Value      conga.OptionalFlag[string] `default:"default-value"        help:"Value"`
+	}
+
+	t.Run("custom var set and prefix var points to valid file", func(t *testing.T) {
+		customPath := writeConfigFile(t, `{"value": "from-custom"}`)
+		prefixPath := writeConfigFile(t, `{"value": "from-prefix"}`)
+		t.Setenv("CONGA_TEST_CFGTAG_CUSTOM", customPath)
+		t.Setenv("CONGA_TEST_CFGTAG_ONLY_CONFIG", prefixPath)
+
+		cli := new(taggedConfigOnlyCLI)
+		app := conga.New(cli).
+			EnvPrefix("CONGA_TEST_CFGTAG_ONLY").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, customPath, cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceEnv, cli.ConfigFile.Source())
+		assert.Equal(t, "from-custom", cli.Value.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Value.Source())
+	})
+
+	t.Run("custom var set and prefix var points to missing file", func(t *testing.T) {
+		customPath := writeConfigFile(t, `{"value": "from-custom"}`)
+		missingPath := filepath.Join(t.TempDir(), "missing.json")
+		t.Setenv("CONGA_TEST_CFGTAG_CUSTOM", customPath)
+		t.Setenv("CONGA_TEST_CFGTAG_ONLY_CONFIG", missingPath)
+
+		cli := new(taggedConfigOnlyCLI)
+		app := conga.New(cli).
+			EnvPrefix("CONGA_TEST_CFGTAG_ONLY").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, customPath, cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceEnv, cli.ConfigFile.Source())
+		assert.Equal(t, "from-custom", cli.Value.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Value.Source())
+	})
+
+	t.Run("custom var unset and prefix var points to valid file", func(t *testing.T) {
+		prefixPath := writeConfigFile(t, `{"value": "from-prefix"}`)
+		t.Setenv("CONGA_TEST_CFGTAG_ONLY_CONFIG", prefixPath)
+
+		cli := new(taggedConfigOnlyCLI)
+		app := conga.New(cli).
+			EnvPrefix("CONGA_TEST_CFGTAG_ONLY").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceNone, cli.ConfigFile.Source())
+		assert.Equal(t, "default-value", cli.Value.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Value.Source())
+	})
+
+	t.Run("custom var unset and prefix var points to missing file", func(t *testing.T) {
+		missingPath := filepath.Join(t.TempDir(), "missing.json")
+		t.Setenv("CONGA_TEST_CFGTAG_ONLY_CONFIG", missingPath)
+
+		cli := new(taggedConfigOnlyCLI)
+		app := conga.New(cli).
+			EnvPrefix("CONGA_TEST_CFGTAG_ONLY").
+			RegisterDecoder(".json", json.Decode).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceNone, cli.ConfigFile.Source())
+		assert.Equal(t, "default-value", cli.Value.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Value.Source())
+	})
+}
+
 type DefaultTagConfigFileCLI struct {
 	noopRunner
 

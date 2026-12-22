@@ -248,6 +248,12 @@ func TestConfigValueShapes_EmptyListIsAValue(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
 	assert.Equal(t, []string{}, cli.Tags.Get())
+
+	cli, _, err = runShape(t, "shop.toml", "tags = []\n", "status")
+
+	assert.NoError(t, err)
+	assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+	assert.Equal(t, []string{}, cli.Tags.Get())
 }
 
 func TestConfigValueShapes_NullItemFailsInEveryFormat(t *testing.T) {
@@ -274,6 +280,7 @@ func TestConfigValueShapes_CommaItemsInEveryFormat(t *testing.T) {
 		"shop.yaml": "tags: [\"a,b\", c]\n",
 		"shop.json": `{"tags": ["a,b", "c"]}`,
 		"shop.hcl":  "tags = [\"a,b\", \"c\"]\n",
+		"shop.toml": "tags = [\"a,b\", \"c\"]\n",
 	} {
 		cli, _, err := runShape(t, name, content, "status")
 
@@ -809,17 +816,41 @@ func TestConfigValueShapes_StdinItemFromListBindsStdin(t *testing.T) {
 func TestConfigValueShapes_StdinTwiceInListFails(t *testing.T) {
 	t.Parallel()
 
-	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("inputs: ['-', '-']\n"))
-	app := conga.New[shapeStdinCLI]().
-		RegisterDecoder(".yaml", yaml.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Stdin(strings.NewReader("")).
-		Args([]string{})
+	testCases := []struct {
+		file    string
+		content string
+	}{
+		{"shop.yaml", "inputs: ['-', '-']\n"},
+		{"shop.json", `{"inputs": ["-", "-"]}`},
+		{"shop.toml", "inputs = [\"-\", \"-\"]\n"},
+		{"shop.hcl", "inputs = [\"-\", \"-\"]\n"},
+	}
 
-	err := app.Run()
+	for _, testCase := range testCases {
+		t.Run(testCase.file, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, `stdin can only be read once`, err.Error())
-	assert.Equal(t, `--inputs uses "-" twice`, errlines.Note(err))
+			cfgPath := writeConfigFixture(t, testCase.file, []byte(testCase.content))
+			app := conga.New[shapeStdinCLI]().
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".json", json.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Stdin(strings.NewReader("")).
+				Args([]string{})
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, `stdin can only be read once`, err.Error())
+			assert.Equal(t, `--inputs uses "-" twice`, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, []string(nil), errlines.Origins(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+	}
 }
 
 // mapStringFixtures spells one map-flag value in every decoder's syntax:
@@ -1840,15 +1871,24 @@ func TestConfigValueShapes_EmptySectionsBindNothingInEveryFormat(t *testing.T) {
 		{"yaml commented-out key", "shop.yaml", "deploy:\n  # replicas: 1\n"},
 		{"yaml empty namespace", "shop.yaml", "db: {}\n"},
 		{"yaml null namespace", "shop.yaml", "db:\n"},
+		{"json empty object", "shop.json", `{"deploy": {}}`},
+		{"json empty namespace", "shop.json", `{"db": {}}`},
+		{"json null section", "shop.json", `{"deploy": null}`},
+		{"json null namespace", "shop.json", `{"db": null}`},
+		{"hcl null section", "shop.hcl", "deploy = null\n"},
+		{"hcl null namespace", "shop.hcl", "db = null\n"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, err := runShape(t, testCase.file, testCase.content, "status")
+			cli, _, err := runShape(t, testCase.file, testCase.content, "status")
 
 			assert.NoError(t, err)
+			assert.Equal(t, conga.SourceNone, cli.Deploy.Get().Replicas.Source())
+			assert.Equal(t, conga.SourceNone, cli.Host.Source())
+			assert.Equal(t, conga.SourceNone, cli.Pool.Source())
 		})
 	}
 }

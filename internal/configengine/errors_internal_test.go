@@ -179,3 +179,48 @@ type noteCauseError struct {
 
 func (e *noteCauseError) Error() string { return "decode failed" }
 func (e *noteCauseError) Note() string  { return e.note }
+
+func TestFailureOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns false for non-configError", func(t *testing.T) {
+		t.Parallel()
+
+		got, ok := FailureOf(errors.New("plain"))
+
+		assert.False(t, ok)
+		assert.Equal(t, Failure{}, got)
+	})
+
+	t.Run("returns false when path is empty", func(t *testing.T) {
+		t.Parallel()
+
+		got, ok := FailureOf(&configError{msg: "bad", kind: FailureInvalid})
+
+		assert.False(t, ok)
+		assert.Equal(t, Failure{}, got)
+	})
+
+	t.Run("returns record when path is set", func(t *testing.T) {
+		t.Parallel()
+
+		err := &configError{
+			path:   "app.toml",
+			kind:   FailureMissing,
+			branch: FailureBranchEnv,
+			envKey: "APP_CONFIG",
+			unread: []string{"next.toml"},
+		}
+
+		got, ok := FailureOf(err)
+
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:   "app.toml",
+			Kind:   FailureMissing,
+			Branch: FailureBranchEnv,
+			EnvKey: "APP_CONFIG",
+			Unread: []string{"next.toml"},
+		}, got)
+	})
+}

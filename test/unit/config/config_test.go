@@ -1712,6 +1712,181 @@ func TestConfig_EnvConfigVar_MultiValueMissingEntryFails(t *testing.T) {
 	assert.Equal(t, "", cli.Host.Get())
 }
 
+func TestConfig_EnvConfigVar_MissingFileDoesNotFallBack(t *testing.T) {
+	t.Run("with valid ConfigPaths", func(t *testing.T) {
+		searchPath := writeConfigFixture(t, "search.toml", []byte("port = 4444\n"))
+		missingPath := filepath.Join(t.TempDir(), "missing.toml")
+		t.Setenv("CONGA_TEST_NOFB_PATHS_CONFIG", missingPath)
+
+		cli := new(MultiFormatServerCLI)
+		app := conga.New(cli).
+			Name("nofb-server").
+			EnvPrefix("CONGA_TEST_NOFB_PATHS").
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigPaths(searchPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, conga.SourceNone, cli.Port.Source())
+		assert.Equal(t, 0, cli.Port.Get())
+	})
+
+	t.Run("with valid default XDG file", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", tmpDir)
+
+		appDir := filepath.Join(tmpDir, "xdg-server")
+		assert.NoError(t, os.MkdirAll(appDir, 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join(appDir, "config.toml"), []byte("port = 4444\n"), 0o600))
+
+		missingPath := filepath.Join(t.TempDir(), "missing.toml")
+		t.Setenv("CONGA_TEST_NOFB_XDG_CONFIG", missingPath)
+
+		cli := new(MultiFormatServerCLI)
+		app := conga.New(cli).
+			Name("xdg-server").
+			EnvPrefix("CONGA_TEST_NOFB_XDG").
+			RegisterDecoder(".toml", toml.Decode).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, conga.SourceNone, cli.Port.Source())
+		assert.Equal(t, 0, cli.Port.Get())
+	})
+}
+
+func TestConfig_FlagOverridesSearchTierWithCascading(t *testing.T) {
+	t.Parallel()
+
+	t.Run("repeated --config-file flags", func(t *testing.T) {
+		t.Parallel()
+
+		tierPath := writeConfigFixture(t, "tier.toml", []byte("host = \"tier-host\"\nport = 7777\nenv = \"tier-env\"\n"))
+		firstPath := writeConfigFixture(t, "f1.toml", []byte("host = \"f1-host\"\nport = 9001\n"))
+		secondPath := writeConfigFixture(t, "f2.toml", []byte("port = 9002\n"))
+
+		cli := new(MultiConfigFileTestCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigPaths(tierPath), conga.ConfigCascading()).
+			Args([]string{
+				"--config-file", firstPath,
+				"--config-file", secondPath,
+			})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 9002, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "f1-host", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, "dev", cli.Env.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Env.Source())
+		assert.Equal(t, []string{firstPath, secondPath}, cli.Configs.Paths())
+		assert.Equal(t, conga.SourceCLI, cli.Configs.Source())
+		assert.Equal(t, []string{firstPath, secondPath}, cli.Loaded)
+	})
+
+	t.Run("comma-separated --config-file flag", func(t *testing.T) {
+		t.Parallel()
+
+		tierPath := writeConfigFixture(t, "tier.toml", []byte("host = \"tier-host\"\nport = 7777\nenv = \"tier-env\"\n"))
+		firstPath := writeConfigFixture(t, "f1.toml", []byte("host = \"f1-host\"\nport = 9001\n"))
+		secondPath := writeConfigFixture(t, "f2.toml", []byte("port = 9002\n"))
+
+		cli := new(MultiConfigFileTestCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigPaths(tierPath), conga.ConfigCascading()).
+			Args([]string{"--config-file", firstPath + "," + secondPath})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 9002, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, "f1-host", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, "dev", cli.Env.Get())
+		assert.Equal(t, conga.SourceDefault, cli.Env.Source())
+		assert.Equal(t, []string{firstPath, secondPath}, cli.Configs.Paths())
+		assert.Equal(t, conga.SourceCLI, cli.Configs.Source())
+		assert.Equal(t, []string{firstPath, secondPath}, cli.Loaded)
+	})
+}
+
+func TestConfig_DefaultXDGTierEmptyAndUnsetFallBackToHome(t *testing.T) {
+	t.Run("empty XDG_CONFIG_HOME", func(t *testing.T) {
+		homeDir := t.TempDir()
+		t.Setenv("HOME", homeDir)
+		t.Setenv("XDG_CONFIG_HOME", "")
+
+		appDir := filepath.Join(homeDir, ".config", "xdg-server")
+		assert.NoError(t, os.MkdirAll(appDir, 0o700))
+
+		configPath := filepath.Join(appDir, "config.toml")
+		assert.NoError(t, os.WriteFile(configPath, []byte("port = 4444\n"), 0o600))
+
+		cli := new(MultiFormatServerCLI)
+		app := conga.New(cli).
+			Name("xdg-server").
+			RegisterDecoder(".toml", toml.Decode).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 4444, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, configPath, cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceConfig, cli.ConfigFile.Source())
+	})
+
+	t.Run("unset XDG_CONFIG_HOME", func(t *testing.T) {
+		homeDir := t.TempDir()
+		t.Setenv("HOME", homeDir)
+		t.Setenv("XDG_CONFIG_HOME", "")
+		assert.NoError(t, os.Unsetenv("XDG_CONFIG_HOME"))
+
+		appDir := filepath.Join(homeDir, ".config", "xdg-server")
+		assert.NoError(t, os.MkdirAll(appDir, 0o700))
+
+		configPath := filepath.Join(appDir, "config.toml")
+		assert.NoError(t, os.WriteFile(configPath, []byte("port = 4444\n"), 0o600))
+
+		cli := new(MultiFormatServerCLI)
+		app := conga.New(cli).
+			Name("xdg-server").
+			RegisterDecoder(".toml", toml.Decode).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 4444, cli.Port.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		assert.Equal(t, configPath, cli.ConfigFile.Path())
+		assert.Equal(t, conga.SourceConfig, cli.ConfigFile.Source())
+	})
+}
+
 // TestConfig_NamedFileReadErrors pins the described read failures of a named
 // config file: the access verb for a stat-visible permission failure, the read
 // verb for a stat-passing open failure, and the read verb with an is-a-directory

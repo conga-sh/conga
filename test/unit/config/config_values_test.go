@@ -39,11 +39,17 @@ var (
 	//go:embed testdata/why/positions_report_json.golden
 	goldenWhyPositionsReportJSON string
 
+	//go:embed testdata/why/positions_report_toml_json.golden
+	goldenWhyPositionsReportTOMLJSON string
+
 	//go:embed testdata/why/positions_shop_hcl_text.golden
 	goldenWhyPositionsShopHCLText string
 
 	//go:embed testdata/why/positions_shop_json_text.golden
 	goldenWhyPositionsShopJSONText string
+
+	//go:embed testdata/why/positions_shop_toml_text.golden
+	goldenWhyPositionsShopTOMLText string
 
 	//go:embed testdata/why/positions_shop_yaml_text.golden
 	goldenWhyPositionsShopYAMLText string
@@ -887,14 +893,27 @@ func TestConfigPositions_CustomDecoderNumberForTextFieldFails(t *testing.T) {
 func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 	t.Parallel()
 
+	registerAll := func(app *conga.App[positionCLI]) *conga.App[positionCLI] {
+		return app.
+			RegisterDecoder(".json", json.Decode).
+			RegisterDecoder(".yaml", yaml.Decode).
+			RegisterDecoder(".hcl", hcl.Decode)
+	}
+	registerTOML := func(app *conga.App[positionCLI]) *conga.App[positionCLI] {
+		return app.RegisterDecoder(".toml", toml.Decode)
+	}
+
 	testCases := []struct {
-		name    string
-		content string
-		golden  string
+		name       string
+		content    string
+		textGolden string
+		jsonGolden string
+		register   func(*conga.App[positionCLI]) *conga.App[positionCLI]
 	}{
-		{"shop.yaml", "port: 8080\n", goldenWhyPositionsShopYAMLText},
-		{"shop.json", "{\n  \"port\": 8080\n}", goldenWhyPositionsShopJSONText},
-		{"shop.hcl", "port = 8080\n", goldenWhyPositionsShopHCLText},
+		{"shop.yaml", "port: 8080\n", goldenWhyPositionsShopYAMLText, goldenWhyPositionsReportJSON, registerAll},
+		{"shop.json", "{\n  \"port\": 8080\n}", goldenWhyPositionsShopJSONText, goldenWhyPositionsReportJSON, registerAll},
+		{"shop.hcl", "port = 8080\n", goldenWhyPositionsShopHCLText, goldenWhyPositionsReportJSON, registerAll},
+		{"shop.toml", "port = 8080\n", goldenWhyPositionsShopTOMLText, goldenWhyPositionsReportTOMLJSON, registerTOML},
 	}
 
 	for _, testCase := range testCases {
@@ -908,20 +927,17 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 
 				var buffer bytes.Buffer
 
-				app := conga.New[positionCLI]().
+				app := testCase.register(conga.New[positionCLI]().
 					Name("shop").
 					EnableWhy().
-					Stdout(&buffer).
-					RegisterDecoder(".json", json.Decode).
-					RegisterDecoder(".yaml", yaml.Decode).
-					RegisterDecoder(".hcl", hcl.Decode).
+					Stdout(&buffer)).
 					ConfigOptions(conga.ConfigExplicit(cfgPath)).
 					Args([]string{"--why"})
 
 				err := app.Run()
 
 				assert.NoError(t, err)
-				assert.Equal(t, testCase.golden, strings.ReplaceAll(buffer.String(), cfgPath, "<PATH>"))
+				assert.Equal(t, testCase.textGolden, strings.ReplaceAll(buffer.String(), cfgPath, "<PATH>"))
 			})
 
 			t.Run("json", func(t *testing.T) {
@@ -931,20 +947,17 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 
 				var buffer bytes.Buffer
 
-				app := conga.New[positionCLI]().
+				app := testCase.register(conga.New[positionCLI]().
 					Name("shop").
 					EnableWhy(conga.WhyOptionJSON()).
-					Stdout(&buffer).
-					RegisterDecoder(".json", json.Decode).
-					RegisterDecoder(".yaml", yaml.Decode).
-					RegisterDecoder(".hcl", hcl.Decode).
+					Stdout(&buffer)).
 					ConfigOptions(conga.ConfigExplicit(cfgPath)).
 					Args([]string{"--why=json"})
 
 				err := app.Run()
 
 				assert.NoError(t, err)
-				assertx.EqualJSON(t, goldenWhyPositionsReportJSON, buffer.String(), map[string]func(string) error{
+				assertx.EqualJSON(t, testCase.jsonGolden, buffer.String(), map[string]func(string) error{
 					"<PATH>": func(value string) error {
 						if value == cfgPath {
 							return nil
@@ -1016,46 +1029,70 @@ func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 		{"time", "when", `invalid time "" for flag --when`, "expected RFC 3339, e.g. 2006-01-02T15:04:05Z"},
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
+	formats := []struct {
+		file         string
+		template     string
+		columnOffset int
+	}{
+		{"shop.json", `{"%s": ""}`, 6},
+		{"shop.yaml", "%s: \"\"\n", 3},
+		{"shop.toml", "%s = \"\"\n", 0},
+		{"shop.hcl", "%s = \"\"\n", 4},
+	}
+
+	for _, format := range formats {
+		for _, testCase := range testCases {
+			t.Run(format.file+" "+testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				cfgPath := writeConfigFixture(t, format.file, fmt.Appendf(nil, format.template, testCase.key))
+				app := conga.New[typedEmptyCLI]().
+					Name("shop").
+					RegisterDecoder(".json", json.Decode).
+					RegisterDecoder(".yaml", yaml.Decode).
+					RegisterDecoder(".toml", toml.Decode).
+					RegisterDecoder(".hcl", hcl.Decode).
+					ConfigOptions(conga.ConfigExplicit(cfgPath)).
+					Args([]string{})
+
+				err := app.Run()
+
+				position := ""
+				if format.columnOffset > 0 {
+					position = fmt.Sprintf(", line 1, column %d", len(testCase.key)+format.columnOffset)
+				}
+
+				assert.Error(t, err)
+				assertx.NotErrorAs[*conga.UsageError](t, err)
+				assert.Equal(t, testCase.message, err.Error())
+				assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, position)}, errlines.Origins(err))
+				assert.Equal(t, testCase.note, errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, 1, app.ExitCode(err))
+			})
+		}
+
+		t.Run(format.file+" plain string keeps the empty value", func(t *testing.T) {
 			t.Parallel()
 
-			cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"`+testCase.key+`": ""}`))
-			app := conga.New[typedEmptyCLI]().
+			cfgPath := writeConfigFixture(t, format.file, fmt.Appendf(nil, format.template, "plain"))
+			cli := new(typedEmptyCLI)
+			app := conga.New(cli).
 				Name("shop").
 				RegisterDecoder(".json", json.Decode).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
 				Args([]string{})
 
 			err := app.Run()
 
-			assert.Error(t, err)
-			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.key, cfgPath, len(testCase.key)+6)}, errlines.Origins(err))
-			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, "", errlines.Hint(err))
-			assert.Equal(t, 1, app.ExitCode(err))
+			assert.NoError(t, err)
+			assert.Equal(t, "", cli.Plain.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Plain.Source())
 		})
 	}
-
-	t.Run("plain string keeps the empty value", func(t *testing.T) {
-		t.Parallel()
-
-		cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"plain": ""}`))
-		cli := new(typedEmptyCLI)
-		app := conga.New(cli).
-			Name("shop").
-			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, "", cli.Plain.Get())
-		assert.Equal(t, conga.SourceConfig, cli.Plain.Source())
-	})
 }
 
 // addrEmptyCLI holds the types whose parsers accept the empty string.
@@ -1070,21 +1107,40 @@ func TestConfigValues_EmptyStringBindsZeroValueWhenTheParserAcceptsIt(t *testing
 	t.Parallel()
 
 	// netip.Addr and net.IP bind their zero value for "".
-	cfgPath := writeConfigFixture(t, "shop.json", []byte(`{"addr": "", "ip": ""}`))
-	cli := new(addrEmptyCLI)
-	app := conga.New(cli).
-		Name("shop").
-		RegisterDecoder(".json", json.Decode).
-		ConfigOptions(conga.ConfigExplicit(cfgPath)).
-		Args([]string{})
+	testCases := []struct {
+		file    string
+		content string
+	}{
+		{"shop.json", `{"addr": "", "ip": ""}`},
+		{"shop.yaml", "addr: \"\"\nip: \"\"\n"},
+		{"shop.toml", "addr = \"\"\nip = \"\"\n"},
+		{"shop.hcl", "addr = \"\"\nip = \"\"\n"},
+	}
 
-	err := app.Run()
+	for _, testCase := range testCases {
+		t.Run(testCase.file, func(t *testing.T) {
+			t.Parallel()
 
-	assert.NoError(t, err)
-	assert.Equal(t, netip.Addr{}, cli.Address.Get())
-	assert.Equal(t, conga.SourceConfig, cli.Address.Source())
-	assert.True(t, cli.IP.Get().IsUnspecified() || len(cli.IP.Get()) == 0)
-	assert.Equal(t, conga.SourceConfig, cli.IP.Source())
+			cfgPath := writeConfigFixture(t, testCase.file, []byte(testCase.content))
+			cli := new(addrEmptyCLI)
+			app := conga.New(cli).
+				Name("shop").
+				RegisterDecoder(".json", json.Decode).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, netip.Addr{}, cli.Address.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Address.Source())
+			assert.True(t, cli.IP.Get().IsUnspecified() || len(cli.IP.Get()) == 0)
+			assert.Equal(t, conga.SourceConfig, cli.IP.Source())
+		})
+	}
 }
 
 // cascadeEmptyCLI holds cascading config files and typed and collection flags.
@@ -1230,5 +1286,231 @@ func TestConfigValues_CascadeEmptyStringAndNull(t *testing.T) {
 		assert.Equal(t, `empty value for flag --labels`, err.Error())
 		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 9`, lower)}, errlines.Origins(err))
+	})
+
+	emptyFormats := []struct {
+		ext        string
+		lowerPort  string
+		emptyPort  string
+		lowerList  string
+		emptyList  string
+		higherPort string
+		origin     string
+	}{
+		{"yaml", "port: 1\n", "port: \"\"\n", "tags: [a]\n", "tags: \"\"\n", "port: 8080\n", ", line 1, column 7"},
+		{"toml", "port = 1\n", "port = \"\"\n", "tags = [\"a\"]\n", "tags = \"\"\n", "port = 8080\n", ""},
+		{"hcl", "port = 1\n", "port = \"\"\n", "tags = [\"a\"]\n", "tags = \"\"\n", "port = 8080\n", ", line 1, column 8"},
+	}
+
+	for _, format := range emptyFormats {
+		t.Run(format.ext+" lower port under higher empty string fails", func(t *testing.T) {
+			t.Parallel()
+
+			lower := writeConfigFixture(t, "lower."+format.ext, []byte(format.lowerPort))
+			higher := writeConfigFixture(t, "higher."+format.ext, []byte(format.emptyPort))
+			app := conga.New[cascadeEmptyCLI]().
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+				Args(nil)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, `invalid integer value "" for flag --port`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, higher, format.origin)}, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+
+		t.Run(format.ext+" lower list under higher empty string fails", func(t *testing.T) {
+			t.Parallel()
+
+			lower := writeConfigFixture(t, "lower."+format.ext, []byte(format.lowerList))
+			higher := writeConfigFixture(t, "higher."+format.ext, []byte(format.emptyList))
+			app := conga.New[cascadeEmptyCLI]().
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+				Args(nil)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.NotErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, `empty value for flag --tags`, err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q%s`, higher, format.origin)}, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, 1, app.ExitCode(err))
+		})
+
+		t.Run(format.ext+" lower typed empty string under higher port binds the higher value", func(t *testing.T) {
+			t.Parallel()
+
+			lower := writeConfigFixture(t, "lower."+format.ext, []byte(format.emptyPort))
+			higher := writeConfigFixture(t, "higher."+format.ext, []byte(format.higherPort))
+			cli := new(cascadeEmptyCLI)
+			app := conga.New(cli).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+				Args(nil)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, 8080, cli.Port.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Port.Source())
+		})
+
+		t.Run(format.ext+" config empty string under --port binds the command line", func(t *testing.T) {
+			t.Parallel()
+
+			cfgPath := writeConfigFixture(t, "shop."+format.ext, []byte(format.emptyPort))
+			cli := new(cascadeEmptyCLI)
+			app := conga.New(cli).
+				RegisterDecoder(".yaml", yaml.Decode).
+				RegisterDecoder(".toml", toml.Decode).
+				RegisterDecoder(".hcl", hcl.Decode).
+				ConfigOptions(conga.ConfigExplicit(cfgPath)).
+				Args([]string{"--port", "1"})
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, 1, cli.Port.Get())
+			assert.Equal(t, conga.SourceCLI, cli.Port.Source())
+		})
+	}
+
+	t.Run("hcl lower null port fails at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.hcl", []byte("port = null\n"))
+		higher := writeConfigFixture(t, "higher.hcl", []byte("port = 8080\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil)
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 8`, lower)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("hcl lower null port fails at load even under a command line", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := writeConfigFixture(t, "lower.hcl", []byte("port = null\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{"--port", "1"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("hcl lower empty map labels fail at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.hcl", []byte("labels = {}\n"))
+		higher := writeConfigFixture(t, "higher.hcl", []byte("labels = { a = \"1\" }\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".hcl", hcl.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args([]string{"--labels", "b=2"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `empty value for flag --labels`, err.Error())
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 10`, lower)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("toml lower empty inline map labels fail at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.toml", []byte("labels = {}\n"))
+		higher := writeConfigFixture(t, "higher.toml", []byte("labels = { a = \"1\" }\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args([]string{"--labels", "b=2"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `empty value for flag --labels`, err.Error())
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q`, lower)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("toml lower empty table labels fail at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.toml", []byte("[labels]\n"))
+		higher := writeConfigFixture(t, "higher.toml", []byte("[labels]\na = \"1\"\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".toml", toml.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args([]string{"--labels", "b=2"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `empty value for flag --labels`, err.Error())
+		assert.Equal(t, "a map merges with lower sources, so an empty map changes nothing", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q`, lower)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("yaml lower null port fails at load even when overridden", func(t *testing.T) {
+		t.Parallel()
+
+		lower := writeConfigFixture(t, "lower.yaml", []byte("port: null\n"))
+		higher := writeConfigFixture(t, "higher.yaml", []byte("port: 8080\n"))
+		app := conga.New[cascadeEmptyCLI]().
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigPaths(higher, lower), conga.ConfigCascading()).
+			Args(nil)
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 7`, lower)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 }

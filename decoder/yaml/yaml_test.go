@@ -589,3 +589,12 @@ func TestDecode_WhitespaceOnlyDocumentsAreEmpty(t *testing.T) {
 		assert.Equal(t, decoder.NewObject(), result, "input %q", input)
 	}
 }
+
+func TestDecode_TrailingEmptyDocumentRejected(t *testing.T) {
+	t.Parallel()
+
+	_, err := yaml.Decode([]byte("a: 1\n---\n"))
+
+	assert.EqualError(t, err, "line 3, column 1: trailing garbage after YAML document")
+	assertx.NoErrorCause(t, err)
+}

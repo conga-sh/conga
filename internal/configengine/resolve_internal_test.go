@@ -1,11 +1,20 @@
 package configengine
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/conga-sh/conga/decoder"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/configdata"
+	"github.com/conga-sh/conga/internal/container"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -261,4 +270,667 @@ func TestSkippedTargets_MalformedEnvIsNotListedWhenFlagOverrides(t *testing.T) {
 	skipped := resolver.SkippedTargets([]string{"/work/ci.json"}, cmd)
 
 	assert.Equal(t, []string(nil), skipped)
+}
+
+func testJSONRegistry(t *testing.T) *Registry {
+	t.Helper()
+
+	registry := NewRegistry()
+	registry.Register(".json", func(data []byte) (*decoder.Object, error) {
+		object := decoder.NewObject()
+
+		text := strings.TrimSpace(string(data))
+		if text == "INVALID" {
+			return nil, errors.New("bad syntax")
+		}
+
+		if text != "" {
+			for pair := range strings.SplitSeq(text, "\n") {
+				key, value, ok := strings.Cut(pair, "=")
+				if !ok {
+					continue
+				}
+
+				object.Set(strings.TrimSpace(key)).String(strings.TrimSpace(value))
+			}
+		}
+
+		return object, nil
+	})
+
+	return registry
+}
+
+func writeResolveFixture(t *testing.T, dir, name, content string) string {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
+func TestResolver_EffectiveSearchPaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("author tier wins", func(t *testing.T) {
+		t.Parallel()
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{"/custom"}},
+			Registry: testJSONRegistry(t),
+		}
+
+		assert.Equal(t, []string{"/custom"}, resolver.EffectiveSearchPaths())
+	})
+
+	t.Run("nil when app name empty or no decoder registered", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string(nil), Resolver{Registry: testJSONRegistry(t)}.EffectiveSearchPaths())
+		assert.Equal(t, []string(nil), Resolver{AppName: "demo", Registry: NewRegistry()}.EffectiveSearchPaths())
+		assert.Equal(t, []string(nil), Resolver{AppName: "demo"}.EffectiveSearchPaths())
+	})
+}
+
+func TestResolver_EffectiveSearchPaths_Sequential(t *testing.T) {
+	t.Run("default XDG tier when decoder registered and app name set", func(t *testing.T) {
+		xdgHome := filepath.Join(t.TempDir(), "xdg")
+		t.Setenv("XDG_CONFIG_HOME", xdgHome)
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Registry: testJSONRegistry(t),
+		}
+
+		got := resolver.EffectiveSearchPaths()
+
+		assert.Equal(t, []string{filepath.Join(xdgHome, "demo")}, got)
+	})
+}
+
+func TestResolver_DecoderRegistered(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, Resolver{}.decoderRegistered())
+	assert.False(t, Resolver{Registry: NewRegistry()}.decoderRegistered())
+	assert.True(t, Resolver{Registry: testJSONRegistry(t)}.decoderRegistered())
+}
+
+func TestResolver_CandidatePaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flag paths win", func(t *testing.T) {
+		t.Parallel()
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Explicit: "/explicit/app.json", Tier: []string{"", "/tier", "/tier"}},
+			Registry: testJSONRegistry(t),
+		}
+
+		assert.Equal(t, []string{"/flag/a.json"}, resolver.CandidatePaths([]string{"/flag/a.json"}, &spec.Command{}))
+	})
+
+	t.Run("explicit path wins when no flag or env target is set", func(t *testing.T) {
+		t.Parallel()
+
+		explicitOnly := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Explicit: "/explicit/app.json", Tier: []string{"", "/tier", "/tier"}},
+			Registry: testJSONRegistry(t),
+		}
+
+		assert.Equal(t, []string{"/explicit/app.json"}, explicitOnly.CandidatePaths(nil, &spec.Command{}))
+	})
+
+	t.Run("tier paths skip empty entries and deduplicate", func(t *testing.T) {
+		t.Parallel()
+
+		tierOnly := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{"", "/tier", "/tier"}},
+			Registry: testJSONRegistry(t),
+		}
+
+		assert.Equal(t, []string{"/tier"}, tierOnly.CandidatePaths(nil, &spec.Command{}))
+	})
+}
+
+func TestResolver_CandidatePaths_Sequential(t *testing.T) {
+	t.Run("env path wins over explicit and tier", func(t *testing.T) {
+		t.Setenv("CAND_PATHS_CONFIG", "/env/a.json")
+
+		cmd := &spec.Command{ConfigFileFlag: &spec.Flag{EnvVars: []string{"CAND_PATHS_CONFIG"}}}
+		resolver := Resolver{
+			AppName:   "demo",
+			EnvPrefix: "CAND_PATHS_",
+			Settings:  spec.ConfigSettings{Explicit: "/explicit/app.json", Tier: []string{"", "/tier", "/tier"}},
+			Registry:  testJSONRegistry(t),
+		}
+
+		assert.Equal(t, []string{"/env/a.json"}, resolver.CandidatePaths(nil, cmd))
+	})
+}
+
+func TestResolver_ProbedFilesAndConfigExamples(t *testing.T) {
+	t.Parallel()
+
+	extensions := []string{".json"}
+
+	t.Run("probed files for missing stem", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		missingStem := filepath.Join(dir, "missing")
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string{missingStem + ".json"}, resolver.ProbedFiles(missingStem, extensions))
+	})
+
+	t.Run("probed files for existing file returns nil", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		existingFile := writeResolveFixture(t, dir, "config.json", "host=a\n")
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string(nil), resolver.ProbedFiles(existingFile, extensions))
+	})
+
+	t.Run("probed files for directory lists config and app-name candidates", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string{
+			filepath.Join(dir, "config.json"),
+			filepath.Join(dir, "demo.json"),
+		}, resolver.ProbedFiles(dir, extensions))
+	})
+
+	t.Run("config examples returns nil when no tier matches", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string(nil), resolver.ConfigExamples([]string{"/other"}, []string{dir}, extensions))
+	})
+
+	t.Run("config examples for existing directory", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string{
+			filepath.Join(dir, "config.json"),
+			filepath.Join(dir, "demo.json"),
+		}, resolver.ConfigExamples([]string{dir}, []string{dir}, extensions))
+	})
+
+	t.Run("config examples for missing tier includes stem sibling", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		missingStem := filepath.Join(dir, "missing")
+		resolver := Resolver{AppName: "demo", Registry: testJSONRegistry(t)}
+
+		assert.Equal(t, []string{
+			filepath.Join(missingStem, "config.json"),
+			filepath.Join(missingStem, "demo.json"),
+			missingStem + ".json",
+		}, resolver.ConfigExamples([]string{missingStem}, []string{missingStem}, extensions))
+	})
+}
+
+func TestResolver_Resolve(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name: "app",
+		Flags: []*spec.Flag{
+			{Name: "host"},
+			{Name: "port"},
+		},
+	}
+
+	t.Run("explicit branch loads file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		explicit := writeResolveFixture(t, dir, "explicit.json", "host=exp\n")
+		resolver := Resolver{
+			Settings: spec.ConfigSettings{Explicit: explicit},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, data, source, err := resolver.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{explicit}, loaded)
+		assert.Equal(t, container.SourceConfig, source)
+
+		value, ok := data.ScalarValue("host")
+		assert.True(t, ok)
+		assert.Equal(t, "exp", value.Raw)
+	})
+
+	t.Run("partial failure returns loaded prefix and unread suffix", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		explicit := writeResolveFixture(t, dir, "explicit.json", "host=exp\n")
+		bad := writeResolveFixture(t, dir, "bad.json", "unknown=1\n")
+		after := writeResolveFixture(t, dir, "after.json", "port=9\n")
+		resolver := Resolver{
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, partial, source, err := resolver.Resolve([]string{explicit, bad, after}, cmd)
+
+		assert.Equal(t, []string{explicit}, loaded)
+		assert.Equal(t, container.SourceCLI, source)
+		assert.EqualError(t, err, `unknown key "unknown" in command "app"`)
+		assert.Equal(t, []string{fmt.Sprintf(`config file %q`, bad)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		value, ok := partial.ScalarValue("host")
+		assert.True(t, ok)
+		assert.Equal(t, "exp", value.Raw)
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:   bad,
+			Kind:   FailureInvalid,
+			Branch: FailureBranchCLI,
+			Unread: []string{after},
+		}, failure)
+	})
+
+	t.Run("first-hit tier ignores lower file and unrelated entries", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		highDir := filepath.Join(dir, "high")
+		lowDir := filepath.Join(dir, "low")
+
+		assert.NoError(t, os.MkdirAll(highDir, 0o700))
+		assert.NoError(t, os.MkdirAll(lowDir, 0o700))
+		highFile := writeResolveFixture(t, highDir, "config.json", "host=high\n")
+		writeResolveFixture(t, lowDir, "demo.json", "host=low\nport=8080\n")
+		// Ignored entries: nested directory, extensionless file, unregistered ext, unrelated stem.
+		assert.NoError(t, os.MkdirAll(filepath.Join(highDir, "sub.json"), 0o700))
+		writeResolveFixture(t, highDir, "config", "ignored")
+		writeResolveFixture(t, highDir, "config.xml", "ignored")
+		writeResolveFixture(t, highDir, "notes.json", "ignored")
+
+		firstHit := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{highDir, lowDir}},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, data, source, err := firstHit.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{highFile}, loaded)
+		assert.Equal(t, container.SourceConfig, source)
+
+		_, hasPort := data.ScalarValue("port")
+		assert.False(t, hasPort)
+	})
+
+	t.Run("cascading tier merges files lowest to highest", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		highDir := filepath.Join(dir, "high")
+		lowDir := filepath.Join(dir, "low")
+
+		assert.NoError(t, os.MkdirAll(highDir, 0o700))
+		assert.NoError(t, os.MkdirAll(lowDir, 0o700))
+		highFile := writeResolveFixture(t, highDir, "config.json", "host=high\n")
+		lowFile := writeResolveFixture(t, lowDir, "demo.json", "host=low\nport=8080\n")
+
+		cascading := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{highDir, lowDir}, Cascading: true},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, data, source, err := cascading.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{lowFile, highFile}, loaded)
+		assert.Equal(t, container.SourceConfig, source)
+
+		host, _ := data.ScalarValue("host")
+		port, _ := data.ScalarValue("port")
+
+		assert.Equal(t, "high", host.Raw)
+		assert.Equal(t, "8080", port.Raw)
+	})
+
+	t.Run("missing tier returns SourceNone", func(t *testing.T) {
+		t.Parallel()
+
+		missingDir := filepath.Join(t.TempDir(), "absent")
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{missingDir}},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, data, source, err := resolver.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string(nil), loaded)
+		assert.Equal(t, (*configdata.Data)(nil), data)
+		assert.Equal(t, container.SourceNone, source)
+	})
+
+	t.Run("stem probing resolves matching file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		stemDir := filepath.Join(dir, "app")
+		stemFile := writeResolveFixture(t, dir, "app.json", "host=stem\n")
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{stemDir}},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, _, source, err := resolver.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{stemFile}, loaded)
+		assert.Equal(t, container.SourceConfig, source)
+	})
+
+	t.Run("first-hit tier conflict fails with FailureConflict", func(t *testing.T) {
+		t.Parallel()
+
+		conflictDir := t.TempDir()
+		writeResolveFixture(t, conflictDir, "config.json", "host=a\n")
+		writeResolveFixture(t, conflictDir, "demo.json", "host=b\n")
+
+		conflictResolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{conflictDir}},
+			Registry: testJSONRegistry(t),
+		}
+
+		_, _, source, err := conflictResolver.Resolve(nil, cmd)
+
+		assert.Equal(t, container.SourceConfig, source)
+		assert.EqualError(t, err, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, FailureConflict, failure.Kind)
+		assert.Equal(t, FailureBranchTier, failure.Branch)
+	})
+
+	t.Run("direct file tier loads file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		directFile := writeResolveFixture(t, dir, "direct.json", "host=direct\n")
+		directResolver := Resolver{
+			Settings: spec.ConfigSettings{Tier: []string{directFile}},
+			Registry: testJSONRegistry(t),
+		}
+
+		loaded, _, _, err := directResolver.Resolve(nil, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{directFile}, loaded)
+	})
+
+	t.Run("cascading tier conflict fails", func(t *testing.T) {
+		t.Parallel()
+
+		conflictDir := t.TempDir()
+		writeResolveFixture(t, conflictDir, "config.json", "host=a\n")
+		writeResolveFixture(t, conflictDir, "demo.json", "host=b\n")
+		cascadingErr := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{conflictDir}, Cascading: true},
+			Registry: testJSONRegistry(t),
+		}
+
+		_, _, _, err := cascadingErr.Resolve(nil, cmd)
+
+		assert.EqualError(t, err, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("unsupported extension fails", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		unsupported := writeResolveFixture(t, dir, "app.xml", "host=x\n")
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		_, _, _, err := resolver.Resolve([]string{unsupported}, cmd)
+
+		assert.EqualError(t, err, fmt.Sprintf("unsupported config file format %q for %q", ".xml", unsupported))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("parse error fails", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		invalid := writeResolveFixture(t, dir, "invalid.json", "INVALID")
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		_, _, _, err := resolver.Resolve([]string{invalid}, cmd)
+
+		assert.EqualError(t, err, fmt.Sprintf("cannot parse config file %q: bad syntax", invalid))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("directory target fails as unreadable", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		_, _, _, err := resolver.Resolve([]string{dir}, cmd)
+
+		assert.EqualError(t, err, fmt.Sprintf("cannot read config file %q", dir))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "is a directory", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, FailureUnreadable, failure.Kind)
+	})
+
+	t.Run("oversized file fails with 16 MiB limit", func(t *testing.T) {
+		t.Parallel()
+
+		const limit = 16 * 1024 * 1024
+
+		dir := t.TempDir()
+		oversized := filepath.Join(dir, "huge.json")
+		file, createErr := os.Create(oversized)
+		assert.NoError(t, createErr)
+		assert.NoError(t, file.Truncate(limit+1))
+		assert.NoError(t, file.Close())
+
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		_, _, _, err := resolver.Resolve([]string{oversized}, cmd)
+
+		assert.EqualError(t, err, fmt.Sprintf("cannot read config file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", oversized))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, FailureUnreadable, failure.Kind)
+	})
+
+	t.Run("attachFailure leaves non-configError unchanged", func(t *testing.T) {
+		t.Parallel()
+
+		plain := errors.New("plain")
+
+		attachFailure(plain, FailureBranchCLI, "X", nil)
+
+		_, ok := FailureOf(plain)
+		assert.False(t, ok)
+		assert.EqualError(t, plain, "plain")
+	})
+}
+
+func TestResolver_Resolve_Sequential(t *testing.T) {
+	cmd := &spec.Command{
+		Name: "app",
+		Flags: []*spec.Flag{
+			{Name: "host"},
+			{Name: "port"},
+		},
+	}
+
+	t.Run("flag overrides malformed env var", func(t *testing.T) {
+		t.Setenv("RES_FLAG_CONFIG", "a.json,")
+
+		dir := t.TempDir()
+		flagFile := writeResolveFixture(t, dir, "flag.json", "host=cli\n")
+		flagCmd := &spec.Command{
+			Name:           "app",
+			Flags:          cmd.Flags,
+			ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"RES_FLAG_CONFIG"}},
+		}
+		resolver := Resolver{EnvPrefix: "RES_FLAG_", Registry: testJSONRegistry(t)}
+
+		loaded, data, source, err := resolver.Resolve([]string{flagFile}, flagCmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{flagFile}, loaded)
+		assert.Equal(t, container.SourceCLI, source)
+
+		value, ok := data.ScalarValue("host")
+		assert.True(t, ok)
+		assert.Equal(t, "cli", value.Raw)
+	})
+
+	t.Run("missing named file reports unread siblings and branch", func(t *testing.T) {
+		dir := t.TempDir()
+		first := writeResolveFixture(t, dir, "first.json", "host=one\n")
+		missing := filepath.Join(dir, "missing.json")
+		later := filepath.Join(dir, "later.json")
+		t.Setenv("RES_ENV_CONFIG", first+","+missing+","+later)
+
+		envCmd := &spec.Command{
+			Name:           "app",
+			Flags:          cmd.Flags,
+			ConfigFileFlag: &spec.Flag{IsSlice: true, Sep: ",", EnvVars: []string{"RES_ENV_CONFIG"}},
+		}
+		resolver := Resolver{EnvPrefix: "RES_ENV_", Registry: testJSONRegistry(t)}
+
+		loaded, _, source, err := resolver.Resolve(nil, envCmd)
+
+		assert.Equal(t, []string(nil), loaded)
+		assert.Equal(t, container.SourceEnv, source)
+		assert.EqualError(t, err, fmt.Sprintf("config file %q does not exist", missing))
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:   missing,
+			Kind:   FailureMissing,
+			Branch: FailureBranchEnv,
+			EnvKey: "RES_ENV_CONFIG",
+			Unread: []string{first, later},
+		}, failure)
+	})
+}
+
+func TestProbeStemConfigFile_UnregisteredDirectoryFilterAndMissingStem(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty decoder list matches any extension inside directory", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		writeResolveFixture(t, dir, "config.json", "host=a\n")
+
+		matched, err := probeDirectoryConfigFile(dir, "demo", nil)
+
+		assert.NoError(t, err)
+		assert.Equal(t, filepath.Join(dir, "config.json"), matched)
+	})
+
+	t.Run("missing directory returns not-exist error", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+
+		_, err := probeDirectoryConfigFile(filepath.Join(dir, "missing-dir"), "demo", []string{".json"})
+
+		assert.IsError(t, err, os.ErrNotExist)
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("missing stem with no matching files returns empty", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+
+		matched, err := probeStemConfigFile(filepath.Join(dir, "nope"), []string{".json"})
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", matched)
+	})
+}
+
+func TestDirectoryProbes_EmptyAppName(t *testing.T) {
+	t.Parallel()
+
+	dir := string(filepath.Separator) + "dir"
+
+	t.Run("blank app name probes only generic config stem", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{filepath.Join(dir, "config.json")}, directoryProbes(dir, "  ", []string{".json"}))
+	})
+
+	t.Run("nil extensions returns empty slice", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{}, directoryProbes(dir, "app", nil))
+	})
+
+	t.Run("stemProbes appends each extension", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{"/stem.json"}, stemProbes("/stem", []string{".json"}))
+	})
 }
