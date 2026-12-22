@@ -9,9 +9,9 @@
 // from, the purity channel, and how insertion semantics are checked.
 //
 //   - bash: the harness script derives the buffer from the real COMPREPLY,
-//     replacing the text after the last unquoted COMP_WORDBREAKS character as
-//     Readline does. Purity channel: StdoutLeak. Insertion: buffer and cursor
-//     derivation.
+//     replacing the text after the last unquoted COMP_WORDBREAKS character
+//     (from that character when it is '@') as Readline does. Purity channel:
+//     StdoutLeak. Insertion: buffer and cursor derivation.
 //   - zsh: the harness script derives the buffer from the candidates compadd
 //     received, zsh's own PREFIX, and compstate[insert]. Purity channel:
 //     Messages. Insertion: CompstateInsert, buffer and cursor derivation.

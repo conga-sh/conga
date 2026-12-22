@@ -12,6 +12,10 @@ import (
 // defaultWordbreaks mirrors bash's documented COMP_WORDBREAKS default.
 const defaultWordbreaks = " \t\n\"'><=;|&(:"
 
+// interactiveWordbreaks is the COMP_WORDBREAKS an interactive bash sets, which
+// adds '@' to the documented default.
+const interactiveWordbreaks = " \t\n\"'@><=;|&(:"
+
 func TestParse_WordsSplitsOnWhitespace(t *testing.T) {
 	t.Parallel()
 
@@ -399,6 +403,44 @@ func TestWordbreakPrefix_EmptyAfterOperator(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, "", lex.Parse("cloudctl deploy >").WordbreakPrefix(defaultWordbreaks))
+}
+
+// The '@' cases cover, for both WordbreakPrefix and LastWordbreakPrefix, its
+// position in the last word (first, inside, after '='), a later break, and '@'
+// not in the set. An open quote and a quoted or escaped '@' apply only to
+// WordbreakPrefix, because LastWordbreakPrefix takes a word with quotes
+// already resolved.
+func TestWordbreakPrefix_AtSignIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "", lex.Parse("cloudctl --data @b").WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "@types/node", lex.Parse("cloudctl add @types/node@1").WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "--data=", lex.Parse("cloudctl --data=@b").WordbreakPrefix(interactiveWordbreaks))
+}
+
+func TestWordbreakPrefix_AtSignKept(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "a@b:", lex.Parse("cloudctl a@b:").WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "@", lex.Parse(`cloudctl @"b`).WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "", lex.Parse(`cloudctl "pkg@1`).WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "", lex.Parse(`cloudctl pkg\@1`).WordbreakPrefix(interactiveWordbreaks))
+	assert.Equal(t, "", lex.Parse("cloudctl --image pkg@1").WordbreakPrefix(defaultWordbreaks))
+}
+
+func TestLastWordbreakPrefix_AtSignIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "@types/node", lex.LastWordbreakPrefix("@types/node@1", interactiveWordbreaks))
+	assert.Equal(t, "", lex.LastWordbreakPrefix("@b", interactiveWordbreaks))
+	assert.Equal(t, "--data=", lex.LastWordbreakPrefix("--data=@b", interactiveWordbreaks))
+}
+
+func TestLastWordbreakPrefix_AtSignKept(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "a@b:", lex.LastWordbreakPrefix("a@b:", interactiveWordbreaks))
+	assert.Equal(t, "", lex.LastWordbreakPrefix("pkg@1", defaultWordbreaks))
 }
 
 func TestWords_PreservesEngineOrderForAliasAndFlagRuns(t *testing.T) {

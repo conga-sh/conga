@@ -99,6 +99,71 @@ func TestFiles_MultiDotExtension(t *testing.T) {
 	assert.NotSliceContains(t, values, "app.yaml")
 }
 
+func TestFiles_Prefix(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	writeFile(t, filepath.Join(tmpDir, "body.json"), []byte("{}"))
+	assert.NoError(t, os.Mkdir(filepath.Join(tmpDir, "conf"), 0755))
+	writeFile(t, filepath.Join(tmpDir, "conf", "a.json"), []byte("{}"))
+
+	pred := predict.Files().Prefix("@")
+
+	empty := pred.Invoke(predict.Context{Dir: tmpDir})
+	assert.Equal(t, []string{"@body.json", "@conf/"}, itemValues(empty.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion, empty.Directive)
+
+	atSign := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@"})
+	assert.Equal(t, []string{"@body.json", "@conf/"}, itemValues(atSign.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion, atSign.Directive)
+
+	partial := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@b"})
+	assert.Equal(t, []string{"@body.json"}, itemValues(partial.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion, partial.Directive)
+
+	nested := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@conf/"})
+	assert.Equal(t, []string{"@conf/a.json"}, itemValues(nested.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion, nested.Directive)
+
+	unmatched := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@zz"})
+	assertx.Len(t, unmatched.Items, 0)
+	assert.Equal(t, predict.DirectiveNoFileCompletion, unmatched.Directive)
+
+	unprefixed := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "b"})
+	assertx.Len(t, unprefixed.Items, 0)
+	assert.Equal(t, predict.DirectiveNoFileCompletion, unprefixed.Directive)
+}
+
+func TestDirs_Prefix(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	writeFile(t, filepath.Join(tmpDir, "body.json"), []byte("{}"))
+	assert.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "conf", "sub"), 0755))
+
+	pred := predict.Dirs().Prefix("@")
+
+	empty := pred.Invoke(predict.Context{Dir: tmpDir})
+	assert.Equal(t, []string{"@conf/"}, itemValues(empty.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, empty.Directive)
+
+	atSign := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@"})
+	assert.Equal(t, []string{"@conf/"}, itemValues(atSign.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, atSign.Directive)
+
+	nested := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@conf/"})
+	assert.Equal(t, []string{"@conf/sub/"}, itemValues(nested.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, nested.Directive)
+
+	partial := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@co"})
+	assert.Equal(t, []string{"@conf/"}, itemValues(partial.Items))
+	assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, partial.Directive)
+
+	unmatched := pred.Invoke(predict.Context{Dir: tmpDir, ToComplete: "@b"})
+	assertx.Len(t, unmatched.Items, 0)
+	assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, unmatched.Directive)
+}
+
 func TestFiles_CaseInsensitivity(t *testing.T) {
 	t.Parallel()
 

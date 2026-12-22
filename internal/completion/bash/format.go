@@ -138,9 +138,9 @@ func sanitizedCandidates(candidates []wire.Candidate) []wire.Candidate {
 
 // insertionValue resolves the text bash inserts for one candidate: the value
 // with the wordbreak prefix stripped (the shell replaces only the text after
-// the last wordbreak rune), falling back to the engine display (the tail
-// after the attached separator) when the prefix does not match the value
-// (e.g. the mid-quote word `--env="pro`).
+// the last wordbreak rune, or from that rune when it is '@'), falling back to
+// the engine display (the tail after the attached separator) when the prefix
+// does not match the value (e.g. the mid-quote word `--env="pro`).
 func insertionValue(candidate wire.Candidate, wordbreakPrefix string) string {
 	value := candidate.Value
 

@@ -1068,6 +1068,304 @@ func TestKeyValueDescribed_EmptyDescriptionsMatchesKeyValue(t *testing.T) {
 	assert.True(t, resKeys.Directive.Has(predict.DirectiveNoSpace))
 }
 
+// branchPredictor computes its two candidates in a callback.
+func branchPredictor() predict.Predictor {
+	return predict.Callback(func(predict.Context) predict.Predictor {
+		return predict.Values("main", "next")
+	})
+}
+
+// tagPredictor completes name:tag values.
+func tagPredictor() predict.Predictor {
+	return predict.MultiParts(":", func(predictContext predict.Context) predict.Predictor {
+		if len(predictContext.Parts) == 0 {
+			return predict.Values("web:")
+		}
+
+		return predict.Values("v1", "v2")
+	})
+}
+
+func invokeWord(pred predict.Predictor, word string) predict.Result {
+	return pred.Invoke(predict.Context{ToComplete: word})
+}
+
+// assertOffers asserts the exact candidate values and directive for word.
+func assertOffers(t *testing.T, pred predict.Predictor, word string, directive predict.Directive, values ...string) {
+	t.Helper()
+
+	result := invokeWord(pred, word)
+
+	offered := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
+
+	assert.Equal(t, values, offered, "word %q", word)
+	assert.Equal(t, directive, result.Directive, "word %q", word)
+}
+
+// assertOffersNothing asserts that word gets no candidates, with directive.
+func assertOffersNothing(t *testing.T, pred predict.Predictor, word string, directive predict.Directive) {
+	t.Helper()
+
+	result := invokeWord(pred, word)
+
+	assertx.Len(t, result.Items, 0, "word %q", word)
+	assert.Equal(t, directive, result.Directive, "word %q", word)
+}
+
+// assertHeads checks a predictor of main and next under Prefix("heads/").
+func assertHeads(t *testing.T, pred predict.Predictor) {
+	t.Helper()
+
+	noFile := predict.DirectiveNoFileCompletion
+
+	assertOffers(t, pred, "", noFile, "heads/main", "heads/next")
+	assertOffers(t, pred, "he", noFile, "heads/main", "heads/next")
+	assertOffers(t, pred, "heads/", noFile, "heads/main", "heads/next")
+	assertOffers(t, pred, "heads/m", noFile, "heads/main")
+	assertOffersNothing(t, pred, "zz", noFile)
+}
+
+// assertTags checks a name:tag predictor under Prefix("x/").
+func assertTags(t *testing.T, pred predict.Predictor) {
+	t.Helper()
+
+	noFile := predict.DirectiveNoFileCompletion
+	partial := noFile | predict.DirectiveNoSpace
+
+	assertOffers(t, pred, "", partial, "x/web:")
+	assertOffers(t, pred, "x", partial, "x/web:")
+	assertOffers(t, pred, "x/", partial, "x/web:")
+	assertOffers(t, pred, "x/w", partial, "x/web:")
+	assertOffers(t, pred, "x/web:", noFile, "x/web:v1", "x/web:v2")
+	assertOffersNothing(t, pred, "web:", noFile)
+}
+
+// TestPrefix_TypedWord covers predictor × typed word.
+//   - predictor: callback, batch, Timeout alternative, MultiParts, Timeout with
+//     a MultiParts alternative, callback returning a MultiParts, nested
+//     prefixes, Timeout alternative with its own prefix (file predictors are in
+//     TestFiles_Prefix and TestDirs_Prefix)
+//   - typed word: empty, part of the prefix, the whole prefix, prefix and
+//     value, no match, a bare quote (MultiParts)
+func TestPrefix_TypedWord(t *testing.T) {
+	t.Parallel()
+
+	noFile := predict.DirectiveNoFileCompletion
+
+	t.Run("callback", func(t *testing.T) {
+		t.Parallel()
+
+		assertHeads(t, branchPredictor().Prefix("heads/"))
+	})
+
+	t.Run("batch", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Batch(predict.Values("main"), predict.Values("next")).Prefix("heads/")
+
+		assertHeads(t, pred)
+	})
+
+	t.Run("timeout alternative", func(t *testing.T) {
+		t.Parallel()
+
+		pred := blockingCallback(t).Timeout(time.Millisecond, predict.Values("main", "next")).Prefix("heads/")
+
+		assertHeads(t, pred)
+	})
+
+	t.Run("multiparts", func(t *testing.T) {
+		t.Parallel()
+
+		assertTags(t, tagPredictor().Prefix("x/"))
+		assertOffers(t, tagPredictor().Prefix("x/"), `"`, noFile|predict.DirectiveNoSpace, "x/web:")
+		assertOffers(t, tagPredictor().Prefix("x/"), `'`, noFile|predict.DirectiveNoSpace, "x/web:")
+		assertOffersNothing(t, tagPredictor().Prefix("x/"), "w", noFile)
+	})
+
+	t.Run("timeout with a multiparts alternative", func(t *testing.T) {
+		t.Parallel()
+
+		pred := blockingCallback(t).Timeout(time.Millisecond, tagPredictor()).Prefix("x/")
+
+		assertTags(t, pred)
+		// The alternative saw only partial candidates for "w", and its
+		// directive is kept when the outer prefix drops them.
+		assertOffersNothing(t, pred, "w", noFile|predict.DirectiveNoSpace)
+	})
+
+	t.Run("callback returning a multiparts", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Callback(func(predict.Context) predict.Predictor {
+			return tagPredictor()
+		}).Prefix("x/")
+
+		assertTags(t, pred)
+		assertOffersNothing(t, pred, "w", noFile|predict.DirectiveNoSpace)
+	})
+
+	t.Run("multiparts with a usage hint keeps it on no match", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.MultiParts(":", func(predict.Context) predict.Predictor {
+			return predict.Values("v1").Usage("Image tag")
+		}).Prefix("x/")
+
+		result := invokeWord(pred, "web:")
+
+		assertx.Len(t, result.Items, 0)
+		assert.Equal(t, noFile, result.Directive)
+		assert.Equal(t, "Image tag", result.Usage)
+	})
+
+	t.Run("multiparts with an include list", func(t *testing.T) {
+		t.Parallel()
+
+		pred := tagPredictor().Prefix("x/").Include("x/web:v1")
+
+		assertOffers(t, pred, "x/w", noFile|predict.DirectiveNoSpace, "x/web:")
+		assertOffers(t, pred, "x/web:", noFile, "x/web:v1")
+	})
+
+	t.Run("nested prefixes", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Callback(func(predict.Context) predict.Predictor {
+			return predict.Values("main", "next").Prefix("b/")
+		}).Prefix("a/")
+
+		assertOffers(t, pred, "", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/b/", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/b/n", noFile, "a/b/next")
+		assertOffersNothing(t, pred, "zz", noFile)
+	})
+
+	t.Run("timeout alternative with its own prefix", func(t *testing.T) {
+		t.Parallel()
+
+		alternative := predict.Callback(func(predictContext predict.Context) predict.Predictor {
+			return predict.Values("main", "next", "got-"+predictContext.ToComplete)
+		}).Prefix("in-")
+		pred := blockingCallback(t).Timeout(time.Millisecond, alternative).Prefix("out-")
+
+		assertOffers(t, pred, "", noFile, "out-in-main", "out-in-next", "out-in-got-")
+		assertOffers(t, pred, "out", noFile, "out-in-main", "out-in-next", "out-in-got-")
+		assertOffers(t, pred, "out-in-", noFile, "out-in-main", "out-in-next", "out-in-got-")
+		assertOffersNothing(t, pred, "zz", noFile)
+		assertOffers(t, pred, "out-in-m", noFile, "out-in-main")
+		assertOffers(t, pred, "out-in-got-", noFile, "out-in-got-got-")
+	})
+}
+
+// TestPrefix_SmartCase covers dynamic predictor (callback, MultiParts) × the
+// case of the typed word and of the prefix. A lower-case word matches in any
+// case, and a word with capitals matches only exactly.
+func TestPrefix_SmartCase(t *testing.T) {
+	t.Parallel()
+
+	noFile := predict.DirectiveNoFileCompletion
+
+	t.Run("callback", func(t *testing.T) {
+		t.Parallel()
+
+		pred := branchPredictor().Prefix("Heads/")
+
+		assertOffers(t, pred, "heads/m", noFile, "Heads/main")
+		assertOffers(t, pred, "Heads/m", noFile, "Heads/main")
+		assertOffersNothing(t, pred, "HEADS/m", noFile)
+	})
+
+	t.Run("multiparts", func(t *testing.T) {
+		t.Parallel()
+
+		assertOffersNothing(t, tagPredictor().Prefix("x/"), "X/web:", noFile)
+		assertOffers(t, tagPredictor().Prefix("X/"), "x/web:", noFile, "X/web:v1", "X/web:v2")
+		assertOffers(t, tagPredictor().Prefix("X/"), "X/web:", noFile, "X/web:v1", "X/web:v2")
+		assertOffersNothing(t, tagPredictor().Prefix("X/"), "x/Web:", noFile)
+	})
+}
+
+// TestPrefix_CallbackContext covers what a callback reads in
+// Context.ToComplete for each typed word: part of the prefix, the whole prefix,
+// prefix and value (lower-case and exact capitals), no match, rejected case.
+func TestPrefix_CallbackContext(t *testing.T) {
+	t.Parallel()
+
+	seen := func(prefix, word string) string {
+		var toComplete string
+
+		pred := predict.Callback(func(predictContext predict.Context) predict.Predictor {
+			toComplete = predictContext.ToComplete
+
+			return predict.None()
+		}).Prefix(prefix)
+		invokeWord(pred, word)
+
+		return toComplete
+	}
+
+	assert.Equal(t, "m", seen("heads/", "heads/m"))
+	assert.Equal(t, "m", seen("Heads/", "Heads/m"))
+	assert.Equal(t, "", seen("heads/", "he"))
+	assert.Equal(t, "", seen("heads/", "heads/"))
+	assert.Equal(t, "zz", seen("heads/", "zz"))
+	assert.Equal(t, "HEADS/m", seen("heads/", "HEADS/m"))
+}
+
+// assertServices checks a predictor of main and next under Suffix(".service").
+func assertServices(t *testing.T, pred predict.Predictor) {
+	t.Helper()
+
+	noFile := predict.DirectiveNoFileCompletion
+
+	assertOffers(t, pred, "", noFile, "main.service", "next.service")
+	assertOffers(t, pred, "ma", noFile, "main.service")
+	assertOffers(t, pred, "main.ser", noFile, "main.service")
+	assertOffers(t, pred, "main.service", noFile, "main.service")
+	assertOffersNothing(t, pred, "main.x", noFile)
+}
+
+// TestSuffix_TypedWord covers predictor (callback, batch, Timeout alternative)
+// × typed word: empty, part of the value, value and part of the suffix, the
+// whole candidate, no match.
+func TestSuffix_TypedWord(t *testing.T) {
+	t.Parallel()
+
+	t.Run("callback", func(t *testing.T) {
+		t.Parallel()
+
+		assertServices(t, branchPredictor().Suffix(".service"))
+	})
+
+	t.Run("batch", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Batch(predict.Values("main"), predict.Values("next")).Suffix(".service")
+
+		assertServices(t, pred)
+	})
+
+	t.Run("timeout alternative", func(t *testing.T) {
+		t.Parallel()
+
+		pred := blockingCallback(t).Timeout(time.Millisecond, predict.Values("main", "next")).Suffix(".service")
+
+		assertServices(t, pred)
+	})
+}
+
+func TestFilterText_Callback(t *testing.T) {
+	t.Parallel()
+
+	noFile := predict.DirectiveNoFileCompletion
+
+	assertOffers(t, branchPredictor().FilterText("n"), "m", noFile, "next")
+	assertOffersNothing(t, branchPredictor().FilterText("zz"), "m", noFile)
+}
+
 // imagePredictor completes repository:tag values. Its first segment offers
 // repositories without NoSpace, so the trailing-space rule is MultiParts' own.
 func imagePredictor() predict.Predictor {
