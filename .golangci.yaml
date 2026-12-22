@@ -167,7 +167,7 @@ linters:
           files:
             - "$all"
             - "!**/decoder/**"
-            - "!**/internal/assertx/string.go"
+            - "!**/internal/assertx/json.go"
             - "!**/_examples/**"
             - "!**/*_test.go"
             - "!**/test/shell/**"

@@ -24,7 +24,6 @@ import (
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
-	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
 func TestBuiltinHoist_HelpWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -626,27 +625,7 @@ func TestWhy_BootstrapConfigPathOmittedInJSON(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
-
-	flags := assertx.TypeAs[[]any](t, raw["flags"])
-
-	var profile map[string]any
-
-	for _, flagRaw := range flags {
-		flagMap, mapOk := flagRaw.(map[string]any)
-		if mapOk && flagMap["name"] == "profile" {
-			profile = flagMap
-		}
-	}
-
-	assertx.NotNil(t, profile)
-	assert.Equal(t, "dev", profile["value"])
-	assert.Equal(t, "default", profile["source"])
-
-	assertx.NotMapContainsKey(t, profile, "configPath")
+	assertx.EqualJSON(t, goldenWhyBootstrapConfigPathOmittedJSON, buffer.String(), whyJSONChecks())
 }
 
 func TestWhy_BootstrapConfigKeyFileInvalid(t *testing.T) {
@@ -698,22 +677,7 @@ func TestWhy_BootstrapConfigKeyFileInvalidJSON(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `key "profile" can't be set in a config file`, err.Error())
-
-	var raw map[string]any
-
-	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
-
-	configSection := assertx.TypeAs[map[string]any](t, raw["config"])
-
-	paths := assertx.TypeAs[[]any](t, configSection["paths"])
-	assert.NotZero(t, paths)
-
-	pathRow := assertx.TypeAs[map[string]any](t, paths[0])
-	assert.Equal(t, "probe.json", pathRow["path"])
-	assert.Equal(t, "invalid", pathRow["status"])
-
-	flags := assertx.TypeAs[[]any](t, raw["flags"])
-	assert.NotZero(t, flags)
+	assertx.EqualJSON(t, goldenWhyBootstrapConfigKeyInvalidJSON, buffer.String(), whyJSONChecks())
 }
 
 type whyFeatureEnvTagFeatures struct {
@@ -762,29 +726,7 @@ func TestWhy_FeatureFieldEnvTagsJSONSurface(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
-
-	features := assertx.TypeAs[[]any](t, raw["features"])
-	assertx.Len(t, features, 3)
-
-	for _, featureRaw := range features {
-		feature := assertx.TypeAs[map[string]any](t, featureRaw)
-
-		if feature["name"] == "alpha" {
-			assertx.MapContainsKey(t, feature, "env")
-			assert.Equal(t, "WHY_ALPHA_ENV", feature["env"])
-		} else {
-			assertx.NotMapContainsKey(t, feature, "env")
-		}
-	}
-
-	assert.Equal(t, map[string]any{
-		"flag":          "feature-gates",
-		"configSection": "experiments",
-	}, jsonValue[map[string]any](t, raw["featureSurface"]))
+	assertx.EqualJSON(t, goldenWhyFeatureEnvTagsJSON, buffer.String(), whyJSONChecks())
 }
 
 func TestWhy_UnsetRows(t *testing.T) {
@@ -1970,118 +1912,6 @@ func TestBuiltinWhy_HelpAdvertisesFormats(t *testing.T) {
 	})
 }
 
-func TestBuiltinWhy_JSONFormat(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whyCLI]().
-		Name("cloudctl").
-		EnableWhy(conga.WhyOptionJSON()).
-		Stdout(&buffer).
-		Args([]string{"--port", "8080", "--shown", "visible-value", "--why=json"})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	type mapEntryPayload struct {
-		Key      string `json:"key"`
-		Value    any    `json:"value"`
-		Source   string `json:"source"`
-		Detail   string `json:"detail"`
-		Redacted bool   `json:"redacted"`
-	}
-
-	type flagPayload struct {
-		Name       string            `json:"name"`
-		Type       string            `json:"type"`
-		Value      any               `json:"value"`
-		Source     string            `json:"source"`
-		Detail     string            `json:"detail"`
-		Env        string            `json:"env"`
-		ConfigPath string            `json:"configPath"`
-		Hidden     bool              `json:"hidden"`
-		Redacted   bool              `json:"redacted"`
-		Entries    []mapEntryPayload `json:"entries"`
-	}
-
-	type featurePayload struct {
-		Name   string `json:"name"`
-		Value  string `json:"value"`
-		Source string `json:"source"`
-		Detail string `json:"detail"`
-	}
-
-	type configPathPayload struct {
-		Path        string   `json:"path"`
-		Status      string   `json:"status"`
-		ProbedFiles []string `json:"probedFiles"`
-	}
-
-	type configPayload struct {
-		Decoders []string            `json:"decoders"`
-		Paths    []configPathPayload `json:"paths"`
-		Examples []string            `json:"examples"`
-	}
-
-	type whyJSONPayload struct {
-		Schema           string           `json:"$schema"`
-		SchemaVersion    int              `json:"schemaVersion"`
-		Command          string           `json:"command"`
-		Version          string           `json:"version"`
-		Timestamp        string           `json:"timestamp"`
-		WorkingDirectory string           `json:"workingDirectory"`
-		Flags            []flagPayload    `json:"flags"`
-		GlobalFlags      []flagPayload    `json:"globalFlags"`
-		Features         []featurePayload `json:"features"`
-		Config           configPayload    `json:"config"`
-		Redacted         bool             `json:"redacted"`
-	}
-
-	var payload whyJSONPayload
-
-	err = stdjson.Unmarshal(buffer.Bytes(), &payload)
-
-	assert.NoError(t, err)
-
-	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", payload.Schema)
-	assert.Equal(t, 1, payload.SchemaVersion)
-	assert.Equal(t, "cloudctl", payload.Command)
-	assert.NotZero(t, payload.Timestamp)
-	assert.NotZero(t, payload.WorkingDirectory)
-	assert.True(t, filepath.IsAbs(payload.WorkingDirectory))
-
-	var foundPort, foundShown, foundSecret bool
-
-	for _, flag := range payload.Flags {
-		switch flag.Name {
-		case "port":
-			foundPort = true
-
-			assert.True(t, flag.Redacted)
-			assertx.Nil(t, flag.Value)
-			assert.Equal(t, "cli", flag.Source)
-			assert.Equal(t, "int", flag.Type)
-		case "shown":
-			foundShown = true
-
-			assert.False(t, flag.Redacted)
-			assert.Equal(t, "visible-value", flag.Value)
-			assert.Equal(t, "cli", flag.Source)
-			assert.Equal(t, "string", flag.Type)
-		case "secret":
-			foundSecret = true
-
-			assert.True(t, flag.Hidden)
-		}
-	}
-
-	assert.True(t, foundPort)
-	assert.True(t, foundShown)
-	assert.True(t, foundSecret)
-}
-
 func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 	t.Parallel()
 
@@ -2097,55 +1927,7 @@ func TestBuiltinWhy_JSONMapAndFeatures(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	err = stdjson.Unmarshal(buffer.Bytes(), &raw)
-
-	assert.NoError(t, err)
-
-	schemaVersion := assertx.TypeAs[float64](t, raw["schemaVersion"])
-	assert.Equal(t, float64(1), schemaVersion)
-	assert.Equal(t, "https://conga.sh/schemas/why/v1.json", raw["$schema"])
-
-	flags := assertx.TypeAs[[]any](t, raw["flags"])
-
-	var foundHeaders, foundSecrets bool
-
-	for _, flagRaw := range flags {
-		flagMap, mapOk := flagRaw.(map[string]any)
-		if !mapOk {
-			continue
-		}
-
-		switch flagMap["name"] {
-		case "headers":
-			foundHeaders = true
-
-			assert.Equal(t, "map", flagMap["type"])
-			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
-			assertx.Len(t, entries, 2)
-		case "secrets":
-			foundSecrets = true
-
-			flagRedacted := assertx.TypeAs[bool](t, flagMap["redacted"])
-			assert.True(t, flagRedacted)
-			assertx.Nil(t, flagMap["value"])
-			entries := assertx.TypeAs[[]any](t, flagMap["entries"])
-			assertx.Len(t, entries, 1)
-			entryMap := assertx.TypeAs[map[string]any](t, entries[0])
-			assert.Equal(t, "api", entryMap["key"])
-			entryRedacted := assertx.TypeAs[bool](t, entryMap["redacted"])
-			assert.True(t, entryRedacted)
-			assertx.Nil(t, entryMap["value"])
-		}
-	}
-
-	assert.True(t, foundHeaders)
-	assert.True(t, foundSecrets)
-
-	features := assertx.TypeAs[[]any](t, raw["features"])
-	assertx.GreaterOrEqual(t, len(features), 2)
+	assertx.EqualJSON(t, goldenWhyMapAndFeaturesJSON, buffer.String(), whyJSONChecks())
 }
 
 // TestBuiltinWhy_FieldEnvJSONSource pins that the JSON why report attributes
@@ -2165,29 +1947,7 @@ func TestBuiltinWhy_FieldEnvJSONSource(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	err = stdjson.Unmarshal(buffer.Bytes(), &raw)
-
-	assert.NoError(t, err)
-
-	features := assertx.TypeAs[[]any](t, raw["features"])
-
-	found := false
-
-	for _, featureRaw := range features {
-		featureMap, mapOk := featureRaw.(map[string]any)
-		if !mapOk || featureMap["name"] != "gentle-force" {
-			continue
-		}
-
-		found = true
-
-		assert.Equal(t, "env", featureMap["source"])
-	}
-
-	assert.True(t, found)
+	assertx.EqualJSON(t, goldenWhyFieldEnvSourceJSON, buffer.String(), whyJSONChecks())
 }
 
 func TestBuiltinWhy_TextFormatExplicit(t *testing.T) {
@@ -2271,7 +2031,7 @@ func TestBuiltinWhy_RepeatedFormatLastValueWins(t *testing.T) {
 
 			output := buffer.String()
 			if testCase.wantJSON {
-				assert.Equal(t, goldenWhyRepeatedFormatJSON, normalizeWhyJSONGolden(t, output))
+				assertx.EqualJSON(t, goldenWhyRepeatedFormatJSON, output, whyJSONChecks())
 			} else {
 				assert.Equal(t, goldenWhyRepeatedFormatText, output)
 			}
@@ -2721,8 +2481,8 @@ func TestSessionWhy_InsideLifecycleHooks(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, goldenWhySessionLifecycleText, cli.preText)
 	assert.Equal(t, goldenWhySessionLifecycleText, cli.runText)
-	assert.Equal(t, goldenWhySessionLifecycleJSON, normalizeWhyJSONGolden(t, cli.preJSON))
-	assert.Equal(t, goldenWhySessionLifecycleJSON, normalizeWhyJSONGolden(t, cli.runJSON))
+	assertx.EqualJSON(t, goldenWhySessionLifecycleJSON, cli.preJSON, whyJSONChecks())
+	assertx.EqualJSON(t, goldenWhySessionLifecycleJSON, cli.runJSON, whyJSONChecks())
 }
 
 type whyDisabledSessionCLI struct {
@@ -2785,14 +2545,6 @@ type whyJSONTypesCLI struct {
 
 func (c *whyJSONTypesCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
 
-func jsonValue[T any](t *testing.T, value any) T {
-	t.Helper()
-
-	typed := assertx.TypeAs[T](t, value)
-
-	return typed
-}
-
 func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 	t.Parallel()
 
@@ -2815,86 +2567,7 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
-
-	flags := assertx.TypeAs[[]any](t, raw["flags"])
-
-	byName := make(map[string]map[string]any, len(flags))
-
-	for _, flagRaw := range flags {
-		flagMap, mapOk := flagRaw.(map[string]any)
-		if !mapOk {
-			continue
-		}
-
-		name, nameOk := flagMap["name"].(string)
-		if nameOk {
-			byName[name] = flagMap
-		}
-	}
-
-	assert.Equal(t, "int", byName["int32"]["type"])
-	assert.Equal(t, float64(42), jsonValue[float64](t, byName["int32"]["value"]))
-	assert.Equal(t, "uint", byName["uint16"]["type"])
-	assert.Equal(t, float64(65000), jsonValue[float64](t, byName["uint16"]["value"]))
-	assert.Equal(t, "float", byName["float32"]["type"])
-	assert.Equal(t, float64(3.14), jsonValue[float64](t, byName["float32"]["value"]))
-	assert.Equal(t, "string", byName["duration"]["type"])
-	assert.Equal(t, "5s", byName["duration"]["value"])
-	assert.Equal(t, "string", byName["size"]["type"])
-	assert.Equal(t, "1KiB", byName["size"]["value"])
-	assert.Equal(t, "bool[]", byName["flags"]["type"])
-	assert.Equal(t, []any{true, false}, jsonValue[[]any](t, byName["flags"]["value"]))
-}
-
-func TestBuiltinWhy_JSONFeatureFlagValue(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	app := conga.New[whyMergeCLI]().
-		Name("cloudctl").
-		EnableWhy(conga.WhyOptionJSON()).
-		EnableFeatures().
-		Stdout(&buffer).
-		Args([]string{"--feature-gates", "alpha=true", "--why=json"})
-
-	err := app.Run()
-
-	assert.NoError(t, err)
-
-	var raw map[string]any
-
-	assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &raw))
-
-	flags := assertx.TypeAs[[]any](t, raw["flags"])
-
-	for _, flagRaw := range flags {
-		flagMap, mapOk := flagRaw.(map[string]any)
-		if mapOk {
-			assert.NotEqual(t, "feature-gates", flagMap["name"])
-		}
-	}
-
-	// The gated value still resolves through the Features table, and the
-	// declared surfaces surface as featureSurface.
-	features := assertx.TypeAs[[]any](t, raw["features"])
-	assert.NotZero(t, features)
-
-	alpha := assertx.TypeAs[map[string]any](t, features[0])
-	assert.Equal(t, "alpha", alpha["name"])
-	assert.Equal(t, "true", alpha["value"])
-
-	assertx.NotMapContainsKey(t, alpha, "env")
-
-	assert.Equal(t, map[string]any{
-		"flag":          "feature-gates",
-		"env":           "CONGA_TEST_WHY_MERGE_FEATURES",
-		"configSection": "experiments",
-	}, jsonValue[map[string]any](t, raw["featureSurface"]))
+	assertx.EqualJSON(t, goldenWhyScalarAndDomainTypesJSON, buffer.String(), whyJSONChecks())
 }
 
 type whyVersionMetaCLI struct {
@@ -3013,33 +2686,7 @@ func TestBuiltinWhy_JSONPointerReceiverTextMarshaler(t *testing.T) {
 	err := app.Run()
 
 	assert.NoError(t, err)
-
-	var payload struct {
-		Flags []struct {
-			Name  string `json:"name"`
-			Type  string `json:"type"`
-			Value any    `json:"value"`
-		} `json:"flags"`
-	}
-
-	err = stdjson.Unmarshal(buffer.Bytes(), &payload)
-
-	assert.NoError(t, err)
-
-	var found bool
-
-	for _, flag := range payload.Flags {
-		if flag.Name != "value" {
-			continue
-		}
-
-		found = true
-
-		assert.Equal(t, "string", flag.Type)
-		assert.Equal(t, "hello", flag.Value)
-	}
-
-	assert.True(t, found)
+	assertx.EqualJSON(t, goldenWhyPointerTextMarshalerJSON, buffer.String(), whyJSONChecks())
 }
 
 func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiers(t *testing.T) {
@@ -3139,28 +2786,21 @@ func whySection(output, heading string) string {
 	return target + strings.TrimSuffix(section, "\n") + "\n"
 }
 
-func normalizeWhyJSONGolden(t *testing.T, output string) string {
-	t.Helper()
+func whyJSONChecks() map[string]func(value string) error {
+	return map[string]func(value string) error{
+		"<TIMESTAMP>": func(value string) error {
+			_, err := time.Parse(time.RFC3339, value)
 
-	var meta struct {
-		Timestamp        string `json:"timestamp"`
-		WorkingDirectory string `json:"workingDirectory"`
+			return err
+		},
+		"<WORKDIR>": func(value string) error {
+			if filepath.IsAbs(value) {
+				return nil
+			}
+
+			return fmt.Errorf("working directory %q is not absolute", value)
+		},
 	}
-
-	assert.NoError(t, stdjson.Unmarshal([]byte(output), &meta))
-
-	_, err := time.Parse(time.RFC3339, meta.Timestamp)
-	assert.NoError(t, err)
-	assert.True(t, filepath.IsAbs(meta.WorkingDirectory))
-
-	encodedTimestamp := string(jsonwire.AppendString(nil, meta.Timestamp))
-	encodedWorkdir := string(jsonwire.AppendString(nil, meta.WorkingDirectory))
-
-	return normalizeWhyGolden(
-		output,
-		`"timestamp":`+encodedTimestamp, `"timestamp":"<TIMESTAMP>"`,
-		`"workingDirectory":`+encodedWorkdir, `"workingDirectory":"<WORKDIR>"`,
-	)
 }
 
 // whyConfigPathLines renders the expected "Config paths" block for whole-path

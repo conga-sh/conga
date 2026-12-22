@@ -51,6 +51,30 @@ func TestMsgAndArgsForwarding(t *testing.T) {
 		{name: "MatchesRegexp", fail: func(mock *mockTB, msgAndArgs ...any) { assertx.MatchesRegexp(mock, "abc", `^b`, msgAndArgs...) }},
 		{name: "MatchesRegexp invalid pattern", fail: func(mock *mockTB, msgAndArgs ...any) { assertx.MatchesRegexp(mock, "abc", `(`, msgAndArgs...) }},
 		{name: "ValidJSON", fail: func(mock *mockTB, msgAndArgs ...any) { assertx.ValidJSON(mock, []byte(`{`), msgAndArgs...) }},
+		{name: "EqualJSON expected invalid", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(mock, `{`, `{}`, nil, msgAndArgs...)
+		}},
+		{name: "EqualJSON actual invalid", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(mock, `{}`, `{`, nil, msgAndArgs...)
+		}},
+		{name: "EqualJSON placeholder missing", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(mock, `{}`, `{}`, jsonTestChecks(), msgAndArgs...)
+		}},
+		{name: "EqualJSON check fails", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(
+				mock,
+				`{"timestamp":"<TIMESTAMP>","dir":"<WORKDIR>"}`,
+				`{"timestamp":"x","dir":"/tmp/é"}`,
+				jsonTestChecks(),
+				msgAndArgs...,
+			)
+		}},
+		{name: "EqualJSON content differs", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(mock, `{"a":1}`, `{"a":2}`, nil, msgAndArgs...)
+		}},
+		{name: "EqualJSON whitespace differs", fail: func(mock *mockTB, msgAndArgs ...any) {
+			assertx.EqualJSON(mock, `{"a":1}`, "{\"a\":1}\n", nil, msgAndArgs...)
+		}},
 		{name: "SliceContainsFunc", fail: func(mock *mockTB, msgAndArgs ...any) {
 			assertx.SliceContainsFunc(mock, []int{1}, isEven, msgAndArgs...)
 		}},

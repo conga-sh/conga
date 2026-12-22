@@ -1,7 +1,6 @@
 package assertx
 
 import (
-	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -68,15 +67,4 @@ func MatchesRegexp(tb testing.TB, text, pattern string, msgAndArgs ...any) {
 	}
 
 	failf(tb, msgAndArgs, "Expected string to match regular expression:\nPattern: %q\nString:  %q", pattern, text)
-}
-
-// ValidJSON asserts that data is a valid JSON encoding.
-func ValidJSON(tb testing.TB, data []byte, msgAndArgs ...any) {
-	tb.Helper()
-
-	if json.Valid(data) {
-		return
-	}
-
-	failf(tb, msgAndArgs, "Expected valid JSON:\nData: %q", data)
 }

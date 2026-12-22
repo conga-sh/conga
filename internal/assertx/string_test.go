@@ -94,32 +94,3 @@ func TestValidUTF8(t *testing.T) {
 		{name: "a truncated rune fails", text: "a\xe4\xb8", want: []string{"Expected valid UTF-8 string:\nString: \"a\\xe4\\xb8\""}},
 	})
 }
-
-func TestValidJSON(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		data []byte
-		want []string
-	}{
-		{name: "object passes", data: []byte(`{"key": "value"}`)},
-		{name: "scalar passes", data: []byte(`1`)},
-		{name: "surrounding whitespace passes", data: []byte(" null \n")},
-		{name: "syntax error fails", data: []byte(`{bad`), want: []string{"Expected valid JSON:\nData: \"{bad\""}},
-		{name: "nil fails", data: nil, want: []string{"Expected valid JSON:\nData: \"\""}},
-		{name: "trailing data fails", data: []byte(`{} {}`), want: []string{"Expected valid JSON:\nData: \"{} {}\""}},
-	}
-
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			mock := &mockTB{}
-
-			assertx.ValidJSON(mock, testCase.data)
-
-			assert.Equal(t, testCase.want, mock.messages)
-		})
-	}
-}
