@@ -26,6 +26,13 @@ var (
 	//go:embed testdata/help/app_examples.golden
 	goldenHelpAppExamples string
 
+	// Golden help screens for bootstrap invocation scenarios.
+	//go:embed testdata/help/bootstrap_invocations_features.golden
+	goldenHelpBootstrapInvocationsFeatures string
+
+	//go:embed testdata/help/bootstrap_invocations_plain.golden
+	goldenHelpBootstrapInvocationsPlain string
+
 	// Golden per-shell zsh completion help screen.
 	//go:embed testdata/help/completion_zsh.golden
 	goldenHelpCompletionZsh string
@@ -247,9 +254,25 @@ var (
 	//go:embed testdata/completion/command_zsh.golden
 	goldenCompletionCommandZsh string
 
-	// Golden --why reports for the command-chain and executable-boundary scenarios.
+	// Golden --why reports for the command-chain, executable-boundary,
+	// bootstrap-invocation and config-document scenarios.
+	//go:embed testdata/why/bootstrap_invocations.golden
+	goldenWhyBootstrapInvocations string
+
 	//go:embed testdata/why/command_chain.golden
 	goldenWhyCommandChain string
+
+	//go:embed testdata/why/config_document_origins.golden
+	goldenWhyConfigDocumentOrigins string
+
+	//go:embed testdata/why/config_document_scoped_origin.golden
+	goldenWhyConfigDocumentScopedOrigin string
+
+	//go:embed testdata/why/config_document_scoped_section.golden
+	goldenWhyConfigDocumentScopedSection string
+
+	//go:embed testdata/why/config_document_scoped_slash.golden
+	goldenWhyConfigDocumentScopedSlash string
 
 	//go:embed testdata/why/executable_boundary.golden
 	goldenWhyExecutableBoundary string

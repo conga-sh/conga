@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+  FLAG            VALUE       SOURCE               ENV            CONFIG PATH
+  --config-file   good.json   cli                  PROBE_CONFIG   -
+  --name          ██████      config (good.json)   PROBE_NAME     name
+
+Config decoders: .json
+
+Config paths:
+  good.json   loaded
+
+values shown as ██████ are hidden by the application

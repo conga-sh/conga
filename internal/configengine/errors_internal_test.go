@@ -71,7 +71,9 @@ func TestConfigError_PiecesReachTheCause(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			assert.Equal(t, "load failed", test.err.Error())
 			assert.Equal(t, test.wantOrigins, test.err.Origins())
+			assert.Equal(t, "", errlines.Note(test.err))
 			assert.Equal(t, test.wantHint, test.err.Hint())
 
 			found := assertx.ErrorAs[originsHinter](t, test.err)

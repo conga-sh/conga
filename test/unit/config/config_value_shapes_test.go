@@ -295,11 +295,11 @@ func TestConfigValueShapes_MapFlagStillTakesKeyValueTokens(t *testing.T) {
 func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 	t.Parallel()
 
-	for key, testCase := range map[string]struct{ content, message, from, line string }{
-		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `invalid integer value for flag --max-retries`, `dry_run.max_retries`, ", line 1, column 24"},
-		"subcommand":      {"dry_run: [a]\n", `subcommand "dry-run" takes a section, but got a list`, `dry_run`, ", line 1, column 10"},
-		"namespace":       {"dry_run: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dry_run.db.pool`, ", line 1, column 22"},
-		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `invalid string value for flag --host`, `dry_run.db.host`, ", line 1, column 22"},
+	for key, testCase := range map[string]struct{ content, message, from, line, note string }{
+		"subcommand flag": {"dry_run: {max_retries: [1, 2]}\n", `invalid integer value for flag --max-retries`, `dry_run.max_retries`, ", line 1, column 24", "got a list"},
+		"subcommand":      {"dry_run: [a]\n", `subcommand "dry-run" takes a section, but got a list`, `dry_run`, ", line 1, column 10", ""},
+		"namespace":       {"dry_run: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dry_run.db.pool`, ", line 1, column 22", ""},
+		"namespace flag":  {"dry_run: {db: {host: [a]}}\n", `invalid string value for flag --host`, `dry_run.db.host`, ", line 1, column 22", "got a list"},
 	} {
 		cfgPath := writeConfigFixture(t, "shop.yaml", []byte(testCase.content))
 		app := conga.New[snakeValueShapeCLI]().
@@ -310,9 +310,13 @@ func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 
 		err := app.Run()
 
+		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, testCase.message, err.Error(), key)
 		assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.from, cfgPath, testCase.line)}, errlines.Origins(err), key)
+		assert.Equal(t, testCase.note, errlines.Note(err), key)
+		assert.Equal(t, "", errlines.Hint(err), key)
+		assert.Equal(t, 1, app.ExitCode(err), key)
 	}
 }
 
@@ -575,8 +579,13 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 
 	err := app.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid level value for flag --level`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "level" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "got a list", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 
 	plainApp := conga.New[shapeLevelCLI]().
 		RegisterDecoder(".yaml", yaml.Decode).
@@ -585,8 +594,13 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 
 	err = plainApp.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --level`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "level" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "got a list", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, plainApp.ExitCode(err))
 }
 
 func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.T) {
@@ -601,8 +615,13 @@ func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.
 
 	err := app.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --count`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "count" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "got a list", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 type shapeStdinCLI struct {
@@ -658,8 +677,13 @@ func TestConfigValueShapes_IntegerEnumSliceFromList(t *testing.T) {
 
 	err = badApp.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "4" for flag --picks`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "picks" in config file %q, line 1, column 8`, badPath)}, errlines.Origins(err))
+	assert.Equal(t, "accepted values: 1, 2, 3", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, badApp.ExitCode(err))
 }
 
 func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
@@ -671,10 +695,11 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 		message string
 		key     string
 		line    string
+		note    string
 	}{
-		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `invalid integer value for flag --max-retries`, `dryRun.maxRetries`, ", line 1, column 22"},
-		{"namespace", "dryRun: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dryRun.db.pool`, ", line 1, column 21"},
-		{"subcommand", "dryRun: [1]\n", `subcommand "dry-run" takes a section, but got a list`, `dryRun`, ", line 1, column 9"},
+		{"subcommand flag", "dryRun: {maxRetries: [1]}\n", `invalid integer value for flag --max-retries`, `dryRun.maxRetries`, ", line 1, column 22", "got a list"},
+		{"namespace", "dryRun: {db: {pool: [a]}}\n", `namespace "dry-run.db.pool" takes a section, but got a list`, `dryRun.db.pool`, ", line 1, column 21", ""},
+		{"subcommand", "dryRun: [1]\n", `subcommand "dry-run" takes a section, but got a list`, `dryRun`, ", line 1, column 9", ""},
 	}
 
 	for _, testCase := range testCases {
@@ -690,9 +715,13 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 
 			err := app.Run()
 
+			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, 1, app.ExitCode(err))
 		})
 	}
 }
@@ -812,13 +841,14 @@ func TestConfigMapString_Errors(t *testing.T) {
 		name    string
 		quoted  string
 		message string
+		note    string
 	}{
-		{"empty string", `""`, "empty value for flag --labels"},
-		{"blank string", `"  "`, "empty value for flag --labels"},
-		{"trailing separator", `"a=1,"`, `empty item in "a=1," for flag --labels`},
-		{"middle separator", `"a=1,,b=2"`, `empty item in "a=1,,b=2" for flag --labels`},
-		{"token without equals sign", `"x"`, `invalid key-value pair "x" for flag --labels`},
-		{"token without key", `"=x"`, `empty key in key-value pair "=x" for flag --labels`},
+		{"empty string", `""`, "empty value for flag --labels", ""},
+		{"blank string", `"  "`, "empty value for flag --labels", ""},
+		{"trailing separator", `"a=1,"`, `empty item in "a=1," for flag --labels`, ""},
+		{"middle separator", `"a=1,,b=2"`, `empty item in "a=1,,b=2" for flag --labels`, ""},
+		{"token without equals sign", `"x"`, `invalid key-value pair "x" for flag --labels`, "expected KEY=VALUE"},
+		{"token without key", `"=x"`, `empty key in key-value pair "=x" for flag --labels`, ""},
 	}
 
 	for _, testCase := range testCases {
@@ -828,20 +858,16 @@ func TestConfigMapString_Errors(t *testing.T) {
 
 				_, cfgPath, err := runShape(t, fixture.file, fixture.content, "status")
 
+				assert.Error(t, err)
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, testCase.message, err.Error())
 				assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, fixture.position)}, errlines.Origins(err))
+				assert.Equal(t, testCase.note, errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, 1, conga.New[struct{}]().ExitCode(err))
 			})
 		}
 	}
-
-	t.Run("token without equals sign keeps its note", func(t *testing.T) {
-		t.Parallel()
-
-		_, _, err := runShape(t, "shop.json", `{"labels": "x"}`, "status")
-
-		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
-	})
 }
 
 func TestConfigMapString_ListItems(t *testing.T) {
@@ -1083,7 +1109,13 @@ func TestConfigMapString_InactiveSubcommandSectionFailsAtLoad(t *testing.T) {
 
 		err := app.Run()
 
-		assert.EqualError(t, err, `invalid key-value pair "x" for flag --dlabels`)
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid key-value pair "x" for flag --dlabels`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.dlabels" in config file %q, line 1, column 24`, path)}, errlines.Origins(err))
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	}
 }
 
@@ -1845,7 +1877,7 @@ func TestConfigValueShapes_NullNamespaceKeyKeepsSiblingKeysValidated(t *testing.
 func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 	t.Parallel()
 
-	runFeatures := func(name, content string) (*conga.App[shapeFeaturesCLI], *shapeFeaturesCLI, error) {
+	runFeatures := func(name, content string) (string, *conga.App[shapeFeaturesCLI], *shapeFeaturesCLI, error) {
 		t.Helper()
 
 		cfgPath := writeConfigFixture(t, name, []byte(content))
@@ -1862,7 +1894,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 
 		err := app.Run()
 
-		return app, cli, err
+		return cfgPath, app, cli, err
 	}
 
 	t.Run("yaml null section", func(t *testing.T) {
@@ -1880,10 +1912,13 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 
 		err := app.Run()
 
+		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `empty value for section "features"`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q, line 1, column 10`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("empty and null forms fail", func(t *testing.T) {
@@ -1894,27 +1929,31 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 			file    string
 			content string
 			note    string
+			line    string
 		}{
-			{"json null", "shop.json", `{"features": null}`, "got null"},
-			{"json empty map", "shop.json", `{"features": {}}`, "a map merges with lower sources, so an empty map changes nothing"},
-			{"json empty list", "shop.json", `{"features": []}`, "a map merges with lower sources, so [] changes nothing"},
-			{"yaml null", "shop.yaml", "features: null\n", "got null"},
-			{"yaml empty map", "shop.yaml", "features: {}\n", "a map merges with lower sources, so an empty map changes nothing"},
-			{"yaml empty list", "shop.yaml", "features: []\n", "a map merges with lower sources, so [] changes nothing"},
-			{"toml empty table", "shop.toml", "[features]\n", "a map merges with lower sources, so an empty map changes nothing"},
-			{"hcl empty block", "shop.hcl", "features {}\n", "a map merges with lower sources, so an empty map changes nothing"},
+			{"json null", "shop.json", `{"features": null}`, "got null", ", line 1, column 14"},
+			{"json empty map", "shop.json", `{"features": {}}`, "a map merges with lower sources, so an empty map changes nothing", ", line 1, column 14"},
+			{"json empty list", "shop.json", `{"features": []}`, "a map merges with lower sources, so [] changes nothing", ", line 1, column 14"},
+			{"yaml null", "shop.yaml", "features: null\n", "got null", ", line 1, column 11"},
+			{"yaml empty map", "shop.yaml", "features: {}\n", "a map merges with lower sources, so an empty map changes nothing", ", line 1, column 11"},
+			{"yaml empty list", "shop.yaml", "features: []\n", "a map merges with lower sources, so [] changes nothing", ", line 1, column 11"},
+			{"toml empty table", "shop.toml", "[features]\n", "a map merges with lower sources, so an empty map changes nothing", ""},
+			{"hcl empty block", "shop.hcl", "features {}\n", "a map merges with lower sources, so an empty map changes nothing", ", line 1, column 1"},
 		}
 
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				app, _, err := runFeatures(testCase.file, testCase.content)
+				cfgPath, app, _, err := runFeatures(testCase.file, testCase.content)
 
+				assert.Error(t, err)
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, app.ExitCode(err))
 				assert.Equal(t, `empty value for section "features"`, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
 			})
 		}
 	})
@@ -1926,20 +1965,25 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 			name    string
 			file    string
 			content string
+			line    string
 		}{
-			{"yaml null value", "shop.yaml", "features: {typo: null}\n"},
-			{"toml number value", "shop.toml", "features = {typo = 5}\n"},
+			{"yaml null value", "shop.yaml", "features: {typo: null}\n", ", line 1, column 12"},
+			{"toml number value", "shop.toml", "features = {typo = 5}\n", ""},
 		}
 
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				app, _, err := runFeatures(testCase.file, testCase.content)
+				cfgPath, app, _, err := runFeatures(testCase.file, testCase.content)
 
+				assert.Error(t, err)
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, app.ExitCode(err))
 				assert.Equal(t, `unknown feature "typo" in section "features"`, err.Error())
+				assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
+				assert.Equal(t, "", errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
 			})
 		}
 	})
@@ -1961,7 +2005,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				_, cli, err := runFeatures(testCase.file, testCase.content)
+				_, _, cli, err := runFeatures(testCase.file, testCase.content)
 
 				assert.NoError(t, err)
 				assert.True(t, cli.Features.Get().Tracing)
@@ -1986,13 +2030,15 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				app, _, err := runFeatures("shop.toml", testCase.content)
+				cfgPath, app, _, err := runFeatures("shop.toml", testCase.content)
 
+				assert.Error(t, err)
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, app.ExitCode(err))
 				assert.Equal(t, `invalid key-value pair for section "features"`, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q`, cfgPath)}, errlines.Origins(err))
 			})
 		}
 	})

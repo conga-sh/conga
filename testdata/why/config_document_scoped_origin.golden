@@ -1,0 +1,11 @@
+Value provenance for "app":
+
+  FLAG        VALUE       SOURCE                                           ENV   CONFIG PATH
+  --host      localhost   default                                          -     host
+  --port      ██████      config (pipeline.local.yaml › pipeline deploy)   -     port
+  --headers               unset                                            -     headers
+
+Config paths:
+  pipeline.local.yaml   loaded
+
+values shown as ██████ are hidden by the application

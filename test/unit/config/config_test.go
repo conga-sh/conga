@@ -291,9 +291,11 @@ func TestConfig_StrictUnknownKeyRejection(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, "unknown key \"clstr_name\" in command \"app\"", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+	assert.Equal(t, `unknown key "clstr_name" in command "app"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf("config file %q", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "cluster-name"?`, errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfig_ExcludedFieldRejection(t *testing.T) {
@@ -313,7 +315,10 @@ func TestConfig_ExcludedFieldRejection(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "unknown key \"internal_key\" in command \"app\"", err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+	assert.Equal(t, []string{fmt.Sprintf("config file %q", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfig_NestedSubcommandTables(t *testing.T) {
@@ -873,9 +878,13 @@ func TestConfig_NamespacedFlagAliasRejected(t *testing.T) {
 
 	err = app.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "listen-port" in namespace "network"`, err.Error())
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q", cfgPath))
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 14", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.False(t, cli.Port.IsSet())
 }
 
@@ -897,10 +906,13 @@ func TestConfig_NamespacedScalarFlagSectionRejected(t *testing.T) {
 
 	err = app.Run()
 
+	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --port`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf(`config key "network.port" in config file %q, line 1, column 22`, cfgPath)}, errlines.Origins(err))
 	assert.Equal(t, "got a map", errlines.Note(err))
-	assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config key %q in config file %q", "network.port", cfgPath))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.False(t, cli.Port.IsSet())
 }
 
@@ -926,10 +938,13 @@ func TestConfig_OtherSpellingRejectedDeterministically(t *testing.T) {
 
 		err := app.Run()
 
+		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `unknown key "dry_run" in command "app"`, err.Error())
-		assert.Contains(t, conga.DiagnosticOf(err).Render(), fmt.Sprintf("from: config file %q, line 1, column 19", cfgPath))
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 19", cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `did you mean "dry-run"?`, errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 		assert.False(t, cli.DryRun.IsSet())
 	}
 }
@@ -1036,8 +1051,11 @@ func TestConfig_MultiFormatConflict_Directory(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "multiple conflicting config files found")
-	assert.Contains(t, err.Error(), "server.json, server.toml")
+	assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: server.json, server.toml", tmpDir), err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfig_MultiFormatConflict_Stem(t *testing.T) {
@@ -1061,8 +1079,11 @@ func TestConfig_MultiFormatConflict_Stem(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "multiple conflicting config files found")
-	assert.Contains(t, err.Error(), "config.hcl, config.toml")
+	assert.Equal(t, fmt.Sprintf("multiple conflicting config files found for stem %q: config.hcl, config.toml", cfgStem), err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 type NativeMapCLI struct {
@@ -1248,7 +1269,11 @@ func TestConfig_FileSizeLimitExceeded(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Contains(t, err.Error(), "exceeds")
+	assert.Equal(t, fmt.Sprintf(`cannot read config file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`, cfgPath), err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestConfig_MultipleEnvVarsForConfigFile(t *testing.T) {

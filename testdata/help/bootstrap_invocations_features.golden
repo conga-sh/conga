@@ -1,0 +1,10 @@
+Usage:
+  app [flags]
+
+Flags:
+      --force-all
+      --help       Show help
+      --version    Show version
+
+Features:
+  force-all

@@ -405,7 +405,11 @@ func TestDecode_ObjectKeyErrorsFollowSourceOrder(t *testing.T) {
 	for range 20 {
 		_, err := hcl.Decode([]byte("b = { 2 = \"x\" }\na = { 1 = \"x\" }\n"))
 
-		assert.EqualError(t, err, "line 1, column 7: object key 2 must be a name or a quoted string")
+		assert.Error(t, err)
+		assert.Equal(t, "line 1, column 7: object key 2 must be a name or a quoted string", err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, `HCL turns a key that is not a string into text in its own format, which can change it (1.10 becomes "1.1")`, errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	}
 }
 
@@ -497,5 +501,9 @@ func TestDecode_BlockErrorsFollowDeclarationOrder(t *testing.T) {
 
 	_, err := hcl.Decode([]byte("a {\n}\nb \"x\" {\n}\nc = 1\nc2 { }\nc2 { }\n"))
 
-	assert.EqualError(t, err, `line 3, column 1: block "b" has labels ["x"]`)
+	assert.Error(t, err)
+	assert.Equal(t, `line 3, column 1: block "b" has labels ["x"]`, err.Error())
+	assert.Equal(t, []string(nil), errlines.Origins(err))
+	assert.Equal(t, "labeled blocks are not supported", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
 }

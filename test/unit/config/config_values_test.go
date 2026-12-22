@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,19 @@ var (
 
 	//go:embed testdata/fixtures/decoded_integers.json
 	fixtureDecodedIntegers []byte
+
+	// Golden --why reports whose config paths stay filename-only across formats.
+	//go:embed testdata/why/positions_report_json.golden
+	goldenWhyPositionsReportJSON string
+
+	//go:embed testdata/why/positions_shop_hcl_text.golden
+	goldenWhyPositionsShopHCLText string
+
+	//go:embed testdata/why/positions_shop_json_text.golden
+	goldenWhyPositionsShopJSONText string
+
+	//go:embed testdata/why/positions_shop_yaml_text.golden
+	goldenWhyPositionsShopYAMLText string
 )
 
 type decodedIntegersCLI struct {
@@ -308,11 +322,12 @@ func TestConfigValues_TOMLDatetimeRejectedForTime(t *testing.T) {
 
 			err := app.Run()
 
+			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid time value for flag --when`, err.Error())
 			assert.Equal(t, "got a date or time, but this setting takes a string", errlines.Note(err))
 			assert.Equal(t, `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`, errlines.Hint(err))
-			assert.Contains(t, conga.DiagnosticOf(err).Render(), `from: config key "when" in config file`)
+			assert.Equal(t, []string{fmt.Sprintf(`config key "when" in config file %q`, cfgPath)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
 		})
 	}
@@ -499,8 +514,11 @@ func TestConfigPositions_YAMLAliasAndMergePointAtTheirUsageSite(t *testing.T) {
 
 		err := app.Run()
 
+		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value for flag --replicas`, err.Error())
+		assert.Equal(t, "got a list", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 2, column 20`, cfgPath)}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -872,19 +890,45 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 	testCases := []struct {
 		name    string
 		content string
+		golden  string
 	}{
-		{"shop.yaml", "port: 8080\n"},
-		{"shop.json", "{\n  \"port\": 8080\n}"},
-		{"shop.hcl", "port = 8080\n"},
+		{"shop.yaml", "port: 8080\n", goldenWhyPositionsShopYAMLText},
+		{"shop.json", "{\n  \"port\": 8080\n}", goldenWhyPositionsShopJSONText},
+		{"shop.hcl", "port = 8080\n", goldenWhyPositionsShopHCLText},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfgPath := writeConfigFixture(t, testCase.name, []byte(testCase.content))
+			t.Run("text", func(t *testing.T) {
+				t.Parallel()
 
-			for _, why := range []string{"--why", "--why=json"} {
+				cfgPath := writeConfigFixture(t, testCase.name, []byte(testCase.content))
+
+				var buffer bytes.Buffer
+
+				app := conga.New[positionCLI]().
+					Name("shop").
+					EnableWhy().
+					Stdout(&buffer).
+					RegisterDecoder(".json", json.Decode).
+					RegisterDecoder(".yaml", yaml.Decode).
+					RegisterDecoder(".hcl", hcl.Decode).
+					ConfigOptions(conga.ConfigExplicit(cfgPath)).
+					Args([]string{"--why"})
+
+				err := app.Run()
+
+				assert.NoError(t, err)
+				assert.Equal(t, testCase.golden, strings.ReplaceAll(buffer.String(), cfgPath, "<PATH>"))
+			})
+
+			t.Run("json", func(t *testing.T) {
+				t.Parallel()
+
+				cfgPath := writeConfigFixture(t, testCase.name, []byte(testCase.content))
+
 				var buffer bytes.Buffer
 
 				app := conga.New[positionCLI]().
@@ -895,16 +939,38 @@ func TestConfigPositions_WhyStaysFilenameOnly(t *testing.T) {
 					RegisterDecoder(".yaml", yaml.Decode).
 					RegisterDecoder(".hcl", hcl.Decode).
 					ConfigOptions(conga.ConfigExplicit(cfgPath)).
-					Args([]string{why})
+					Args([]string{"--why=json"})
 
 				err := app.Run()
 
-				assert.NoError(t, err, why)
-				assert.Contains(t, buffer.String(), testCase.name, why)
-				assert.NotContains(t, buffer.String(), "line 1", why)
-				assert.NotContains(t, buffer.String(), "line 2", why)
-				assert.NotContains(t, buffer.String(), "column", why)
-			}
+				assert.NoError(t, err)
+				assertx.EqualJSON(t, goldenWhyPositionsReportJSON, buffer.String(), map[string]func(string) error{
+					"<PATH>": func(value string) error {
+						if value == cfgPath {
+							return nil
+						}
+
+						return fmt.Errorf("path %q is not %q", value, cfgPath)
+					},
+					"<TIMESTAMP>": func(value string) error {
+						_, err := time.Parse(time.RFC3339, value)
+
+						return err
+					},
+					"<WORKDIR>": func(value string) error {
+						workingDir, err := os.Getwd()
+						if err != nil {
+							return err
+						}
+
+						if value == workingDir {
+							return nil
+						}
+
+						return fmt.Errorf("working directory %q is not %q", value, workingDir)
+					},
+				})
+			})
 		})
 	}
 }
@@ -936,17 +1002,18 @@ func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 		name    string
 		key     string
 		message string
+		note    string
 	}{
-		{"integer", "number", `invalid integer value "" for flag --number`},
-		{"unsigned", "unsigned", `invalid unsigned integer value "" for flag --unsigned`},
-		{"float", "ratio", `invalid float value "" for flag --ratio`},
-		{"boolean", "enabled", `invalid boolean value "" for flag --enabled`},
-		{"duration", "timeout", `invalid duration "" for flag --timeout`},
-		{"byte size", "size", `empty byte size for flag --size`},
-		{"port", "port", `invalid port "" for flag --port`},
-		{"file", "path", `empty path for flag --path`},
-		{"dir", "directory", `empty path for flag --directory`},
-		{"time", "when", `invalid time "" for flag --when`},
+		{"integer", "number", `invalid integer value "" for flag --number`, ""},
+		{"unsigned", "unsigned", `invalid unsigned integer value "" for flag --unsigned`, ""},
+		{"float", "ratio", `invalid float value "" for flag --ratio`, ""},
+		{"boolean", "enabled", `invalid boolean value "" for flag --enabled`, "expected true or false (or 1 or 0)"},
+		{"duration", "timeout", `invalid duration "" for flag --timeout`, "accepted units: ns, us (or µs), ms, s, m, h"},
+		{"byte size", "size", `empty byte size for flag --size`, ""},
+		{"port", "port", `invalid port "" for flag --port`, ""},
+		{"file", "path", `empty path for flag --path`, ""},
+		{"dir", "directory", `empty path for flag --directory`, ""},
+		{"time", "when", `invalid time "" for flag --when`, "expected RFC 3339, e.g. 2006-01-02T15:04:05Z"},
 	}
 
 	for _, testCase := range testCases {
@@ -962,9 +1029,12 @@ func TestConfigValues_EmptyStringReachesTheTypedParser(t *testing.T) {
 
 			err := app.Run()
 
+			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.key, cfgPath, len(testCase.key)+6)}, errlines.Origins(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
 			assert.Equal(t, 1, app.ExitCode(err))
 		})
 	}
