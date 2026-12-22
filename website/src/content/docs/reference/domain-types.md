@@ -258,6 +258,8 @@ Schema build rejects a tag that no `TagSpec` of the field's type names, a `TagKi
 | `Stdin` | `io.Reader` | The App's configured stdin (`App.Stdin`); nil means `os.Stdin` |
 | `Stdout` | `io.Writer` | The App's configured stdout (`App.Stdout`); nil means `os.Stdout` |
 
+When CONGA calls `UnmarshalTextWithContext` to read an `enum` value, `Stdin` is an empty reader and `Stdout` is nil.
+
 `FieldTags.Has(key)` reports whether the field declares the tag, `Bool(key)` whether it is `"true"`, and `String(key)` its value, `""` when absent. The zero `DecodeContext` behaves like plain `UnmarshalText`.
 
 ```go

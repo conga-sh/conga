@@ -662,7 +662,7 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		return nil, err
 	}
 
-	integerEnum, err := parseFlagIntegerEnum(enumValues, kindInfo, opts)
+	integerEnum, err := parseFlagEnumValues(enumValues, kindInfo, fieldTags, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1177,7 +1177,7 @@ func parseArgSpec(structField reflect.StructField, argHandle any, classification
 		return nil, err
 	}
 
-	integerEnum, err := parseIntegerEnum(enumValues, innerType, opts)
+	integerEnum, err := parseEnumValues(enumValues, innerType, fieldTags, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1223,21 +1223,23 @@ func parseArgSpec(structField reflect.StructField, argHandle any, classification
 	}, nil
 }
 
-// parseFlagIntegerEnum parses a flag's integer enum values (see
-// parseIntegerEnum). Counters bind no enum, so they parse none.
-func parseFlagIntegerEnum(enumValues []string, kindInfo flagKindInfo, opts *Options) ([]string, error) {
+// parseFlagEnumValues checks a flag's enum values (see parseEnumValues).
+// A Counter's enum values are not checked at schema build.
+func parseFlagEnumValues(enumValues []string, kindInfo flagKindInfo, fieldTags FieldTags, opts *Options) ([]string, error) {
 	if kindInfo.isCounter {
 		return nil, nil
 	}
 
-	return parseIntegerEnum(enumValues, kindInfo.targetType, opts)
+	return parseEnumValues(enumValues, kindInfo.targetType, fieldTags, opts)
 }
 
-// parseIntegerEnum returns the decimal form of each enum value when
-// targetType, or a slice's element type, decodes as a built-in integer, and
-// nil otherwise. Each value parses with the integer value syntax at the
-// element's bit size, so a value no input could match fails schema build.
-func parseIntegerEnum(enumValues []string, targetType reflect.Type, opts *Options) ([]string, error) {
+// parseEnumValues checks the enum values of a field of targetType, or of a
+// slice's element type. It returns the decimal form of each value when that
+// type decodes as a built-in integer, so a value no input could match fails
+// schema build. Otherwise it returns nil, and reads each value through
+// opts.ValidateTagValue when checksEnumValues accepts the type, with any pointer
+// removed.
+func parseEnumValues(enumValues []string, targetType reflect.Type, fieldTags FieldTags, opts *Options) ([]string, error) {
 	if len(enumValues) == 0 {
 		return nil, nil
 	}
@@ -1248,7 +1250,7 @@ func parseIntegerEnum(enumValues []string, targetType reflect.Type, opts *Option
 	}
 
 	if !decodesAsBuiltinInteger(elemType, opts) {
-		return nil, nil
+		return nil, validateEnumValues(enumValues, DerefType(elemType), fieldTags, opts)
 	}
 
 	decimals := make([]string, 0, len(enumValues))
@@ -1263,6 +1265,71 @@ func parseIntegerEnum(enumValues []string, targetType reflect.Type, opts *Option
 	}
 
 	return decimals, nil
+}
+
+// validateEnumValues reads each enum value through opts.ValidateTagValue when
+// checksEnumValues accepts valueType. A nil hook skips the check.
+func validateEnumValues(enumValues []string, valueType reflect.Type, fieldTags FieldTags, opts *Options) error {
+	if opts == nil || opts.ValidateTagValue == nil || !checksEnumValues(valueType, opts) {
+		return nil
+	}
+
+	for _, value := range enumValues {
+		if err := opts.ValidateTagValue(valueType, fieldTags, value); err != nil {
+			return enumValueError(value, valueType, err)
+		}
+	}
+
+	return nil
+}
+
+// checksEnumValues reports whether schema build reads the enum values of
+// valueType: a type with no registered parser that is time.Duration, a
+// TextRangeDomain type, or a bool or float that does not parse itself. Every
+// other parser may look at the machine, so its values are left to the check at
+// run time. Built-in integers have their own path (see parseEnumValues).
+func checksEnumValues(valueType reflect.Type, opts *Options) bool {
+	if opts != nil && opts.HasTypeParser != nil && opts.HasTypeParser(valueType) {
+		return false
+	}
+
+	if valueType == reflect.TypeFor[time.Duration]() {
+		return true
+	}
+
+	if _, _, ok := TextRangeDomain(valueType); ok {
+		return true
+	}
+
+	switch valueType.Kind() {
+	case reflect.Bool, reflect.Float32, reflect.Float64:
+		return !ParsesItself(valueType)
+	default:
+		return false
+	}
+}
+
+// enumValueError reports the enum value that valueType's parser rejected with
+// err. A type parsed by the built-in parsers is named by its kind, and
+// time.Duration and a type with its own parser by their type name. The note is
+// err's own. When a type with its own parser supplies no note and the value is
+// not out of range, err's text becomes the note, as for a range bound.
+func enumValueError(value string, valueType reflect.Type, err error) *SchemaError {
+	typeName := valueType.Kind().String()
+	if valueType == reflect.TypeFor[time.Duration]() || ParsesItself(valueType) {
+		typeName = valueType.String()
+	}
+
+	if errors.Is(err, strconv.ErrRange) {
+		return schemaErrorf("enum value %q is out of range for %s", value, typeName).withCause(err)
+	}
+
+	enumErr := schemaErrorf("enum value %q is not a valid %s", value, typeName).withCause(err)
+	if ParsesItself(valueType) && errlines.Note(err) == "" {
+		return enumErr.withNote(err.Error())
+	}
+
+	return enumErr
 }
 
 // integerEnumDecimal parses one enum value at elemType's signedness and bit
@@ -1290,11 +1357,7 @@ func integerEnumDecimal(value string, elemType reflect.Type) (string, error) {
 		return decimal, nil
 	}
 
-	if errors.Is(err, strconv.ErrRange) {
-		return "", schemaErrorf("enum value %q is out of range for %s", value, elemType.Kind()).withCause(err)
-	}
-
-	return "", schemaErrorf("enum value %q is not a valid %s", value, elemType.Kind()).withCause(err)
+	return "", enumValueError(value, elemType, err)
 }
 
 // hasRegisteredParser reports whether the app registered a parser for the

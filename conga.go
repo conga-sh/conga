@@ -1569,6 +1569,7 @@ func (a *appCore) buildSpec() (*spec.Command, error) {
 		InferPredictor:            a.inferPredictor,
 		FeaturePredictor:          a.featurePredictor,
 		ValidateTextRangeBound:    validateTextRangeBound,
+		ValidateTagValue:          tagValueValidator(typeParsers),
 		ValidateValueType:         valueTypeValidator(typeParsers),
 		HasTypeParser:             typeParserLookup(typeParsers),
 		EnvPrefix:                 a.envPrefix,
@@ -2753,6 +2754,16 @@ func validateTextRangeBound(targetType reflect.Type, tags FieldTags, raw string)
 	}
 
 	return unmarshaler.UnmarshalTextWithContext([]byte(raw), DecodeContext{Tags: tags})
+}
+
+// tagValueValidator backs spec.Options.ValidateTagValue with parseTagValue,
+// the function the binder reads enum values with.
+func tagValueValidator(parsers coerce.Registry) func(reflect.Type, spec.FieldTags, string) error {
+	return func(targetType reflect.Type, tags spec.FieldTags, raw string) error {
+		_, err := parseTagValue(raw, targetType, parsers, tags)
+
+		return err
+	}
 }
 
 // engineConfigResolver adapts configengine.Resolver to configView. It is

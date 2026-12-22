@@ -630,6 +630,9 @@ func (index *flagIndex) addCommand(cmd *spec.Command) {
 
 type constraintSet struct {
 	enum []string
+	// parseEnum reads one enum value as an input of the field, or of its element
+	// type for a slice.
+	parseEnum func(raw string) (any, error)
 	// integerEnum holds the decimal form of each enum value for a value the
 	// binder decodes as a built-in integer, so 0x10 in the tag matches 16.
 	integerEnum []string
@@ -1374,10 +1377,11 @@ func (check valueCheck) enum(enum []string, text string) error {
 
 // enumValue checks value against the enum. A built-in integer compares as a
 // number: its decimal form against the decimal form of each enum value, while
-// the error lists the values as the tag spells them.
+// the error lists the values as the tag spells them. Any other value compares
+// as parsedEnum describes.
 func (check valueCheck) enumValue(constraints constraintSet, value any, index int) error {
 	if len(constraints.integerEnum) == 0 {
-		return check.enum(constraints.enum, stringx.Stringify(value))
+		return check.parsedEnum(constraints, value)
 	}
 
 	decimal := integerDecimal(reflect.ValueOf(value))
@@ -1393,6 +1397,26 @@ func (check valueCheck) enumValue(constraints constraintSet, value any, index in
 	}
 
 	return check.notOneOf(spelling, constraints.enum)
+}
+
+// parsedEnum accepts value when its text form is one of the enum values as
+// written, or matches one of them read as the field's input (see
+// sameEnumValue). An enum value that does not parse here is skipped, because a
+// parser may depend on the machine.
+func (check valueCheck) parsedEnum(constraints constraintSet, value any) error {
+	rejection := check.enum(constraints.enum, stringx.Stringify(value))
+	if rejection == nil {
+		return nil
+	}
+
+	for _, raw := range constraints.enum {
+		parsed, err := constraints.parseEnum(raw)
+		if err == nil && sameEnumValue(parsed, value) {
+			return nil
+		}
+	}
+
+	return rejection
 }
 
 // notOneOf reports text, quoted as given, as outside the accepted values.
@@ -1627,7 +1651,7 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
 	}
 
-	constraints := argConstraints(arg, integerEnumItems(arg, items))
+	constraints := resolver.constraints(arg, integerEnumItems(arg, items))
 	if err := resolver.check(arg, SourceCLI).slice(constraints, typedSlice); err != nil {
 		return err
 	}
@@ -1662,7 +1686,7 @@ func (resolver argResolver) emptySlice(arg *spec.Arg) error {
 		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 	}
 
-	constraints := argConstraints(arg, integerEnumItems(arg, items))
+	constraints := resolver.constraints(arg, integerEnumItems(arg, items))
 	if err := resolver.check(arg, SourceDefault).slice(constraints, typedSlice); err != nil {
 		return err
 	}
@@ -1739,7 +1763,7 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 			return false, resolver.check(arg, SourceCLI).conversion(raw, err)
 		}
 
-		constraints := argConstraints(arg, []string{raw})
+		constraints := resolver.constraints(arg, []string{raw})
 
 		if err := resolver.check(arg, SourceCLI).scalar(constraints, typedValue); err != nil {
 			return false, err
@@ -1764,7 +1788,7 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 			return false, resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 		}
 
-		constraints := argConstraints(arg, []string{arg.Default})
+		constraints := resolver.constraints(arg, []string{arg.Default})
 
 		if err := resolver.check(arg, SourceDefault).scalar(constraints, typedValue); err != nil {
 			return false, err
@@ -1781,6 +1805,21 @@ func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx i
 // check is the valueCheck for one of arg's values from source.
 func (resolver argResolver) check(arg *spec.Arg, source ValueSource) valueCheck {
 	return valueCheck{arg: arg, origin: valueOrigin{source: source}}
+}
+
+// constraints collects a positional argument's per-value constraints.
+// spellings is the input text of the checked value, one entry per slice
+// element.
+func (resolver argResolver) constraints(arg *spec.Arg, spellings []string) constraintSet {
+	return constraintSet{
+		enum:        arg.Enum,
+		parseEnum:   enumParser(arg.TargetType, arg.IsSlice, resolver.parsers, arg.FieldTags),
+		integerEnum: arg.IntegerEnum,
+		spellings:   spellings,
+		length:      arg.Len,
+		valueRange:  arg.Range,
+		items:       arg.Items,
+	}
 }
 
 // customValueFailure is the first SelfValidator failure in a value. err is nil
@@ -3293,6 +3332,7 @@ func validateFlagValueConstraint(flagSpec *spec.Flag, state *bindingState) error
 	value := target.getValue()
 	constraints := constraintSet{
 		enum:        flagSpec.Enum,
+		parseEnum:   enumParser(flagSpec.TargetType, flagSpec.IsSlice, state.TypeParsers, flagSpec.FieldTags),
 		integerEnum: flagSpec.IntegerEnum,
 		spellings:   state.EnumSpellings[flagSpec],
 		length:      flagSpec.Len,
@@ -3438,18 +3478,61 @@ func suggestSubcommand(cmd *spec.Command, input string) (string, string) {
 	return suggestion, ""
 }
 
-// argConstraints collects a positional argument's per-value constraints.
-// spellings is the input text of the checked value, one entry per slice
-// element.
-func argConstraints(arg *spec.Arg, spellings []string) constraintSet {
-	return constraintSet{
-		enum:        arg.Enum,
-		integerEnum: arg.IntegerEnum,
-		spellings:   spellings,
-		length:      arg.Len,
-		valueRange:  arg.Range,
-		items:       arg.Items,
+// enumParser returns the parser of one enum value for a field of targetType,
+// reading a slice field's values as its element type.
+func enumParser(targetType reflect.Type, isSlice bool, parsers coerce.Registry, tags spec.FieldTags) func(string) (any, error) {
+	return func(raw string) (any, error) {
+		valueType := targetType
+		if isSlice {
+			valueType = valueType.Elem()
+		}
+
+		return parseTagValue(raw, valueType, parsers, tags)
 	}
+}
+
+// parseTagValue decodes one tag value as an input of targetType, with the
+// field's tags and an empty standard input, so a tag value never consumes the
+// program's stdin. Schema build and the binder share it.
+func parseTagValue(raw string, targetType reflect.Type, parsers coerce.Registry, tags spec.FieldTags) (any, error) {
+	decodeContext := coerce.DecodeContext{Tags: tags, Stdin: strings.NewReader("")}
+
+	return coerce.ScalarWith(raw, targetType, parsers, decodeContext)
+}
+
+// sameEnumValue reports whether a parsed enum value and a bound value are the
+// same: by byte count when both have one, and by text form otherwise.
+func sameEnumValue(parsed, value any) bool {
+	parsedBytes, parsedOK := byteCount(parsed)
+	valueBytes, valueOK := byteCount(value)
+
+	if parsedOK && valueOK {
+		return parsedBytes == valueBytes
+	}
+
+	return stringx.Stringify(parsed) == stringx.Stringify(value)
+}
+
+// byteCount returns value's Bytes() count, finding a method declared on the
+// value or on a pointer to it. ok is false when there is no such method or value
+// is nil.
+func byteCount(value any) (int64, bool) {
+	if value == nil {
+		return 0, false
+	}
+
+	pointer := reflect.ValueOf(value)
+	if pointer.Kind() != reflect.Pointer {
+		pointer = reflect.New(pointer.Type())
+		pointer.Elem().Set(reflect.ValueOf(value))
+	}
+
+	sized, ok := reflect.TypeAssert[interface{ Bytes() int64 }](pointer)
+	if !ok || pointer.IsNil() {
+		return 0, false
+	}
+
+	return sized.Bytes(), true
 }
 
 func checkTypedRange[T cmp.Ordered](value T, rangeSpec *spec.Range, parse func(string) (T, error)) (string, bool) {
