@@ -116,6 +116,80 @@ func TestTimezones_ExcludesNonZoneFiles(t *testing.T) {
 	}
 }
 
+func TestTimezones_ZoneinfoDirectoryNames(t *testing.T) {
+	t.Run("posix", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "posix")
+		populateZoneDir(t, dir)
+		t.Setenv("ZONEINFO", dir)
+
+		result := timezone.Timezones().Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"UTC", "Mars/Base"}, itemValues(result.Items))
+	})
+
+	t.Run("right", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "right")
+		populateZoneDir(t, dir)
+		t.Setenv("ZONEINFO", dir)
+
+		result := timezone.Timezones().Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"UTC", "Mars/Base"}, itemValues(result.Items))
+	})
+
+	t.Run("hidden", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), ".zi")
+		populateZoneDir(t, dir)
+		t.Setenv("ZONEINFO", dir)
+
+		result := timezone.Timezones().Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"UTC", "Mars/Base"}, itemValues(result.Items))
+	})
+
+	t.Run("symlink", func(t *testing.T) {
+		parent := t.TempDir()
+		target := filepath.Join(parent, "zones")
+		populateZoneDir(t, target)
+
+		link := filepath.Join(parent, "link")
+		assert.NoError(t, os.Symlink(target, link))
+		t.Setenv("ZONEINFO", link)
+
+		result := timezone.Timezones().Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"UTC", "Mars/Base"}, itemValues(result.Items))
+	})
+}
+
+func TestTimezones_ZoneinfoFileFallsBack(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "zoneinfo.zip")
+	assert.NoError(t, os.WriteFile(file, []byte("not a dir"), 0o644))
+	t.Setenv("ZONEINFO", file)
+
+	result := timezone.Timezones().Invoke(predict.Context{})
+
+	values := itemValues(result.Items)
+	assert.SliceContains(t, values, "UTC")
+	assert.SliceContains(t, values, "America/New_York")
+	assert.NotSliceContains(t, values, ".")
+}
+
+func populateZoneDir(t *testing.T, dir string) {
+	t.Helper()
+
+	files := []string{
+		filepath.Join(dir, "Mars", "Base"),
+		filepath.Join(dir, "posix", "Mars", "Base"),
+		filepath.Join(dir, "right", "Mars", "Base"),
+		filepath.Join(dir, ".hidden", "Mars", "Base"),
+	}
+	for _, f := range files {
+		assert.NoError(t, os.MkdirAll(filepath.Dir(f), 0o755))
+		assert.NoError(t, os.WriteFile(f, []byte("dummy tzdata"), 0o644))
+	}
+}
+
 func itemValues(items []predict.Item) []string {
 	return slicex.Map(items, func(item predict.Item) string { return item.Value })
 }
