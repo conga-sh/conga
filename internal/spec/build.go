@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/conga-sh/conga/internal/casing"
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/levenshtein"
 	"github.com/conga-sh/conga/internal/slicex"
@@ -250,10 +251,7 @@ func (b *schemaBuilder) validateFieldTags(structField reflect.StructField, role 
 
 func (b *schemaBuilder) checkDuplicateSubcommand(name, fieldName string, isAlias bool) error {
 	if prevField, ok := b.seenSubcommands[name]; ok {
-		desc := "subcommand"
-		if isAlias {
-			desc = "subcommand alias"
-		}
+		desc := cond.If(isAlias, "subcommand alias", "subcommand")
 
 		return schemaErrorf("duplicate %s %q", desc, name).withNotef("already declared by field %s", prevField)
 	}

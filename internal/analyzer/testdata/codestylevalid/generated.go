@@ -2,7 +2,28 @@
 
 package codestylevalid
 
+import (
+	"fmt"
+
+	"congalint.test/fixtures/internal/cond"
+)
+
 func generatedPacked() {
 	owner := stdinOwner{name: "gen", targetType: nil, tags: "x"}
 	_ = owner
+}
+
+func generatedConditionals(ok bool, str string) {
+	fallback := getString()
+	if fallback == "" {
+		fallback = "default"
+	}
+
+	choice := "a"
+	if ok {
+		choice = "b"
+	}
+
+	_ = cond.If(ok, fmt.Sprintf("%s", str), "default")
+	_, _ = fallback, choice
 }

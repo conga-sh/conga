@@ -5,10 +5,12 @@
 package elvish
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
 	"github.com/conga-sh/conga/internal/completion/wire"
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/style"
 )
 
@@ -70,15 +72,8 @@ func Format(toComplete string, directives wire.Directives, candidates []wire.Can
 func appendCandidate(buffer []byte, directives wire.Directives, candidate wire.Candidate) []byte {
 	value := sanitizeField(candidate.Value)
 
-	display := sanitizeField(candidate.Display)
-	if display == "" {
-		display = value
-	}
-
-	codeSuffix := " "
-	if directives.NoSpaceFor(value) {
-		codeSuffix = ""
-	}
+	display := cmp.Or(sanitizeField(candidate.Display), value)
+	codeSuffix := cond.If(directives.NoSpaceFor(value), "", " ")
 
 	buffer = append(buffer, `{"value":`...)
 	buffer = wire.AppendJSONString(buffer, value)

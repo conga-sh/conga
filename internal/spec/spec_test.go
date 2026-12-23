@@ -2568,6 +2568,18 @@ func TestFeaturesContainer_UnsignedField(t *testing.T) {
 	assert.Equal(t, strconv.IntSize, workers.BitSize)
 }
 
+func TestFeaturesContainer_NoConfigTagExcludedFromConfig(t *testing.T) {
+	t.Parallel()
+
+	var cli featureUnsignedCLI
+
+	cmd, err := buildSchema(&cli, "app", spec.Options{})
+
+	assert.NoError(t, err)
+	assertx.NotNil(t, cmd.FeatureFlag)
+	assert.Equal(t, "-", cmd.FeatureFlag.ConfigKey)
+}
+
 type featureInvalidTypeSet struct {
 	Label string `help:"Label"`
 }

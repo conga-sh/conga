@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -10,14 +11,27 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-// checkCodeStyle enforces repository layout conventions on production struct
-// literals and on Run/RunContext calls in Test... functions. The check is opt-in
-// via -code-style and skips generated files and _examples/ packages.
-func checkCodeStyle(pass *analysis.Pass) {
-	if !isFlagEnabled(pass, "code-style") {
-		return
-	}
+// CodeStyle enforces repository code-style conventions on production code
+// and Test... functions, skipping generated files and _examples/ packages.
+//
+//nolint:gochecknoglobals // the analysis framework requires a package-level Analyzer value
+var CodeStyle = &analysis.Analyzer{
+	Name: "congalintstyle",
+	Doc:  "enforces repository code-style conventions on production code and Test... functions",
+	Run:  runCodeStyle,
+}
 
+func runCodeStyle(pass *analysis.Pass) (any, error) {
+	checkCodeStyle(pass)
+
+	return nil, nil //nolint:nilnil // the analysis driver contract expects a nil result on success
+}
+
+// checkCodeStyle enforces repository conventions on production struct
+// literals, conditional default-and-overwrite assignments, unsafe cond.If
+// arguments, and Run/RunContext calls in Test... functions. It skips
+// generated files and _examples/ packages.
+func checkCodeStyle(pass *analysis.Pass) {
 	if strings.HasPrefix(pass.Pkg.Path(), congaPackagePath+"/_examples/") {
 		return
 	}
@@ -36,6 +50,8 @@ func checkCodeStyle(pass *analysis.Pass) {
 		}
 
 		checkProductionLiterals(pass, file, parents)
+		checkConditionalAssignments(pass, file)
+		checkCondArguments(pass, file)
 	}
 }
 
@@ -313,6 +329,284 @@ func isCompositeLitMember(parents map[ast.Node]ast.Node, node ast.Node) bool {
 		_, isComposite := parents[parentNode].(*ast.CompositeLit)
 
 		return isComposite
+	default:
+		return false
+	}
+}
+
+// checkConditionalAssignments flags a one-variable := followed directly in the
+// same statement list by an if (with no init or else) holding one = overwrite
+// to that variable, when the pair fits either cmp.Or (zero-value fallback) or
+// cond.If (both values constant).
+func checkConditionalAssignments(pass *analysis.Pass, file *ast.File) {
+	ast.Inspect(file, func(node ast.Node) bool {
+		var statements []ast.Stmt
+
+		switch listNode := node.(type) {
+		case *ast.BlockStmt:
+			statements = listNode.List
+		case *ast.CaseClause:
+			statements = listNode.Body
+		case *ast.CommClause:
+			statements = listNode.Body
+		default:
+			return true
+		}
+
+		checkStatementListConditionals(pass, statements)
+
+		return true
+	})
+}
+
+func checkStatementListConditionals(pass *analysis.Pass, statements []ast.Stmt) {
+	for index := 0; index+1 < len(statements); index++ {
+		ident, variable, initialValue, ok := singleVarDefine(pass, statements[index])
+		if !ok {
+			continue
+		}
+
+		ifStmt, overwriteValue, ok := singleVarOverwriteIf(pass, statements[index+1], variable)
+		if !ok {
+			continue
+		}
+
+		if index+2 < len(statements) {
+			if _, _, chained := singleVarOverwriteIf(pass, statements[index+2], variable); chained {
+				continue
+			}
+		}
+
+		if isZeroFallback(pass, ifStmt.Cond, variable, overwriteValue) {
+			pass.Reportf(ident.Pos(), "use cmp.Or for the fallback value of %s", ident.Name)
+
+			continue
+		}
+
+		if pass.Pkg.Path() == congaPackagePath+"/decoder" {
+			continue
+		}
+
+		if isConstantChoice(pass, ifStmt.Cond, variable, initialValue, overwriteValue) {
+			pass.Reportf(ident.Pos(), "use cond.If to choose the value of %s", ident.Name)
+		}
+	}
+}
+
+func singleVarDefine(pass *analysis.Pass, stmt ast.Stmt) (*ast.Ident, *types.Var, ast.Expr, bool) {
+	assign, ok := stmt.(*ast.AssignStmt)
+	if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+		return nil, nil, nil, false
+	}
+
+	ident, ok := assign.Lhs[0].(*ast.Ident)
+	if !ok || ident.Name == "_" {
+		return nil, nil, nil, false
+	}
+
+	variable, ok := pass.TypesInfo.Defs[ident].(*types.Var)
+	if !ok {
+		return nil, nil, nil, false
+	}
+
+	return ident, variable, assign.Rhs[0], true
+}
+
+func singleVarOverwriteIf(pass *analysis.Pass, stmt ast.Stmt, variable *types.Var) (*ast.IfStmt, ast.Expr, bool) {
+	ifStmt, ok := stmt.(*ast.IfStmt)
+	if !ok || ifStmt.Init != nil || ifStmt.Else != nil || ifStmt.Body == nil || len(ifStmt.Body.List) != 1 {
+		return nil, nil, false
+	}
+
+	assign, ok := ifStmt.Body.List[0].(*ast.AssignStmt)
+	if !ok || assign.Tok != token.ASSIGN || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+		return nil, nil, false
+	}
+
+	lhsIdent, ok := assign.Lhs[0].(*ast.Ident)
+	if !ok || pass.TypesInfo.Uses[lhsIdent] != variable {
+		return nil, nil, false
+	}
+
+	return ifStmt, assign.Rhs[0], true
+}
+
+func isZeroFallback(pass *analysis.Pass, cond ast.Expr, variable *types.Var, replacement ast.Expr) bool {
+	binary, ok := cond.(*ast.BinaryExpr)
+	if !ok || binary.Op != token.EQL {
+		return false
+	}
+
+	lhsIdent, ok := binary.X.(*ast.Ident)
+	if !ok || pass.TypesInfo.Uses[lhsIdent] != variable {
+		return false
+	}
+
+	if !isZeroComparisonExpr(pass, binary.Y) {
+		return false
+	}
+
+	if !types.Comparable(variable.Type()) {
+		return false
+	}
+
+	if isConstantExpr(pass, replacement) {
+		return true
+	}
+
+	repIdent, ok := replacement.(*ast.Ident)
+	if !ok {
+		return false
+	}
+
+	repVar, ok := pass.TypesInfo.Uses[repIdent].(*types.Var)
+	if !ok {
+		return false
+	}
+
+	return types.Identical(repVar.Type(), variable.Type())
+}
+
+func isZeroComparisonExpr(pass *analysis.Pass, expr ast.Expr) bool {
+	if ident, ok := expr.(*ast.Ident); ok {
+		if _, isNil := pass.TypesInfo.Uses[ident].(*types.Nil); isNil {
+			return true
+		}
+	}
+
+	typeAndValue, ok := pass.TypesInfo.Types[expr]
+	if !ok || typeAndValue.Value == nil {
+		return false
+	}
+
+	switch typeAndValue.Value.Kind() {
+	case constant.String:
+		return constant.StringVal(typeAndValue.Value) == ""
+	case constant.Int, constant.Float, constant.Complex:
+		return constant.Compare(typeAndValue.Value, token.EQL, constant.MakeInt64(0))
+	default:
+		return false
+	}
+}
+
+func isConstantChoice(pass *analysis.Pass, cond ast.Expr, variable *types.Var, initialValue ast.Expr, overwriteValue ast.Expr) bool {
+	if !isConstantExpr(pass, initialValue) || !isConstantExpr(pass, overwriteValue) {
+		return false
+	}
+
+	if basic, ok := variable.Type().Underlying().(*types.Basic); ok && basic.Info()&types.IsBoolean != 0 {
+		return false
+	}
+
+	return !exprReferencesVar(pass, cond, variable)
+}
+
+func isConstantExpr(pass *analysis.Pass, expr ast.Expr) bool {
+	typeAndValue, ok := pass.TypesInfo.Types[expr]
+
+	return ok && typeAndValue.Value != nil
+}
+
+func exprReferencesVar(pass *analysis.Pass, expr ast.Expr, variable *types.Var) bool {
+	found := false
+
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+
+		ident, ok := node.(*ast.Ident)
+		if ok && pass.TypesInfo.Uses[ident] == variable {
+			found = true
+
+			return false
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// checkCondArguments flags fmt calls, slice expressions, and slice, array, or
+// string index expressions inside the second and third arguments of
+// internal/cond.If calls.
+func checkCondArguments(pass *analysis.Pass, file *ast.File) {
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) < 3 {
+			return true
+		}
+
+		selector, ok := methodSelector(call.Fun)
+		if !ok {
+			return true
+		}
+
+		callee, ok := pass.TypesInfo.Uses[selector.Sel].(*types.Func)
+		if !ok || callee.Name() != "If" || callee.Pkg() == nil || !strings.HasSuffix(callee.Pkg().Path(), "/internal/cond") {
+			return true
+		}
+
+		for _, argument := range call.Args[1:3] {
+			inspectCondArgument(pass, argument)
+		}
+
+		return true
+	})
+}
+
+func inspectCondArgument(pass *analysis.Pass, argument ast.Expr) {
+	ast.Inspect(argument, func(node ast.Node) bool {
+		switch expr := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			selector, ok := methodSelector(expr.Fun)
+			if !ok {
+				return true
+			}
+
+			callee, ok := pass.TypesInfo.Uses[selector.Sel].(*types.Func)
+			if !ok || callee.Pkg() == nil || callee.Pkg().Path() != "fmt" {
+				return true
+			}
+
+			pass.Reportf(expr.Pos(), "cond.If evaluates both values: use an if statement for the fmt.%s call", callee.Name())
+
+			return false
+		case *ast.SliceExpr:
+			pass.Reportf(expr.Pos(), "cond.If evaluates both values: use an if statement for the slice expression")
+
+			return false
+		case *ast.IndexExpr:
+			if !isUnsafeIndexTarget(pass.TypesInfo.TypeOf(expr.X)) {
+				return true
+			}
+
+			pass.Reportf(expr.Pos(), "cond.If evaluates both values: use an if statement for the index expression")
+
+			return false
+		default:
+			return true
+		}
+	})
+}
+
+func isUnsafeIndexTarget(targetType types.Type) bool {
+	if targetType == nil {
+		return false
+	}
+
+	switch underlying := targetType.Underlying().(type) {
+	case *types.Slice, *types.Array:
+		return true
+	case *types.Pointer:
+		_, isArray := underlying.Elem().Underlying().(*types.Array)
+
+		return isArray
+	case *types.Basic:
+		return underlying.Info()&types.IsString != 0
 	default:
 		return false
 	}

@@ -435,10 +435,7 @@ func (p Predictor) evaluateBase(ctx Context) (Result, bool) {
 		return p.evaluateBaseRaw(ctx)
 	}
 
-	timeout := p.timeout
-	if timeout == 0 {
-		timeout = DefaultTimeout
-	}
+	timeout := cmp.Or(p.timeout, DefaultTimeout)
 
 	if timeout > 0 {
 		return p.evaluateBaseWithTimeout(ctx, timeout)

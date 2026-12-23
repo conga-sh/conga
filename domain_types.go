@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/filex"
 	"github.com/conga-sh/conga/internal/intx"
 	"github.com/conga-sh/conga/internal/pathx"
@@ -317,10 +318,7 @@ func (f File) Help(tags FieldTags) string {
 		return "Path to a symbolic link"
 	}
 
-	helpText := "Path to a file"
-	if tags.Bool("existing") {
-		helpText = "Path to an existing file"
-	}
+	helpText := cond.If(tags.Bool("existing"), "Path to an existing file", "Path to a file")
 
 	if patterns := fileGlobPatterns(tags); len(patterns) > 0 {
 		helpText += " matching '" + strings.Join(patterns, ",") + "'"
@@ -989,10 +987,7 @@ func (e *byteSizeError) Note() string {
 	case byteSizeErrorBasePrefix:
 		return "a base prefix (0b, 0o, 0x) is only valid for a byte count without a unit"
 	case byteSizeErrorOutOfRange:
-		suffix := "under 8EiB"
-		if e.decimal {
-			suffix = "~9.22EB"
-		}
+		suffix := cond.If(e.decimal, "~9.22EB", "under 8EiB")
 
 		return fmt.Sprintf("max %dB (%s)", int64(math.MaxInt64), suffix)
 	case byteSizeErrorUnknownUnit:

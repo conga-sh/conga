@@ -1,12 +1,15 @@
 package analyzer_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/internal/assertx"
 )
@@ -92,4 +95,71 @@ func testdataDirectory(t *testing.T) string {
 	}
 
 	return directory
+}
+
+func TestStyleToolDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	binDir := t.TempDir()
+	buildCmd := exec.CommandContext(t.Context(), "go", "build", "-o", binDir+string(filepath.Separator), "./cmd/conga-lint", "./internal/cmd/...")
+	buildCmd.Dir = filepath.Join("..", "..")
+
+	output, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("building lint tools: %v\n%s", err, output)
+	}
+
+	testdataDir := testdataDirectory(t)
+
+	runTool := func(t *testing.T, name string, args ...string) (int, string, string) {
+		t.Helper()
+
+		var stdoutBuffer, stderrBuffer bytes.Buffer
+
+		cmd := exec.CommandContext(t.Context(), filepath.Join(binDir, name), args...)
+		cmd.Dir = testdataDir
+
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		cmd.Stdout = &stdoutBuffer
+		cmd.Stderr = &stderrBuffer
+
+		runErr := cmd.Run()
+
+		exitCode := 0
+		if exitError, hasExitError := errors.AsType[*exec.ExitError](runErr); hasExitError {
+			exitCode = exitError.ExitCode()
+		} else if runErr != nil {
+			t.Fatalf("running %s: %v\n%s", name, runErr, stderrBuffer.String())
+		}
+
+		return exitCode, stdoutBuffer.String(), stderrBuffer.String()
+	}
+
+	t.Run("style tool reports style violations", func(t *testing.T) {
+		t.Parallel()
+
+		exitCode, _, stderr := runTool(t, "conga-lint-internal-style", "./codestyleinvalid")
+
+		assert.Equal(t, 3, exitCode)
+		assert.Contains(t, stderr, "put one field per line")
+	})
+
+	t.Run("builder-order tool reports order violations", func(t *testing.T) {
+		t.Parallel()
+
+		exitCode, _, stderr := runTool(t, "conga-lint-internal-builder-order", "./builderorderinvalid")
+
+		assert.Equal(t, 3, exitCode)
+		assert.Contains(t, stderr, "builder call order violation")
+	})
+
+	t.Run("conga-lint skips style and builder-order fixtures", func(t *testing.T) {
+		t.Parallel()
+
+		exitCode, stdout, stderr := runTool(t, "conga-lint", "./codestyleinvalid", "./builderorderinvalid")
+
+		assert.Equal(t, 0, exitCode)
+		assert.Equal(t, "", stdout)
+		assert.Equal(t, "", stderr)
+	})
 }

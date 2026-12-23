@@ -7,7 +7,6 @@
 package analyzer
 
 import (
-	"flag"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -28,12 +27,11 @@ import (
 //nolint:gochecknoglobals // the analysis framework requires a package-level Analyzer value
 var Analyzer = &analysis.Analyzer{
 	Name: "congalint",
-	Doc:  "checks CONGA CLI struct definitions for contract compliance (leaf command Runner enforcement, struct tag validation, ancestor flag shadowing, throwaway root detection, completion command opt-in enforcement) plus opt-in fluent builder call order checking",
+	Doc:  "checks CONGA CLI struct definitions for contract compliance (leaf command Runner enforcement, struct tag validation, ancestor flag shadowing, throwaway root detection, completion command opt-in enforcement)",
 	Run:  run,
 	Requires: []*analysis.Analyzer{
 		inspect.Analyzer,
 	},
-	Flags: analyzerFlags,
 }
 
 const (
@@ -45,11 +43,6 @@ const (
 	// constructors live in other packages and are never classified.
 	configPackagePath = "github.com/conga-sh/conga"
 )
-
-// analyzerFlags registers the conga-lint command-line flags.
-//
-//nolint:gochecknoglobals // the analysis framework requires flag registration on a package-level FlagSet
-var analyzerFlags = newAnalyzerFlags()
 
 // anchor describes a conga.New instantiation discovered in the analyzed
 // package, covering both the explicit conga.New[T] and the inferred
@@ -292,24 +285,8 @@ func configOptionName(pass *analysis.Pass, argument ast.Expr) string {
 	return optionFunc.Name()
 }
 
-// newAnalyzerFlags builds the flag set the conga-lint binary accepts.
-func newAnalyzerFlags() flag.FlagSet {
-	flags := flag.FlagSet{}
-	flags.Bool("builder-order", false, "check that builder calls at conga.New construction sites follow the canonical method order")
-	flags.Var(&builderOrderSpec{}, "builder-order-spec", "canonical builder call order: comma- or newline-separated App method names, or @path to read one per line (defaults to the built-in order)")
-	flags.Bool("code-style", false, "check repository code-style rules (packed production struct literals and chained test Acts)")
-
-	return flags
-}
-
 func run(pass *analysis.Pass) (any, error) {
 	checkThrowawayRoots(pass)
-
-	if err := checkBuilderCallOrder(pass); err != nil {
-		return nil, err
-	}
-
-	checkCodeStyle(pass)
 
 	anchors := discoverAnchors(pass)
 	if len(anchors) == 0 {
@@ -337,12 +314,6 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return nil, nil //nolint:nilnil // the analysis driver contract expects a nil result on success
-}
-
-func isFlagEnabled(pass *analysis.Pass, name string) bool {
-	registered := pass.Analyzer.Flags.Lookup(name)
-
-	return registered != nil && registered.Value.String() == "true"
 }
 
 func isTestFile(fileSet *token.FileSet, file *ast.File) bool {

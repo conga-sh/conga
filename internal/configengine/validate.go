@@ -86,10 +86,7 @@ func (v *documentValidator) keyErrorf(keyPos decoder.Pos, format string, args ..
 // sectionShapeError rejects a value that is not an object where a section is
 // expected. kind is "subcommand" or "namespace".
 func (v *documentValidator) sectionShapeError(keyPath, kind, name string, entry decoder.Entry) *configError {
-	shape := "a single value"
-	if entry.Value.Kind() == decoder.KindList {
-		shape = "a list"
-	}
+	shape := cond.If(entry.Value.Kind() == decoder.KindList, "a list", "a single value")
 
 	return v.shapeErrorf(keyPath, valuePos(entry), "%s %q takes a section, but got %s", kind, name, shape)
 }

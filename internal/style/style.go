@@ -23,6 +23,8 @@ package style
 import (
 	"strconv"
 	"strings"
+
+	"github.com/conga-sh/conga/internal/cond"
 )
 
 const (
@@ -291,10 +293,7 @@ func namedColorSGR(name string, background bool) (string, bool) {
 		return strconv.Itoa(sgrDefaultFG), true
 	}
 
-	base := fgStandardBase
-	if background {
-		base = bgStandardBase
-	}
+	base := cond.If(background, bgStandardBase, fgStandardBase)
 
 	if bright, ok := strings.CutPrefix(name, brightPrefix); ok {
 		if index := colorIndex(bright); index >= 0 {
@@ -345,10 +344,7 @@ func trueColorSGR(name string, background bool) (string, bool) {
 		return "", false
 	}
 
-	code := "38;2;"
-	if background {
-		code = "48;2;"
-	}
+	code := cond.If(background, "48;2;", "38;2;")
 
 	return code + strconv.Itoa(red) + ";" + strconv.Itoa(green) + ";" + strconv.Itoa(blue), true
 }
