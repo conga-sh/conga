@@ -148,8 +148,8 @@ type SubRow struct {
 	Detail string
 }
 
-// MapEntry is one key of a merged map flag value with the source tier that
-// last wrote it.
+// MapEntry is one key of a merged map flag value with the highest source tier
+// that sets it.
 type MapEntry struct {
 	// Key is the map key.
 	Key string
@@ -159,7 +159,8 @@ type MapEntry struct {
 	RawValue any
 	// Redacted marks this entry's value as sensitive/redacted.
 	Redacted bool
-	// Source is the bare source-tier word for the tier that last wrote the key.
+	// Source is the bare source-tier word for the highest tier that sets the
+	// key.
 	Source string
 	// Detail optionally annotates the source with the concrete origin, e.g.
 	// the configuration file that contributed the key. Rendered in

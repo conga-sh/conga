@@ -128,7 +128,7 @@ CONGA skips the config search paths if an application does not register a config
 
 ### Map flags
 
-Scalar and slice flags take the value of the single winning source. `map[K]V` flags, including registered map types, merge key by key across all four sources instead. Each source contributes `key=value` pairs, applied from lowest to highest, so a higher source overrides only the keys it names. Within the config source, [cascading](/explanation/config-cascade/) applies the same rule across files, and the nearest file wins each key.
+Scalar and slice flags take the value of the single winning source. `map[K]V` flags, including registered map types, merge key by key across all four sources instead. Each source contributes `key=value` pairs, and the highest source that names a key sets its value. Within the config source, [cascading](/explanation/config-cascade/) applies the same rule across files, and the nearest file wins each key.
 
 | Source, lowest first | Contributed keys | Map after this source |
 |---|---|---|
@@ -139,7 +139,9 @@ Scalar and slice flags take the value of the single winning source. `map[K]V` fl
 
 This matches the convention of Kubernetes `--feature-gates`, Helm `--set`, and `git -c`. A higher source can change a key set by a lower one, but cannot remove it.
 
-Because every source contributes, CONGA parses map entries from every active source, even when the command line also sets the flag. A malformed entry on the command line is a `*conga.UsageError` (exit 2). A malformed entry in a config file or an environment variable comes from a lower source, so it is not a usage error and exits 1, even when the command line also sets the flag. The error names the origin on a `from:` line, such as `environment variable TOOL_LABELS` or `config key "labels" in config file "tool.yaml"`, which a YAML, JSON or HCL file extends with the line and column of the value (`config key "labels" in config file "tool.yaml", line 2, column 3`).
+Because every source contributes, CONGA reads the map entries of every active source, even when the command line also sets the flag, and converts a value only when no higher source sets its key. An entry without `=` or with an invalid key always fails. A value that does not parse fails unless a higher source sets the same key. Within the config source, a nearer cascading file or a `ConfigDocument` that sets the key has the same effect on a config file's value. A config value with a structure error, such as `null` or a list as one entry's value, [fails when the file loads](/explanation/config-cascade/#what-fails-when), whatever the higher sources set.
+
+A malformed entry on the command line is a `*conga.UsageError` (exit 2). A malformed entry in a config file or an environment variable comes from a lower source, so it is an ordinary error (exit 1), even when the command line sets other keys of the flag. The error names the origin on a `from:` line, such as `environment variable TOOL_LABELS` or `config key "labels" in config file "tool.yaml"`, which a YAML, JSON or HCL file extends with the line and column of the value (`config key "labels" in config file "tool.yaml", line 2, column 3`).
 
 The same attribution applies when a map entry fails its own validation. When the entry type implements `SelfValidator`, CONGA attributes the failing entry's error to the source that set that entry. A failing entry from the command line is a `*conga.UsageError` (exit 2, no `from:` line, no usage block). A failing entry from a config file, an environment variable, or a `default` tag is an ordinary error (exit 1) with its own `from:` line, even when a higher source contributed other keys to the same map. A whole-map `SelfValidator` on the map type itself keeps the map's highest-source attribution.
 

@@ -55,8 +55,8 @@
 //
 // For scalar and slice flags, the winning tier replaces lower-precedence sources
 // entirely. In contrast, map flags and [Features] merge key by key across tiers
-// in ascending precedence (default < config < env < CLI): each source overlays
-// only the keys it specifies, preserving lower-tier entries for unmentioned keys.
+// (default < config < env < CLI). The highest tier that names a key sets its
+// value, and lower-tier entries stay for keys no higher tier names.
 //
 // See https://docs.conga.sh/explanation/value-precedence/.
 //
