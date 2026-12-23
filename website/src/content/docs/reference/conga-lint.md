@@ -1,6 +1,6 @@
 ---
 title: conga-lint
-description: The static schema analyzer — checks, discovery contract, and flags.
+description: Static schema analyzer checks, discovery contract, and flags.
 ---
 
 `conga-lint` mirrors CONGA's runtime schema contracts against Go AST and type information, catching schema errors, tag typos, and invalid hierarchies before binaries are built or run. [How to lint schemas](/how-to/lint-schemas/) covers installing and running it in CI.
@@ -19,7 +19,7 @@ Each check reports the same mistake that the program reports at startup:
 | Struct tag validation | Tag syntax, `required:"true"` rejection, `help` on `Command[T]`, predictor vocabulary, `range`/`len`/`items` bounds, `enum` on path fields, `enum`/`range`/`len` on maps and non-string map keys, unregistered `predictor:"..."` names, `enumhint:"-"` usage, whitespace-padded `section` values, and unknown or undeclared `{{...}}` help variables. |
 | Plain `[]byte` rejection | Flags a flag, positional argument, slice element, or map value whose type is an unnamed `[]byte` / `[]uint8` or a named `[]byte` without `encoding.TextUnmarshaler` (`unsupported type []byte`, `unsupported element type []byte`, or `unsupported map value type []byte`), with the `note:` explaining the ambiguity and a `hint:` naming `conga.Bytes`, `encoded.Hex`, `encoded.Base64`, `conga.FileContent`, `encoding.TextUnmarshaler`, or a named `uint8` element type. |
 | Trailing-collector predictor | The predictor tag contract on `DashArgs`/`RawArgs`: the explicit tag only (no type inference), the same vocabulary as flags and positional arguments, and an absent tag means the `none` predictor. |
-| Flag tag guards | Empty or whitespace-padded `xor`/`and`/`oneof` group names; `xor`/`oneof`/`deprecated`/`default` on `RequiredFlag`; `default` on `oneof` members; two `oneof` or `xor` members sharing an `and` group; a one-member `xor` or `and` group; and a one-member `oneof` group unless its sole member is a `Counter`. |
+| Flag tag guards | Empty or whitespace-padded `xor`/`and`/`oneof` group names; `default` or `enum` on `Counter`; `xor`/`oneof`/`deprecated`/`default` on `RequiredFlag`; `default` on `oneof` members; two `oneof` or `xor` members sharing an `and` group; a one-member `xor` or `and` group; and a one-member `oneof` group unless its sole member is a `Counter`. |
 | Plain-field tag rejection | CONGA tags on exported non-container fields are rejected instead of silently ignored. `app.AllowTags(...)` accepts the listed keys; ambiguous AllowTags evidence suppresses the diagnostic. |
 | Feature schema checks | The `conga.Features[T]` contract: root-only single declaration, feature-tag syntax on flags, subcommands, and config-file flags, `feature` rejected on `RequiredFlag`, feature-field type and tag vocabulary (including per-feature `env` tags), `stage` tag validity (`alpha`, `beta`, `ga`, `deprecated`) and the all-or-nothing stage rule, duplicate normalized feature names, integer feature positive `enum` levels, the exclusive `env`/`envprefix` container variable shapes, and environment variable collision validation. |
 | Opt-in subsystem guards | Flags `conga.Features[T]` or `feature:"..."` tags when `app.EnableFeatures()` is missing, and completion features when `app.EnableCompletion()` is missing. |

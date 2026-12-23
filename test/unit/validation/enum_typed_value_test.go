@@ -65,10 +65,8 @@ type typedSwitchCLI struct {
 //   - Field shape: scalar and slice flags and arguments are here. Pointer and
 //     bootstrap-tagged flags are in TestEnum_PointerShapes,
 //     TestEnum_PointerParser and TestEnum_BootstrapField. Required fields and
-//     bootstrap-tagged arguments run the same check. Maps, Features,
-//     ConfigFile, DashArgs and RawArgs refuse the enum tag. Counter is left
-//     out, because it is quoted as its total and the enum tag is not documented
-//     for it.
+//     bootstrap-tagged arguments run the same check. Counter, maps, Features,
+//     ConfigFile, DashArgs and RawArgs refuse the enum tag.
 //   - Source: command line, environment, config file and default. Attached and
 //     short flags, ConfigDocument and the other decoders bind through the same
 //     recording step as these. A type that reads standard input while parsing

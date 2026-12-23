@@ -84,6 +84,14 @@ type CounterDefaultTagCLI struct {
 	Verbose mockCounter `default:"2" help:"Verbosity level"`
 }
 
+type CounterEnumTagCLI struct {
+	Verbose mockCounter `enum:"debug,info" help:"Verbosity level"`
+}
+
+type CounterDefaultAndEnumTagCLI struct {
+	Verbose mockCounter `default:"2" enum:"debug,info" help:"Verbosity level"`
+}
+
 type BlankFieldInvalidTagCLI struct {
 	_    struct{}      `help:"App description"`
 	Port mockFlag[int] `help:"Port"`
@@ -319,6 +327,34 @@ func TestStrictTagLinter_ContextValidation(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct CounterDefaultTagCLI field Verbose: tag "default" is not supported on counter flags`, err.Error())
+		assert.Equal(t, `counters count command-line occurrences starting at 0`, errlines.Note(err))
+		assert.Equal(t, `seed a base level with an env or config-file binding, or use OptionalFlag[int] for a numeric default`, errlines.Hint(err))
+	})
+
+	t.Run("enum tag on counter errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli CounterEnumTagCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct CounterEnumTagCLI field Verbose: tag "enum" is not supported on counter flags`, err.Error())
+		assert.Equal(t, `counters count command-line occurrences starting at 0`, errlines.Note(err))
+		assert.Equal(t, `use OptionalFlag[T] for a fixed set of values`, errlines.Hint(err))
+	})
+
+	t.Run("default takes precedence over enum on counter", func(t *testing.T) {
+		t.Parallel()
+
+		var cli CounterDefaultAndEnumTagCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct CounterDefaultAndEnumTagCLI field Verbose: tag "default" is not supported on counter flags`, err.Error())
 		assert.Equal(t, `counters count command-line occurrences starting at 0`, errlines.Note(err))
 		assert.Equal(t, `seed a base level with an env or config-file binding, or use OptionalFlag[int] for a numeric default`, errlines.Hint(err))
 	})

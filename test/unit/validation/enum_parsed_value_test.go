@@ -254,10 +254,9 @@ type enumTimeoutCLI struct {
 //   - Field shape: scalar, pointer and slice flags, scalar and slice arguments,
 //     and a bootstrap-tagged flag. Required flags and arguments and
 //     bootstrap-tagged arguments run the same check as these.
-//   - Maps, Features, ConfigFile, DashArgs and RawArgs cannot occur, because
-//     schema build rejects the enum tag on them. Built-in integers and feature
-//     levels compare as numbers and have their own tests.
-//   - Counter is left out, because the enum tag is not documented for it.
+//   - Counter, maps, Features, ConfigFile, DashArgs and RawArgs cannot occur,
+//     because schema build rejects the enum tag on them. Built-in integers and
+//     feature levels compare as numbers and have their own tests.
 //   - Source: command line, environment, config file and default. Whether a
 //     value is accepted depends only on the bound value, so attached, short and
 //     repeated flags, a ConfigDocument and a value read from standard input are
@@ -2599,4 +2598,28 @@ func TestEnum_CanonicalPromoted(t *testing.T) {
 
 		assertEnumRejected(t, err, `invalid value "2MB" for flag --size`, "accepted values: 1MB")
 	})
+}
+
+type enumCounterCLI struct {
+	noopRunner
+
+	Verbose conga.Counter `enum:"debug,info" help:"Verbosity level" short:"v"`
+}
+
+func TestEnum_CounterRejected(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[enumCounterCLI]().Name("app").Args([]string{"-v"})
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+
+	diagnostic := conga.DiagnosticOf(err)
+	assert.Equal(t, `struct enumCounterCLI field Verbose: tag "enum" is not supported on counter flags`, diagnostic.Message())
+	assert.Zero(t, diagnostic.Origins())
+	assert.Equal(t, `counters count command-line occurrences starting at 0`, diagnostic.Note())
+	assert.Equal(t, `use OptionalFlag[T] for a fixed set of values`, diagnostic.Hint())
 }

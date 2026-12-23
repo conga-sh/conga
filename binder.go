@@ -632,7 +632,7 @@ type constraintSet struct {
 	integerEnum []string
 	// spellings holds the input text of each checked value, one per slice
 	// element, so an enum rejection quotes what the user typed. A value this run
-	// did not bind has no entry, and neither does a Counter.
+	// did not bind has no entry.
 	spellings  []string
 	length     *spec.Range
 	valueRange *spec.Range

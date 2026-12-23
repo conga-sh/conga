@@ -1110,6 +1110,9 @@ func (c *ConfigFile) String() string {
 // rejected at schema build. An environment or configuration file binding seeds
 // a base level that command-line occurrences override; use [OptionalFlag] with
 // an integer type for a counted value that needs a numeric default.
+//
+// An enum tag is also rejected at schema build, because a counter counts
+// occurrences. Use [OptionalFlag] for a fixed set of values.
 type Counter struct {
 	value        int
 	set          bool

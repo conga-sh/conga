@@ -1206,3 +1206,15 @@ type ShadowDepth1ValOverDepth2Ptr struct { // want `struct ShadowDepth1ValOverDe
 }
 
 var _ = conga.New[ShadowDepth1ValOverDepth2Ptr]()
+
+// CounterEnumApp puts an enum tag on a counter flag.
+type CounterEnumApp struct {
+	Count conga.Counter `name:"count" enum:"1,3" help:"Count"` // want `tag "enum" is not supported on counter flags`
+}
+
+// Run executes the leaf.
+func (c *CounterEnumApp) Run(ctx context.Context, session *conga.Session) error {
+	return nil
+}
+
+var _ = conga.New[CounterEnumApp]()

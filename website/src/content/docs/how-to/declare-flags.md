@@ -243,7 +243,7 @@ follow redirects: true
 verbosity: 2
 ```
 
-A count from the environment or a config file must be an unsigned whole number. A negative or signed value exits 1, because the value did not come from the command line. A counter starts at 0 and rejects a `default` tag at startup. Use `OptionalFlag[int]` when you need a different starting value, a level the user sets directly on the command line, or a negative value.
+A count from the environment or a config file must be an unsigned whole number. A negative or signed value exits 1, because the value did not come from the command line. A counter starts at 0 and rejects `default` and `enum` tags at startup. Use `OptionalFlag[int]` when you need a different starting value, a level the user sets directly on the command line, or a negative value, and `OptionalFlag` for a fixed set of values.
 
 ## Accept a list of values
 
@@ -369,6 +369,7 @@ Map values decode like single flag values, so a `map[string]int` or a `map[strin
 | A `short` value is not exactly one character other than `-`, `=`, whitespace or a control character (including a present-but-empty `short:""`) | Startup | `struct Fetch field Output: invalid short flag "ab"`, with a `note: a short flag is one character other than "-", "=", whitespace or a control character` line, exit 1. A present-but-empty `short:""` gives `invalid short flag ""` with the same note |
 | A literal `no-` flag or alias collides with a negatable flag's reservation | Startup | `struct Fetch field NoRedirects: duplicate flag --no-redirects`, with a `note: already declared by field Redirects as the negation of --redirects` line, exit 1. Set `negatable:"false"` to keep the explicit `no-` spelling |
 | A `Counter` has a `default` tag | Startup | `struct Fetch field Verbose: tag "default" is not supported on counter flags`, with `note: …` and `hint: …` lines, exit 1 |
+| A `Counter` has an `enum` tag | Startup | `struct Fetch field Verbose: tag "enum" is not supported on counter flags`, with `note: counters count command-line occurrences starting at 0` and `hint: use OptionalFlag[T] for a fixed set of values` lines, exit 1 |
 
 ## Where to go next
 

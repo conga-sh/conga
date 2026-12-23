@@ -489,7 +489,7 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 	guardRejected := false
 
 	if wrapperName == "Counter" {
-		if err := spec.ValidateCounterDefaultTag(tag); err != nil {
+		if err := spec.ValidateCounterTags(tag); err != nil {
 			guardRejected = true
 
 			w.reportFieldError(node, fieldObject, err)
