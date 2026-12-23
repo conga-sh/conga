@@ -107,7 +107,6 @@ type Context struct {
 	FlagMultiValues map[string][]string
 	Dir             string
 	Env             map[string]string
-	EnvLookup       func(key string) (string, bool)
 }
 
 func (c Context) Arg(index int) string

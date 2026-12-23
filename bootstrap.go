@@ -2,7 +2,6 @@ package conga
 
 import (
 	"context"
-	"os"
 	"reflect"
 	"slices"
 
@@ -19,7 +18,6 @@ import (
 type Bootstrap struct {
 	setenvFunc    func(key, value string)
 	dotenvOrigins map[string]string
-	envLookup     func(string) (string, bool)
 	cmdChain      []*spec.Command
 	document      *ConfigDocument
 	configSet     bool
@@ -39,18 +37,6 @@ func (b *Bootstrap) Name() string {
 	}
 
 	return b.cmdChain[len(b.cmdChain)-1].Name
-}
-
-// LookupEnv returns the environment visible to this invocation, like
-// os.LookupEnv. Completion invocations see the shell-injected view; real runs
-// see the process environment, including variables loaded by earlier
-// [Bootstrap.Dotenv] calls.
-func (b *Bootstrap) LookupEnv(key string) (string, bool) {
-	if b.envLookup != nil {
-		return b.envLookup(key)
-	}
-
-	return os.LookupEnv(key)
 }
 
 // Dotenv loads each existing .env file in order through the configured setenv
@@ -281,7 +267,7 @@ func (a *appCore) runBootstrap(ctx context.Context, request configRequest) boots
 		return bootstrapResult{}
 	}
 
-	restore, err := a.bindBootstrapFields(request.invocation, request.envLookup, request.tolerateBootstrap)
+	restore, err := a.bindBootstrapFields(request.invocation, request.tolerateBootstrap)
 
 	result := bootstrapResult{restore: restore}
 	if err != nil {
@@ -331,7 +317,6 @@ func (a *appCore) newBootstrap(request configRequest) (*Bootstrap, bool) {
 	return &Bootstrap{
 		setenvFunc:    a.setenvFunc,
 		dotenvOrigins: a.dotenvOriginMap(),
-		envLookup:     request.envLookup,
 		cmdChain:      request.invocation.cmdChain,
 	}, true
 }
@@ -341,8 +326,8 @@ func (a *appCore) newBootstrap(request configRequest) (*Bootstrap, bool) {
 // resolution runs. The returned restore function reverts the bound containers
 // and command selection for completion invocations; normal executions ignore it
 // because the normal binding pass rewrites every value.
-func (a *appCore) bindBootstrapFields(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) (func(), error) {
-	snapshots, err := a.bindBootstrapContainers(invocation, envLookup, tolerate)
+func (a *appCore) bindBootstrapFields(invocation parsedInvocation, tolerate bool) (func(), error) {
+	snapshots, err := a.bindBootstrapContainers(invocation, tolerate)
 	selections := markSelectedCommands(invocation.cmdChain)
 
 	restore := func() {
@@ -360,10 +345,9 @@ func (a *appCore) bindBootstrapFields(invocation parsedInvocation, envLookup fun
 	return restore, nil
 }
 
-func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, envLookup func(string) (string, bool), tolerate bool) ([]containerSnapshot, error) {
+func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, tolerate bool) ([]containerSnapshot, error) {
 	state := &bindingState{
 		EnvPrefix:     a.envPrefix,
-		EnvLookup:     envLookup,
 		DotenvOrigins: a.dotenvOriginMap(),
 		TypeParsers:   a.collectTypeParsers(),
 		Stdin:         a.stdin,

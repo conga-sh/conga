@@ -3,6 +3,7 @@ package conga_test
 import (
 	"bytes"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -544,22 +545,6 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 		assert.Equal(t, "bash\tBourne Again SHell", formatted)
 	})
 
-	t.Run("simulate TAB via CompleteCompLine with mismatched executable name", func(t *testing.T) {
-		t.Parallel()
-
-		app := conga.New[StructCompletionCLI]().
-			EnableCompletion().
-			Name("myapp")
-
-		// Binary invoked as ./bin/custom-cli or /usr/local/bin/custom-app instead of "myapp"
-		compLine := "./bin/custom-cli completion ba"
-		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
-
-		assertx.Len(t, invoked.Items, 1)
-		assert.Equal(t, "bash", invoked.Items[0].Value)
-		assert.Equal(t, "bash\tBourne Again SHell", formatted)
-	})
-
 	t.Run("simulate TAB for flags including built-in help", func(t *testing.T) {
 		t.Parallel()
 
@@ -567,8 +552,7 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 			EnableCompletion().
 			Name("myapp")
 
-		compLine := "./different-binary --"
-		_, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
+		_, formatted := app.CompleteForShell("fish", []string{"--"})
 
 		assert.Equal(t,
 			"--verbose\tVerbose output\n"+
@@ -584,12 +568,30 @@ func TestCompletionCommand_InteractiveTAB(t *testing.T) {
 			EnableCompletion().
 			Name("myapp")
 
-		compLine := "./different-binary --he"
-		invoked, formatted := app.CompleteCompLineForShell("fish", compLine, len(compLine))
+		invoked, formatted := app.CompleteForShell("fish", []string{"--he"})
 
 		assertx.Len(t, invoked.Items, 1)
 		assert.Equal(t, "--help", invoked.Items[0].Value)
 		assert.Equal(t, "--help\tShow help", formatted)
+	})
+}
+
+func TestCompletionCommand_InteractiveTAB_Sequential(t *testing.T) {
+	t.Run("mismatched executable name", func(t *testing.T) {
+		// Binary invoked as ./bin/custom-cli instead of "myapp".
+		compLine := "./bin/custom-cli completion ba"
+		t.Setenv("COMP_LINE", compLine)
+		t.Setenv("COMP_POINT", strconv.Itoa(len(compLine)))
+
+		app := conga.New[StructCompletionCLI]().
+			EnableCompletion().
+			Name("myapp")
+
+		invoked, formatted := app.CompleteForShell("bash", nil)
+
+		assertx.Len(t, invoked.Items, 1)
+		assert.Equal(t, "bash", invoked.Items[0].Value)
+		assert.Equal(t, "D\t\nC\tbash", formatted)
 	})
 }
 

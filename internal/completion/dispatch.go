@@ -25,9 +25,6 @@ var shellDrivers = []shellDriver{
 	{shell: ShellZsh, name: "zsh", description: "Z shell", session: statelessSession{format: zsh.Format}, snippet: zsh.Snippet},
 }
 
-// EnvLookup returns the value of an environment variable and whether it was set.
-type EnvLookup = bash.EnvLookup
-
 // Session is one completion invocation's driver: Patch derives the shell's
 // presentation inputs and Format consumes them, so concurrent completions never
 // share state. Unknown identifiers (and the empty auto-detect form) render in
@@ -38,15 +35,10 @@ type Session struct {
 	envPrefix string
 }
 
-// NewSession returns the invocation-scoped driver for targetShell.
-func NewSession(targetShell string) *Session {
-	return NewSessionWithEnv(targetShell, nil, "")
-}
-
-// NewSessionWithEnv returns the invocation-scoped driver for targetShell using
-// lookup to resolve shell environment variables and envPrefix to name the
-// application-prefixed description and alias sideband toggles.
-func NewSessionWithEnv(targetShell string, lookup EnvLookup, envPrefix string) *Session {
+// NewSession returns the invocation-scoped driver for targetShell, using
+// envPrefix to name the application-prefixed description and alias sideband
+// toggles.
+func NewSession(targetShell, envPrefix string) *Session {
 	driver := findDriver(normalizeShell(targetShell))
 	if driver == nil {
 		return &Session{envPrefix: envPrefix}
@@ -54,7 +46,7 @@ func NewSessionWithEnv(targetShell string, lookup EnvLookup, envPrefix string) *
 
 	return &Session{
 		driver:    driver,
-		state:     driver.open(lookup),
+		state:     driver.open(),
 		envPrefix: envPrefix,
 	}
 }
@@ -127,14 +119,14 @@ type shellDriver struct {
 	// one of session/newSession is set.
 	session driverSession
 	// newSession mints the per-invocation session of a stateful driver.
-	newSession func(lookup EnvLookup) driverSession
+	newSession func() driverSession
 	snippet    func(name string, aliases []string, envPrefix string) string
 }
 
 // open returns the driver session of one completion invocation.
-func (d *shellDriver) open(lookup EnvLookup) driverSession {
+func (d *shellDriver) open() driverSession {
 	if d.newSession != nil {
-		return d.newSession(lookup)
+		return d.newSession()
 	}
 
 	return d.session
@@ -164,8 +156,8 @@ func (s statelessSession) Format(toComplete string, directives wire.Directives, 
 
 // bashSession adapts the bash driver's per-invocation session to the registry
 // contract.
-func bashSession(lookup EnvLookup) driverSession {
-	return bash.NewSessionWithEnv(lookup)
+func bashSession() driverSession {
+	return bash.NewSession()
 }
 
 // patchNushell adapts nushell.Patch (error-free signature) to the registry's

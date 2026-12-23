@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -21,7 +20,6 @@ import (
 	"github.com/conga-sh/conga/internal/casing"
 	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/completion"
-	"github.com/conga-sh/conga/internal/completion/lex"
 	"github.com/conga-sh/conga/internal/completion/wire"
 	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/configdata"
@@ -1249,10 +1247,6 @@ func (a *appCore) configurationView(cmd *spec.Command) configView {
 }
 
 func (a *appCore) completeForShell(ctx context.Context, targetShell string, args []string) (predict.Result, string) {
-	return a.completeForShellWithEnv(ctx, targetShell, args, nil)
-}
-
-func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell string, args []string, lookup completion.EnvLookup) (predict.Result, string) {
 	a.initDefaults()
 
 	// Completion shares the normal run's environment view: .env files load
@@ -1272,7 +1266,7 @@ func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell strin
 
 	targetShell = cond.SetOrDefaultFunc(targetShell, detectShell)
 
-	completionSession := completion.NewSessionWithEnv(targetShell, lookup, cmd.CompletionEnvPrefix)
+	completionSession := completion.NewSession(targetShell, cmd.CompletionEnvPrefix)
 
 	patchedArgs, err := completionSession.Patch(args)
 	if errors.Is(err, sentinel.ErrRedirectTarget) {
@@ -1314,7 +1308,6 @@ func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell strin
 	// generation. Errors are tolerated because the real run surfaces them.
 	bootResult := a.runBootstrap(ctx, configRequest{
 		invocation:        invocation,
-		envLookup:         lookup,
 		tolerateBootstrap: true,
 	})
 	if bootResult.restore != nil {
@@ -1329,7 +1322,6 @@ func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell strin
 				EnvPrefix:             a.envPrefix,
 				ConfigData:            configData,
 				TypeParsers:           a.collectTypeParsers(),
-				EnvLookup:             lookup,
 				TolerateFeatureErrors: true,
 			})
 		}
@@ -1337,7 +1329,6 @@ func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell strin
 
 	opts := spec.CompleteOptions{
 		RegisteredPredictors: a.predictors,
-		EnvLookup:            lookup,
 	}
 
 	invoked := spec.Complete(cmd, normArgs, opts)
@@ -1346,26 +1337,6 @@ func (a *appCore) completeForShellWithEnv(ctx context.Context, targetShell strin
 	formatted := completionSession.Format(toComplete, invoked)
 
 	return invoked, formatted
-}
-
-func (a *appCore) completeCompLineForShell(targetShell string, compLine string, compPoint int) (predict.Result, string) {
-	words := lex.WordsUpTo(compLine, compPoint)
-	if len(words) > 0 {
-		words = words[1:]
-	}
-
-	lookup := func(key string) (string, bool) {
-		switch key {
-		case wire.EnvCompLine:
-			return compLine, true
-		case wire.EnvCompPoint:
-			return strconv.Itoa(compPoint), true
-		default:
-			return os.LookupEnv(key)
-		}
-	}
-
-	return a.completeForShellWithEnv(context.Background(), targetShell, words, lookup)
 }
 
 // configDataForCompletion loads the configuration data used to prune gated
@@ -2260,15 +2231,6 @@ func (a *appCore) handleComplete(ctx context.Context) (err error) {
 		wordsToComplete = a.args[2:]
 	}
 
-	// The bash-native COMP_LINE environment is intentionally left intact
-	// here: completeForShell's Patch pass re-lexes it, and only that pass
-	// sees the redirect-target sentinel this dispatch must honor.
-	if targetShell == "bash" {
-		if envWords, ok := resolveCompLineEnv(); ok && len(wordsToComplete) <= 1 {
-			wordsToComplete = envWords
-		}
-	}
-
 	_, formatted := a.completeForShell(ctx, targetShell, wordsToComplete)
 
 	if _, err := fmt.Fprint(stdout, formatted); err != nil {
@@ -2836,27 +2798,6 @@ func rootConfigSettings(cmd *spec.Command) spec.ConfigSettings {
 	}
 
 	return cmd.ConfigSettings
-}
-
-func resolveCompLineEnv() ([]string, bool) {
-	if compLine := os.Getenv(wire.EnvCompLine); compLine != "" {
-		compPoint := len(compLine)
-
-		if compPointStr := os.Getenv(wire.EnvCompPoint); compPointStr != "" {
-			if parsed, err := strconv.Atoi(compPointStr); err == nil {
-				compPoint = parsed
-			}
-		}
-
-		words := lex.WordsUpTo(compLine, compPoint)
-		if len(words) > 0 {
-			words = words[1:]
-		}
-
-		return words, true
-	}
-
-	return nil, false
 }
 
 func getAppName() string {

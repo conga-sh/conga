@@ -117,7 +117,7 @@ func TestConformance_GoldenReplay(t *testing.T) {
 					t.Setenv(key, value)
 				}
 
-				formatted := completion.NewSession(mode.shell).Format("", resultFromFixture(fixture))
+				formatted := completion.NewSession(mode.shell, "").Format("", resultFromFixture(fixture))
 
 				if singleLineFramings[mode.shell] {
 					assert.NotContains(t, formatted, "\n", mode.name+" framing must be a single line")
@@ -198,7 +198,7 @@ func TestConformance_GoldenReplay(t *testing.T) {
 func TestConformance_ExportReplay(t *testing.T) {
 	for name, fixture := range loadCorpusFixtures(t) {
 		t.Run(name, func(t *testing.T) {
-			assertExportFraming(t, fixture, completion.NewSession("export").Format("", resultFromFixture(fixture)))
+			assertExportFraming(t, fixture, completion.NewSession("export", "").Format("", resultFromFixture(fixture)))
 		})
 	}
 }
@@ -233,15 +233,15 @@ func TestConformance_MergeFlags(t *testing.T) {
 				t.Setenv(key, value)
 			}
 
-			baseline := completion.NewSession(mergeCase.shell).Format("", result)
+			baseline := completion.NewSession(mergeCase.shell, "").Format("", result)
 
 			t.Setenv("CONGA_MERGE_FLAGS", "false")
 
-			unmerged := completion.NewSession(mergeCase.shell).Format("", result)
+			unmerged := completion.NewSession(mergeCase.shell, "").Format("", result)
 
 			t.Setenv("CONGA_MERGE_FLAGS", "true")
 
-			merged := completion.NewSession(mergeCase.shell).Format("", result)
+			merged := completion.NewSession(mergeCase.shell, "").Format("", result)
 
 			assert.Equal(t, baseline, unmerged)
 			assert.Equal(t, baseline, merged)
@@ -251,19 +251,19 @@ func TestConformance_MergeFlags(t *testing.T) {
 	t.Run("zsh", func(t *testing.T) {
 		t.Setenv("CONGA_COLOR", "0")
 
-		baseline := completion.NewSession("zsh").Format("", result)
+		baseline := completion.NewSession("zsh", "").Format("", result)
 		assert.Contains(t, baseline, "\x1fflags\x1f", "merging is default-on for zsh")
 
 		t.Setenv("CONGA_MERGE_FLAGS", "false")
 
-		unmerged := completion.NewSession("zsh").Format("", result)
+		unmerged := completion.NewSession("zsh", "").Format("", result)
 		assert.Contains(t, unmerged, "\x1flonghand flags\x1f")
 		assert.Contains(t, unmerged, "\x1fshorthand flags\x1f")
 		assert.NotContains(t, unmerged, "\x1fflags\x1f")
 
 		t.Setenv("CONGA_MERGE_FLAGS", "true")
 
-		merged := completion.NewSession("zsh").Format("", result)
+		merged := completion.NewSession("zsh", "").Format("", result)
 
 		assert.Equal(t, baseline, merged)
 	})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -275,9 +276,7 @@ func bindFeatureMap(cmd *spec.Command, cmdChain []*spec.Command, flagValues map[
 // variables in declaration order: the first set variable wins and an empty
 // value is unset. It returns the raw per-key entries, the winning variable
 // name per key, and the contributing variable names in declaration order.
-func featureEnvEntries(cmd *spec.Command, state *bindingState) (map[string]configdata.Value, map[string]string, []string) {
-	lookup := envLookupFunc(state)
-
+func featureEnvEntries(cmd *spec.Command) (map[string]configdata.Value, map[string]string, []string) {
 	var (
 		entries map[string]configdata.Value
 		names   map[string]string
@@ -290,7 +289,7 @@ func featureEnvEntries(cmd *spec.Command, state *bindingState) (map[string]confi
 		}
 
 		for _, envVar := range feature.EnvVars {
-			value, ok := lookup(envVar)
+			value, ok := os.LookupEnv(envVar)
 			if !ok || value == "" {
 				continue
 			}
@@ -319,7 +318,7 @@ func featureEnvEntries(cmd *spec.Command, state *bindingState) (map[string]confi
 // when the caller records per-key provenance; completion, which does not,
 // skips that allocation.
 func featureEnvTier(cmd *spec.Command, state *bindingState) *mapTierInput {
-	entries, names, ordered := featureEnvEntries(cmd, state)
+	entries, names, ordered := featureEnvEntries(cmd)
 	if len(entries) == 0 {
 		return nil
 	}
