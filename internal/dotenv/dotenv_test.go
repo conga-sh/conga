@@ -306,7 +306,7 @@ func TestDotenv_LoadNonDestructive(t *testing.T) {
 	err := os.WriteFile(envPath, fixtureLoadNonDestructive, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, envPath)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, envPath)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "os_original_value", os.Getenv("CONGA_TEST_EXISTING_OS_KEY"))
@@ -322,7 +322,7 @@ func TestDotenv_TildeHomeExpansion(t *testing.T) {
 	err := os.WriteFile(envPath, []byte("CONGA_TEST_TILDE_EXPANSION=success\n"), 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, "~/.env")
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, "~/.env")
 
 	assert.NoError(t, err)
 	assert.Equal(t, "success", os.Getenv("CONGA_TEST_TILDE_EXPANSION"))
@@ -333,7 +333,7 @@ func TestDotenv_LoadExplicitMissingFile(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "nonexistent.env")
 
-	err := dotenv.Load(missing)
+	err := dotenv.LoadWithOrigins(nil, nil, true, missing)
 
 	assert.Error(t, err)
 	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
@@ -410,7 +410,7 @@ func TestDotenv_LoadMultipleFiles_LastFileWins(t *testing.T) {
 	err = os.WriteFile(env2, fixtureMultiFileSecond, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, env1, env2)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, env1, env2)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "original", os.Getenv("CONGA_TEST_MULTI_EXISTING"))
@@ -418,7 +418,7 @@ func TestDotenv_LoadMultipleFiles_LastFileWins(t *testing.T) {
 	assert.Equal(t, "val2", os.Getenv("CONGA_TEST_MULTI_KEY2"))
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process-global environment
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
 func TestDotenv_LoadMultipleFiles_EmptyValueOverrides(t *testing.T) {
 	tmpDir := t.TempDir()
 	env1 := filepath.Join(tmpDir, "file1.env")
@@ -429,7 +429,7 @@ func TestDotenv_LoadMultipleFiles_EmptyValueOverrides(t *testing.T) {
 	err = os.WriteFile(env2, []byte("CONGA_TEST_MULTI_EMPTY=\n"), 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, env1, env2)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, env1, env2)
 
 	assert.NoError(t, err)
 
@@ -439,7 +439,7 @@ func TestDotenv_LoadMultipleFiles_EmptyValueOverrides(t *testing.T) {
 	assert.Equal(t, "", value)
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process-global environment
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
 func TestDotenv_LoadMultipleFiles_LastFileWinsAcrossThreeFiles(t *testing.T) {
 	tmpDir := t.TempDir()
 	env1 := filepath.Join(tmpDir, "file1.env")
@@ -453,7 +453,7 @@ func TestDotenv_LoadMultipleFiles_LastFileWinsAcrossThreeFiles(t *testing.T) {
 	err = os.WriteFile(env3, fixtureMultiFileChainThird, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, env1, env2, env3)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, env1, env2, env3)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "from_file2", os.Getenv("CONGA_TEST_MULTI3_KEY1"))
@@ -461,8 +461,8 @@ func TestDotenv_LoadMultipleFiles_LastFileWinsAcrossThreeFiles(t *testing.T) {
 	assert.Equal(t, "from_file3", os.Getenv("CONGA_TEST_MULTI3_KEY3"))
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process-global environment
-func TestDotenv_LoadWith_ExpandsFromEarlierFile(t *testing.T) {
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
+func TestDotenv_LoadMultipleFiles_ExpandsFromEarlierFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	base := filepath.Join(tmpDir, "base.env")
 	derived := filepath.Join(tmpDir, "derived.env")
@@ -472,14 +472,14 @@ func TestDotenv_LoadWith_ExpandsFromEarlierFile(t *testing.T) {
 	err = os.WriteFile(derived, fixtureMultiFileExpandDerived, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, base, derived)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, base, derived)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "from_base", os.Getenv("CONGA_TEST_EXPAND_FROM_BASE"))
 	assert.Equal(t, "from_base/path", os.Getenv("CONGA_TEST_EXPAND_FROM_BASE_URL"))
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process-global environment
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
 func TestDotenv_LoadMultipleFiles_OverrideExpandsFromItself(t *testing.T) {
 	tmpDir := t.TempDir()
 	base := filepath.Join(tmpDir, "base.env")
@@ -490,15 +490,15 @@ func TestDotenv_LoadMultipleFiles_OverrideExpandsFromItself(t *testing.T) {
 	err = os.WriteFile(derived, fixtureMultiFileExpandDerived, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, base, derived)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, base, derived)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "second", os.Getenv("CONGA_TEST_EXPAND_HOST"))
 	assert.Equal(t, "http://second:8080", os.Getenv("CONGA_TEST_EXPAND_HOST_URL"))
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process-global environment
-func TestDotenv_Load_RepeatedCallKeepsFirstLoadedValue(t *testing.T) {
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
+func TestDotenv_LoadWithOrigins_SeparateCallsKeepFirstValue(t *testing.T) {
 	tmpDir := t.TempDir()
 	env1 := filepath.Join(tmpDir, "file1.env")
 	env2 := filepath.Join(tmpDir, "file2.env")
@@ -508,46 +508,32 @@ func TestDotenv_Load_RepeatedCallKeepsFirstLoadedValue(t *testing.T) {
 	err = os.WriteFile(env2, []byte("CONGA_TEST_REPEAT_KEY=second\n"), 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv, env1)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, env1)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "first", os.Getenv("CONGA_TEST_REPEAT_KEY"))
 
-	err = dotenv.LoadWith(t.Setenv, env2)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, true, env2)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "first", os.Getenv("CONGA_TEST_REPEAT_KEY"))
 }
 
-//nolint:paralleltest // dotenv.Load mutates the process-global environment
-func TestDotenv_LoadWritesProcessEnvironment(t *testing.T) {
-	envPath := filepath.Join(t.TempDir(), ".env")
-	err := os.WriteFile(envPath, []byte("CONGA_TEST_DOTENV_LOAD_PROCESS=loaded\n"), 0o600)
-	assert.NoError(t, err)
-
-	t.Cleanup(func() { assert.NoError(t, os.Unsetenv("CONGA_TEST_DOTENV_LOAD_PROCESS")) })
-
-	err = dotenv.Load(envPath)
-
-	assert.NoError(t, err)
-	assert.Equal(t, "loaded", os.Getenv("CONGA_TEST_DOTENV_LOAD_PROCESS"))
-}
-
-//nolint:paralleltest // dotenv.LoadWith(nil) falls back to process mutation
-func TestDotenv_LoadWith_NilFuncUsesDefault(t *testing.T) {
+//nolint:paralleltest // dotenv.LoadWithOrigins(nil, ...) falls back to process mutation
+func TestDotenv_LoadWithOrigins_NilSetenvWritesProcessEnvironment(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("CONGA_TEST_DOTENV_NIL_SETENV=loaded\n"), 0o600)
 	assert.NoError(t, err)
 
 	t.Cleanup(func() { assert.NoError(t, os.Unsetenv("CONGA_TEST_DOTENV_NIL_SETENV")) })
 
-	err = dotenv.LoadWith(nil, envPath)
+	err = dotenv.LoadWithOrigins(nil, nil, true, envPath)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "loaded", os.Getenv("CONGA_TEST_DOTENV_NIL_SETENV"))
 }
 
-func TestDotenv_LoadWith_CustomSetenvReceivesValues(t *testing.T) {
+func TestDotenv_LoadWithOrigins_CustomSetenvReceivesValues(t *testing.T) {
 	t.Parallel()
 
 	envPath := filepath.Join(t.TempDir(), ".env")
@@ -556,13 +542,13 @@ func TestDotenv_LoadWith_CustomSetenvReceivesValues(t *testing.T) {
 
 	var collected map[string]string
 
-	err = dotenv.LoadWith(func(key, value string) {
+	err = dotenv.LoadWithOrigins(func(key, value string) {
 		if collected == nil {
 			collected = make(map[string]string)
 		}
 
 		collected[key] = value
-	}, envPath)
+	}, nil, true, envPath)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "from_file", collected["CONGA_TEST_DOTENV_CUSTOM_SETENV"])
@@ -640,7 +626,7 @@ func TestDotenv_FileSizeLimitExceeded(t *testing.T) {
 	err = f.Close()
 	assert.NoError(t, err)
 
-	err = dotenv.Load(largeFile)
+	err = dotenv.LoadWithOrigins(nil, nil, true, largeFile)
 
 	assert.Error(t, err)
 	assert.IsError(t, err, filex.ErrFileSizeLimitExceeded)
@@ -671,7 +657,7 @@ func TestDotenv_LoadDefaultHierarchy_LocalOverridesBase(t *testing.T) {
 	err = os.WriteFile(filepath.Join(tmpDir, ".env.local"), fixtureHierarchyLocal, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, false)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "from_local", os.Getenv("CONGA_TEST_DOTENV_HIER_KEY"))
@@ -690,7 +676,7 @@ func TestDotenv_LoadDefaultHierarchy_HostEnvironmentWins(t *testing.T) {
 	err = os.WriteFile(filepath.Join(tmpDir, ".env.local"), []byte("CONGA_TEST_DOTENV_HIER_FIRST=from_local\n"), 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, false)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "from_host", os.Getenv("CONGA_TEST_DOTENV_HIER_FIRST"))
@@ -703,7 +689,7 @@ func TestDotenv_LoadDefaultHierarchy_LocalOnlyFileLoaded(t *testing.T) {
 	err := os.WriteFile(filepath.Join(tmpDir, ".env.local"), []byte("CONGA_TEST_DOTENV_HIER_LOCAL=only_local\n"), 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, false)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "only_local", os.Getenv("CONGA_TEST_DOTENV_HIER_LOCAL"))
@@ -713,7 +699,7 @@ func TestDotenv_LoadDefaultHierarchy_NoFilesIsSilentNoOp(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
 
-	err := dotenv.LoadWith(t.Setenv)
+	err := dotenv.LoadWithOrigins(t.Setenv, nil, false)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "", os.Getenv("CONGA_TEST_DOTENV_HIER_UNSET"))
@@ -726,7 +712,7 @@ func TestDotenv_LoadDefaultHierarchy_MalformedFilePropagates(t *testing.T) {
 	err := os.WriteFile(filepath.Join(tmpDir, ".env"), fixtureUnclosedDouble, 0o600)
 	assert.NoError(t, err)
 
-	err = dotenv.LoadWith(t.Setenv)
+	err = dotenv.LoadWithOrigins(t.Setenv, nil, false)
 
 	assert.Error(t, err)
 	assert.Equal(t, `.env file ".env", line 2: unclosed double quote`, err.Error())

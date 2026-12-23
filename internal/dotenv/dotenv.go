@@ -78,71 +78,53 @@ func (e *DotenvError) Unwrap() error {
 	return e.Cause
 }
 
-// Load loads environment variables from .env files into the current process environment.
-//
-// 12-Factor Preservation:
-// Existing OS environment variables are never overwritten.
-//
-// Hierarchy:
-// When paths is empty, Load automatically loads ".env" followed by ".env.local" from the
-// current working directory if they exist (silently ignoring missing files).
-// When explicit paths are provided, each file must exist or a DotenvError is returned.
-//
-// Precedence:
-// Files are applied in order: a key defined in more than one file takes the value from the
-// last file that defines it, while keys already present in the process environment outrank
-// every file.
-//
-// Variable references resolve from the process environment first, then from keys defined
-// earlier in the same file; a file that overrides a key already supplied by an earlier file
-// in the same call expands to its own value.
-func Load(paths ...string) error {
-	return loadWithOrigins(os.Setenv, make(map[string]string), len(paths) > 0, paths...)
-}
-
-// LoadWith loads environment variables from .env files using setenv to set each
-// variable. Passing the method value of testing.T.Setenv in tests ensures the
-// variables loaded from .env files are restored automatically when the test
-// finishes. When setenv is nil, LoadWith behaves like [Load] and sets the
-// variables through os.Setenv.
-//
-// Resolution follows the same hierarchy, precedence, variable expansion, and
-// 12-factor preservation rules as [Load]; the process environment remains the
-// host view, so a setenv that does not mutate it (a collecting callback) also
-// does not participate in later files' expansion.
-func LoadWith(setenv func(key, value string), paths ...string) error {
-	if setenv == nil {
-		return Load(paths...)
-	}
-
-	return LoadWithOrigins(setenv, make(map[string]string), len(paths) > 0, paths...)
-}
-
 // LoadWithOrigins loads environment variables from .env files using setenv to
 // set each variable, recording the source file of every variable it sets in
 // origins (environment key to file path). A non-nil origins map may be shared
 // across calls: a key already recorded there was set by an earlier .env file in
 // the same run, so a later file is allowed to override it, while any other key
-// present in the process environment is preserved. When setenv is nil,
-// variables are set through os.Setenv.
+// present in the process environment is preserved. With a nil origins map, a
+// key that an earlier call set counts as part of the process environment and is
+// kept. When setenv is nil, variables are set through os.Setenv.
 //
 // When paths is empty, LoadWithOrigins probes ".env" and ".env.local" in the
 // current working directory, silently ignoring missing files. When paths are
 // given, each is loaded with the caller-supplied mustExist policy: a missing
 // file is ignored when mustExist is false and fails with a [DotenvError]
-// otherwise. Malformed or oversized files always fail. Resolution follows the
-// same precedence, variable expansion, and 12-factor preservation rules as
-// [Load].
+// otherwise. Malformed or oversized files always fail.
+//
+// A key that was in the process environment before loading is never
+// overwritten. Files apply in order, and the last file that defines a key wins.
+// A variable reference resolves from the process environment first, then from
+// keys defined earlier in the same file, and a file that overrides a key from
+// an earlier file expands to its own value. Because the process environment is
+// always the host view, a setenv that does not change it (a collecting
+// callback) leaves its keys out of later files' expansion.
 func LoadWithOrigins(setenv func(key, value string), origins map[string]string, mustExist bool, paths ...string) error {
-	if setenv == nil {
-		return loadWithOrigins(os.Setenv, origins, mustExist, paths...)
+	set := os.Setenv
+	if setenv != nil {
+		set = func(key, value string) error {
+			setenv(key, value)
+
+			return nil
+		}
 	}
 
-	return loadWithOrigins(func(key, value string) error {
-		setenv(key, value)
+	if origins == nil {
+		origins = make(map[string]string)
+	}
 
-		return nil
-	}, origins, mustExist, paths...)
+	if len(paths) == 0 {
+		return loadDefaultHierarchy(set, origins)
+	}
+
+	for _, path := range paths {
+		if err := loadSingleFile(set, path, mustExist, origins); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Parse parses raw .env file contents into a key-value map.
@@ -567,24 +549,6 @@ func lineLookup(result, loadedKeys map[string]string) func(string) (string, bool
 
 		return "", false
 	}
-}
-
-func loadWithOrigins(set func(key, value string) error, origins map[string]string, mustExist bool, paths ...string) error {
-	if origins == nil {
-		origins = make(map[string]string)
-	}
-
-	if len(paths) == 0 {
-		return loadDefaultHierarchy(set, origins)
-	}
-
-	for _, path := range paths {
-		if err := loadSingleFile(set, path, mustExist, origins); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func loadDefaultHierarchy(set func(key, value string) error, origins map[string]string) error {

@@ -243,6 +243,8 @@ $ multiformat-and-dotenv --env-file nope.env
 multiformat-and-dotenv: error: .env file "nope.env" does not exist
 ```
 
+A repeatable flag (`conga.OptionalFlag[[]string]`) passes its list with `b.DotenvExplicit(c.EnvFile.Get()...)` and needs the same `IsSet` check, because an empty list is an error. A required flag needs the check too, because `Bootstrap` runs before the required check.
+
 ## Combine startup and bootstrap loading
 
 `app.Dotenv()` and `Bootstrap.Dotenv` can both run. The host environment still wins, and a file loaded in `Bootstrap` replaces keys from a startup file. Here `Dotenv()` loads `./.env` and `--dir sub` adds `sub/.env`:
@@ -277,6 +279,7 @@ Tests that load `.env` files this way change process-wide state, so they run wit
 |---|---|
 | `.env` or `.env.local` missing, with `Dotenv()` or `Bootstrap.Dotenv` | Skipped |
 | A named file missing, with `Dotenv(paths...)` or `Bootstrap.DotenvExplicit` | Error, exit 1 |
+| `Bootstrap.DotenvExplicit` called with no paths | Error, exit 1 |
 | A line without `=`, such as `PORT 8400` | Error, exit 1, naming the file and line |
 | A file over 16 MiB | Error, exit 1, naming the size and the limit |
 | An empty value, such as `PORT=` | Treated as unset, so the flag falls back to config or its default |

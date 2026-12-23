@@ -28,10 +28,7 @@ func TestMinimalHello_DotenvPayloadEliminated(t *testing.T) {
 	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 
 	for _, symbol := range []string{
-		"github.com/conga-sh/conga/internal/dotenv.Load",
-		"github.com/conga-sh/conga/internal/dotenv.LoadWith",
 		"github.com/conga-sh/conga/internal/dotenv.LoadWithOrigins",
-		"github.com/conga-sh/conga/internal/dotenv.loadWithOrigins",
 		"github.com/conga-sh/conga/internal/dotenv.loadDefaultHierarchy",
 		"github.com/conga-sh/conga/internal/dotenv.loadSingleFile",
 	} {
