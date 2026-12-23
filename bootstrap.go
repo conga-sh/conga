@@ -354,7 +354,6 @@ func (a *appCore) bindBootstrapFields(invocation parsedInvocation, tolerate bool
 
 func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, tolerate bool) ([]containerSnapshot, error) {
 	state := &bindingState{
-		EnvPrefix:     a.envPrefix,
 		DotenvOrigins: a.dotenvOriginMap(),
 		TypeParsers:   a.collectTypeParsers(),
 		Stdin:         a.stdin,

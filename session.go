@@ -26,7 +26,6 @@ type Session struct {
 	stdinClaim    stdinClaim
 	skippedFiles  []string
 	loadedFiles   []string
-	envPrefix     string
 	appName       string
 	appVersion    string
 	helpOptions   help.Options

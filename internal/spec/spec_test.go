@@ -1235,17 +1235,14 @@ func TestEnvPrefix_FlagDerivation(t *testing.T) {
 	portFlag := cmd.Flags[1]
 	assert.Equal(t, "port", portFlag.Name)
 	assert.Equal(t, []string{"PORT"}, portFlag.EnvVars)
-	assert.False(t, portFlag.EnvExcluded)
 
 	hostFlag := cmd.Flags[2]
 	assert.Equal(t, "host", hostFlag.Name)
 	assert.Equal(t, []string{"APP_HOST"}, hostFlag.EnvVars)
-	assert.False(t, hostFlag.EnvExcluded)
 
 	secretFlag := cmd.Flags[3]
 	assert.Equal(t, "secret", secretFlag.Name)
 	assert.Zero(t, secretFlag.EnvVars)
-	assert.True(t, secretFlag.EnvExcluded)
 }
 
 func TestConfigFile_EnvExcluded(t *testing.T) {
@@ -1268,7 +1265,6 @@ func TestConfigFile_EnvExcluded(t *testing.T) {
 	singleCmd, err := buildSchema(&single, "app", spec.Options{EnvPrefix: "APP"})
 
 	assert.NoError(t, err)
-	assert.True(t, singleCmd.ConfigFileFlag.EnvExcluded)
 	assert.Zero(t, singleCmd.ConfigFileFlag.EnvVars)
 
 	var multi MultiCLI
@@ -1277,7 +1273,6 @@ func TestConfigFile_EnvExcluded(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, multiCmd.ConfigFileFlag.IsSlice)
-	assert.True(t, multiCmd.ConfigFileFlag.EnvExcluded)
 	assert.Zero(t, multiCmd.ConfigFileFlag.EnvVars)
 
 	var derived DefaultCLI
@@ -1285,7 +1280,6 @@ func TestConfigFile_EnvExcluded(t *testing.T) {
 	derivedCmd, err := buildSchema(&derived, "app", spec.Options{EnvPrefix: "APP"})
 
 	assert.NoError(t, err)
-	assert.False(t, derivedCmd.ConfigFileFlag.EnvExcluded)
 	assert.Equal(t, []string{"APP_CONFIG"}, derivedCmd.ConfigFileFlag.EnvVars)
 }
 
@@ -1882,9 +1876,7 @@ func TestFeaturesContainer_Parsing(t *testing.T) {
 	// envprefix on the container derives per-feature variables; the combined
 	// map flag itself binds no environment variable.
 	assert.Zero(t, cmd.FeatureFlag.EnvVars)
-	assert.True(t, cmd.FeatureFlag.EnvExcluded)
 	assert.Equal(t, []string{"APP_X_GENTLE_FORCE"}, gentle.EnvVars)
-	assert.False(t, gentle.EnvExcluded)
 	assert.Equal(t, []string{"APP_X_PARALLELISM"}, parallel.EnvVars)
 	assert.Equal(t, []string{"gentle-force", "parallelism"}, cmd.FeatureFlag.Enum)
 }
@@ -1903,9 +1895,7 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"APP_FEATURES"}, cmd.FeatureFlag.EnvVars)
-		assert.False(t, cmd.FeatureFlag.EnvExcluded)
 		assert.Zero(t, cmd.FindFeature("gentle-force").EnvVars)
-		assert.True(t, cmd.FindFeature("gentle-force").EnvExcluded)
 	})
 
 	t.Run("container without env is excluded", func(t *testing.T) {
@@ -1919,7 +1909,6 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Zero(t, cmd.FeatureFlag.EnvVars)
-		assert.True(t, cmd.FeatureFlag.EnvExcluded)
 	})
 
 	t.Run("field env tags resolve against the container prefix", func(t *testing.T) {
@@ -1940,12 +1929,10 @@ func TestFeaturesContainer_EnvSurfaces(t *testing.T) {
 		explicit := cmd.FindFeature("explicit")
 		assertx.NotNil(t, explicit)
 		assert.Equal(t, []string{"CUSTOM_FORCE"}, explicit.EnvVars)
-		assert.False(t, explicit.EnvExcluded)
 
 		skipped := cmd.FindFeature("skipped")
 		assertx.NotNil(t, skipped)
 		assert.Zero(t, skipped.EnvVars)
-		assert.True(t, skipped.EnvExcluded)
 
 		derived := cmd.FindFeature("derived")
 		assertx.NotNil(t, derived)

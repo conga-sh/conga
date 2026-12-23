@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/conga-sh/conga/internal/casing"
 	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/completion"
 	"github.com/conga-sh/conga/internal/cond"
@@ -33,7 +32,6 @@ import (
 // external configuration maps, and the engine-configured standard streams
 // projected from the session into per-value decode contexts.
 type bindingState struct {
-	EnvPrefix  string
 	ConfigData *configdata.Data
 	// ConfigOrigins lists the loaded configuration origins in precedence
 	// order (lowest to highest). It orders the contributing files reported as
@@ -1345,7 +1343,7 @@ func (binding flagBinding) mapEntryDecoder() mapEntryDecoder {
 func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, map[string]configdata.Value, string) {
 	flagSpec := binding.flagSpec
 	configEntries, configKey, hasConfig := lookupConfigMap(flagSpec, binding.cmd, binding.cmdChain, binding.state)
-	envValue, envName, hasEnv := lookupEnv(flagSpec, binding.cmd, binding.state)
+	envValue, envName, hasEnv := lookupEnv(flagSpec)
 	cliValues := binding.cliValues[flagSpec]
 
 	tiers := make([]mapTierInput, 0, 5)
@@ -2779,7 +2777,7 @@ func applyFlagValue(binding flagBinding) error {
 	}
 
 	// Tier 2: Environment Variables
-	if envValue, envName, ok := lookupEnv(flagSpec, binding.cmd, state); ok {
+	if envValue, envName, ok := lookupEnv(flagSpec); ok {
 		origin := envValueOrigin(envName, state.DotenvOrigins[envName])
 		input := flagInput{
 			values: []string{envValue},
@@ -3077,26 +3075,10 @@ func buildBareCompletionHelpCommand(cmdChain []*spec.Command, shells []string) *
 	return compCmd
 }
 
-func lookupEnv(flagSpec *spec.Flag, cmd *spec.Command, state *bindingState) (string, string, bool) {
-	if flagSpec.EnvExcluded {
-		return "", "", false
-	}
-
+func lookupEnv(flagSpec *spec.Flag) (string, string, bool) {
 	for _, envVar := range flagSpec.EnvVars {
 		if value, ok := os.LookupEnv(envVar); ok && value != "" {
 			return value, envVar, true
-		}
-	}
-
-	prefix := cmd.EnvPrefix
-	if prefix == "" && state != nil {
-		prefix = state.EnvPrefix
-	}
-
-	if prefix != "" && len(flagSpec.EnvVars) == 0 {
-		derived := prefix + casing.UpperSnake(flagSpec.Name)
-		if value, ok := os.LookupEnv(derived); ok && value != "" {
-			return value, derived, true
 		}
 	}
 

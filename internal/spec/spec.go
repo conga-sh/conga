@@ -333,14 +333,13 @@ type Flag struct {
 	// StructName and FieldName name the Go struct and field that declare the
 	// flag, so diagnostics can point at the declaration. For the built-in
 	// version command's --json they name the VersionCommand field.
-	StructName  string
-	FieldName   string
-	Short       rune
-	Aliases     []string
-	Default     string
-	EnvVars     []string
-	EnvExcluded bool
-	ConfigKey   string
+	StructName string
+	FieldName  string
+	Short      rune
+	Aliases    []string
+	Default    string
+	EnvVars    []string
+	ConfigKey  string
 	// XorGroup names an optional mutually-exclusive group: at most one member
 	// may be supplied. Declared through xor:"group"; rejected on required flags.
 	XorGroup string

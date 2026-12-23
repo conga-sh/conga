@@ -66,10 +66,6 @@ type FeatureField struct {
 	// container's envprefix tag. Empty when the field binds no environment
 	// variable.
 	EnvVars []string
-	// EnvExcluded reports that the feature binds no environment variable,
-	// whether through an env:"-" tag or the absence of both an env tag and a
-	// container envprefix.
-	EnvExcluded bool
 	// FieldIndex is the index of the feature field inside the inner feature struct.
 	FieldIndex int
 }
@@ -601,12 +597,9 @@ func (b *schemaBuilder) buildSingleFeatureField(fieldSpec reflect.StructField, i
 		return nil, err
 	}
 
-	// A feature field with no env tag and no container prefix binds nothing,
-	// which is the excluded state for features: absence and env:"-" are
-	// equivalent on feature fields.
-	envVars, envExcludedTag := ResolveFlagEnvVars(fieldSpec.Tag, name, envPrefix)
-	field.EnvVars = envVars
-	field.EnvExcluded = envExcludedTag || len(envVars) == 0
+	// A feature field with no env tag and no container prefix binds no
+	// variable, the same as env:"-".
+	field.EnvVars, _ = ResolveFlagEnvVars(fieldSpec.Tag, name, envPrefix)
 
 	return field, nil
 }
@@ -631,7 +624,7 @@ func (b *schemaBuilder) installFeatureFlag(structField reflect.StructField, fiel
 	// derive environment variables from any prefix, so a container without an
 	// env tag is excluded from the environment tier entirely, identical to
 	// declaring env:"-".
-	envVars, envExcluded := ParseFeatureContainerEnv(structField.Tag)
+	envVars, _ := ParseFeatureContainerEnv(structField.Tag)
 
 	configKey := strings.TrimSpace(structField.Tag.Get("config"))
 	if configKey == "" {
@@ -681,7 +674,6 @@ func (b *schemaBuilder) installFeatureFlag(structField reflect.StructField, fiel
 		EngineOwned:    true,
 		ConfigKey:      configKey,
 		EnvVars:        envVars,
-		EnvExcluded:    envExcluded,
 		NoCLI:          noCLI,
 		Hidden:         noCLI,
 		Safe:           true,

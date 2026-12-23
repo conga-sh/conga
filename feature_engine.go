@@ -284,10 +284,6 @@ func featureEnvEntries(cmd *spec.Command) (map[string]configdata.Value, map[stri
 	)
 
 	for _, feature := range cmd.FeatureFields {
-		if feature.EnvExcluded || len(feature.EnvVars) == 0 {
-			continue
-		}
-
 		for _, envVar := range feature.EnvVars {
 			value, ok := os.LookupEnv(envVar)
 			if !ok || value == "" {
