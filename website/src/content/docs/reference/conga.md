@@ -239,7 +239,7 @@ A command struct that implements `Bootstrapper` runs `Bootstrap` after the boots
 | `Path()` | The selected invocation path, such as `cloudctl deploy worker` |
 | `Name()` | The matched leaf command name |
 | `Dotenv(paths...)` | Loads each existing `.env` file through `App.SetenvFunc`, skipping missing ones. With no paths, loads `.env` then `.env.local`. Replaces a key that an earlier `.env` file set, and never overwrites any other variable in the process environment. With the default setter, read the loaded values with `os.LookupEnv` |
-| `DotenvExplicit(paths...)` | Like `Dotenv`, but a missing file is an error |
+| `DotenvExplicit(paths...)` | Like `Dotenv`, but a missing file is an error, and so is calling it with no paths |
 | `SetConfig(doc)` | Supplies the run's config document. A later call replaces an earlier one, and nil leaves the document inactive. A key naming a bootstrap field is rejected (exit 1, `key "<key>" can't be set in a config file`), because bootstrap fields are read before config files load |
 
 The document is the highest-precedence part of the config source and overlays file values key by key, giving `CLI > environment > document > config file > default` for fields with a config key. Each entry's origin appears in `--why`.

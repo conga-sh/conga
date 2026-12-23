@@ -53,8 +53,15 @@ func (b *Bootstrap) Dotenv(paths ...string) error {
 // DotenvExplicit loads each named .env file through the configured setenv
 // function, returning an error when a file is missing,
 // malformed, or oversized (>16MB). It is the strict counterpart of
-// [Bootstrap.Dotenv] for paths supplied by a flag such as --env-file.
+// [Bootstrap.Dotenv] for paths supplied by a flag such as --env-file. Called
+// without paths, it returns an error, so check that a flag is set before
+// passing its values. That includes a required flag, because Bootstrap runs
+// before CONGA reports a missing one.
 func (b *Bootstrap) DotenvExplicit(paths ...string) error {
+	if len(paths) == 0 {
+		return &dotenv.DotenvError{Msg: "Bootstrap.DotenvExplicit called with no paths"}
+	}
+
 	return dotenv.LoadWithOrigins(b.setenvFunc, b.dotenvOrigins, true, paths...)
 }
 

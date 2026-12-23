@@ -2424,7 +2424,7 @@ type featureDotenvCLI struct {
 // TestFeature_Completion_DotenvFieldEnv pins that App.Dotenv values reach
 // completion: a .env file enabling a feature un-prunes its gated flag.
 //
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process environment.
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process environment.
 func TestFeature_Completion_DotenvFieldEnv(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("CONGA_TEST_TASK_DOTENV_GENTLE_FORCE=1\n"), 0o600)
@@ -2445,11 +2445,32 @@ func TestFeature_Completion_DotenvFieldEnv(t *testing.T) {
 	assert.Equal(t, []string{"--feature-gates", "--force-all", "--help", "--version", "--completion"}, values)
 }
 
+func TestFeature_Completion_DotenvDefaultFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	err := os.WriteFile(".env", []byte("CONGA_TEST_TASK_DOTENV_GENTLE_FORCE=1\n"), 0o600)
+	assert.NoError(t, err)
+
+	var cli featureDotenvCLI
+
+	app := conga.New(&cli).
+		Name("task").
+		EnableCompletion().
+		EnableFeatures().
+		Dotenv().
+		SetenvFunc(t.Setenv)
+
+	result, _ := app.CompleteForShell("bash", []string{"--"})
+
+	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
+	assert.Equal(t, []string{"--feature-gates", "--force-all", "--help", "--version", "--completion"}, values)
+}
+
 // TestFeature_Completion_DotenvErrorTolerated pins that a malformed .env does
 // not abort the completion: the failure is tolerated like a bootstrap failure
 // and candidates render from the remaining tiers.
 //
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process environment.
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process environment.
 func TestFeature_Completion_DotenvErrorTolerated(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("this is not dotenv\n"), 0o600)
@@ -5298,7 +5319,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process environment.
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process environment.
 func TestFeature_Dotenv_ErrorOrigins(t *testing.T) {
 	t.Run("invalid per-feature unsigned env value names dotenv file", func(t *testing.T) {
 		envPath := filepath.Join(t.TempDir(), ".env")

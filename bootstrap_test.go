@@ -19,6 +19,8 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/slicex"
+	"github.com/conga-sh/conga/predict"
 )
 
 type bootstrapFlagsCLI struct {
@@ -508,6 +510,210 @@ func TestBootstrapper_Dotenv(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
 	})
+}
+
+type dotenvExplicitRepeatableCLI struct {
+	noopRunner
+
+	EnvFile conga.OptionalFlag[[]string] `bootstrap:"true"                      name:"env-file"`
+	Host    conga.OptionalFlag[string]   `env:"CONGA_TEST_DOTENV_EXPLICIT_HOST" name:"host"`
+	Port    conga.OptionalFlag[int]      `env:"CONGA_TEST_DOTENV_EXPLICIT_PORT" name:"port"`
+}
+
+func (c *dotenvExplicitRepeatableCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.DotenvExplicit(c.EnvFile.Get()...)
+}
+
+func TestBootstrapper_DotenvExplicit_RepeatableFlag(t *testing.T) {
+	t.Run("no env-file returns an error without loading default files", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_EXPLICIT_PORT=5150\n"), 0o600)
+		assert.NoError(t, err)
+		err = os.WriteFile(".env.local", []byte("CONGA_TEST_DOTENV_EXPLICIT_PORT=5151\n"), 0o600)
+		assert.NoError(t, err)
+
+		app := conga.New[dotenvExplicitRepeatableCLI]().
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err = app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "Bootstrap.DotenvExplicit called with no paths", err.Error())
+		assertx.NoErrorCause(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+
+		diagnostic := conga.DiagnosticOf(err)
+		assert.Zero(t, diagnostic.Origins())
+		assert.Equal(t, "", diagnostic.Note())
+		assert.Equal(t, "", diagnostic.Hint())
+
+		_, set := os.LookupEnv("CONGA_TEST_DOTENV_EXPLICIT_PORT")
+		assert.False(t, set)
+	})
+
+	t.Run("multiple env-file flags load in order", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_EXPLICIT_PORT=5150\n"), 0o600)
+		assert.NoError(t, err)
+		err = os.WriteFile(".env.local", []byte("CONGA_TEST_DOTENV_EXPLICIT_PORT=5151\n"), 0o600)
+		assert.NoError(t, err)
+		err = os.WriteFile(
+			"first.env",
+			[]byte("CONGA_TEST_DOTENV_EXPLICIT_HOST=first.example\nCONGA_TEST_DOTENV_EXPLICIT_PORT=6001\n"),
+			0o600,
+		)
+		assert.NoError(t, err)
+		err = os.WriteFile("second.env", []byte("CONGA_TEST_DOTENV_EXPLICIT_PORT=6002\n"), 0o600)
+		assert.NoError(t, err)
+
+		cli := &dotenvExplicitRepeatableCLI{}
+		app := conga.New(cli).
+			SetenvFunc(t.Setenv).
+			Args([]string{
+				"--env-file", "first.env",
+				"--env-file", "second.env",
+			})
+
+		err = app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "first.example", cli.Host.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Host.Source())
+		assert.Equal(t, 6002, cli.Port.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Port.Source())
+	})
+}
+
+type dotenvExplicitRequiredCLI struct {
+	noopRunner
+
+	EnvFile conga.RequiredFlag[[]string] `bootstrap:"true"                          name:"env-file"`
+	Port    conga.OptionalFlag[int]      `env:"CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT" name:"port"`
+}
+
+func (c *dotenvExplicitRequiredCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.DotenvExplicit(c.EnvFile.Get()...)
+}
+
+type dotenvExplicitRequiredCheckedCLI struct {
+	noopRunner
+
+	EnvFile conga.RequiredFlag[[]string] `bootstrap:"true"                          name:"env-file"`
+	Port    conga.OptionalFlag[int]      `env:"CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT" name:"port"`
+}
+
+func (c *dotenvExplicitRequiredCheckedCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	if !c.EnvFile.IsSet() {
+		return nil
+	}
+
+	return b.DotenvExplicit(c.EnvFile.Get()...)
+}
+
+func TestBootstrapper_DotenvExplicit_RequiredRepeatableFlag(t *testing.T) {
+	t.Run("without IsSet check fails in bootstrap", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT=5150\n"), 0o600)
+		assert.NoError(t, err)
+		err = os.WriteFile(".env.local", []byte("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT=5151\n"), 0o600)
+		assert.NoError(t, err)
+
+		app := conga.New[dotenvExplicitRequiredCLI]().
+			Name("app").
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err = app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "Bootstrap.DotenvExplicit called with no paths", err.Error())
+		assertx.NoErrorCause(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", app.UsageBlock(err))
+
+		diagnostic := conga.DiagnosticOf(err)
+		assert.Zero(t, diagnostic.Origins())
+		assert.Equal(t, "", diagnostic.Note())
+		assert.Equal(t, "", diagnostic.Hint())
+
+		_, set := os.LookupEnv("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT")
+		assert.False(t, set)
+	})
+
+	t.Run("with IsSet check reports missing required flag", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT=5150\n"), 0o600)
+		assert.NoError(t, err)
+		err = os.WriteFile(".env.local", []byte("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT=5151\n"), 0o600)
+		assert.NoError(t, err)
+
+		app := conga.New[dotenvExplicitRequiredCheckedCLI]().
+			Name("app").
+			SetenvFunc(t.Setenv).
+			Args([]string{})
+
+		err = app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "flag --env-file is required", err.Error())
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(
+			t,
+			"Usage:\n  app --env-file=STRING,... [flags]\n\nRun 'app --help' for more information.",
+			app.UsageBlock(err),
+		)
+
+		_, set := os.LookupEnv("CONGA_TEST_DOTENV_EXPLICIT_REQ_PORT")
+		assert.False(t, set)
+	})
+}
+
+type dotenvExplicitFeatures struct {
+	ForceAll bool `name:"force-all"`
+}
+
+type dotenvExplicitCompletionCLI struct {
+	noopRunner
+
+	EnvFile  conga.OptionalFlag[[]string]           `bootstrap:"true"                             name:"env-file"`
+	Features conga.Features[dotenvExplicitFeatures] `envprefix:"CONGA_TEST_DOTENV_EXPLICIT_FEAT_" flag:"feature-gates"`
+	ForceAll conga.OptionalFlag[bool]               `feature:"force-all"`
+}
+
+func (c *dotenvExplicitCompletionCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) error {
+	return b.DotenvExplicit(c.EnvFile.Get()...)
+}
+
+func TestBootstrapper_DotenvExplicit_CompletionToleratesNoPaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	err := os.WriteFile(".env", []byte("CONGA_TEST_DOTENV_EXPLICIT_FEAT_FORCE_ALL=1\n"), 0o600)
+	assert.NoError(t, err)
+	err = os.WriteFile(".env.local", []byte("CONGA_TEST_DOTENV_EXPLICIT_FEAT_FORCE_ALL=1\n"), 0o600)
+	assert.NoError(t, err)
+
+	app := conga.New[dotenvExplicitCompletionCLI]().
+		Name("app").
+		EnableCompletion().
+		EnableFeatures().
+		SetenvFunc(t.Setenv)
+
+	result, _ := app.CompleteForShell("bash", []string{"--"})
+
+	values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
+	assert.Equal(t, []string{"--env-file", "--feature-gates", "--help", "--version", "--completion"}, values)
+
+	_, set := os.LookupEnv("CONGA_TEST_DOTENV_EXPLICIT_FEAT_FORCE_ALL")
+	assert.False(t, set)
 }
 
 type bootstrapCWDDotenvCLI struct {

@@ -129,7 +129,7 @@ func TestApp_EnvExplicitOverridesPrefix(t *testing.T) {
 	assert.Equal(t, conga.SourceEnv, cli.Host.Source())
 }
 
-//nolint:paralleltest // dotenv.LoadWith(t.Setenv) mutates the process environment.
+//nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process environment.
 func TestApp_SetenvFunc_DotenvValueRestoredAfterSubtest(t *testing.T) {
 	t.Run("scoped environment", func(t *testing.T) {
 		envPath := filepath.Join(t.TempDir(), ".env")
@@ -217,7 +217,7 @@ func TestApp_SetenvFunc_BuilderOrderIndependent(t *testing.T) {
 	assert.False(t, present, "CONGA_TEST_CUSTOM_PORT must be restored after the subtest")
 }
 
-//nolint:paralleltest // dotenv.Load mutates the process environment.
+//nolint:paralleltest // dotenv.LoadWithOrigins(nil, ...) mutates the process environment.
 func TestApp_SetenvFunc_NilKeepsDefaultLoader(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("CONGA_TEST_CUSTOM_PORT=7314\n"), 0o600)
