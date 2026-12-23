@@ -22,9 +22,10 @@ import (
 //
 //nolint:gochecknoglobals // static dispatch table from analyzed type names to the real conga built-in implementations
 var congaBuiltinTaggedTypes = map[string]spec.TagSpecProvider{
-	"File":     new(conga.File),
-	"Dir":      new(conga.Dir),
-	"ByteSize": new(conga.ByteSize),
+	"File":        new(conga.File),
+	"FileContent": new(conga.FileContent),
+	"Dir":         new(conga.Dir),
+	"ByteSize":    new(conga.ByteSize),
 }
 
 // validateNodeFieldTags runs the shared tag-validation facade for a field of

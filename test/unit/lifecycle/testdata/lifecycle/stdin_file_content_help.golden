@@ -1,0 +1,8 @@
+Usage:
+  tool [flags]
+
+Flags:
+      --plain=FILE-CONTENT   Path to a file
+      --tagged=FILE-CONTENT  Path to a file or '-' for stdin
+      --help                 Show help
+      --version              Show version

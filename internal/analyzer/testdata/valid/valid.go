@@ -47,19 +47,20 @@ func (r *Ratio) UnmarshalText(text []byte) error {
 
 // DeployWorker is a leaf command implementing conga.Runner.
 type DeployWorker struct {
-	Replicas  conga.OptionalFlag[int]            `name:"replicas" short:"r" help:"Worker replica count ({{env}})" range:"1..16"`
-	Memory    conga.OptionalFlag[conga.ByteSize] `name:"memory" help:"Worker memory limit" range:"1MiB..1GiB" units:"binary" display:"input"`
-	AliasSize conga.OptionalFlag[MemoryAlias]    `name:"alias-size" help:"Aliased memory limit" range:"1MiB..1GiB"`
-	Histogram conga.OptionalFlag[Histogram]      `name:"histogram" help:"Histogram size" range:"1..10"`
-	Ratio     conga.OptionalFlag[Ratio]          `name:"ratio" help:"Ratio" range:"10%..90%"`
-	Input     conga.OptionalFlag[conga.File]     `name:"input" existing:"true" stdin:"true" help:"Input file"`
-	Output    conga.OptionalFlag[conga.File]     `name:"output" stdout:"true" help:"Output file"`
-	WorkDir   conga.OptionalFlag[conga.Dir]      `name:"workdir" existing:"true" help:"Working directory"`
-	Manifest  conga.OptionalFlag[conga.File]     `name:"manifest" glob:"*.yaml,Makefile" help:"Manifest file"`
-	Port      conga.OptionalFlag[int]            `name:"port" help:"Port number ({{range}})" range:"1..1024"`
-	Mode      conga.OptionalFlag[uint32]         `name:"mode" help:"File mode" range:"0o0..0o777"`
-	Offset    conga.OptionalFlag[int]            `name:"offset" help:"Offset" range:"-0x10..0b1010"`
-	Region    conga.OptionalFlag[string]         `name:"region" help:"Region" len:"0x2..0x4"`
+	Replicas  conga.OptionalFlag[int]               `name:"replicas" short:"r" help:"Worker replica count ({{env}})" range:"1..16"`
+	Memory    conga.OptionalFlag[conga.ByteSize]    `name:"memory" help:"Worker memory limit" range:"1MiB..1GiB" units:"binary" display:"input"`
+	AliasSize conga.OptionalFlag[MemoryAlias]       `name:"alias-size" help:"Aliased memory limit" range:"1MiB..1GiB"`
+	Histogram conga.OptionalFlag[Histogram]         `name:"histogram" help:"Histogram size" range:"1..10"`
+	Ratio     conga.OptionalFlag[Ratio]             `name:"ratio" help:"Ratio" range:"10%..90%"`
+	Input     conga.OptionalFlag[conga.File]        `name:"input" existing:"true" stdin:"true" help:"Input file"`
+	Output    conga.OptionalFlag[conga.File]        `name:"output" stdout:"true" help:"Output file"`
+	WorkDir   conga.OptionalFlag[conga.Dir]         `name:"workdir" existing:"true" help:"Working directory"`
+	Manifest  conga.OptionalFlag[conga.File]        `name:"manifest" glob:"*.yaml,Makefile" help:"Manifest file"`
+	Payload   conga.OptionalFlag[conga.FileContent] `name:"payload" stdin:"true" help:"Payload file"`
+	Port      conga.OptionalFlag[int]               `name:"port" help:"Port number ({{range}})" range:"1..1024"`
+	Mode      conga.OptionalFlag[uint32]            `name:"mode" help:"File mode" range:"0o0..0o777"`
+	Offset    conga.OptionalFlag[int]               `name:"offset" help:"Offset" range:"-0x10..0b1010"`
+	Region    conga.OptionalFlag[string]            `name:"region" help:"Region" len:"0x2..0x4"`
 }
 
 // Run executes the worker deployment.

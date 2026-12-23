@@ -43,8 +43,8 @@ var (
 	// errEmptyPath reports an empty File, Dir, or FileContent path.
 	errEmptyPath error = emptyPathError{}
 
-	// errStdioCapabilityRequired reports a "-" value on a File field that
-	// declared neither the stdin nor the stdout capability tag.
+	// errStdioCapabilityRequired reports a "-" value on a File or FileContent
+	// field that declared no tag permitting it.
 	errStdioCapabilityRequired error = stdioCapabilityError{}
 )
 

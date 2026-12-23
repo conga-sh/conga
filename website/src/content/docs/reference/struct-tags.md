@@ -448,6 +448,12 @@ The `executable` and `symlink` capabilities are complete value kinds. They exclu
 |-----|---------|
 | `existing` | Path must exist and be a directory. |
 
+### `conga.FileContent`
+
+| Tag | Meaning |
+|-----|---------|
+| `stdin` | `"-"` reads standard input. Without the tag, `"-"` is rejected. |
+
 ### `conga.ByteSize`
 
 | Tag | Meaning |

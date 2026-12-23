@@ -879,6 +879,8 @@ func TestDomainTypeHelp(t *testing.T) {
 			{name: "stdout", tags: conga.FieldTags{"stdout": "true"}, expected: "Path to a file or '-' for stdout"},
 			{name: "existing and stdin", tags: conga.FieldTags{"existing": "true", "stdin": "true"}, expected: "Path to an existing file or '-' for stdin"},
 			{name: "explicit false", tags: conga.FieldTags{"existing": "false"}, expected: "Path to a file"},
+			{name: "stdin false", tags: conga.FieldTags{"stdin": "false"}, expected: "Path to a file"},
+			{name: "stdout false", tags: conga.FieldTags{"stdout": "false"}, expected: "Path to a file"},
 			{name: "glob", tags: conga.FieldTags{"glob": "Makefile,Dockerfile"}, expected: "Path to a file matching 'Makefile,Dockerfile'"},
 			{name: "existing and glob", tags: conga.FieldTags{"existing": "true", "glob": "*.yaml"}, expected: "Path to an existing file matching '*.yaml'"},
 			{name: "glob and stdin", tags: conga.FieldTags{"glob": "*.yaml", "stdin": "true"}, expected: "Path to a file matching '*.yaml' or '-' for stdin"},
@@ -1223,8 +1225,31 @@ func TestFileContent(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "payload", content.String())
 	assert.Equal(t, []byte("payload"), content.Bytes())
-	assert.Equal(t, "Path to a file (or '-' for stdin)", content.Help())
 	assert.NotZero(t, content.Predict())
+
+	t.Run("help follows the stdin tag", func(t *testing.T) {
+		t.Parallel()
+
+		var untyped conga.FileContent
+
+		assert.Equal(t, "Path to a file", untyped.Help(nil))
+		assert.Equal(t, "Path to a file", untyped.Help(conga.FieldTags{"stdin": "false"}))
+		assert.Equal(t, "Path to a file or '-' for stdin", untyped.Help(conga.FieldTags{"stdin": "true"}))
+	})
+
+	t.Run("dash without field tags", func(t *testing.T) {
+		t.Parallel()
+
+		var refused conga.FileContent
+
+		err := refused.UnmarshalText([]byte("-"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `"-" is not allowed`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, conga.FileContent(""), refused)
+	})
 
 	t.Run("nonexistent file", func(t *testing.T) {
 		t.Parallel()
@@ -1296,7 +1321,7 @@ func TestFileContentStdin(t *testing.T) {
 
 	var content conga.FileContent
 
-	err = content.UnmarshalText([]byte("-"))
+	err = content.UnmarshalTextWithContext([]byte("-"), conga.DecodeContext{Tags: conga.FieldTags{"stdin": "true"}})
 
 	assert.NoError(t, err)
 	assert.Equal(t, "stdin payload", content.String())
@@ -1329,7 +1354,7 @@ func TestFileContentStdinLimitExceeded(t *testing.T) {
 
 	var content conga.FileContent
 
-	err = content.UnmarshalText([]byte("-"))
+	err = content.UnmarshalTextWithContext([]byte("-"), conga.DecodeContext{Tags: conga.FieldTags{"stdin": "true"}})
 
 	assert.Error(t, err)
 	assert.Equal(t, "file size limit exceeded: exceeds maximum limit of 16777216 bytes", err.Error())

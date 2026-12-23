@@ -29,7 +29,7 @@ All filesystem capability checks run during the validation phase on the final re
 
 | Type | Behavior |
 |------|-----------|
-| `conga.FileContent` | Reads the file into memory during parsing; accepts `-` for stdin; rejects an empty path; 16 MiB limit; a scalar flag can be given only once on the command line, and the type is rejected on `bootstrap` fields |
+| `conga.FileContent` | Reads the file into memory during parsing; accepts `-` for stdin with `stdin:"true"`; rejects an empty path; 16 MiB limit; a scalar flag can be given only once on the command line, and the type is rejected on `bootstrap` fields |
 | `conga.Bytes` | Copies text as written into `[]byte`, accepts empty text on optional flags, and omits default help text |
 | `conga.ByteSize` | Parses `"10MiB"`, `"1.5GB"`, `"500KiB"`, and exact bytes; `Bytes()` returns `int64`; strict case-sensitive units. See [Byte size parsing](#byte-size-parsing) and [Byte size rendering](#byte-size-rendering) |
 
@@ -110,7 +110,7 @@ Compare `ByteSize` values with `Equal`, order with `Compare`, and retrieve raw m
 
 ### File streaming
 
-`File` streams through `Reader()` and `Writer()`, which return `io.ReadCloser` and `io.WriteCloser`. When the value is `-`, `Reader()` wraps the app's standard input and `Writer()` its standard output (the streams set with `App.Stdin` and `App.Stdout`, which default to `os.Stdin` and `os.Stdout`). A `File` that no app bound uses `os.Stdin` and `os.Stdout`. The wrappers absorb `Close()`, so callers can always `defer Close()`. `Stat()` exposes the file metadata, and `IsStdio()` reports the `-` case so commands can skip filesystem-only side effects (backups, atomic renames) and route diagnostics away from a stdout payload stream. Standard input can be read once per run. At most one value may be `-` for a `FileContent` or for a `File` with `stdin`, counting every flag, positional argument, slice item, and source, and a second one fails before either reads with `stdin can only be read once`, whose note names the two values (`--input and --header both use "-"`). Two command-line values are a usage error (exit 2). A conflict involving an environment, configuration, or default value exits 1. Any number of `stdout` values may be `-`. Reading beyond these helpers is the caller's responsibility (`io.ReadAll(f.Reader())`), and `FileContent` is the bounded whole-file shortcut.
+`File` streams through `Reader()` and `Writer()`, which return `io.ReadCloser` and `io.WriteCloser`. When the value is `-`, `Reader()` wraps the app's standard input and `Writer()` its standard output (the streams set with `App.Stdin` and `App.Stdout`, which default to `os.Stdin` and `os.Stdout`). A `File` that no app bound uses `os.Stdin` and `os.Stdout`. The wrappers absorb `Close()`, so callers can always `defer Close()`. `./-`, or a variable that expands to `-`, names a file called `-`. `Stat()` exposes the file metadata, and `IsStdio()` reports the `-` case so commands can skip filesystem-only side effects (backups, atomic renames) and route diagnostics away from a stdout payload stream. Standard input can be read once per run. At most one value may be `-` for a `File` or `FileContent` field with `stdin`, counting every flag, positional argument, slice item, map entry, and source. A map entry that a higher source replaces doesn't count. A second such value fails with `stdin can only be read once` instead of reading empty input. The note names the flag or argument that holds each value, or the environment variable when the value came from the environment (`--input and --header both use "-"`, or `--v uses "-" twice` when both values share one name). Two command-line values are a usage error (exit 2). A conflict involving an environment, configuration, or default value exits 1. Any number of `stdout` values may be `-`. Reading beyond these helpers is the caller's responsibility (`io.ReadAll(f.Reader())`), and `FileContent` is the bounded whole-file shortcut.
 
 ```go
 func (c *Convert) Run(ctx context.Context, session *conga.Session) error {
@@ -188,7 +188,8 @@ An explicit `help:"..."` tag replaces the type-derived description. Without one,
 | `conga.File` | `glob:"<patterns>"` | `Path to a file matching '<patterns>'` |
 | `conga.Dir` | – | `Path to a directory` |
 | `conga.Dir` | `existing:"true"` | `Path to an existing directory` |
-| `conga.FileContent` | – | `Path to a file (or '-' for stdin)` |
+| `conga.FileContent` | – | `Path to a file` |
+| `conga.FileContent` | `stdin:"true"` | `Path to a file or '-' for stdin` |
 | `encoded.Hex` | – | `Hex-encoded bytes (e.g. deadbeef, optional 0x prefix)` |
 | `encoded.Base64` | – | `Base64-encoded bytes (standard or URL-safe)` |
 | `conga.ByteSize` | – | `Byte size (e.g., 10MiB, 1.5GB, 500KiB)` |
