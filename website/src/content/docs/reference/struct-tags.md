@@ -61,6 +61,8 @@ For a type in the last row, an input whose text form equals an `enum` value as w
 
 A value's text form comes from its `MarshalText` method, or from its `String` method when it has no `MarshalText`. A value with neither is compared as `fmt` prints it, so a custom type whose `fmt` output doesn't tell its values apart needs a `Canonical`, `MarshalText`, or `String` method. `system.Signal`, `network.Host`, `network.MIMEType`, and `system.Locale` keep the spelling they are given, so `enum` compares that spelling and `enum:"example.com"` rejects `Example.COM`.
 
+A rejected command-line value is quoted as typed. With `enum:"GET,POST"` on a `network.HTTPMethod`, `--method patch` is reported as `invalid value "patch"`.
+
 #### When CONGA parses the listed values
 
 For some field types, CONGA parses the listed values at startup, so that a value the type cannot parse stops the program before any command runs. For the others, it parses them only while it checks an input, because their parsers can depend on the machine. The parser that `system.RegisterGroup` adds, for example, looks a name up among the host's groups. The table shows which field types are checked at startup:

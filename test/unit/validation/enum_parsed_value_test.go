@@ -258,10 +258,11 @@ type enumTimeoutCLI struct {
 //     schema build rejects the enum tag on them. Built-in integers and feature
 //     levels compare as numbers and have their own tests.
 //   - Counter is left out, because the enum tag is not documented for it.
-//   - Source: command line, environment, config file and default. The check
-//     reads the bound value, so attached, short and repeated flags, a
-//     ConfigDocument and a value read from standard input are not repeated
-//     here, and config files are tested with one decoder. An argument has no
+//   - Source: command line, environment, config file and default. Whether a
+//     value is accepted depends only on the bound value, so attached, short and
+//     repeated flags, a ConfigDocument and a value read from standard input are
+//     not repeated here, and config files are tested with one decoder. The
+//     TestEnum_Quotes tests cover the quoted text. An argument has no
 //     environment or config source.
 //   - Command position: root. The check does not depend on the command.
 func TestEnum_Duration(t *testing.T) {
@@ -330,7 +331,7 @@ func TestEnum_Duration(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "2m0s" for flag --timeout`, "accepted values: 30s, 1m, 5m")
+		assertEnumRejected(t, err, `invalid value "2m" for flag --timeout`, "accepted values: 30s, 1m, 5m")
 	})
 }
 
@@ -356,7 +357,7 @@ func TestEnum_Duration_Sequential(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, `invalid value "2m0s" for flag --timeout`, err.Error())
+		assert.Equal(t, `invalid value "2m" for flag --timeout`, err.Error())
 		assert.Equal(t, []string{"environment variable CONGA_TEST_ENUM_TIMEOUT"}, errlines.Origins(err))
 		assert.Equal(t, "accepted values: 30s, 1m, 5m", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -405,7 +406,7 @@ func TestEnum_BootstrapField(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "2m0s" for flag --timeout`, "accepted values: 30s, 1m, 5m")
+		assertEnumRejected(t, err, `invalid value "2m" for flag --timeout`, "accepted values: 30s, 1m, 5m")
 		assert.Zero(t, cli.startupTimeout)
 	})
 }
@@ -470,7 +471,7 @@ func TestEnum_DurationItems(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "2m0s" for flag --retry`, "accepted values: 30s, 1m, 5m")
+		assertEnumRejected(t, err, `invalid value "2m" for flag --retry`, "accepted values: 30s, 1m, 5m")
 	})
 
 	t.Run("second argument item unlisted", func(t *testing.T) {
@@ -480,7 +481,7 @@ func TestEnum_DurationItems(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "2m0s" for argument waits`, "accepted values: 30s, 1m, 5m")
+		assertEnumRejected(t, err, `invalid value "2m" for argument waits`, "accepted values: 30s, 1m, 5m")
 	})
 }
 
@@ -525,7 +526,7 @@ func TestEnum_Arguments(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "2m0s" for argument wait`, "accepted values: 30s, 1m, 5m")
+		assertEnumRejected(t, err, `invalid value "2m" for argument wait`, "accepted values: 30s, 1m, 5m")
 	})
 }
 
@@ -629,7 +630,7 @@ func TestEnum_SlogLevel(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "ERROR" for flag --level`, "accepted values: info, warn")
+		assertEnumRejected(t, err, `invalid value "error" for flag --level`, "accepted values: info, warn")
 	})
 }
 
@@ -687,7 +688,7 @@ func TestEnum_CustomLevel(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "1" for flag --level`, "accepted values: low, high")
+		assertEnumRejected(t, err, `invalid value "mid" for flag --level`, "accepted values: low, high")
 	})
 
 	t.Run("unlisted with String", func(t *testing.T) {
@@ -697,7 +698,7 @@ func TestEnum_CustomLevel(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "level-1" for flag --spelled`, "accepted values: low, high")
+		assertEnumRejected(t, err, `invalid value "mid" for flag --spelled`, "accepted values: low, high")
 	})
 }
 
@@ -755,7 +756,7 @@ func TestEnum_CustomShapes(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "{ap}" for flag --region`, "accepted values: EU, us")
+		assertEnumRejected(t, err, `invalid value "ap" for flag --region`, "accepted values: EU, us")
 	})
 
 	t.Run("pointer accepts", func(t *testing.T) {
@@ -777,7 +778,7 @@ func TestEnum_CustomShapes(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "{ap}" for flag --fallback`, "accepted values: EU, us")
+		assertEnumRejected(t, err, `invalid value "ap" for flag --fallback`, "accepted values: EU, us")
 	})
 }
 
@@ -822,7 +823,7 @@ func TestEnum_NormalizingTextForm(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "3" for flag --price`, "accepted values: 1.0, 2.5")
+		assertEnumRejected(t, err, `invalid value "3.00" for flag --price`, "accepted values: 1.0, 2.5")
 	})
 }
 
@@ -928,14 +929,14 @@ func TestEnum_ParsedTypes(t *testing.T) {
 		return cli
 	}
 
-	reject := func(t *testing.T, flagName, raw, shown, accepted string) {
+	reject := func(t *testing.T, flagName, raw, accepted string) {
 		t.Helper()
 
 		app := withUsers(conga.New[enumParsedCLI]()).Args([]string{"--" + flagName, raw})
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "`+shown+`" for flag --`+flagName, "accepted values: "+accepted)
+		assertEnumRejected(t, err, `invalid value "`+raw+`" for flag --`+flagName, "accepted values: "+accepted)
 	}
 
 	t.Run("bool accepts true", func(t *testing.T) {
@@ -965,7 +966,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("netip address rejects ::2", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "address", "::2", "::2", "0:0::1")
+		reject(t, "address", "::2", "0:0::1")
 	})
 
 	t.Run("URL accepts http://a.b/", func(t *testing.T) {
@@ -978,7 +979,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("URL rejects http://c.d/", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "target", "http://c.d/", "http://c.d/", "HTTP://a.b/")
+		reject(t, "target", "http://c.d/", "HTTP://a.b/")
 	})
 
 	t.Run("port accepts 443", func(t *testing.T) {
@@ -998,7 +999,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("port rejects 81", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "port", "81", "81", "80, 0x1bb")
+		reject(t, "port", "81", "80, 0x1bb")
 	})
 
 	t.Run("HTTP method accepts get", func(t *testing.T) {
@@ -1018,7 +1019,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("HTTP method rejects post", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "method", "post", "POST", "get")
+		reject(t, "method", "post", "get")
 	})
 
 	t.Run("byte size accepts 1000000", func(t *testing.T) {
@@ -1038,7 +1039,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("byte size rejects 2MB", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "size", "2MB", "2MB", "1MB, 1GiB, 1.5GB")
+		reject(t, "size", "2MB", "1MB, 1GiB, 1.5GB")
 	})
 
 	t.Run("byte size exact spelling", func(t *testing.T) {
@@ -1058,7 +1059,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("byte size pointer rejects 3MB", func(t *testing.T) {
 		t.Parallel()
 
-		reject(t, "limit", "3MB", "3MB", "1MB, 2MB")
+		reject(t, "limit", "3MB", "1MB, 2MB")
 	})
 
 	t.Run("user", func(t *testing.T) {
@@ -1314,7 +1315,7 @@ func TestEnum_FieldTags(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "billing/db" for flag --service`, "accepted values: api, web")
+		assertEnumRejected(t, err, `invalid value "db" for flag --service`, "accepted values: api, web")
 	})
 }
 
@@ -1436,7 +1437,7 @@ func TestEnum_TextFormStillMatches(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "DEBUG" for flag --mode`, "accepted values: INFO, WARN")
+		assertEnumRejected(t, err, `invalid value "debug" for flag --mode`, "accepted values: INFO, WARN")
 	})
 }
 
@@ -2220,8 +2221,7 @@ func TestEnum_CanonicalOverText(t *testing.T) {
 
 		err := app.Run()
 
-		// The message quotes the value's text form, not the text the user typed.
-		assertEnumRejected(t, err, `invalid value "1.0MB" for flag --size`, "accepted values: 1.0MB")
+		assertEnumRejected(t, err, `invalid value "1.04MB" for flag --size`, "accepted values: 1.0MB")
 	})
 }
 
@@ -2468,7 +2468,7 @@ func TestEnum_SizeIsNotIdentity(t *testing.T) {
 
 		err := app.Run()
 
-		assertEnumRejected(t, err, `invalid value "data:1000000B" for flag --volume`,
+		assertEnumRejected(t, err, `invalid value "data:1000000" for flag --volume`,
 			"accepted values: data:1MB, logs:2MB")
 	})
 
