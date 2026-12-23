@@ -194,19 +194,24 @@ func scanZoneinfoDirs(ctx predict.Context) []predict.Item {
 }
 
 func scanZoneinfoDir(baseDir string) []predict.Item {
-	if fileInfo, err := os.Stat(baseDir); err != nil || !fileInfo.IsDir() {
+	resolved, err := filepath.EvalSymlinks(baseDir)
+	if err != nil {
+		return nil
+	}
+
+	if fileInfo, err := os.Stat(resolved); err != nil || !fileInfo.IsDir() {
 		return nil
 	}
 
 	var items []predict.Item
 
-	err := filepath.WalkDir(baseDir, func(path string, entry os.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(resolved, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 
 		if entry.IsDir() {
-			if shouldSkipZoneDir(entry.Name()) {
+			if path != resolved && shouldSkipZoneDir(entry.Name()) {
 				return filepath.SkipDir
 			}
 
@@ -217,7 +222,7 @@ func scanZoneinfoDir(baseDir string) []predict.Item {
 			return nil
 		}
 
-		rel, err := filepath.Rel(baseDir, path)
+		rel, err := filepath.Rel(resolved, path)
 		if err != nil {
 			return fmt.Errorf("rel path: %w", err)
 		}
