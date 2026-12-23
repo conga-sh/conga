@@ -118,6 +118,7 @@ func TestStyleToolDiagnostics(t *testing.T) {
 
 		cmd := exec.CommandContext(t.Context(), filepath.Join(binDir, name), args...)
 		cmd.Dir = testdataDir
+
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		cmd.Stdout = &stdoutBuffer
 		cmd.Stderr = &stderrBuffer
