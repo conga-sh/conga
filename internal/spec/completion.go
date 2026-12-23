@@ -17,15 +17,11 @@ import (
 
 // CompleteOptions configures the execution of the completion engine.
 //
-// Env and EnvLookup scope the environment view handed to predictors through
-// predict.Context; EnvLookup is consulted first, then Env. They do not override
-// the application-prefixed sideband toggles (aliases, descriptions, bare-space
-// flags), which the framing layer reads from the process environment because
-// they describe the invoking shell session.
+// Predictors read the process environment through predict.Context, and Dir is
+// the directory that filesystem predictors resolve relative paths against
+// (empty means the process working directory).
 type CompleteOptions struct {
 	RegisteredPredictors map[string]predict.Predictor
-	Env                  map[string]string
-	EnvLookup            func(string) (string, bool)
 	Dir                  string
 }
 
@@ -1025,8 +1021,6 @@ func (w *astCompletionWalker) buildCompletionContext(toComplete string) predict.
 		Flags:           flagValueMap,
 		FlagMultiValues: flagMultiValuesMap,
 		Dir:             w.opts.Dir,
-		Env:             w.opts.Env,
-		EnvLookup:       w.opts.EnvLookup,
 	}
 }
 

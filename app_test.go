@@ -492,32 +492,6 @@ func TestApp_Complete(t *testing.T) {
 	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
 }
 
-func TestApp_CompleteCompLine(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[SimpleAppCLI]().
-		Name("testapp")
-
-	invoked, formatted := app.CompleteCompLineForShell("fish", "testapp --ca", 12)
-
-	assertx.Len(t, invoked.Items, 1)
-	assert.Equal(t, "--cache", invoked.Items[0].Value)
-	assert.Equal(t, "--cache", formatted) // fish framing omits the trailing tab
-}
-
-func TestApp_CompleteCompLine_BashRedirectTarget(t *testing.T) {
-	t.Parallel()
-
-	app := conga.New[SimpleAppCLI]().
-		Name("testapp")
-
-	line := "testapp --ca > "
-	invoked, formatted := app.CompleteCompLineForShell("bash", line, len(line))
-
-	assert.Zero(t, invoked.Items)
-	assert.Equal(t, "D\tdefault", formatted)
-}
-
 func TestApp_HiddenCompleteCommand(t *testing.T) {
 	t.Parallel()
 

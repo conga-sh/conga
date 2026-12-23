@@ -2066,39 +2066,6 @@ func TestBootstrapper_Handle(t *testing.T) {
 	})
 }
 
-type documentHandleEnvCLI struct {
-	noopRunner
-
-	value   string
-	found   bool
-	missing bool
-}
-
-func (c *documentHandleEnvCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	c.value, c.found = handle.LookupEnv("CONGA_TEST_LOADER_CONTEXT_KEY")
-	_, c.missing = handle.LookupEnv("CONGA_TEST_LOADER_CONTEXT_MISSING")
-
-	return nil
-}
-
-func TestBootstrapper_Handle_Sequential(t *testing.T) {
-	t.Run("lookup env", func(t *testing.T) {
-		t.Setenv("CONGA_TEST_LOADER_CONTEXT_KEY", "context-value")
-
-		cli := &documentHandleEnvCLI{}
-
-		app := conga.New(cli).
-			Args([]string{})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, "context-value", cli.value)
-		assert.True(t, cli.found)
-		assert.False(t, cli.missing)
-	})
-}
-
 func TestConfigDocument_BuilderPanics(t *testing.T) {
 	t.Parallel()
 

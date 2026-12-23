@@ -380,21 +380,6 @@ func (c *bootstrapCompletionContextCLI) Bootstrap(ctx context.Context, _ *conga.
 	return nil
 }
 
-type bootstrapCompletionLookupEnvCLI struct {
-	noopRunner
-
-	Dir conga.OptionalFlag[string] `bootstrap:"true" name:"dir"`
-
-	seenCompLine   string
-	seenCompLineOK bool
-}
-
-func (c *bootstrapCompletionLookupEnvCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
-	c.seenCompLine, c.seenCompLineOK = handle.LookupEnv("COMP_LINE")
-
-	return nil
-}
-
 func TestBootstrapper_Completion(t *testing.T) {
 	t.Parallel()
 
@@ -462,22 +447,6 @@ func TestBootstrapper_Completion(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, "injected-value", cli.seenContext)
-	})
-
-	t.Run("lookup env uses injected lookup", func(t *testing.T) {
-		t.Parallel()
-
-		cli := &bootstrapCompletionLookupEnvCLI{}
-
-		app := conga.New(cli).
-			EnableCompletion()
-
-		line := "app --dir completion-dir"
-
-		_, _ = app.CompleteCompLineForShell("fish", line, len(line))
-
-		assert.True(t, cli.seenCompLineOK)
-		assert.Equal(t, line, cli.seenCompLine)
 	})
 }
 

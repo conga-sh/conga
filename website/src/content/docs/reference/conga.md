@@ -207,8 +207,6 @@ func (b *Bootstrap) Path() string
 
 func (b *Bootstrap) Name() string
 
-func (b *Bootstrap) LookupEnv(key string) (string, bool)
-
 func (b *Bootstrap) Dotenv(paths ...string) error
 
 func (b *Bootstrap) DotenvExplicit(paths ...string) error
@@ -240,8 +238,7 @@ A command struct that implements `Bootstrapper` runs `Bootstrap` after the boots
 |---|---|
 | `Path()` | The selected invocation path, such as `cloudctl deploy worker` |
 | `Name()` | The matched leaf command name |
-| `LookupEnv(key)` | The environment this invocation sees, like `os.LookupEnv`, including variables loaded by earlier `Dotenv` calls |
-| `Dotenv(paths...)` | Loads each existing `.env` file through `App.SetenvFunc`, skipping missing ones. With no paths, loads `.env` then `.env.local`. Never overwrites a variable already in the process environment |
+| `Dotenv(paths...)` | Loads each existing `.env` file through `App.SetenvFunc`, skipping missing ones. With no paths, loads `.env` then `.env.local`. Replaces a key that an earlier `.env` file set, and never overwrites any other variable in the process environment. With the default setter, read the loaded values with `os.LookupEnv` |
 | `DotenvExplicit(paths...)` | Like `Dotenv`, but a missing file is an error |
 | `SetConfig(doc)` | Supplies the run's config document. A later call replaces an earlier one, and nil leaves the document inactive. A key naming a bootstrap field is rejected (exit 1, `key "<key>" can't be set in a config file`), because bootstrap fields are read before config files load |
 

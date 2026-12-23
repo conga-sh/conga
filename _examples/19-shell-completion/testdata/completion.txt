@@ -460,6 +460,7 @@ stdout '--kubeconfig\tPath to a file'
 
 # 23. Interactive TAB simulation via COMP_LINE with mismatched executable name
 env 'COMP_LINE=./custom-named-binary deploy --'
+env COMP_POINT=31
 exec shell-completion __complete bash
 stdout 'C\t--env'
 stdout 'C\t--region'

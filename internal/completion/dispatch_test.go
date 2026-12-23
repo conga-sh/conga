@@ -49,8 +49,8 @@ func TestFormatFallbackShellsRenderExportFraming(t *testing.T) {
 		t.Run("plain result/"+shell, func(t *testing.T) {
 			t.Parallel()
 
-			formatted := completion.NewSession(shell).Format("de", plainResult())
-			expected := completion.NewSession("export").Format("de", plainResult())
+			formatted := completion.NewSession(shell, "").Format("de", plainResult())
+			expected := completion.NewSession("export", "").Format("de", plainResult())
 
 			assert.Equal(t, expected, formatted)
 		})
@@ -64,8 +64,8 @@ func TestFormatFallbackShellsRenderErrorResultsInExportFraming(t *testing.T) {
 		t.Run("error result/"+shell, func(t *testing.T) {
 			t.Parallel()
 
-			formatted := completion.NewSession(shell).Format("", errorResult())
-			expected := completion.NewSession("export").Format("", errorResult())
+			formatted := completion.NewSession(shell, "").Format("", errorResult())
+			expected := completion.NewSession("export", "").Format("", errorResult())
 
 			assert.Equal(t, expected, formatted)
 		})
@@ -75,19 +75,19 @@ func TestFormatFallbackShellsRenderErrorResultsInExportFraming(t *testing.T) {
 func TestFormatNativeFish(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "deploy\tDeploy service\nlogs", completion.NewSession("fish").Format("de", plainResult()))
+	assert.Equal(t, "deploy\tDeploy service\nlogs", completion.NewSession("fish", "").Format("de", plainResult()))
 }
 
 func TestFormatNativeBash(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "D\t\nC\tdeploy\nC\tlogs", completion.NewSession("bash").Format("de", plainResult()))
+	assert.Equal(t, "D\t\nC\tdeploy\nC\tlogs", completion.NewSession("bash", "").Format("de", plainResult()))
 }
 
 func TestFormatNativeZsh(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "0")
 
-	formatted := completion.NewSession("zsh").Format("de", plainResult())
+	formatted := completion.NewSession("zsh", "").Format("de", plainResult())
 
 	assert.Equal(t,
 		"D\x1f\x1f\n"+
@@ -99,7 +99,7 @@ func TestFormatNativeZsh(t *testing.T) {
 func TestFormatNativeZshErrorResult(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "0")
 
-	formatted := completion.NewSession("zsh").Format("", errorResult())
+	formatted := completion.NewSession("zsh", "").Format("", errorResult())
 
 	assert.Equal(t, "D\x1f\x1fusage: app <command>\nM\x1fusage: app <command>", formatted)
 }
@@ -107,19 +107,19 @@ func TestFormatNativeZshErrorResult(t *testing.T) {
 func TestFormatNativeBashErrorResult(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "D\t\nM\tusage: app <command>", completion.NewSession("bash").Format("", errorResult()))
+	assert.Equal(t, "D\t\nM\tusage: app <command>", completion.NewSession("bash", "").Format("", errorResult()))
 }
 
 func TestFormatNativeFishErrorResult(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "", completion.NewSession("fish").Format("", errorResult()))
+	assert.Equal(t, "", completion.NewSession("fish", "").Format("", errorResult()))
 }
 
 func TestFormatNativeExport(t *testing.T) {
 	t.Parallel()
 
-	formatted := completion.NewSession("export").Format("", plainResult())
+	formatted := completion.NewSession("export", "").Format("", plainResult())
 
 	assert.Equal(t,
 		`{"candidates":[{"value":"deploy","display":"deploy","description":"Deploy service","style":"blue","tag":"commands"},{"value":"logs","display":"logs"}],`+
@@ -130,7 +130,7 @@ func TestFormatNativeExport(t *testing.T) {
 func TestFormatNativeExportErrorResult(t *testing.T) {
 	t.Parallel()
 
-	formatted := completion.NewSession("export").Format("", errorResult())
+	formatted := completion.NewSession("export", "").Format("", errorResult())
 
 	assert.Equal(t,
 		`{"candidates":[],"directives":{"keeporder":false,"messages":["usage: app <command>"],"noprefix":false,"nospace":false},"usage":"usage: app <command>"}`,
@@ -146,7 +146,7 @@ func TestPatchPassesThroughNonBashShells(t *testing.T) {
 		t.Run(shell, func(t *testing.T) {
 			t.Parallel()
 
-			patched, err := completion.NewSession(shell).Patch(args)
+			patched, err := completion.NewSession(shell, "").Patch(args)
 
 			assert.NoError(t, err)
 			assert.Equal(t, args, patched)
@@ -154,41 +154,41 @@ func TestPatchPassesThroughNonBashShells(t *testing.T) {
 	}
 }
 
-func bashSessionForLine(line string) *completion.Session {
-	return completion.NewSessionWithEnv("bash", func(key string) (string, bool) {
-		switch key {
-		case "COMP_LINE":
-			return line, true
-		case "COMP_POINT":
-			return strconv.Itoa(len(line)), true
-		default:
-			return "", false
-		}
-	}, "")
-}
-
 func TestPatchNativeBash(t *testing.T) {
 	t.Parallel()
 
 	args := []string{"cloudctl", "deploy", ">", "/tmp/out.log", "--env", ""}
 
-	t.Run("redirect target and trailing word preserved", func(t *testing.T) {
+	t.Run("without environment passes through", func(t *testing.T) {
 		t.Parallel()
 
-		line := "cloudctl deploy > /tmp/out.log --env "
-		session := bashSessionForLine(line)
+		patched, err := completion.NewSession("bash", "").Patch(args)
 
-		patched, err := session.Patch(args)
+		assert.NoError(t, err)
+		assert.Equal(t, args, patched)
+	})
+}
+
+func TestPatchNativeBash_Sequential(t *testing.T) {
+	t.Run("redirect target and trailing word preserved", func(t *testing.T) {
+		line := "cloudctl deploy > /tmp/out.log --env "
+		t.Setenv("COMP_LINE", line)
+		t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
+
+		session := completion.NewSession("bash", "")
+
+		patched, err := session.Patch([]string{"cloudctl", "deploy", ">", "/tmp/out.log", "--env", ""})
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"deploy", "--env", ""}, patched)
 	})
 
 	t.Run("pipeline isolation", func(t *testing.T) {
-		t.Parallel()
-
 		line := "echo foo | cloudctl dep"
-		session := bashSessionForLine(line)
+		t.Setenv("COMP_LINE", line)
+		t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
+
+		session := completion.NewSession("bash", "")
 
 		patched, err := session.Patch([]string{"foo", "|", "cloudctl", "dep"})
 
@@ -197,25 +197,17 @@ func TestPatchNativeBash(t *testing.T) {
 	})
 
 	t.Run("redirect position short-circuits", func(t *testing.T) {
-		t.Parallel()
-
 		line := "cloudctl deploy > "
-		session := bashSessionForLine(line)
+		t.Setenv("COMP_LINE", line)
+		t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
+
+		session := completion.NewSession("bash", "")
 
 		patched, err := session.Patch([]string{"deploy", ">", ""})
 
 		assert.Error(t, err)
 		assert.IsError(t, err, sentinel.ErrRedirectTarget)
 		assert.Zero(t, patched)
-	})
-
-	t.Run("without environment passes through", func(t *testing.T) {
-		t.Parallel()
-
-		patched, err := completion.NewSession("bash").Patch(args)
-
-		assert.NoError(t, err)
-		assert.Equal(t, args, patched)
 	})
 }
 
@@ -286,7 +278,7 @@ func TestSnippetNativeBash(t *testing.T) {
 func TestFormatNativeElvish(t *testing.T) {
 	t.Parallel()
 
-	formatted := completion.NewSession("elvish").Format("de", plainResult())
+	formatted := completion.NewSession("elvish", "").Format("de", plainResult())
 
 	assert.Equal(t,
 		`{"usage":"","messages":[],"descriptionStyle":"dim",`+
@@ -297,7 +289,7 @@ func TestFormatNativeElvish(t *testing.T) {
 func TestFormatNativeElvishErrorResult(t *testing.T) {
 	t.Parallel()
 
-	formatted := completion.NewSession("elvish").Format("", errorResult())
+	formatted := completion.NewSession("elvish", "").Format("", errorResult())
 
 	assert.Equal(t,
 		`{"usage":"usage: app <command>","messages":["usage: app <command>"],"descriptionStyle":"dim","candidates":[]}`,
@@ -321,7 +313,7 @@ func TestSnippetNativeElvish(t *testing.T) {
 func TestFormatNativeNushell(t *testing.T) {
 	t.Parallel()
 
-	formatted := completion.NewSession("nushell").Format("", plainResult())
+	formatted := completion.NewSession("nushell", "").Format("", plainResult())
 
 	assert.Equal(t,
 		`[{"value":"deploy ","display":"deploy","description":"Deploy service","style":{"fg":"blue"}},{"value":"logs ","display":"logs"}]`,
@@ -332,7 +324,7 @@ func TestFormatNativeNushellErrorResult(t *testing.T) {
 	t.Parallel()
 
 	// Nushell's external-completer contract has no message/usage channel.
-	assert.Equal(t, `[]`, completion.NewSession("nushell").Format("", errorResult()))
+	assert.Equal(t, `[]`, completion.NewSession("nushell", "").Format("", errorResult()))
 }
 
 func TestFormatNativeNushellQuoting(t *testing.T) {
@@ -350,7 +342,7 @@ func TestFormatNativeNushellQuoting(t *testing.T) {
 		},
 	}
 
-	formatted := completion.NewSession("nushell").Format("", result)
+	formatted := completion.NewSession("nushell", "").Format("", result)
 
 	assert.Equal(t,
 		`[{"value":"\"my file.txt\" ","display":"my file.txt"}`+
@@ -366,7 +358,7 @@ func TestFormatNativeNushellQuoting(t *testing.T) {
 func TestPatchNativeNushell(t *testing.T) {
 	t.Parallel()
 
-	patched, err := completion.NewSession("nushell").Patch([]string{`"double quoted"`, `'single quoted'`, "`backtick`", "plain", "", `"partial"word`, `"unclosed`})
+	patched, err := completion.NewSession("nushell", "").Patch([]string{`"double quoted"`, `'single quoted'`, "`backtick`", "plain", "", `"partial"word`, `"unclosed`})
 
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"double quoted", "single quoted", "backtick", "plain", "", "partialword", `"unclosed`}, patched)
@@ -390,7 +382,7 @@ func TestSnippetNativeNushell(t *testing.T) {
 func TestFormatNativePowerShell(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "0")
 
-	formatted := completion.NewSession("powershell").Format("", plainResult())
+	formatted := completion.NewSession("powershell", "").Format("", plainResult())
 
 	assert.Equal(t,
 		`{"candidates":[{"value":"deploy ","display":"deploy (Deploy service)","description":" ","style":"blue","tag":"commands"},{"value":"logs ","display":"logs","description":" "}],`+
@@ -401,7 +393,7 @@ func TestFormatNativePowerShell(t *testing.T) {
 func TestFormatNativePowerShellErrorResult(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "0")
 
-	formatted := completion.NewSession("powershell").Format("", errorResult())
+	formatted := completion.NewSession("powershell", "").Format("", errorResult())
 
 	assert.Equal(t,
 		`{"candidates":[],"directives":{"keeporder":false,"messages":["usage: app <command>"],"noprefix":false,"nospace":false},"usage":"usage: app <command>"}`,
@@ -453,13 +445,13 @@ func emptyValueResult() predict.Result {
 func TestFormatBashDropsEmptyValues(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "D\t\nC\tprod", completion.NewSession("bash").Format("", emptyValueResult()))
+	assert.Equal(t, "D\t\nC\tprod", completion.NewSession("bash", "").Format("", emptyValueResult()))
 }
 
 func TestFormatPowerShellDropsEmptyValues(t *testing.T) {
 	t.Setenv("CONGA_COLOR", "0")
 
-	formatted := completion.NewSession("powershell").Format("", emptyValueResult())
+	formatted := completion.NewSession("powershell", "").Format("", emptyValueResult())
 
 	assert.Contains(t, formatted, `"candidates":[{"value":"prod "`)
 	assert.NotContains(t, formatted, "ghost")

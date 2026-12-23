@@ -18,8 +18,6 @@ func TestFormat_DirectiveHeaderAlwaysFirst(t *testing.T) {
 }
 
 func TestFormat_RedirectTargetEmitsDefaultDirective(t *testing.T) {
-	t.Parallel()
-
 	for _, line := range []string{
 		"cloudctl deploy > ",
 		"cloudctl deploy >",
@@ -31,18 +29,10 @@ func TestFormat_RedirectTargetEmitsDefaultDirective(t *testing.T) {
 		"cloudctl deploy 2>out",
 	} {
 		t.Run(line, func(t *testing.T) {
-			t.Parallel()
+			t.Setenv("COMP_LINE", line)
+			t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
 
-			session := NewSessionWithEnv(func(key string) (string, bool) {
-				switch key {
-				case wire.EnvCompLine:
-					return line, true
-				case wire.EnvCompPoint:
-					return strconv.Itoa(len(line)), true
-				default:
-					return "", false
-				}
-			})
+			session := NewSession()
 			_, err := session.Patch(nil)
 			assert.Error(t, err)
 			assert.IsError(t, err, sentinel.ErrRedirectTarget)
@@ -142,9 +132,10 @@ func TestFormat_EscapesCollapsedPrefixWithSpace(t *testing.T) {
 }
 
 func TestFormat_ContinuesOpenDoubleQuote(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_LINE", `app --env="my`)
+	t.Setenv("COMP_POINT", "13")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_LINE": `app --env="my`, "COMP_POINT": "13"})
+	session := NewSession()
 	_, err := session.Patch(nil)
 
 	formatted := session.Format("--env=my", wire.Directives{}, []wire.Candidate{{Value: `--env=my $env`, Display: `my $env`}})
@@ -154,9 +145,10 @@ func TestFormat_ContinuesOpenDoubleQuote(t *testing.T) {
 }
 
 func TestFormat_OpenDoubleQuoteClosesAroundBang(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_LINE", `app --env "a`)
+	t.Setenv("COMP_POINT", "12")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_LINE": `app --env "a`, "COMP_POINT": "12"})
+	session := NewSession()
 	_, err := session.Patch(nil)
 
 	formatted := session.Format("a", wire.Directives{}, []wire.Candidate{{Value: "a!b"}})
@@ -166,9 +158,10 @@ func TestFormat_OpenDoubleQuoteClosesAroundBang(t *testing.T) {
 }
 
 func TestFormat_ContinuesOpenSingleQuote(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_LINE", `app --env 'it`)
+	t.Setenv("COMP_POINT", "13")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_LINE": `app --env 'it`, "COMP_POINT": "13"})
+	session := NewSession()
 	_, err := session.Patch(nil)
 
 	formatted := session.Format("it", wire.Directives{}, []wire.Candidate{{Value: "it's here"}})
@@ -178,9 +171,10 @@ func TestFormat_ContinuesOpenSingleQuote(t *testing.T) {
 }
 
 func TestFormat_OpenQuoteLeftOpenForDirectory(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_LINE", `app --kubeconfig "My D`)
+	t.Setenv("COMP_POINT", "22")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_LINE": `app --kubeconfig "My D`, "COMP_POINT": "22"})
+	session := NewSession()
 	_, err := session.Patch(nil)
 
 	formatted := session.Format("My D", wire.Directives{}, []wire.Candidate{{Value: "My Dir/"}})
@@ -190,9 +184,10 @@ func TestFormat_OpenQuoteLeftOpenForDirectory(t *testing.T) {
 }
 
 func TestFormat_KeepsQuotedDirectoryOnTraversal(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_LINE", `app --kubeconfig "My Dir/i`)
+	t.Setenv("COMP_POINT", "26")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_LINE": `app --kubeconfig "My Dir/i`, "COMP_POINT": "26"})
+	session := NewSession()
 	_, err := session.Patch(nil)
 
 	formatted := session.Format("My Dir/i", wire.Directives{}, []wire.Candidate{{Value: "My Dir/inner.yaml", Display: "inner.yaml"}})
@@ -367,15 +362,15 @@ func TestFormat_CollapsesPrefixSharedAfterCleaning(t *testing.T) {
 }
 
 func TestFormat_SuccessiveTabsRenderTriplets(t *testing.T) {
-	t.Parallel()
-
 	candidates := []wire.Candidate{
 		{Value: "deploy", Display: "deploy", Description: "Deploy service to a cluster"},
 		{Value: "logs", Display: "logs", Description: "Stream service logs"},
 		{Value: "cp", Display: "cp"},
 	}
 
-	session := sessionWithEnvironment(map[string]string{"COMP_TYPE": "63"})
+	t.Setenv("COMP_TYPE", "63")
+
+	session := NewSession()
 	formatted := session.Format("", wire.Directives{}, candidates)
 
 	assert.Equal(t,
@@ -384,38 +379,43 @@ func TestFormat_SuccessiveTabsRenderTriplets(t *testing.T) {
 }
 
 func TestFormat_SuccessiveTabsRequireMultipleCandidates(t *testing.T) {
-	t.Parallel()
+	t.Setenv("COMP_TYPE", "63")
 
-	session := sessionWithEnvironment(map[string]string{"COMP_TYPE": "63"})
+	session := NewSession()
 	formatted := session.Format("", wire.Directives{}, []wire.Candidate{{Value: "deploy", Description: "Deploy"}})
 
+	assert.True(t, session.isSuccessiveTabs(2), "the successive-tabs mode must be active for the single candidate to prove anything")
 	assert.Equal(t, "D\t\nC\tdeploy", formatted)
 }
 
 func TestFormat_SuccessiveTabsIgnoreNormalModeWithoutCompType(t *testing.T) {
-	t.Parallel()
-
 	candidates := []wire.Candidate{{Value: "deploy"}, {Value: "logs"}}
-	session := sessionWithEnvironment(map[string]string{"COMP_TYPE": "9"})
+
+	t.Setenv("COMP_TYPE", "9")
+
+	session := NewSession()
 	assert.Equal(t, "D\t\nC\tdeploy\nC\tlogs", session.Format("", wire.Directives{}, candidates))
 }
 
 func TestFormat_UsesSessionCompType(t *testing.T) {
-	t.Parallel()
-
 	line := "cloudctl deploy --labels "
-	session := sessionWithEnvironment(map[string]string{
-		"COMP_TYPE":  "63",
-		"COMP_LINE":  line,
-		"COMP_POINT": strconv.Itoa(len(line)),
-	})
+
+	t.Setenv("COMP_TYPE", "63")
+	t.Setenv("COMP_LINE", line)
+	t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
+
+	session := NewSession()
 
 	_, err := session.Patch(nil)
 	assert.NoError(t, err)
 	assert.Equal(t, "63", session.compType)
 
+	t.Setenv("COMP_TYPE", "9")
+
 	assert.True(t, session.isSuccessiveTabs(2), "a Patch pass must feed Format the readline COMP_TYPE")
 
-	directSession := sessionWithEnvironment(map[string]string{"COMP_TYPE": "63"})
+	t.Setenv("COMP_TYPE", "63")
+
+	directSession := NewSession()
 	assert.True(t, directSession.isSuccessiveTabs(2), "without a Patch pass Format reads COMP_TYPE from the environment")
 }

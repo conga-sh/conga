@@ -25,15 +25,12 @@ const compTypeSuccessiveTabs = "63"
 // when the variable is unset.
 const defaultWordbreaks = " \t\n\"'><=;|&(:"
 
-// EnvLookup returns the value of an environment variable and whether it was set.
-type EnvLookup func(key string) (string, bool)
-
 // Session carries one bash completion invocation's presentation state: the
-// inputs Patch derives from the bash-native environment and Format consumes
-// when framing candidates. A fresh Session per invocation keeps concurrent
-// completions independent; this package holds no per-invocation mutable state.
+// inputs Patch derives from the bash-native variables of the process
+// environment and Format consumes when framing candidates. A fresh Session per
+// invocation keeps concurrent completions independent; this package holds no
+// per-invocation mutable state.
 type Session struct {
-	environmentLookup EnvLookup
 	// active reports whether Patch consumed a COMP_LINE in this session;
 	// inactive state makes Format derive its inputs from toComplete and the
 	// environment (direct formatter invocations).
@@ -57,13 +54,7 @@ type Session struct {
 // NewSession returns an inactive session for one completion invocation: Format
 // derives its inputs from toComplete and the environment until Patch runs.
 func NewSession() *Session {
-	return NewSessionWithEnv(nil)
-}
-
-// NewSessionWithEnv returns an inactive session using lookup to resolve
-// environment variables (falling back to os.LookupEnv when lookup is nil).
-func NewSessionWithEnv(lookup EnvLookup) *Session {
-	return &Session{environmentLookup: lookup}
+	return &Session{}
 }
 
 // Patch rewrites the completion arguments for the engine: with COMP_LINE and
@@ -114,12 +105,12 @@ func (s *Session) Patch(args []string) ([]string, error) {
 }
 
 func (s *Session) resolveCompLine() (string, bool) {
-	line, ok := s.lookupEnvironment(wire.EnvCompLine)
+	line, ok := os.LookupEnv(wire.EnvCompLine)
 	if !ok || line == "" {
 		return "", false
 	}
 
-	rawPoint, ok := s.lookupEnvironment(wire.EnvCompPoint)
+	rawPoint, ok := os.LookupEnv(wire.EnvCompPoint)
 	if !ok {
 		return "", false
 	}
@@ -133,7 +124,7 @@ func (s *Session) resolveCompLine() (string, bool) {
 }
 
 func (s *Session) resolveCompType() string {
-	raw, ok := s.lookupEnvironment(wire.EnvCompType)
+	raw, ok := os.LookupEnv(wire.EnvCompType)
 	if !ok {
 		return ""
 	}
@@ -146,23 +137,9 @@ func (s *Session) resolveCompType() string {
 }
 
 func (s *Session) resolveCompWordbreaks() string {
-	if value, ok := s.lookupEnvironment(wire.EnvCompWordbreaks); ok && value != "" {
+	if value, ok := os.LookupEnv(wire.EnvCompWordbreaks); ok && value != "" {
 		return value
 	}
 
 	return defaultWordbreaks
-}
-
-func (s *Session) lookupEnvironment(key string) (string, bool) {
-	if s.environmentLookup != nil {
-		return s.environmentLookup(key)
-	}
-
-	return os.LookupEnv(key)
-}
-
-func (s *Session) getEnvironment(key string) string {
-	value, _ := s.lookupEnvironment(key)
-
-	return value
 }

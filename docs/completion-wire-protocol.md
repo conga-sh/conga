@@ -91,8 +91,7 @@ a `conga.CompletionEnvPrefix` option that overrides the derivation. The
 `CONGA_*` variables in the table are engine and debug
 surface, not per-application toggles. Sideband variables resolve from the
 process environment of the completion invocation, which describes the invoking
-shell session; they are never read from the engine's `spec.CompleteOptions`
-environment view, which scopes predictor lookups only.
+shell session.
 
 ### 4.3 Standard
 

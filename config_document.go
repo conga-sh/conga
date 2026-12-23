@@ -269,10 +269,9 @@ type parsedInvocation struct {
 }
 
 // configRequest carries the parsed invocation into configuration resolution,
-// together with the environment view and the bootstrap error policy.
+// together with the bootstrap error policy.
 type configRequest struct {
 	invocation        parsedInvocation
-	envLookup         func(string) (string, bool)
 	tolerateBootstrap bool
 }
 

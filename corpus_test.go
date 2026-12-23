@@ -84,13 +84,8 @@ func TestCorpusStable(t *testing.T) {
 			}
 
 			if scenario.CompLine != "" {
-				point := scenario.CompPoint
-				if point == 0 {
-					point = len(scenario.CompLine)
-				}
-
 				t.Setenv("COMP_LINE", scenario.CompLine)
-				t.Setenv("COMP_POINT", strconv.Itoa(point))
+				t.Setenv("COMP_POINT", strconv.Itoa(len(scenario.CompLine)))
 			}
 
 			for _, name := range scenario.Files {
@@ -257,13 +252,12 @@ type corpusResult struct {
 }
 
 type corpusScenario struct {
-	Name      string            `json:"name"`
-	Shell     string            `json:"shell"`
-	Words     []string          `json:"words,omitempty"`
-	Files     []string          `json:"files,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	CompLine  string            `json:"compline,omitempty"`
-	CompPoint int               `json:"comppoint,omitempty"`
+	Name     string            `json:"name"`
+	Shell    string            `json:"shell"`
+	Words    []string          `json:"words,omitempty"`
+	Files    []string          `json:"files,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	CompLine string            `json:"compline,omitempty"`
 	// App selects the fixture application: "" is the main corpus app, "map"
 	// the dedicated map app whose labels flag carries a registered map value
 	// predictor (key/value phase and multi-entry dedup semantics), "trailing"
@@ -425,8 +419,8 @@ func corpusScenarios() []corpusScenario {
 		{Name: "exec_double_quoted_prefix", Shell: "export", Words: []string{"exec", "\"b"}},
 		{Name: "deploy_attached_quoted_enum", Shell: "export", Words: []string{"deploy", "--env=\"pro"}},
 		{Name: "logs_quoted_positional_and_flags", Shell: "export", Words: []string{"logs", "'api'", "--"}},
-		{Name: "root_redirect_out", Shell: "bash", CompLine: "corpusctl deploy > /tmp/output.log --env ", Words: []string{"deploy", "--env", ""}},
-		{Name: "root_pipeline_isolate", Shell: "bash", CompLine: "echo foo | corpusctl dep", Words: []string{"dep"}},
+		{Name: "root_redirect_out", Shell: "bash", CompLine: "corpusctl deploy --env > /tmp/output.log ", Words: []string{"deploy", "--env", ">", "/tmp/output.log", ""}},
+		{Name: "root_pipeline_isolate", Shell: "bash", CompLine: "echo deploy | corpusctl dep", Words: []string{"deploy", "|", "corpusctl", "dep"}},
 		{Name: "deploy_successive_tabs", Shell: "bash", Words: []string{"deploy", "--"}, Env: map[string]string{"COMP_TYPE": "63"}},
 		{Name: "root_map_key_prefix", Shell: "export", Words: []string{"--env-vars", "FO"}},
 		{Name: "root_map_attached_key", Shell: "export", Words: []string{"--env-vars=FOO="}},
@@ -481,18 +475,7 @@ func captureCorpusScenario(scenario corpusScenario) ([]byte, []byte) {
 }
 
 func captureCorpusResult[T any](app *conga.App[T], scenario corpusScenario) []byte {
-	var result predict.Result
-
-	if scenario.CompLine != "" {
-		point := scenario.CompPoint
-		if point == 0 {
-			point = len(scenario.CompLine)
-		}
-
-		result, _ = app.CompleteCompLineForShell(scenario.Shell, scenario.CompLine, point)
-	} else {
-		result, _ = app.CompleteForShell(scenario.Shell, scenario.Words)
-	}
+	result, _ := app.CompleteForShell(scenario.Shell, scenario.Words)
 
 	items := make([]corpusItem, 0, len(result.Items))
 	for _, item := range result.Items {

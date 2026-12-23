@@ -51,10 +51,6 @@ type bindingState struct {
 	// It is enabled when Why is active or when feature error attribution needs
 	// the contributing tier of each feature key.
 	WantMapProvenance bool
-	// EnvLookup overrides os.LookupEnv for environment binding. The completion
-	// path supplies the shell's injected environment; nil reads the process
-	// environment directly.
-	EnvLookup completion.EnvLookup
 	// TolerateFeatureErrors degrades feature resolution failures to the
 	// canonical defaults plus valid provided keys. Builtin requests set it so
 	// rendering never fails on resolution errors.
@@ -3088,10 +3084,8 @@ func lookupEnv(flagSpec *spec.Flag, cmd *spec.Command, state *bindingState) (str
 		return "", "", false
 	}
 
-	lookup := envLookupFunc(state)
-
 	for _, envVar := range flagSpec.EnvVars {
-		if value, ok := lookup(envVar); ok && value != "" {
+		if value, ok := os.LookupEnv(envVar); ok && value != "" {
 			return value, envVar, true
 		}
 	}
@@ -3103,22 +3097,12 @@ func lookupEnv(flagSpec *spec.Flag, cmd *spec.Command, state *bindingState) (str
 
 	if prefix != "" && len(flagSpec.EnvVars) == 0 {
 		derived := prefix + casing.UpperSnake(flagSpec.Name)
-		if value, ok := lookup(derived); ok && value != "" {
+		if value, ok := os.LookupEnv(derived); ok && value != "" {
 			return value, derived, true
 		}
 	}
 
 	return "", "", false
-}
-
-// envLookupFunc selects the environment reader for a binding run: the
-// completion-injected lookup when supplied, otherwise the process environment.
-func envLookupFunc(state *bindingState) func(string) (string, bool) {
-	if state != nil && state.EnvLookup != nil {
-		return state.EnvLookup
-	}
-
-	return os.LookupEnv
 }
 
 func lookupConfig(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (configdata.Value, string, bool) {

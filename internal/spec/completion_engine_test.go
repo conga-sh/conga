@@ -683,7 +683,7 @@ func TestCompletion_OneOfSuppression(t *testing.T) {
 }
 
 func TestCompletion_EnvSatisfiedOneOfDoesNotSuppress(t *testing.T) {
-	t.Parallel()
+	t.Setenv("CONGA_TEST_COMPLETION_JSON", "true")
 
 	var cli EnvOneOfGroupCLI
 
@@ -691,16 +691,7 @@ func TestCompletion_EnvSatisfiedOneOfDoesNotSuppress(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	env := map[string]string{"CONGA_TEST_COMPLETION_JSON": "true"}
-
-	invoked := spec.Complete(cmdSpec, []string{"--"}, spec.CompleteOptions{
-		Env: env,
-		EnvLookup: func(key string) (string, bool) {
-			value, ok := env[key]
-
-			return value, ok
-		},
-	})
+	invoked := spec.Complete(cmdSpec, []string{"--"}, spec.CompleteOptions{})
 
 	values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 	assert.Equal(t, []string{"--json", "--yaml", "--help", "--version", "--why", "--completion"}, values)
@@ -1566,9 +1557,6 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 	opts := spec.CompleteOptions{
 		Dir: tmpDir,
-		Env: map[string]string{
-			"PATH": tmpDir,
-		},
 	}
 
 	t.Run("FileFilterable completes matching files and keeps directories", func(t *testing.T) {
@@ -1611,17 +1599,6 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 		assert.NotSliceContains(t, values, "compose.yaml")
 	})
 
-	t.Run("predictor:exec completes executables from PATH", func(t *testing.T) {
-		t.Parallel()
-
-		invoked := spec.Complete(cmdSpec, []string{"--exec-binary", ""}, opts)
-
-		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
-
-		assert.SliceContains(t, values, "runner.sh")
-		assert.NotSliceContains(t, values, "other.txt")
-	})
-
 	t.Run("predictor:symlink completes symlinks", func(t *testing.T) {
 		t.Parallel()
 
@@ -1650,6 +1627,26 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 
 		assert.NotSliceContains(t, values, "shadowed_dir")
 		assert.SliceContains(t, values, "myrepo/")
+	})
+}
+
+func TestCompletion_FilteringInterfacesAndBuiltinPredictors_Sequential(t *testing.T) {
+	t.Run("predictor:exec completes executables from PATH", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "runner.sh"), []byte("#!/bin/sh\n"), 0755))
+		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "other.txt"), []byte("txt"), 0600))
+		t.Setenv("PATH", tmpDir)
+
+		var cli FilteringDomainCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+		assert.NoError(t, err)
+
+		invoked := spec.Complete(cmdSpec, []string{"--exec-binary", ""}, spec.CompleteOptions{})
+
+		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
+
+		assert.Equal(t, []string{"runner.sh"}, values)
 	})
 }
 
