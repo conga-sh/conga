@@ -1,7 +1,7 @@
 package help_test
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"runtime"
 	"testing"

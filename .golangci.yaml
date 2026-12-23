@@ -181,6 +181,13 @@ linters:
               desc: "TOML decoder is modular and must only be imported in decoder/toml"
             - pkg: "github.com/hashicorp/hcl/v2"
               desc: "HCL decoder is modular and must only be imported in decoder/hcl"
+        json_v2:
+          list-mode: lax
+          files:
+            - "$all"
+          deny:
+            - pkg: "encoding/json$"
+              desc: "use encoding/json/v2 or encoding/json/jsontext instead of v1 encoding/json"
 
     cyclop:
       max-complexity: 15 # default is 10

@@ -3,7 +3,8 @@ package conga_test
 import (
 	"context"
 	"embed"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -499,7 +500,7 @@ func captureCorpusResult[T any](app *conga.App[T], scenario corpusScenario) []by
 		Usage: result.Usage,
 	}
 
-	data, err := json.MarshalIndent(recorded, "", "  ")
+	data, err := json.Marshal(recorded, jsontext.WithIndent("  "))
 	if err != nil {
 		panic(err)
 	}

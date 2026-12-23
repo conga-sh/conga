@@ -2,7 +2,7 @@ package completion_test
 
 import (
 	"embed"
-	"encoding/json"
+	"encoding/json/v2"
 	"io/fs"
 	"strings"
 	"testing"

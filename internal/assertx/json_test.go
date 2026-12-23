@@ -348,6 +348,8 @@ func TestValidJSON(t *testing.T) {
 		{name: "syntax error fails", data: []byte(`{bad`), want: []string{"Expected valid JSON:\nData: \"{bad\""}},
 		{name: "nil fails", data: nil, want: []string{"Expected valid JSON:\nData: \"\""}},
 		{name: "trailing data fails", data: []byte(`{} {}`), want: []string{"Expected valid JSON:\nData: \"{} {}\""}},
+		{name: "repeated key fails", data: []byte(`{"a":1,"a":2}`), want: []string{"Expected valid JSON:\nData: \"{\\\"a\\\":1,\\\"a\\\":2}\""}},
+		{name: "invalid UTF-8 fails", data: []byte("\"bad\xff\""), want: []string{"Expected valid JSON:\nData: \"\\\"bad\\xff\\\"\""}},
 	}
 
 	for _, testCase := range cases {
