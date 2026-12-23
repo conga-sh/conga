@@ -756,8 +756,8 @@ type missingFileCLI struct {
 type stdinEntryCLI struct {
 	noopRunner
 
-	Values conga.OptionalFlag[map[string]conga.FileContent] `default:"in=-" help:"Values"`
-	File   conga.OptionalFlag[conga.FileContent]            `help:"File"    name:"f"`
+	Values conga.OptionalFlag[map[string]conga.FileContent] `default:"in=-" help:"Values" stdin:"true"`
+	File   conga.OptionalFlag[conga.FileContent]            `help:"File"    name:"f"      stdin:"true"`
 }
 
 // documentSizesCLI supplies sizes from a document built in code.
@@ -3215,8 +3215,8 @@ func TestBinder_StdinSecondClaimFromEnv(t *testing.T) {
 	type stdinConflictCLI struct {
 		noopRunner
 
-		First  conga.OptionalFlag[conga.FileContent] `name:"first"`
-		Second conga.OptionalFlag[conga.FileContent] `env:"CONGA_TEST_STDIN_SECOND" name:"second"`
+		First  conga.OptionalFlag[conga.FileContent] `name:"first"                  stdin:"true"`
+		Second conga.OptionalFlag[conga.FileContent] `env:"CONGA_TEST_STDIN_SECOND" name:"second" stdin:"true"`
 	}
 
 	app := conga.New[stdinConflictCLI]().
@@ -3228,7 +3228,7 @@ func TestBinder_StdinSecondClaimFromEnv(t *testing.T) {
 	assert.Error(t, result.err)
 	assertx.NotErrorAs[*conga.UsageError](t, result.err)
 	assert.Equal(t, "stdin can only be read once", result.err.Error())
-	assert.Equal(t, `--first and --second both use "-"`, errlines.Note(result.err))
+	assert.Equal(t, `--first and CONGA_TEST_STDIN_SECOND both use "-"`, errlines.Note(result.err))
 	assert.Equal(t, "", errlines.Hint(result.err))
 	assert.Zero(t, errlines.Origins(result.err))
 	assert.Equal(t, 1, result.exitCode)

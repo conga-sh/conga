@@ -79,7 +79,7 @@ The flag has no `help` tag, so help describes what it accepts, including `-`:
       --input=FILE  Path to an existing file or '-' for stdin
 ```
 
-Without the `stdin` tag, CONGA rejects `-` with `"-" is not allowed for flag --input`. `File` also expands `~` and environment variables in the path. When the app runs inside a test with its own `Stdin`, `Reader` reads that instead of the process's standard input.
+Without the `stdin` tag, CONGA rejects `-` with `"-" is not allowed for flag --input`. `File` also expands `~` and environment variables in the path. To name a file called `-`, pass `./-`. When the app runs inside a test with its own `Stdin`, `Reader` reads that instead of the process's standard input.
 
 ## Write to a file or standard output
 
@@ -118,13 +118,13 @@ HELLO, WORLD
 
 ## Take a file's contents as the value
 
-When the command needs a file's contents rather than its path, give the flag the type `conga.FileContent`. CONGA reads the file while it reads the command line, and `Bytes` returns the contents. `-` reads standard input, with no tag needed:
+When the command needs a file's contents rather than its path, give the flag the type `conga.FileContent`. CONGA reads the file while it reads the command line, and `Bytes` returns the contents. The `stdin` tag lets the user pass `-` to read standard input:
 
 ```go title="main.go" ins={4,9}
 type Convert struct {
 	Input  conga.RequiredFlag[conga.File]        `existing:"true" stdin:"true"`
 	Output conga.OptionalFlag[conga.File]        `default:"-" stdout:"true"`
-	Header conga.OptionalFlag[conga.FileContent] `help:"File whose contents go first" placeholder:"FILE"`
+	Header conga.OptionalFlag[conga.FileContent] `help:"File whose contents go first" placeholder:"FILE" stdin:"true"`
 }
 
 func (c *Convert) Run(ctx context.Context, session *conga.Session) error {
@@ -160,7 +160,7 @@ Usage:
 Run 'convert --help' for more information.
 ```
 
-Standard input can be read only once, so at most one value in a run can be `-` for a `FileContent` or a `File` with `stdin`. A second one is a usage error, before either is read:
+Standard input can be read only once, so at most one value in a run can be `-` for a `File` or `FileContent` field with `stdin`, map entries included. A second one on the command line is a usage error instead of reading empty input:
 
 ```sh error={2} wrap
 $ echo "# from stdin" | convert --input - --header -
@@ -283,7 +283,7 @@ convert: error: "notes.txt" is a file, but a directory was expected for flag --k
 | Names a file where a directory is expected | `"notes.txt" is a file, but a directory was expected for flag --keep-dir`, exit 2 |
 | Names a directory that doesn't exist, for `Dir` with `existing` | `directory "nowhere" does not exist for flag --keep-dir`, exit 2 |
 | Passes an empty path to a `File`, `Dir`, or `FileContent` flag, such as `--keep-dir=` or `--keep-dir '$UNSET'` | `empty path for flag --keep-dir`, exit 2 |
-| Passes `-` to a `File` flag without `stdin` or `stdout` | `"-" is not allowed for flag --input`, exit 2 |
+| Passes `-` to a `File` flag without `stdin` or `stdout`, or to a `FileContent` flag without `stdin` | `"-" is not allowed for flag --input` (or `--header`), exit 2 |
 | Gives a `FileContent` flag twice | `flag --header can only be given once`, then usage, exit 2 |
 | Passes `-` to two command-line values that read standard input | `stdin can only be read once` with the note `--input and --header both use "-"`, then usage, exit 2 |
 | Gives a size without the `B` | `unknown byte size unit "M" in "10M" for flag --max-size`, with a `note: …` line listing the accepted units, exit 2 |

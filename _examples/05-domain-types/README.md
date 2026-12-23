@@ -20,7 +20,7 @@ The complete scenarios, fixtures included, live in
 
 - `existing`/`symlink`/file-vs-directory validation errors at exit code 2.
 - `File` + `stdin:"true"` streams lazily via `Reader()`; `FileContent` reads
-  eagerly at decode time.
+  eagerly at decode time and accepts `-` with `stdin:"true"`.
 - `glob:"*.yaml,*.yml"` filters completion candidates by name pattern.
 
 ## Test

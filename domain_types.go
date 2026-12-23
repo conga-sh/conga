@@ -108,6 +108,9 @@ var (
 // File paths automatically expand tilde prefixes (~ to the user's home directory)
 // and environment variables ($VAR or ${VAR}) during value decoding.
 //
+// Only the literal text "-" means stdin or stdout. Any other text that names the
+// path "-", such as "./-" or a variable expanding to "-", is a file of that name.
+//
 // In command handlers, call [File.Reader] to open the file (or stdin if -) or
 // [File.Writer] to create/truncate the file (or stdout if -):
 //
@@ -248,6 +251,10 @@ func (f *File) UnmarshalText(text []byte) error {
 // tag applies. When the executable tag is declared, the path is always absolute:
 // a bare name (no path separator, judged before the path is cleaned, so "./tool" is not
 // bare) is looked up on $PATH, and any other path resolves against the working directory.
+//
+// Only the literal text "-" means stdin or stdout. Any other text that cleans to
+// "-", such as "./-" or a variable expanding to "-", names a file and, unless the
+// executable tag makes it absolute, is kept as "./-".
 func (f *File) UnmarshalTextWithContext(text []byte, decodeContext DecodeContext) error {
 	executable := decodeContext.Tags.Bool("executable")
 
@@ -262,6 +269,11 @@ func (f *File) UnmarshalTextWithContext(text []byte, decodeContext DecodeContext
 	}
 
 	path := filepath.Clean(expanded)
+	// Only the literal text "-" means a standard stream. "./-" names a file.
+	if path == "-" && source != "-" {
+		path = "." + string(filepath.Separator) + path
+	}
+
 	if executable {
 		path, err = resolveExecutablePath(expanded)
 		if err != nil {
@@ -325,9 +337,9 @@ func (f File) Help(tags FieldTags) string {
 	}
 
 	switch {
-	case tags.Has("stdin"):
+	case tags.Bool("stdin"):
 		return helpText + " or '-' for stdin"
-	case tags.Has("stdout"):
+	case tags.Bool("stdout"):
 		return helpText + " or '-' for stdout"
 	default:
 		return helpText
@@ -381,11 +393,12 @@ func (f File) Stat() (os.FileInfo, error) {
 // FileContent represents the in-memory contents of a file read during argument decoding.
 //
 // If the value is "-", the content is read into memory from [App.Stdin] (or [os.Stdin]).
+// A "-" value is accepted only on a field declaring stdin:"true".
 // FileContent enforces a strict 16MB file size limit to prevent out-of-memory DoS
 // vulnerabilities:
 //
 //	type ConfigCLI struct {
-//		Cert conga.RequiredFlag[conga.FileContent] `short:"c" help:"TLS certificate file or - for stdin"`
+//		Cert conga.RequiredFlag[conga.FileContent] `short:"c" stdin:"true" help:"TLS certificate file or - for stdin"`
 //	}
 //
 //	func (c *ConfigCLI) Run(ctx context.Context, session *conga.Session) error {
@@ -411,14 +424,21 @@ func (f FileContent) String() string {
 	return string(f)
 }
 
-// Help returns the default value syntax description for file content flags.
+// TagSpecs registers the custom struct tags accepted by [FileContent] fields.
+func (f *FileContent) TagSpecs() []TagSpec {
+	return []TagSpec{{Name: "stdin", Kind: TagKindBool}}
+}
+
+// Help returns the default value syntax description for file content flags,
+// tailored to the stdin tag.
 //
 // The engine renders this text in the flag's help column when the field
 // declares no help tag; a field with a help tag shows that text instead.
 // Shells also show it as the description of the flag's completion candidates.
-// The rendered text is always "Path to a file (or '-' for stdin)".
-func (f FileContent) Help() string {
-	return "Path to a file (or '-' for stdin)"
+// The rendered text is "Path to a file or '-' for stdin" when the field declares
+// stdin:"true", and "Path to a file" otherwise.
+func (f FileContent) Help(tags FieldTags) string {
+	return cond.If(tags.Bool("stdin"), "Path to a file or '-' for stdin", "Path to a file")
 }
 
 // Predict returns filesystem file autocompletion candidates.
@@ -427,18 +447,25 @@ func (f FileContent) Predict() predict.Predictor {
 }
 
 // UnmarshalText loads the file at path into memory via
-// [FileContent.UnmarshalTextWithContext] with a zero [DecodeContext].
+// [FileContent.UnmarshalTextWithContext] with a zero [DecodeContext]. Without
+// field tags it refuses "-".
 func (f *FileContent) UnmarshalText(text []byte) error {
 	return f.UnmarshalTextWithContext(text, DecodeContext{})
 }
 
 // UnmarshalTextWithContext loads the file at path into memory, enforcing a strict
-// 16MB file size limit. When path is "-", content is read from the engine-configured
-// standard input ([App.Stdin]), falling back to [os.Stdin] for unconfigured values.
+// 16MB file size limit. When path is "-", the field must declare stdin:"true", and
+// content is read from the engine-configured standard input ([App.Stdin]), falling
+// back to [os.Stdin] for unconfigured values. Without the tag, "-" is refused and
+// nothing is read.
 // An empty path, or one that expands to blank text, fails without reading anything.
 func (f *FileContent) UnmarshalTextWithContext(text []byte, decodeContext DecodeContext) error {
 	raw := string(text)
 	if raw == "-" {
+		if !decodeContext.Tags.Bool("stdin") {
+			return errStdioCapabilityRequired
+		}
+
 		stdin := decodeContext.Stdin
 		if stdin == nil {
 			stdin = os.Stdin
@@ -892,8 +919,8 @@ func (e *pathKindError) Error() string {
 	}
 }
 
-// stdioCapabilityError reports a "-" value on a File field that declared
-// neither the stdin nor the stdout capability tag.
+// stdioCapabilityError reports a "-" value on a File or FileContent field that
+// declared no tag permitting it: stdin or stdout on File, stdin on FileContent.
 type stdioCapabilityError struct{}
 
 func (stdioCapabilityError) Error() string {
@@ -1028,9 +1055,9 @@ func (nopWriteCloser) Close() error {
 	return nil
 }
 
-// dashReadsStdin reports whether a "-" File value reads standard input: only
-// when its field declares stdin:"true".
-func (File) dashReadsStdin(tags FieldTags) bool { return tags.Bool("stdin") }
+// dashReadsStdin marks File as reading standard input for "-" on a field
+// declaring stdin:"true"; see the binder's stdinDashReader.
+func (File) dashReadsStdin() {}
 
 // pathValue marks File as a path type; see the binder's pathValue.
 func (File) pathValue() {}
@@ -1051,8 +1078,9 @@ func (FileContent) pathValue() {}
 // see the binder's parseTimeReader.
 func (FileContent) readsWhileParsing() {}
 
-// dashReadsStdin reports that a "-" FileContent value reads standard input.
-func (FileContent) dashReadsStdin(FieldTags) bool { return true }
+// dashReadsStdin marks FileContent as reading standard input for "-" on a field
+// declaring stdin:"true"; see the binder's stdinDashReader.
+func (FileContent) dashReadsStdin() {}
 
 // pathValue marks Dir as a path type; see the binder's pathValue.
 func (Dir) pathValue() {}

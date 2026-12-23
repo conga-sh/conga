@@ -330,9 +330,9 @@ func (f *congaFileStub) Help(tags FieldTags) string {
 	}
 
 	switch {
-	case tags.Has("stdin"):
+	case tags.Bool("stdin"):
 		return helpText + " or '-' for stdin"
-	case tags.Has("stdout"):
+	case tags.Bool("stdout"):
 		return helpText + " or '-' for stdout"
 	default:
 		return helpText

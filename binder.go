@@ -706,7 +706,7 @@ func (r builtinRequest) versionOnly() bool {
 	return r.hasVersion && !r.hasHelp && !r.hasWhy && !r.hasCompletion
 }
 
-// stdinClaim records which flag or argument first reads standard input during
+// stdinClaim records which value first reads standard input during
 // a binding pass. Standard input can be read only once, so a second consumer
 // would silently receive empty input.
 type stdinClaim struct {
@@ -715,15 +715,16 @@ type stdinClaim struct {
 }
 
 // claim records the values of owner that read standard input: a "-" for a
-// FileContent, or for a File declaring stdin:"true", including each item of a
-// slice. The values of a slice owner are its items, already split. A scalar
-// owner claims stdin at most once, however often it repeats "-". A repeated
-// scalar keeps only its last value, so it never reads stdin twice itself, yet
-// an overridden "-" still claims stdin against other owners.
-// A second claim, from another flag or argument or from another slice item, is
-// a usage error when both values came from the command line; a conflicting
-// environment, configuration, or default value is an input error. It
-// is checked before coercion, so nothing reads stdin twice.
+// File or FileContent declaring stdin:"true", including each item of a slice
+// and each entry value of a map. The values of a slice owner are its items,
+// already split, and those of a map owner are entry values. A scalar owner
+// claims stdin at most once, however often it repeats "-". A repeated scalar
+// keeps only its last value, so it never reads stdin twice itself, yet an
+// overridden "-" still claims stdin against other owners.
+// A second claim, from another flag or argument or from another item or entry,
+// is a usage error when both values came from the command line; a conflicting
+// environment, configuration, or default value is an input error. It is checked
+// before coercion, so nothing reads stdin twice.
 func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSource) error {
 	if c == nil || owner.targetType == nil {
 		return nil
@@ -732,7 +733,7 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 	elemType := owner.targetType
 	items := rawValues
 
-	if owner.targetType.Kind() == reflect.Slice && spec.IsCollection(owner.targetType) {
+	if spec.IsCollection(owner.targetType) {
 		elemType = owner.targetType.Elem()
 	} else if slices.Contains(rawValues, "-") {
 		items = []string{"-"}
@@ -762,32 +763,24 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 	return nil
 }
 
-// claimFlag claims stdin for a flag's values from source. A slice flag's values
-// are its items, already split.
-func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source ValueSource) error {
-	owner := stdinOwner{
-		name:       "--" + flagSpec.Name,
-		targetType: flagSpec.TargetType,
-		tags:       flagSpec.FieldTags,
-	}
-
-	return c.claim(owner, values, source)
+// claimFlag claims stdin for a scalar or slice flag's values from source.
+// originName names the environment variable when source is SourceEnv. A slice
+// flag's values are its items, already split. A map flag claims entry by entry,
+// in mapEntryDecoder.
+func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source ValueSource, originName string) error {
+	return c.claim(flagStdinOwner(flagSpec, source, originName), values, source)
 }
 
-// claimArg claims stdin for a positional argument's values from source. A
-// slice argument's values are its items, already split.
+// claimArg claims stdin for a scalar or slice positional argument's values from
+// source. A slice argument's values are its items, already split. A map
+// argument claims entry by entry, in mapEntryDecoder.
 func (c *stdinClaim) claimArg(arg *spec.Arg, values []string, source ValueSource) error {
-	owner := stdinOwner{
-		name:       valueSubject(nil, arg),
-		targetType: arg.TargetType,
-		tags:       arg.FieldTags,
-	}
-
-	return c.claim(owner, values, source)
+	return c.claim(argStdinOwner(arg), values, source)
 }
 
-// stdinOwner is a flag or argument that may claim stdin: the name a conflict
-// reports, and the type and tags that decide which of its values read stdin.
+// stdinOwner is a flag, argument, or environment variable whose values may claim
+// stdin: the name a conflict reports, and the type and tags that decide which of
+// its values read stdin.
 type stdinOwner struct {
 	name       string
 	targetType reflect.Type
@@ -795,11 +788,11 @@ type stdinOwner struct {
 }
 
 // stdinDashReader is implemented by the domain types whose "-" value reads
-// standard input (FileContent, and File with stdin:"true"). The binder asks
-// each field's type through this interface instead of naming the types, so
-// their methods link only into programs that declare them.
+// standard input on a field declaring stdin:"true" (File and FileContent). The
+// binder asks each field's type through this interface instead of naming the
+// types, so their methods link only into programs that declare them.
 type stdinDashReader interface {
-	dashReadsStdin(tags spec.FieldTags) bool
+	dashReadsStdin()
 }
 
 // parseTimeReader marks domain types whose coercion does irreversible I/O
@@ -1127,17 +1120,21 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 
 	decoder := fold.binding.mapEntryDecoder()
 	decoder.higher = fold.merged
+	decoder.owner = flagStdinOwner(flagSpec, origin.source, origin.name)
+	decoder.source = origin.source
 	tierEntries := reflect.MakeMap(flagSpec.TargetType)
 
 	for _, entry := range entries {
 		key, value, err := decoder.decode(entry.Key, entry.Value)
 		if err != nil {
-			return &conversionError{
+			entryErr := &conversionError{
 				flag:   flagSpec,
 				value:  strings.Join(rawValues, flagSpec.Sep),
 				origin: origin,
 				cause:  err,
 			}
+
+			return mapDecodeError(entryErr)
 		}
 
 		if !value.IsValid() {
@@ -1162,6 +1159,8 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 	flagSpec := fold.binding.flagSpec
 	decoder := fold.binding.mapEntryDecoder()
 	decoder.higher = fold.merged
+	decoder.owner = flagStdinOwner(flagSpec, SourceConfig, configKey)
+	decoder.source = SourceConfig
 	tierEntries := reflect.MakeMap(flagSpec.TargetType)
 
 	for _, keyText := range slices.Sorted(maps.Keys(entries)) {
@@ -1173,12 +1172,14 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 
 		key, value, err := decoder.decode(trimmedKey, trimmedValue)
 		if err != nil {
-			return &conversionError{
+			entryErr := &conversionError{
 				flag:   flagSpec,
 				value:  keyText + "=" + entry.Raw,
 				origin: configValueOrigin(configKey, entry),
 				cause:  err,
 			}
+
+			return mapDecodeError(entryErr)
 		}
 
 		if !value.IsValid() {
@@ -1226,12 +1227,18 @@ type mapEntryDecoder struct {
 	decodeContext coerce.DecodeContext
 	// higher is the map merged from higher tiers, unset outside a tier merge.
 	higher reflect.Value
+	// Each entry value that reads stdin is claimed through claim, under owner
+	// and source.
+	claim  *stdinClaim
+	owner  stdinOwner
+	source ValueSource
 }
 
 // decode converts keyText and valueText, wrapping a failure in mapEntryError
 // so the message names the key. An invalid value with a nil error means higher
 // already holds the key, so the entry is replaced and its value isn't converted.
-func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value, reflect.Value, error) {
+// A second stdin claim is returned as is, before the value is converted.
+func (decoder *mapEntryDecoder) decode(keyText, valueText string) (reflect.Value, reflect.Value, error) {
 	key, err := decoder.scalar(keyText, decoder.mapType.Key())
 	if err != nil {
 		entryErr := &mapEntryError{
@@ -1245,6 +1252,10 @@ func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value,
 
 	if decoder.higher.IsValid() && decoder.higher.MapIndex(key).IsValid() {
 		return key, reflect.Value{}, nil
+	}
+
+	if err := decoder.claim.claim(decoder.owner, []string{valueText}, decoder.source); err != nil {
+		return reflect.Value{}, reflect.Value{}, err
 	}
 
 	value, err := decoder.scalar(valueText, decoder.mapType.Elem())
@@ -1263,7 +1274,7 @@ func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value,
 
 // scalar decodes text into targetType; a nil result (a parser returning a nil
 // pointer) becomes targetType's zero value so SetMapIndex stores the key.
-func (decoder mapEntryDecoder) scalar(text string, targetType reflect.Type) (reflect.Value, error) {
+func (decoder *mapEntryDecoder) scalar(text string, targetType reflect.Type) (reflect.Value, error) {
 	decoded, err := coerce.ScalarWith(text, targetType, decoder.parsers, decoder.decodeContext)
 	if err != nil {
 		return reflect.Value{}, err
@@ -1363,6 +1374,7 @@ func (binding flagBinding) mapEntryDecoder() mapEntryDecoder {
 		mapType:       binding.flagSpec.TargetType,
 		parsers:       binding.state.TypeParsers,
 		decodeContext: binding.state.decodeContext(binding.flagSpec.FieldTags),
+		claim:         binding.state.StdinClaim,
 	}
 }
 
@@ -1725,14 +1737,16 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 	decodeContext.Tags = arg.FieldTags
 
 	if len(tokens) > 0 {
-		parsedMap, err := parseMapTokens(tokens, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
+		parsedMap, err := resolver.parseMapTokens(arg, tokens, SourceCLI, decodeContext)
 		if err != nil {
-			return &conversionError{
+			entryErr := &conversionError{
 				arg:    arg,
 				value:  strings.Join(tokens, " "),
 				origin: fromCommandLine,
 				cause:  err,
 			}
+
+			return mapDecodeError(entryErr)
 		}
 
 		if err := resolver.check(arg, SourceCLI).mapItems(arg.Items, parsedMap); err != nil {
@@ -1745,14 +1759,16 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 	}
 
 	if arg.Default != "" {
-		parsedMap, err := parseMapTokens([]string{arg.Default}, arg.TargetType, arg.Sep, resolver.parsers, decodeContext)
+		parsedMap, err := resolver.parseMapTokens(arg, []string{arg.Default}, SourceDefault, decodeContext)
 		if err != nil {
-			return &conversionError{
+			entryErr := &conversionError{
 				arg:    arg,
 				value:  arg.Default,
 				origin: fromDefault,
 				cause:  err,
 			}
+
+			return mapDecodeError(entryErr)
 		}
 
 		if err := resolver.check(arg, SourceDefault).mapItems(arg.Items, parsedMap); err != nil {
@@ -1765,6 +1781,52 @@ func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
 	}
 
 	return nil
+}
+
+// parseMapTokens decodes a map positional's key=value tokens into targetType:
+// a plain string-to-string map binds directly, and any other map decodes each
+// entry through the app's parsers.
+func (resolver argResolver) parseMapTokens(arg *spec.Arg, rawValues []string, source ValueSource, decodeContext coerce.DecodeContext) (any, error) {
+	targetType, sep, parsers := arg.TargetType, arg.Sep, resolver.parsers
+
+	if coerce.IsPlainStringMap(targetType, parsers) {
+		parsedMap, err := coerce.Map(rawValues, sep)
+		if err != nil {
+			return nil, err
+		}
+
+		if reflect.TypeOf(parsedMap) == targetType {
+			return parsedMap, nil
+		}
+
+		return reflect.ValueOf(parsedMap).Convert(targetType).Interface(), nil
+	}
+
+	entries, err := coerce.MapEntries(rawValues, sep)
+	if err != nil {
+		return nil, err
+	}
+
+	decoder := mapEntryDecoder{
+		mapType:       targetType,
+		parsers:       parsers,
+		decodeContext: decodeContext,
+		claim:         resolver.stdin,
+		owner:         argStdinOwner(arg),
+		source:        source,
+	}
+	merged := reflect.MakeMap(targetType)
+
+	for _, entry := range entries {
+		key, value, err := decoder.decode(entry.Key, entry.Value)
+		if err != nil {
+			return nil, err
+		}
+
+		merged.SetMapIndex(key, value)
+	}
+
+	return merged.Interface(), nil
 }
 
 // scalar binds a scalar argument from posTokens[tokenIdx], or from its default
@@ -1914,6 +1976,31 @@ func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueS
 	}
 }
 
+// flagStdinOwner returns the owner of a flag's values from source. It is named
+// by originName, the variable, when the value came from the environment, and by
+// the flag otherwise.
+func flagStdinOwner(flagSpec *spec.Flag, source ValueSource, originName string) stdinOwner {
+	name := "--" + flagSpec.Name
+	if source == SourceEnv {
+		name = originName
+	}
+
+	return stdinOwner{
+		name:       name,
+		targetType: flagSpec.TargetType,
+		tags:       flagSpec.FieldTags,
+	}
+}
+
+// argStdinOwner returns the owner of a positional argument's values.
+func argStdinOwner(arg *spec.Arg) stdinOwner {
+	return stdinOwner{
+		name:       valueSubject(nil, arg),
+		targetType: arg.TargetType,
+		tags:       arg.FieldTags,
+	}
+}
+
 // elemImplementsSelfValidator reports whether elem or its pointer implements
 // SelfValidator, mirroring callSelfValidator's value and pointer forms.
 func elemImplementsSelfValidator(elem reflect.Type) bool {
@@ -1943,6 +2030,18 @@ func originOf(origins map[*spec.Flag]valueOrigin, flagSpec *spec.Flag, source Va
 	return valueOrigin{source: source}
 }
 
+// mapDecodeError returns the error for a map entry or token that did not decode.
+// It returns conversion, except when the cause is a second stdin claim, which is
+// already an input error and is returned unwrapped.
+func mapDecodeError(conversion *conversionError) error {
+	//nolint:errorlint // decode returns a claim error unwrapped, so only the top error can be one
+	if claimErr, ok := conversion.cause.(*inputError); ok {
+		return claimErr
+	}
+
+	return conversion
+}
+
 // stdinErrorSource picks the source of a duplicate stdin claim. When either
 // value came from the environment, a config file or a default, the failure is
 // not a usage error. Two command-line values make it a usage error.
@@ -1960,15 +2059,13 @@ func stdinErrorSource(first, second ValueSource) ValueSource {
 
 // readsStdin reports whether a "-" value of elemType reads standard input.
 func readsStdin(elemType reflect.Type, tags spec.FieldTags) bool {
-	elemType = spec.DerefType(elemType)
-
-	if elemType == nil {
+	if !tags.Bool("stdin") {
 		return false
 	}
 
-	reader, ok := reflect.TypeAssert[stdinDashReader](reflect.New(elemType))
+	elemType = spec.DerefType(elemType)
 
-	return ok && reader.dashReadsStdin(tags)
+	return elemType != nil && reflect.PointerTo(elemType).Implements(reflect.TypeFor[stdinDashReader]())
 }
 
 // readsWhileParsing reports whether coercing a value of targetType does
@@ -2614,7 +2711,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return applySliceCoercion(binding, input, check)
 	}
 
-	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source); err != nil {
+	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source, origin.name); err != nil {
 		return err
 	}
 
@@ -2664,7 +2761,7 @@ func applySliceCoercion(binding flagBinding, input flagInput, check valueCheck) 
 		}
 	}
 
-	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source); err != nil {
+	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source, origin.name); err != nil {
 		return err
 	}
 
@@ -4254,47 +4351,6 @@ func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries
 	fold.provenance.publish(result)
 
 	return nil
-}
-
-// parseMapTokens decodes a map positional's key=value tokens into targetType:
-// a plain string-to-string map binds directly, and any other map decodes each
-// entry through the app's parsers.
-func parseMapTokens(rawValues []string, targetType reflect.Type, sep string, parsers coerce.Registry, decodeContext coerce.DecodeContext) (any, error) {
-	if coerce.IsPlainStringMap(targetType, parsers) {
-		parsedMap, err := coerce.Map(rawValues, sep)
-		if err != nil {
-			return nil, err
-		}
-
-		if reflect.TypeOf(parsedMap) == targetType {
-			return parsedMap, nil
-		}
-
-		return reflect.ValueOf(parsedMap).Convert(targetType).Interface(), nil
-	}
-
-	entries, err := coerce.MapEntries(rawValues, sep)
-	if err != nil {
-		return nil, err
-	}
-
-	decoder := mapEntryDecoder{
-		mapType:       targetType,
-		parsers:       parsers,
-		decodeContext: decodeContext,
-	}
-	merged := reflect.MakeMap(targetType)
-
-	for _, entry := range entries {
-		key, value, err := decoder.decode(entry.Key, entry.Value)
-		if err != nil {
-			return nil, err
-		}
-
-		merged.SetMapIndex(key, value)
-	}
-
-	return merged.Interface(), nil
 }
 
 // joinNaturalList joins items as an English list with conjunction: "a",

@@ -337,7 +337,7 @@ func TestRequiredEmptyValue_NotEmpty(t *testing.T) {
 		type cli struct {
 			noopRunner
 
-			X conga.RequiredFlag[conga.FileContent] `name:"x"`
+			X conga.RequiredFlag[conga.FileContent] `name:"x" stdin:"true"`
 		}
 
 		cmd := new(cli)

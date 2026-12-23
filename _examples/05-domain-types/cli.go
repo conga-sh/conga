@@ -11,16 +11,16 @@ import (
 
 // CLI demonstrates strongly-typed domain objects with built-in filesystem and format validation.
 type CLI struct {
-	InputFile  conga.OptionalFlag[conga.File]     `existing:"true"                         short:"i"`
-	OutputDir  conga.OptionalFlag[conga.Dir]      `existing:"true"                         short:"o"`
-	MaxMemory  conga.OptionalFlag[conga.ByteSize] `default:"512MiB"                        short:"m"`
-	DeployHook conga.OptionalFlag[conga.File]     `short:"l"                               symlink:"true"`
-	Ports      conga.OptionalFlag[PortRange]      `help:"Port range (e.g. 8000-8080)"      short:"p"`
-	Headers    conga.OptionalFlag[HeaderMap]      `help:"HTTP request headers (key=value)" short:"H"`
-	Payload    conga.OptionalFlag[conga.FileContent]
-	Output     conga.OptionalFlag[conga.File] `stdout:"true"`
-	Query      conga.OptionalFlag[conga.File] `short:"q"           stdin:"true"`
-	Templates  conga.OptionalFlag[conga.File] `glob:"*.yaml,*.yml"`
+	InputFile  conga.OptionalFlag[conga.File]        `existing:"true"                         short:"i"`
+	OutputDir  conga.OptionalFlag[conga.Dir]         `existing:"true"                         short:"o"`
+	MaxMemory  conga.OptionalFlag[conga.ByteSize]    `default:"512MiB"                        short:"m"`
+	DeployHook conga.OptionalFlag[conga.File]        `short:"l"                               symlink:"true"`
+	Ports      conga.OptionalFlag[PortRange]         `help:"Port range (e.g. 8000-8080)"      short:"p"`
+	Headers    conga.OptionalFlag[HeaderMap]         `help:"HTTP request headers (key=value)" short:"H"`
+	Payload    conga.OptionalFlag[conga.FileContent] `stdin:"true"`
+	Output     conga.OptionalFlag[conga.File]        `stdout:"true"`
+	Query      conga.OptionalFlag[conga.File]        `short:"q"                               stdin:"true"`
+	Templates  conga.OptionalFlag[conga.File]        `glob:"*.yaml,*.yml"`
 }
 
 func (c *CLI) Run(ctx context.Context, session *conga.Session) error {

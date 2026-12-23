@@ -89,8 +89,8 @@ type sourceDefaultArgCLI struct {
 type sourceStdinCLI struct {
 	noopRunner
 
-	First  conga.OptionalFlag[conga.FileContent] `env:"SRC_FIRST"  name:"first"`
-	Second conga.OptionalFlag[conga.FileContent] `env:"SRC_SECOND" name:"second"`
+	First  conga.OptionalFlag[conga.FileContent] `env:"SRC_FIRST"  name:"first"  stdin:"true"`
+	Second conga.OptionalFlag[conga.FileContent] `env:"SRC_SECOND" name:"second" stdin:"true"`
 }
 
 type errorSourceCase struct {
@@ -494,7 +494,7 @@ func TestErrorSources_Sequential(t *testing.T) {
 			name:       "stdin read twice from the environment",
 			environ:    map[string]string{"SRC_FIRST": "-", "SRC_SECOND": "-"},
 			message:    `stdin can only be read once`,
-			note:       `--first and --second both use "-"`,
+			note:       `SRC_FIRST and SRC_SECOND both use "-"`,
 			usage:      false,
 			exitCode:   1,
 			usageShown: false,

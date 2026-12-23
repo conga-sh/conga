@@ -1218,3 +1218,10 @@ func (c *CounterEnumApp) Run(ctx context.Context, session *conga.Session) error 
 }
 
 var _ = conga.New[CounterEnumApp]()
+
+// FieldTagFileContentExistingApp uses a File tag that FileContent does not register.
+type FieldTagFileContentExistingApp struct { // want `runner not implemented`
+	Payload conga.OptionalFlag[conga.FileContent] `name:"payload" existing:"true" help:"Payload"` // want `unknown struct tag "existing"`
+}
+
+var _ = conga.New[FieldTagFileContentExistingApp]()

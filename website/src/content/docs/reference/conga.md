@@ -35,7 +35,7 @@ func New[T any](root ...*T) *App[T]
 | `RegisterType[U](parser, opts...)` | Register a parser (and optional predictor) for type `U`. Panics for a slice or map type |
 | `Args(args)` | Custom argument slice (defaults to `os.Args[1:]`) |
 | `UsageOnError(mode)` | Error-time usage rendering mode |
-| `Stdin(r)` | Input reader for `session.Stdin()`, `File` fields with `stdin`, and `FileContent` reading `-` (default `os.Stdin`) |
+| `Stdin(r)` | Input reader for `session.Stdin()` and for `File` and `FileContent` fields with `stdin` (default `os.Stdin`) |
 | `Stdout(w)` / `Stderr(w)` | Output writers (default `os.Stdout`/`os.Stderr`) |
 | `SetenvFunc(fn)` | Writer for variables loaded by [Dotenv](/reference/dotenv/) (default `os.Setenv`) |
 | `ExitFunc(handler)` | Custom exit handler for `Exit` |

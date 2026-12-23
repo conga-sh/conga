@@ -1288,7 +1288,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 	})
 
 	// The default path claims stdin in the bootstrap pass only for a type that
-	// reads it ([conga.File] with stdin:"true" or [conga.FileContent]), and schema
+	// reads it ([conga.File] or [conga.FileContent] with stdin:"true"), and schema
 	// build rejects both as bootstrap fields, so no bootstrap field claims stdin
 	// against its own pass.
 	t.Run("a stdin type cannot be a bootstrap field", func(t *testing.T) {

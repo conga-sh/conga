@@ -634,7 +634,8 @@ func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.
 type shapeStdinCLI struct {
 	noopRunner
 
-	Inputs conga.OptionalFlag[[]conga.File] `stdin:"true"`
+	Inputs conga.OptionalFlag[[]conga.File]          `stdin:"true"`
+	Named  conga.OptionalFlag[map[string]conga.File] `stdin:"true"`
 }
 
 func TestConfigValueShapes_DashItemIsNotSplitOrTrimmed(t *testing.T) {
@@ -813,31 +814,38 @@ func TestConfigValueShapes_StdinItemFromListBindsStdin(t *testing.T) {
 	assert.Equal(t, "a", cli.Inputs.Get()[1].String())
 }
 
-func TestConfigValueShapes_StdinTwiceInListFails(t *testing.T) {
+func TestConfigValueShapes_StdinTwiceFails(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
+		name    string
 		file    string
 		content string
+		note    string
 	}{
-		{"shop.yaml", "inputs: ['-', '-']\n"},
-		{"shop.json", `{"inputs": ["-", "-"]}`},
-		{"shop.toml", "inputs = [\"-\", \"-\"]\n"},
-		{"shop.hcl", "inputs = [\"-\", \"-\"]\n"},
+		{"list in yaml", "shop.yaml", "inputs: ['-', '-']\n", `--inputs uses "-" twice`},
+		{"list in json", "shop.json", `{"inputs": ["-", "-"]}`, `--inputs uses "-" twice`},
+		{"list in toml", "shop.toml", "inputs = [\"-\", \"-\"]\n", `--inputs uses "-" twice`},
+		{"list in hcl", "shop.hcl", "inputs = [\"-\", \"-\"]\n", `--inputs uses "-" twice`},
+		{"map in yaml", "shop.yaml", "named: {a: '-', b: '-'}\n", `--named uses "-" twice`},
+		{"map in json", "shop.json", `{"named": {"a": "-", "b": "-"}}`, `--named uses "-" twice`},
+		{"map in toml", "shop.toml", "[named]\na = \"-\"\nb = \"-\"\n", `--named uses "-" twice`},
+		{"map in hcl", "shop.hcl", "named = {a = \"-\", b = \"-\"}\n", `--named uses "-" twice`},
 	}
 
 	for _, testCase := range testCases {
-		t.Run(testCase.file, func(t *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
 			cfgPath := writeConfigFixture(t, testCase.file, []byte(testCase.content))
+			stdin := strings.NewReader("payload")
 			app := conga.New[shapeStdinCLI]().
 				RegisterDecoder(".yaml", yaml.Decode).
 				RegisterDecoder(".json", json.Decode).
 				RegisterDecoder(".toml", toml.Decode).
 				RegisterDecoder(".hcl", hcl.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
-				Stdin(strings.NewReader("")).
+				Stdin(stdin).
 				Args([]string{})
 
 			err := app.Run()
@@ -845,10 +853,12 @@ func TestConfigValueShapes_StdinTwiceInListFails(t *testing.T) {
 			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `stdin can only be read once`, err.Error())
-			assert.Equal(t, `--inputs uses "-" twice`, errlines.Note(err))
+			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 			assert.Equal(t, []string(nil), errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, "", app.UsageBlock(err))
+			assert.Equal(t, len("payload"), stdin.Len())
 		})
 	}
 }

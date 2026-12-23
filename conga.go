@@ -653,8 +653,7 @@ func (a *App[T]) UsageOnError(mode UsageOnErrorMode) *App[T] {
 // Stdin redirects the standard input stream reader for the application.
 //
 // The stream defaults to [os.Stdin]. It is passed to commands via [Session.Stdin] and
-// feeds [File] containers declaring the stdin tag and [FileContent] containers reading
-// from the - path.
+// feeds [File] and [FileContent] fields declaring the stdin tag.
 //
 // The stream reader is snapshotted when [App.Run] or [App.RunContext] begins; mutations
 // made after execution starts do not affect the active session. Passing a nil reader
