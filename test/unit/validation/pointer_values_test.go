@@ -262,7 +262,7 @@ func TestEnum_PointerShapes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "c" for flag --mode`, "accepted values: a, b")
+		assertEnumUsageRejection(t, result, `invalid value "C" for flag --mode`, "accepted values: a, b")
 	})
 
 	t.Run("integer accepts a listed number", func(t *testing.T) {
@@ -325,7 +325,7 @@ func TestEnum_PointerParser(t *testing.T) {
 		assertEnumUsageRejection(t, result, `invalid value "qa" for flag --env`, "accepted values: dev, prod")
 	})
 
-	t.Run("rejects a nil slice item as empty", func(t *testing.T) {
+	t.Run("rejects a nil slice item", func(t *testing.T) {
 		t.Parallel()
 
 		app := conga.New[pointerShapesCLI]().Args([]string{"--envs", "a,nil"})
@@ -343,7 +343,7 @@ func TestEnum_PointerParser(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "" for flag --envs`, "accepted values: a, b")
+		assertEnumUsageRejection(t, result, `invalid value "nil" for flag --envs`, "accepted values: a, b")
 	})
 }
 

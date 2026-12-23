@@ -65,9 +65,9 @@ type bindingState struct {
 	// SelfValidator checks read it to attribute value errors to their origin;
 	// the container's SourceDetail stays reserved for the --why report.
 	Origins map[*spec.Flag]valueOrigin
-	// EnumSpellings records, per flag with an integer enum, the input text of
-	// its winning value (one entry per slice element), so post-bind enum
-	// errors quote what the user typed.
+	// EnumSpellings records, per flag with an enum, the input text of its
+	// winning value (one entry per slice element), so post-bind enum errors
+	// quote what the user typed.
 	EnumSpellings map[*spec.Flag][]string
 	// EmptyRequired records the required flags whose winning value was empty
 	// (raw "" for a single-value flag, or zero items for a slice flag); a nil
@@ -77,9 +77,9 @@ type bindingState struct {
 }
 
 // recordEnumSpellings remembers the input text of a flag's winning value
-// when the flag has an integer enum.
+// when the flag has an enum.
 func (b *bindingState) recordEnumSpellings(flagSpec *spec.Flag, spellings []string) {
-	if len(flagSpec.IntegerEnum) == 0 {
+	if len(flagSpec.Enum) == 0 {
 		return
 	}
 
@@ -633,12 +633,46 @@ type constraintSet struct {
 	// binder decodes as a built-in integer, so 0x10 in the tag matches 16.
 	integerEnum []string
 	// spellings holds the input text of each checked value, one per slice
-	// element, so an integer enum rejection quotes what the user typed. Nil
-	// when the field has no integer enum.
+	// element, so an enum rejection quotes what the user typed. A value this run
+	// did not bind has no entry, and neither does a Counter.
 	spellings  []string
 	length     *spec.Range
 	valueRange *spec.Range
 	items      *spec.Range
+}
+
+// accepts reports whether value is in the enum. A built-in integer compares as
+// a number, by matching its decimal form against the decimal form of each enum
+// value. Any other value is accepted when its canonical form (see
+// canonicalForm) equals that of an enum value read as the field's input. For a
+// type without Canonical, it is also accepted when its text form is one of the
+// enum values as written. An enum value that does not parse here is skipped,
+// because a parser may depend on the machine.
+func (constraints constraintSet) accepts(value any) bool {
+	if len(constraints.integerEnum) > 0 {
+		decimal := integerDecimal(reflect.ValueOf(value))
+
+		return slices.Contains(constraints.integerEnum, decimal)
+	}
+
+	canonical, declared := canonicalForm(value)
+	if !declared && slices.Contains(constraints.enum, canonical) {
+		return true
+	}
+
+	for _, raw := range constraints.enum {
+		parsed, err := constraints.parseEnum(raw)
+		if err != nil {
+			continue
+		}
+
+		parsedCanonical, _ := canonicalForm(parsed)
+		if parsedCanonical == canonical {
+			return true
+		}
+	}
+
+	return false
 }
 
 // builtinRequest captures which builtin flags were requested on the command line.
@@ -1361,58 +1395,22 @@ type valueCheck struct {
 	origin valueOrigin
 }
 
-// enumValue checks value against the enum. A built-in integer compares as a
-// number: its decimal form against the decimal form of each enum value, while
-// the error lists the values as the tag spells them. Any other value compares
-// as parsedEnum describes.
+// enumValue checks value against the enum and quotes a rejected value as the
+// user typed it, listing the accepted values as the tag spells them. index
+// selects the value's recorded spelling. An empty enum accepts everything.
 func (check valueCheck) enumValue(constraints constraintSet, value any, index int) error {
-	if len(constraints.integerEnum) == 0 {
-		return check.parsedEnum(constraints, value)
-	}
-
-	decimal := integerDecimal(reflect.ValueOf(value))
-	if slices.Contains(constraints.integerEnum, decimal) {
+	if len(constraints.enum) == 0 || constraints.accepts(value) {
 		return nil
 	}
 
-	// The rejection quotes the input as typed (0x11), falling back to the
-	// decimal form when no spelling was recorded for this value.
-	spelling := decimal
+	// A value this run did not bind, such as one left in a reused root struct,
+	// has no recorded text.
+	text := stringx.Stringify(value)
 	if index < len(constraints.spellings) {
-		spelling = constraints.spellings[index]
+		text = constraints.spellings[index]
 	}
 
-	return check.notOneOf(spelling, constraints.enum)
-}
-
-// parsedEnum accepts value when its canonical form (see canonicalForm) equals
-// that of an enum value read as the field's input. For a type without Canonical,
-// it also accepts value when its text form is one of the enum values as written.
-// An enum value that does not parse here is skipped, because a parser may depend
-// on the machine. An empty enum accepts everything.
-func (check valueCheck) parsedEnum(constraints constraintSet, value any) error {
-	if len(constraints.enum) == 0 {
-		return nil
-	}
-
-	canonical, declared := canonicalForm(value)
-	if !declared && slices.Contains(constraints.enum, canonical) {
-		return nil
-	}
-
-	for _, raw := range constraints.enum {
-		parsed, err := constraints.parseEnum(raw)
-		if err != nil {
-			continue
-		}
-
-		parsedCanonical, _ := canonicalForm(parsed)
-		if parsedCanonical == canonical {
-			return nil
-		}
-	}
-
-	return check.notOneOf(stringx.Stringify(value), constraints.enum)
+	return check.notOneOf(text, constraints.enum)
 }
 
 // notOneOf reports text, quoted as given, as outside the accepted values.
@@ -1647,7 +1645,7 @@ func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
 		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
 	}
 
-	constraints := resolver.constraints(arg, integerEnumItems(arg, items))
+	constraints := resolver.constraints(arg, items)
 	if err := resolver.check(arg, SourceCLI).slice(constraints, typedSlice); err != nil {
 		return err
 	}
@@ -1682,7 +1680,7 @@ func (resolver argResolver) emptySlice(arg *spec.Arg) error {
 		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
 	}
 
-	constraints := resolver.constraints(arg, integerEnumItems(arg, items))
+	constraints := resolver.constraints(arg, items)
 	if err := resolver.check(arg, SourceDefault).slice(constraints, typedSlice); err != nil {
 		return err
 	}
@@ -3351,10 +3349,10 @@ func validateFlagValueConstraint(flagSpec *spec.Flag, state *bindingState) error
 }
 
 // validateFlagValueConstraints checks per-flag value constraints after binding.
-// state attributes each value to its source (see [bindingState.Origins]); a
-// nil map attributes none. state.EnumSpellings holds the
-// input text of integer-enum values (see [bindingState.EnumSpellings]);
-// state.EmptyRequired marks required flags whose winning value was empty.
+// state attributes each value to its source (see [bindingState.Origins]), and a
+// nil map attributes none. state.EnumSpellings holds the input text of enum
+// values (see [bindingState.EnumSpellings]). state.EmptyRequired marks required
+// flags whose winning value was empty.
 func validateFlagValueConstraints(cmdChain []*spec.Command, state *bindingState) error {
 	for _, cmd := range cmdChain {
 		for _, flagSpec := range cmd.Flags {
@@ -3637,16 +3635,6 @@ func checkValueRange(value any, rangeSpec *spec.Range) (string, bool) {
 	default:
 		return "", true
 	}
-}
-
-// integerEnumItems returns items when the argument has an integer enum, whose
-// error messages quote the spellings, and nil otherwise.
-func integerEnumItems(arg *spec.Arg, items []string) []string {
-	if len(arg.IntegerEnum) == 0 {
-		return nil
-	}
-
-	return items
 }
 
 // integerDecimal renders an integer value in base 10.

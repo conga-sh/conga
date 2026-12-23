@@ -1679,7 +1679,10 @@ func TestNormalizingEnumValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid value "patch" for flag --method`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
 		assert.Equal(t, "accepted values: GET, POST", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
@@ -1692,7 +1695,10 @@ func TestNormalizingEnumValidation(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
+		assert.Equal(t, `invalid value "patch" for argument [verb]`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
 		assert.Equal(t, "accepted values: GET, POST", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
