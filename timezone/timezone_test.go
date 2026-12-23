@@ -151,6 +151,7 @@ func TestTimezones_ZoneinfoDirectoryNames(t *testing.T) {
 		parent := t.TempDir()
 		target := filepath.Join(parent, "zones")
 		populateZoneDir(t, target)
+
 		link := filepath.Join(parent, "link")
 		assert.NoError(t, os.Symlink(target, link))
 		t.Setenv("ZONEINFO", link)
