@@ -252,7 +252,6 @@ func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*
 		Command:      cmd,
 		CommandChain: cmdChain,
 		CommandIndex: cmdIndex,
-		EnvPrefix:    session.envPrefix,
 		Flag:         flagSpec,
 		Source:       source,
 		RowType:      rowType,

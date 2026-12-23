@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/conga-sh/conga/internal/casing"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/pathx"
@@ -28,9 +27,6 @@ type FlagInput struct {
 	CommandChain []*spec.Command
 	// CommandIndex is the position of Command within CommandChain.
 	CommandIndex int
-	// EnvPrefix is the application-level environment prefix used when the
-	// command declares none.
-	EnvPrefix string
 	// Flag is the flag's schema metadata.
 	Flag *spec.Flag
 	// Source is the tier that supplied the value.
@@ -79,7 +75,7 @@ func BuildFlagRow(input FlagInput) Row {
 	row := Row{
 		Label:      "--" + input.Flag.Name,
 		Hidden:     input.Flag.Hidden,
-		Env:        envColumn(input.Flag, input.Command, input.EnvPrefix),
+		Env:        envColumn(input.Flag.EnvVars),
 		ConfigPath: configPath(input.Flag, input.CommandChain, input.CommandIndex),
 		Source:     sourceWord(source),
 	}
@@ -141,18 +137,13 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 			keySource = container.SourceDefault
 		}
 
-		env := "-"
-		if len(feature.EnvVars) > 0 {
-			env = strings.Join(feature.EnvVars, ", ")
-		}
-
 		rows = append(rows, FeatureRow{
 			Name:   feature.Name,
 			Value:  input.Values[fieldName],
 			Source: sourceWord(keySource),
 			Detail: input.Origins[fieldName].Origin,
 			Scope:  input.Origins[fieldName].Scope,
-			Env:    env,
+			Env:    envColumn(feature.EnvVars),
 		})
 	}
 
@@ -539,25 +530,12 @@ func sourceWord(source container.Source) string {
 	}
 }
 
-func envColumn(flagSpec *spec.Flag, cmd *spec.Command, envPrefix string) string {
-	if flagSpec.EnvExcluded {
-		return "-"
+func envColumn(envVars []string) string {
+	if len(envVars) > 0 {
+		return strings.Join(envVars, ", ")
 	}
 
-	if len(flagSpec.EnvVars) > 0 {
-		return strings.Join(flagSpec.EnvVars, ", ")
-	}
-
-	prefix := cmd.EnvPrefix
-	if prefix == "" {
-		prefix = envPrefix
-	}
-
-	if prefix == "" {
-		return "-"
-	}
-
-	return prefix + casing.UpperSnake(flagSpec.Name)
+	return "-"
 }
 
 func configPath(flagSpec *spec.Flag, cmdChain []*spec.Command, cmdIndex int) string {

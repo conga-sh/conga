@@ -374,8 +374,10 @@ func ProjectTextValue[T cmp.Ordered](elemType reflect.Type, value reflect.Value)
 // way the schema builder does: an explicit env tag names the variables,
 // env:"-" excludes them, and an untagged field derives one variable from
 // envPrefix (<PREFIX>_<UPPER_SNAKE(flag name)>, with the trailing underscore
-// normalized). The second result reports the exclusion. The static analyzer
-// shares it as the single source of truth for derived variable names.
+// normalized). A ConfigFile field passes "config" as its flag name, so its
+// derived variable is <PREFIX>_CONFIG. The second result reports the
+// exclusion. The static analyzer shares it as the single source of truth for
+// derived variable names.
 func ResolveFlagEnvVars(tag reflect.StructTag, flagName string, envPrefix string) ([]string, bool) {
 	if envTag, ok := tag.Lookup("env"); ok {
 		if strings.TrimSpace(envTag) == "-" {
@@ -653,7 +655,7 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 	name := extractFlagName(structField)
 	shortRune := extractFlagShort(structField.Tag)
 
-	envVars, envExcluded := ResolveFlagEnvVars(structField.Tag, name, opts.EnvPrefix)
+	envVars, _ := ResolveFlagEnvVars(structField.Tag, name, opts.EnvPrefix)
 	enumValues := SplitTagList(structField.Tag, "enum")
 	aliases := SplitTagList(structField.Tag, "aliases")
 
@@ -715,7 +717,6 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		Aliases:     aliases,
 		Default:     structField.Tag.Get("default"),
 		EnvVars:     envVars,
-		EnvExcluded: envExcluded,
 		ConfigKey:   configKey,
 		XorGroup:    structField.Tag.Get("xor"),
 		AndGroup:    structField.Tag.Get("and"),

@@ -1319,7 +1319,6 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 			configData := a.configDataForCompletion(invocation, bootResult, cmd)
 
 			featureBinding.pruneForCompletion(cmd, analysis.FlagValues, &bindingState{
-				EnvPrefix:             a.envPrefix,
 				ConfigData:            configData,
 				TypeParsers:           a.collectTypeParsers(),
 				TolerateFeatureErrors: true,
@@ -1677,7 +1676,6 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 	}
 
 	featureBindingState := &bindingState{
-		EnvPrefix:             a.envPrefix,
 		ConfigData:            configData,
 		ConfigOrigins:         configOrigins,
 		DotenvOrigins:         a.dotenvOrigins,
@@ -1738,7 +1736,6 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 	}
 
 	binding := &bindingState{
-		EnvPrefix:             a.envPrefix,
 		ConfigData:            configData,
 		TypeParsers:           a.collectTypeParsers(),
 		TolerateFeatureErrors: true,
@@ -1762,7 +1759,6 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		session.candidateFiles = resolution.candidates
 		session.skippedFiles = resolution.skipped
 		session.loadedFiles = resolution.loadedPaths
-		session.envPrefix = a.envPrefix
 	}
 
 	// A --why report over a failed configuration file continues binding with
@@ -1786,7 +1782,6 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 	state := &bindingState{
 		Session:           session,
 		WantMapProvenance: a.whyHooks != nil,
-		EnvPrefix:         a.envPrefix,
 		ConfigData:        configData,
 		ConfigOrigins:     resolution.loadedPaths,
 		DotenvOrigins:     a.dotenvOrigins,

@@ -484,7 +484,7 @@ func (b *schemaBuilder) buildConfigFileFlagSpec(structField reflect.StructField,
 	flagName := cmp.Or(structField.Tag.Get("name"), "config-file")
 
 	shortRune := extractFlagShort(structField.Tag)
-	envVars, envExcluded := b.extractConfigFileEnvVars(structField.Tag)
+	envVars, _ := ResolveFlagEnvVars(structField.Tag, "config", b.cmd.EnvPrefix)
 
 	helpText, referenced, err := interpolateHelp(extractConfigFileHelp(structField.Tag, isMulti), helpVarValuesFor(nil, nil, nil, nil, "", envVars))
 	if err != nil {
@@ -525,7 +525,6 @@ func (b *schemaBuilder) buildConfigFileFlagSpec(structField reflect.StructField,
 		Aliases:      aliases,
 		ConfigKey:    "-",
 		EnvVars:      envVars,
-		EnvExcluded:  envExcluded,
 		Help:         helpText,
 		HelpVars:     referenced,
 		Placeholder:  placeholder,
@@ -545,27 +544,6 @@ func (b *schemaBuilder) buildConfigFileFlagSpec(structField reflect.StructField,
 			Patterns: slices.Clone(b.opts.ConfigFilePatterns),
 		},
 	}, nil
-}
-
-// extractConfigFileEnvVars returns the environment variables a ConfigFile
-// reads, and whether env:"-" excludes it from the environment altogether.
-func (b *schemaBuilder) extractConfigFileEnvVars(tag reflect.StructTag) ([]string, bool) {
-	if envTag, ok := tag.Lookup("env"); ok {
-		if strings.TrimSpace(envTag) == "-" {
-			return nil, true
-		}
-
-		vars := SplitTagList(tag, "env")
-		if len(vars) > 0 {
-			return vars, false
-		}
-	}
-
-	if b.cmd.EnvPrefix != "" {
-		return []string{b.cmd.EnvPrefix + "CONFIG"}, false
-	}
-
-	return nil, false
 }
 
 func (b *schemaBuilder) processFlag(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags) error {

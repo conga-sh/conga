@@ -121,7 +121,7 @@ func helpVarAvailability(tag reflect.StructTag, role string, envPrefix string, e
 	}
 }
 
-// envVarsDeclared mirrors ResolveFlagEnvVars and extractConfigFileEnvVars: a
+// envVarsDeclared mirrors ResolveFlagEnvVars: a
 // field binds environment variables when its env tag names them, or (for
 // flags and config-file flags) when the tag is absent and an env prefix
 // supplies the name; env:"-" disables binding outright. Positional arguments
