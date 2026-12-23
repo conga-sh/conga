@@ -37,8 +37,6 @@ Each check reports the same mistake that the program reports at startup:
 | Cascading guard | The schema rejection of `conga.ConfigCascading()` when the root command lacks a `multi:"true"` `ConfigFile` flag. |
 | Config variable collisions | The schema rejection of a flag, feature, or `Features` map variable bound to the environment variable the app reads a config file path from: the root `ConfigFile` field's variable, or `<PREFIX>_CONFIG` when the app has no `ConfigFile` and registers a decoder. A non-literal `app.EnvPrefix(...)`, or a `RegisterDecoder` call the analyzer can't attribute to one `conga.New` root, suppresses the check. |
 | Throwaway root detection | Lint-only: flags `conga.New(root)` when the root pointer is never referenced outside the application builder, steering code to the engine-allocating `conga.New[T]()` form. |
-| Builder call order (opt-in) | With `-builder-order`, validates fluent builder invocations at `conga.New` construction sites against canonical ordering. |
-| Code style (opt-in) | With `-code-style`, enforces this repository's layout conventions on non-generated, non-`_examples/` code. Production struct literals inside functions with three or more keyed fields (outside table rows) go one field per line, bound to a variable before `if`-header call arguments and returns after braced values. `Test…` functions call `Run`/`RunContext` on a plain variable, with table-row closures exempt. |
 
 ## Discovery contract
 
@@ -57,15 +55,13 @@ Non-literal or computed arguments degrade conservatively, and the analyzer suppr
 
 | Flag | Effect |
 |------|--------|
-| `-builder-order` | Check builder invocations against the canonical order: identity and documentation first, `Enable*`/`Disable*` toggles alphabetically, behavior configuration grouped, execution methods last. |
-| `-builder-order-spec` | Override the order with comma- or newline-separated method names, or `@path` to read one per line. Methods left out are unconstrained. Takes effect only with `-builder-order`; an unknown method name is a flag error (exit 2). |
-| `-code-style` | Enforce this repository's layout conventions on production struct literals and `Test…` execution calls. Off by default. |
-| `-fix` | Apply builder-order fixes in place; barrier calls such as `Use(...)` and other unsafe swaps are never moved. |
-| `-diff` | Preview builder-order fixes as a diff. |
+| `-test` | Also check test files. On by default. |
+| `-json` | Write findings as JSON. |
+| `-c` | Show the offending line with this many lines of context. |
 
 ## Output
 
-A report run prints each finding as `file:line:column: message`, with the file path relative to the working directory, or absolute when the file lies outside it. A schema finding that carries a note or a hint follows with a `file:line:column: \tnote: …` line, then a `file:line:column: \thint: …` line. Both lines carry the finding's position, except an `already declared by …` note, which carries the position of the earlier declaration. `-json` lists them as the finding's related entries. It exits 0 when there are no findings, 3 when there are, and 1 when packages fail to load or analysis fails. `-json`, `-c`, and `-fix` (with or without `-diff`) use the standard `golang.org/x/tools` driver output, which prints absolute paths. With `-json` the exit code is always 0. Under `go vet -vettool`, `go vet` prints the findings and exits 1 when there are any.
+A report run prints each finding as `file:line:column: message`, with the file path relative to the working directory, or absolute when the file lies outside it. A schema finding that carries a note or a hint follows with a `file:line:column: \tnote: …` line, then a `file:line:column: \thint: …` line. Both lines carry the finding's position, except an `already declared by …` note, which carries the position of the earlier declaration. `-json` lists them as the finding's related entries. It exits 0 when there are no findings, 3 when there are, and 1 when packages fail to load or analysis fails. `-json` and `-c` use the standard `golang.org/x/tools` driver output, which prints absolute paths. With `-json` the exit code is always 0. Under `go vet -vettool`, `go vet` prints the findings and exits 1 when there are any.
 
 ## Relationship to runtime errors
 

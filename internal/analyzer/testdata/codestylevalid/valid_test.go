@@ -2,9 +2,11 @@ package codestylevalid
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"testing"
 
+	"congalint.test/fixtures/internal/cond"
 	"github.com/conga-sh/conga"
 )
 
@@ -28,6 +30,19 @@ func TestCodeStyle_Quiet(t *testing.T) {
 	// Packed literal in _test.go is quiet for Rule 1.
 	owner := stdinOwner{name: "test", targetType: nil, tags: "x"}
 	_ = owner
+
+	// Conditional rules and unsafe cond.If arguments are quiet in _test.go.
+	fallback := getString()
+	if fallback == "" {
+		fallback = "default"
+	}
+
+	choice := "a"
+	if t.Name() != "" {
+		choice = "b"
+	}
+
+	_ = cond.If(true, fmt.Sprintf("%s", fallback), choice)
 
 	// Plain variable RunContext.
 	app := conga.New[CLI]().Name("app").Args(nil)

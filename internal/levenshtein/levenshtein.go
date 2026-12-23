@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/conga-sh/conga/internal/cond"
 )
 
 // QuotedHint formats a non-empty suggestion as `did you mean "<suggestion>"?`,
@@ -131,10 +133,7 @@ func distanceBytes(source, target string) int {
 		curr[0] = i
 
 		for j := 1; j <= len(target); j++ {
-			cost := 0
-			if source[i-1] != target[j-1] {
-				cost = 1
-			}
+			cost := cond.If(source[i-1] != target[j-1], 1, 0)
 
 			curr[j] = min(prev[j]+1, curr[j-1]+1, prev[j-1]+cost)
 		}
@@ -158,10 +157,7 @@ func distanceRunes(source, target []rune) int {
 		curr[0] = i
 
 		for j := 1; j <= len(target); j++ {
-			cost := 0
-			if source[i-1] != target[j-1] {
-				cost = 1
-			}
+			cost := cond.If(source[i-1] != target[j-1], 1, 0)
 
 			curr[j] = min(prev[j]+1, curr[j-1]+1, prev[j-1]+cost)
 		}

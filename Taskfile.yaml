@@ -75,16 +75,17 @@ tasks:
     cmds: *lint-cmds
 
   lint:schema:
-    desc: Validate CONGA struct contracts and schemas with conga-lint (supports custom flags or packages via --)
+    desc: Validate CONGA struct contracts and schemas with conga-lint and repository code style with conga-lint-internal-style (accepts packages and driver flags only via --)
     # Go's ./... wildcard skips _-prefixed directories, so example packages
     # must be listed explicitly (shell glob) or they are never analyzed.
     cmds:
-      - go tool conga-lint -code-style {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
+      - go tool conga-lint {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
+      - go run ./internal/cmd/conga-lint-internal-style {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
 
-  lint:schema:style:
-    desc: Check the canonical fluent builder call order at conga.New sites (opt-in; supports --fix via --)
+  lint:schema:builder-order:
+    desc: Check the canonical fluent builder call order at conga.New sites (opt-in; supports -fix via --)
     cmds:
-      - go tool conga-lint -builder-order {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
+      - go run ./internal/cmd/conga-lint-internal-builder-order {{.CLI_ARGS | default "./... ./_examples/[0-9]* ./_examples/internal/..."}}
 
   lint:gopls:
     desc: Run gopls diagnostics at hint severity across Go files (supports custom file paths via --)

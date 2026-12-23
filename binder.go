@@ -1985,10 +1985,7 @@ func flagDoesNotTakeValueError(cmdChain []*spec.Command, flagName string) error 
 // value (starts with a single "-" whose first rune is not any short flag in
 // the schema tree), it attaches a note and a --<long>=... hint.
 func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagName string, nextTok tokenizer.Token, hasNext bool) error {
-	separator := " "
-	if strings.HasPrefix(flagName, "--") {
-		separator = "="
-	}
+	separator := cond.If(strings.HasPrefix(flagName, "--"), "=", " ")
 
 	msg := fmt.Sprintf("flag %s%s%s requires a value", flagName, separator, spec.FlagMetavar(flagSpec))
 

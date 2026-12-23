@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/conga-sh/conga/internal/coerce"
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -76,10 +77,7 @@ func unsupportedValueTypeError(role string, targetType reflect.Type, parsers coe
 // can't import os/user or net.
 func parserHint(targetType reflect.Type) string {
 	if spec.IsCollection(targetType) {
-		collection := "slice"
-		if targetType.Kind() == reflect.Map {
-			collection = "map"
-		}
+		collection := cond.If(targetType.Kind() == reflect.Map, "map", "slice")
 
 		return "give the " + collection + " a named type that implements encoding.TextUnmarshaler"
 	}
@@ -112,10 +110,7 @@ func rejectCollectionRegistration(targetType reflect.Type) {
 	}
 
 	if spec.ParsesItself(targetType) {
-		implemented := "encoding.TextUnmarshaler"
-		if !reflect.PointerTo(targetType).Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) {
-			implemented = "conga.ContextAwareTextUnmarshaler"
-		}
+		implemented := cond.If(!reflect.PointerTo(targetType).Implements(reflect.TypeFor[encoding.TextUnmarshaler]()), "conga.ContextAwareTextUnmarshaler", "encoding.TextUnmarshaler")
 
 		panic(fmt.Sprintf("conga: RegisterType does not accept %s; it implements %s, so it binds as one value without registration", targetType, implemented))
 	}

@@ -2,17 +2,25 @@ package analyzer
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
 	"os"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/analysis"
 )
+
+// BuilderOrder checks that fluent builder calls at conga.New construction
+// sites follow the canonical method order.
+//
+//nolint:gochecknoglobals // the analysis framework requires a package-level Analyzer value
+var BuilderOrder = &analysis.Analyzer{
+	Name: "congalintbuilderorder",
+	Doc:  "checks that fluent builder calls at conga.New construction sites follow the canonical method order",
+	Run:  runBuilderOrder,
+}
 
 const (
 	// builderOrderChainGroup is the fluent chain attached to conga.New.
@@ -26,46 +34,17 @@ const (
 	builderOrderGroupCount
 )
 
-// errBuilderOrderSpec marks malformed -builder-order-spec values detected while
-// parsing the configured canonical builder call order.
-var errBuilderOrderSpec = errors.New("invalid builder order spec")
-
 // builderOrderGroup identifies one textually interchangeable call group at a
 // construction site: the fluent chain attached to conga.New, or the
 // straight-line statements on the app variable. Calls only swap with calls of
 // the same group.
 type builderOrderGroup int
 
-// builderOrderSpec is the flag.Value behind -builder-order-spec: it validates
-// and normalizes the spec at flag-parse time, so a malformed configuration
-// fails before any package is analyzed.
-type builderOrderSpec struct {
-	value string
-}
-
-// Set validates the spec and records its normalized form.
-func (s *builderOrderSpec) Set(value string) error {
-	order, err := parseBuilderCallOrder(value)
-	if err != nil {
-		return err
-	}
-
-	s.value = strings.Join(order, ",")
-
-	return nil
-}
-
-// String returns the normalized spec, empty when the flag was not provided.
-func (s *builderOrderSpec) String() string {
-	return s.value
-}
-
 // builderOrderSlot is one *conga.App[T] method call participating in the
 // call-order check. start and end bound the swappable source span, while
 // argumentStart and argumentEnd bound the argument list, whose comments travel
-// safely with the call text. rank is the 1-based canonical position (0 when
-// the active order leaves the method unconstrained) and barrier marks calls
-// that execute user code and therefore never move.
+// safely with the call text. rank is the 1-based canonical position and barrier
+// marks calls that execute user code and therefore never move.
 type builderOrderSlot struct {
 	name           string
 	start          token.Pos
@@ -76,12 +55,6 @@ type builderOrderSlot struct {
 	rank           int
 	barrier        bool
 	group          builderOrderGroup
-}
-
-// swappable reports whether the slot text may travel during a reorder:
-// unconstrained and barrier calls stay pinned in place.
-func (s builderOrderSlot) swappable() bool {
-	return s.rank > 0 && !s.barrier
 }
 
 // builderOrderSite captures one conga.New construction site: the fluent chain
@@ -100,9 +73,6 @@ func (s *builderOrderSite) violations() []builderOrderViolation {
 
 	for index := range s.slots {
 		slot := &s.slots[index]
-		if slot.rank == 0 {
-			continue
-		}
 
 		if maximum != nil && slot.rank < maximum.rank {
 			violations = append(violations, builderOrderViolation{
@@ -165,20 +135,16 @@ type builderOrderTextSwap struct {
 	source builderOrderSlot
 }
 
-// checkBuilderCallOrder enforces the configured builder call order at every
-// conga.New construction site. The check is opt-in via -builder-order and runs
-// independently of the schema hierarchy walk.
-func checkBuilderCallOrder(pass *analysis.Pass) error {
-	if !isFlagEnabled(pass, "builder-order") {
-		return nil
-	}
+func runBuilderOrder(pass *analysis.Pass) (any, error) {
+	checkBuilderCallOrder(pass)
 
-	order, err := activeBuilderCallOrder(pass)
-	if err != nil {
-		return err
-	}
+	return nil, nil //nolint:nilnil // the analysis driver contract expects a nil result on success
+}
 
-	ranks := builderOrderRanks(order)
+// checkBuilderCallOrder enforces the canonical builder call order at every
+// conga.New construction site.
+func checkBuilderCallOrder(pass *analysis.Pass) {
+	ranks := builderOrderRanks(defaultBuilderCallOrder())
 
 	for _, file := range pass.Files {
 		if isTestFile(pass.Fset, file) || ast.IsGenerated(file) {
@@ -192,8 +158,6 @@ func checkBuilderCallOrder(pass *analysis.Pass) error {
 
 		pass.Report(diagnostic)
 	}
-
-	return nil
 }
 
 // builderOrderFileDiagnostic aggregates one file's order violations into a
@@ -256,7 +220,7 @@ func builderOrderSuggestedFixes(pass *analysis.Pass, file *ast.File, sites []bui
 	}
 
 	return []analysis.SuggestedFix{{
-		Message:   "reorder builder calls to the configured order",
+		Message:   "reorder builder calls to the canonical order",
 		TextEdits: edits,
 	}}
 }
@@ -705,28 +669,20 @@ func builderOrderSource(pass *analysis.Pass, filename string) ([]byte, bool) {
 	return source, true
 }
 
-// builderOrderGroupSwaps plans the text swaps that restore the configured
-// order within one group: barrier calls pin their position, so participants
-// only permute within the partition delimited by barriers.
+// builderOrderGroupSwaps plans the text swaps that restore the canonical
+// order within one group: barrier calls pin their position, so slots only
+// permute within the partition delimited by barriers.
 func builderOrderGroupSwaps(slots []builderOrderSlot) []builderOrderTextSwap {
 	var swaps []builderOrderTextSwap
 
 	for _, partition := range builderOrderPartitions(slots) {
-		var participants []builderOrderSlot
-
-		for _, slot := range partition {
-			if slot.swappable() {
-				participants = append(participants, slot)
-			}
-		}
-
-		sorted := slices.Clone(participants)
+		sorted := slices.Clone(partition)
 
 		slices.SortStableFunc(sorted, func(first builderOrderSlot, second builderOrderSlot) int {
 			return cmp.Compare(first.rank, second.rank)
 		})
 
-		for index, slot := range participants {
+		for index, slot := range partition {
 			if slot.start == sorted[index].start {
 				continue
 			}
@@ -788,19 +744,8 @@ func builderOrderMessage(violations []builderOrderViolation, fixable bool) strin
 	return message + "; reorder manually (not auto-fixable)"
 }
 
-// activeBuilderCallOrder resolves the effective method order for a pass: the
-// -builder-order-spec override when set, the compiled-in default otherwise.
-func activeBuilderCallOrder(pass *analysis.Pass) ([]string, error) {
-	registered := pass.Analyzer.Flags.Lookup("builder-order-spec")
-	if registered == nil {
-		return defaultBuilderCallOrder(), nil
-	}
-
-	return parseBuilderCallOrder(registered.Value.String())
-}
-
-// builderOrderRanks indexes a configured method order, mapping each method name
-// to its 1-based rank; methods absent from the order stay unconstrained.
+// builderOrderRanks indexes the canonical method order, mapping each method
+// name to its 1-based rank.
 func builderOrderRanks(order []string) map[string]int {
 	ranks := make(map[string]int, len(order))
 
@@ -809,73 +754,6 @@ func builderOrderRanks(order []string) map[string]int {
 	}
 
 	return ranks
-}
-
-// parseBuilderCallOrder parses a -builder-order-spec value: a comma-, newline-,
-// or whitespace-separated method list, or "@path" to read one method name per
-// line from a file (# comments and blank lines are ignored). An empty value
-// selects the compiled-in default order; names must be known App methods and
-// unique.
-func parseBuilderCallOrder(specValue string) ([]string, error) {
-	trimmed := strings.TrimSpace(specValue)
-	if trimmed == "" {
-		return defaultBuilderCallOrder(), nil
-	}
-
-	var names []string
-
-	if filename, isFile := strings.CutPrefix(trimmed, "@"); isFile {
-		content, err := os.ReadFile(strings.TrimSpace(filename))
-		if err != nil {
-			return nil, fmt.Errorf("%w: reading order file: %w", errBuilderOrderSpec, err)
-		}
-
-		names = extractBuilderOrderNames(string(content))
-	} else {
-		names = extractBuilderOrderNames(trimmed)
-	}
-
-	if len(names) == 0 {
-		return nil, fmt.Errorf("%w: no method names listed", errBuilderOrderSpec)
-	}
-
-	known := defaultBuilderCallOrder()
-	seen := make(map[string]bool, len(names))
-
-	for _, name := range names {
-		if seen[name] {
-			return nil, fmt.Errorf("%w: duplicate App method %q", errBuilderOrderSpec, name)
-		}
-
-		seen[name] = true
-
-		if !slices.Contains(known, name) {
-			return nil, fmt.Errorf("%w: unknown App method %q (known methods: %s)", errBuilderOrderSpec, name, strings.Join(known, ", "))
-		}
-	}
-
-	return names, nil
-}
-
-// extractBuilderOrderNames splits a spec body into method names: entries are
-// separated by commas, whitespace, or newlines, and "#" starts a comment that
-// runs to the end of the line.
-func extractBuilderOrderNames(specBody string) []string {
-	var names []string
-
-	for line := range strings.SplitSeq(specBody, "\n") {
-		if commentIndex := strings.IndexByte(line, '#'); commentIndex >= 0 {
-			line = line[:commentIndex]
-		}
-
-		for entry := range strings.SplitSeq(line, ",") {
-			for name := range strings.FieldsSeq(entry) {
-				names = append(names, name)
-			}
-		}
-	}
-
-	return names
 }
 
 // defaultBuilderCallOrder returns the canonical builder call order for the

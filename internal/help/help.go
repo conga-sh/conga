@@ -861,10 +861,11 @@ func formatArgs(cmd *spec.Command, width int) string {
 // a ",..." tail to signal repetition.
 func formatFlagLabel(flagSpec *spec.Flag) string {
 	flagPrefix := cond.If(flagSpec.IsNegatable, "--[no-]", "--")
-	label := cond.If(flagSpec.Short != 0,
-		fmt.Sprintf("-%c, %s%s", flagSpec.Short, flagPrefix, flagSpec.Name),
-		"    "+flagPrefix+flagSpec.Name,
-	)
+
+	label := "    " + flagPrefix + flagSpec.Name
+	if flagSpec.Short != 0 {
+		label = fmt.Sprintf("-%c, %s%s", flagSpec.Short, flagPrefix, flagSpec.Name)
+	}
 
 	if flagSpec.IsNegatable {
 		return label

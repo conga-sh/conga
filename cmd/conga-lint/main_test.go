@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
-	"golang.org/x/tools/go/analysis"
 )
 
 // congaLintBinary is the path to the conga-lint binary built once in [TestMain]
@@ -102,16 +101,6 @@ func TestCLI_ViolationPrintsRelativePaths(t *testing.T) {
 	assert.NotContains(t, stderr, fixtureDirectory(t))
 }
 
-func TestCLI_AnalyzerFlagKeepsRelativePaths(t *testing.T) {
-	t.Parallel()
-
-	exitCode, stderr := runCLI(t, "-builder-order", "./builderorderinvalid")
-
-	assert.Equal(t, 3, exitCode)
-	assert.Contains(t, stderr, "builder call order violation")
-	assert.NotContains(t, stderr, fixtureDirectory(t))
-}
-
 func TestCLI_ContextFlagUsesStandardDriver(t *testing.T) {
 	t.Parallel()
 
@@ -119,83 +108,4 @@ func TestCLI_ContextFlagUsesStandardDriver(t *testing.T) {
 
 	assert.Equal(t, 3, exitCode)
 	assert.Contains(t, stderr, fixtureDirectory(t))
-}
-
-func TestRelativePath_FileBelowDirectory(t *testing.T) {
-	t.Parallel()
-
-	relative := relativePath(filepath.FromSlash("/work/app"), filepath.FromSlash("/work/app/cmd/main.go"))
-
-	assert.Equal(t, filepath.FromSlash("cmd/main.go"), relative)
-}
-
-func TestRelativePath_FileOutsideDirectory(t *testing.T) {
-	t.Parallel()
-
-	relative := relativePath(filepath.FromSlash("/work/app"), filepath.FromSlash("/work/other/main.go"))
-
-	assert.Equal(t, filepath.FromSlash("/work/other/main.go"), relative)
-}
-
-func TestRelativePath_SiblingSharingNamePrefix(t *testing.T) {
-	t.Parallel()
-
-	relative := relativePath(filepath.FromSlash("/work/app"), filepath.FromSlash("/work/application/main.go"))
-
-	assert.Equal(t, filepath.FromSlash("/work/application/main.go"), relative)
-}
-
-func TestRunRelative_PrintsRelatedInformation(t *testing.T) {
-	t.Parallel()
-
-	var buffer bytes.Buffer
-
-	cwd, err := os.Getwd()
-	assert.NoError(t, err)
-
-	filePath := relativePath(cwd, filepath.Join(cwd, "..", "..", "internal", "cond", "cond.go"))
-	position := filePath + ":13:1: "
-	want := position + "stub diagnostic\n" + position + "\tstub related note\n"
-
-	exitCode, handled := runRelative(newStubAnalyzer(), []string{"-test=false", "github.com/conga-sh/conga/internal/cond"}, &buffer)
-
-	assert.True(t, handled)
-	assert.Equal(t, 3, exitCode)
-	assert.Equal(t, want, buffer.String())
-}
-
-func TestRunRelative_DriverTestFlagWinsOverAnalyzerFlag(t *testing.T) {
-	t.Parallel()
-
-	stub := newStubAnalyzer()
-	analyzerTest := stub.Flags.Bool("test", false, "analyzer flag colliding with the driver -test flag")
-
-	exitCode, handled := runRelative(stub, []string{"-test=false", "github.com/conga-sh/conga/internal/cond"}, io.Discard)
-
-	assert.True(t, handled)
-	assert.Equal(t, 3, exitCode)
-	assert.False(t, *analyzerTest)
-}
-
-// newStubAnalyzer returns an analyzer reporting one diagnostic, with one
-// related note, at the first file of every package it runs on.
-func newStubAnalyzer() *analysis.Analyzer {
-	return &analysis.Analyzer{
-		Name: "stub",
-		Doc:  "reports one diagnostic with related information per package",
-		Run: func(pass *analysis.Pass) (any, error) {
-			if len(pass.Files) == 0 {
-				return nil, nil
-			}
-
-			position := pass.Files[0].Package
-			pass.Report(analysis.Diagnostic{
-				Pos:     position,
-				Message: "stub diagnostic",
-				Related: []analysis.RelatedInformation{{Pos: position, Message: "stub related note"}},
-			})
-
-			return nil, nil
-		},
-	}
 }

@@ -432,6 +432,7 @@ func TestRenderFeatureRows_EnvColumn(t *testing.T) {
 	rows := []FeatureRow{
 		{Name: "alpha", Value: "true", Source: "env", Env: "APP_ALPHA"},
 		{Name: "beta", Value: "false", Source: "unset", Env: "-"},
+		{Name: "gamma", Value: "false", Source: "unset"},
 	}
 
 	output := renderFeatureRows(rows, newRenderContext(Report{}))
@@ -439,7 +440,8 @@ func TestRenderFeatureRows_EnvColumn(t *testing.T) {
 	assert.Equal(t, "\n"+
 		"  FEATURE   VALUE   SOURCE   ENV\n"+
 		"  alpha     true    env      APP_ALPHA\n"+
-		"  beta      false   unset    -\n", output)
+		"  beta      false   unset    -\n"+
+		"  gamma     false   unset    -\n", output)
 }
 
 func TestReport_FeatureSurfaceFooterCombinations(t *testing.T) {
@@ -667,4 +669,35 @@ func TestReport_FormatJSON_TimeRendersRFC3339(t *testing.T) {
 
 	assert.Contains(t, output, `"value":"1979-05-27T07:32:00Z"`)
 	assert.NotContains(t, output, "+0000 UTC")
+}
+
+func TestRenderRows_SingleSubRowUsesSingularFile(t *testing.T) {
+	t.Parallel()
+
+	rows := []Row{
+		{
+			Label:      "--config-file",
+			Source:     "cli",
+			Env:        "-",
+			ConfigPath: "-",
+			SubRows: []SubRow{
+				{Value: "a.yaml", Source: "cli"},
+			},
+		},
+	}
+
+	output := renderRows(rows, newRenderContext(Report{}))
+
+	assert.Equal(t, "\n  FLAG            VALUE      SOURCE   ENV   CONFIG PATH\n"+
+		"  --config-file   (1 file)   cli      -     -\n"+
+		"                  └─ a.yaml   cli\n", output)
+}
+
+func TestReport_EmptyCommandPathNamesApp(t *testing.T) {
+	t.Parallel()
+
+	var report Report
+
+	assert.Contains(t, report.Format(), `Value provenance for "app":`)
+	assert.Contains(t, report.FormatJSON(), `"command":"app"`)
 }

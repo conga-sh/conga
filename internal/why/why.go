@@ -9,6 +9,7 @@
 package why
 
 import (
+	"cmp"
 	"encoding"
 	"fmt"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/conga-sh/conga/internal/builderx"
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/jsonwire"
 	"github.com/conga-sh/conga/internal/spec"
@@ -288,10 +290,7 @@ func (r Report) Format() string {
 
 	var builder strings.Builder
 
-	path := r.CommandPath
-	if path == "" {
-		path = "app"
-	}
+	path := cmp.Or(r.CommandPath, "app")
 
 	fmt.Fprintf(&builder, "Value provenance for %q:\n", path)
 
@@ -354,10 +353,7 @@ func (r Report) FormatJSON() string {
 	buffer = strconv.AppendInt(buffer, SchemaVersion, 10)
 	buffer = append(buffer, `,"command":`...)
 
-	path := r.CommandPath
-	if path == "" {
-		path = "app"
-	}
+	path := cmp.Or(r.CommandPath, "app")
 
 	buffer = jsonwire.AppendString(buffer, path)
 
@@ -528,10 +524,7 @@ func (rc renderContext) rowCells(row Row) ([]string, []string) {
 	if len(row.Entries) > 0 {
 		count := len(row.Entries)
 
-		keyLabel := "keys"
-		if count == 1 {
-			keyLabel = "key"
-		}
+		keyLabel := cond.If(count == 1, "key", "keys")
 
 		value := "(" + strconv.Itoa(count) + " " + keyLabel + ")"
 
@@ -652,10 +645,7 @@ func subRowValue(row Row) string {
 
 	count := len(row.SubRows)
 
-	fileLabel := "files"
-	if count == 1 {
-		fileLabel = "file"
-	}
+	fileLabel := cond.If(count == 1, "file", "files")
 
 	return "(" + strconv.Itoa(count) + " " + fileLabel + ")"
 }
@@ -883,10 +873,7 @@ func renderMapSubRows(builder *strings.Builder, entries []MapEntry, widths []int
 	valColIndent := rowIndent + widths[0] + 3
 
 	for entryIdx, entry := range entries {
-		branch := "├─ "
-		if entryIdx == len(entries)-1 {
-			branch = "└─ "
-		}
+		branch := cond.If(entryIdx == len(entries)-1, "└─ ", "├─ ")
 
 		token := entry.Key + "=" + entry.Value
 		_, srcStyled := renderCtx.sourceText(entry.Source, entry.Detail, entry.Scope)
@@ -919,10 +906,7 @@ func renderSubRows(builder *strings.Builder, subRows []SubRow, widths []int, ren
 	valColIndent := rowIndent + widths[0] + 3
 
 	for idx, subRow := range subRows {
-		branch := "├─ "
-		if idx == len(subRows)-1 {
-			branch = "└─ "
-		}
+		branch := cond.If(idx == len(subRows)-1, "└─ ", "├─ ")
 
 		builderx.WriteStrings(builder,
 			strings.Repeat(" ", valColIndent),
@@ -979,10 +963,7 @@ func renderFeatureRows(rows []FeatureRow, renderCtx renderContext) string {
 		styledCells := []string{styleText(row.Name, ansiBold, renderCtx.color), row.Value, srcStyled}
 
 		if hasEnv {
-			env := row.Env
-			if env == "" {
-				env = "-"
-			}
+			env := cmp.Or(row.Env, "-")
 
 			plainCells = append(plainCells, env)
 			styledCells = append(styledCells, env)

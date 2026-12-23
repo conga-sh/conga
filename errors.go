@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/levenshtein"
@@ -942,10 +943,7 @@ func commandLineError(cmdChain []*spec.Command, err error) error {
 		return err
 	}
 
-	shape := usageShapeMode
-	if input.subject() != "" {
-		shape = usageShapeLineOnly
-	}
+	shape := cond.If(input.subject() != "", usageShapeLineOnly, usageShapeMode)
 
 	return &UsageError{
 		msg:      input.Error(),

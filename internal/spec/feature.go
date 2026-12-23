@@ -626,10 +626,7 @@ func (b *schemaBuilder) installFeatureFlag(structField reflect.StructField, fiel
 	// declaring env:"-".
 	envVars, _ := ParseFeatureContainerEnv(structField.Tag)
 
-	configKey := strings.TrimSpace(structField.Tag.Get("config"))
-	if configKey == "" {
-		configKey = "-"
-	}
+	configKey := cmp.Or(strings.TrimSpace(structField.Tag.Get("config")), "-")
 
 	enumKeys := make([]string, 0, len(fields))
 	for _, field := range fields {

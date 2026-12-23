@@ -1,6 +1,6 @@
 ---
 title: How to lint schemas
-description: Run conga-lint to catch schema errors, tag typos, missing Run methods, and flag shadowing before the program runs, allow tags that other code reads, and check builder call order.
+description: Run conga-lint to catch schema errors, tag typos, missing Run methods, and flag shadowing before the program runs, and allow tags that other code reads.
 ---
 
 `conga-lint` finds the schema mistakes the program otherwise reports one at a time at startup, and leaf commands without a `Run` method, which fail only when a user invokes them. This guide lints an example `cloudctl` program with three mistakes, then allows tag keys that other code reads.
@@ -49,8 +49,8 @@ type StatusCmd struct{} // [!code error]
 
 func main() {
 	app := conga.New[CLI]().
-		EnableCompletion().
-		Name("cloudctl")
+		Name("cloudctl").
+		EnableCompletion()
 
 	if err := app.Run(); err != nil {
 		app.Exit(err)
@@ -76,51 +76,13 @@ cloudctl: error: struct DeployCmd field Replicas: unknown struct tag "hlep"
   hint: did you mean "help"?
 ```
 
+With the three mistakes fixed, `go tool conga-lint ./...` prints nothing and exits 0.
+
 Go's `./...` pattern skips directories that start with `_`, such as `_examples/`, so name those paths explicitly.
 
 :::tip[Cache results with `go vet`]
 `go vet -vettool="$(go tool -n conga-lint)" ./...` runs the same analyzer and caches results between runs. `go vet` then runs only this analyzer, not its standard checks.
 :::
-
-## Check builder call order
-
-`-builder-order` also checks the builder calls at each `conga.New` against a canonical order. Identity calls such as `Name` come first, then the `Enable*` and `Disable*` toggles, then behavior, then execution. In this example `EnableCompletion` comes before `Name`:
-
-```sh error={2,3,5,7} wrap
-$ go tool conga-lint -builder-order ./...
-main.go:33:3: builder call order violation: Name (rank 1) called after EnableCompletion (rank 9); use -fix to reorder
-main.go:18:2: struct DeployCmd field Verbose: duplicate flag --verbose
-main.go:11:2: 	note: already declared by struct CLI field Verbose on an ancestor command
-main.go:19:2: struct DeployCmd field Replicas: unknown struct tag "hlep"
-main.go:19:2: 	hint: did you mean "help"?
-main.go:28:6: struct StatusCmd: runner not implemented
-main.go:28:6: 	hint: implement conga.Runner: Run(context.Context, *conga.Session) error
-```
-
-To reorder the calls in place, add `-fix`. It rewrites the files and prints nothing:
-
-```sh
-go tool conga-lint -builder-order -fix ./...
-```
-
-Add `-diff` to print the change without applying it. `-fix` moves calls only where the swap is safe, and never moves `Use(...)`, which runs plugin code.
-
-With the three mistakes fixed as well, the check passes and prints nothing (exit 0):
-
-```sh
-go tool conga-lint -builder-order ./...
-```
-
-## Use your team's builder order
-
-`-builder-order-spec` replaces the canonical order with your own. Give it method names separated by commas, or `@path` to read them one per line from a file. Methods the list leaves out can go anywhere. On the fixed example, a spec that puts `EnableCompletion` before `Name` turns the canonical order into a violation:
-
-```sh error={2}
-$ go tool conga-lint -builder-order -builder-order-spec EnableCompletion,Name ./...
-main.go:38:3: builder call order violation: EnableCompletion (rank 1) called after Name (rank 2); use -fix to reorder
-```
-
-The spec takes effect only together with `-builder-order`. A name that isn't an `App` method stops the run with exit 2 and lists the valid names.
 
 ## Keep tags that other code reads
 
@@ -197,9 +159,6 @@ CONGA checks plain fields, which aren't containers, only for its own tags, so a 
 | A misspelling of a key listed in `AllowTags` | Startup error on every run, exit 1 | Reported, with a hint that names the allowed key |
 | A descendant redeclares a parent's flag | Startup error on every run, exit 1 | Reported at the descendant's field |
 | A leaf command has no `Run` method | Error only when a user invokes that command, exit 1 | Reported at the struct |
-| Builder calls out of order | No effect | Reported with `-builder-order`, and `-fix` reorders them |
-| `-builder-order-spec` names an unknown method | No effect | `invalid builder order spec: unknown App method "Nmae"` and the valid names, exit 2 |
-| `-builder-order-spec` without `-builder-order` | No effect | The spec is ignored and no order check runs, exit 0 |
 
 ## Where to go next
 

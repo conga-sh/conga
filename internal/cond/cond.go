@@ -1,10 +1,15 @@
 // Package cond provides lightweight generic conditional assignment and fallback
 // helpers (If and SetOrDefaultFunc).
 //
+// Choose the value in one cmp.Or or cond.If call instead of declaring a default
+// and overwriting it, and do not nest cond calls.
+//
 // Because Go evaluates function arguments eagerly before invoking the callee,
-// avoid passing slice-indexing or formatting expressions to [If] when the
-// condition guards against panics or allocations; use a standard if statement
-// instead:
+// avoid passing slice-indexing or formatting expressions, or a field of a
+// pointer that the condition compares with nil, to [If] when the condition
+// guards against panics or allocations; for example,
+// cond.If(root.ConfigFileFlag != nil, root.ConfigFileFlag.Name, "") panics when
+// the pointer is nil. Use a standard if statement instead:
 //
 //	var shell string
 //	if len(args) > 1 {
