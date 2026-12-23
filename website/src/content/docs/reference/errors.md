@@ -204,7 +204,7 @@ app: error: invalid integer value "abc" for flag --port
 
 The command-line value is a usage error with exit 2, while the other three exit 1. `errors.As` and `errors.Is` reach the original cause in all four cases, so an application `TextUnmarshaler` error, a standard library `*fs.PathError`, and a sentinel such as `fs.ErrNotExist` remain inspectable.
 
-When a map flag merges entries from multiple sources, each entry keeps the source and origin of the tier that last wrote that entry (CLI, environment variable, `.env` file, config file with line and column, `ConfigDocument`, or default value). An entry failing `SelfValidator` or domain validation appends `entry "<key>"` to line 1, exits 2 as a `*conga.UsageError` (with no usage block) when that entry came from the command line, and exits 1 with a `from:` line naming that entry's own origin when it came from a lower source, even when another entry on the same map flag came from the command line.
+When a map flag merges entries from multiple sources, each entry takes its source and origin from the highest source that sets it (CLI, environment variable, `.env` file, config file with line and column, `ConfigDocument`, or default value). An entry failing `SelfValidator` or domain validation appends `entry "<key>"` to line 1, exits 2 as a `*conga.UsageError` (with no usage block) when that entry came from the command line, and exits 1 with a `from:` line naming that entry's own origin when it came from a lower source, even when another entry on the same map flag came from the command line.
 
 Domain types that fail while converting the text (a `File` with `executable:"true"`, for example) follow the same rule. A bare name is resolved on `$PATH` during conversion, and an absolute path converts cleanly and fails `File.Validate`:
 
@@ -293,7 +293,8 @@ Feature gating and map folding report errors by the input source that introduced
 | Environment variable naming an inactive gated flag | Ignored (the inactive flag never reaches environment binding) | – |
 | Unknown feature key in the feature map environment variable | Ordinary error | 1 |
 | Invalid feature value in the feature map environment variable | Ordinary error | 1 |
-| Malformed map flag entry in a config file (even when overridden by CLI) | Ordinary error | 1 |
+| Map flag entry without `=`, with an invalid key, or with a structure error, in a config file (even when a higher source sets the flag) | Ordinary error | 1 |
+| Map flag entry in a config file whose value does not parse, unless a nearer cascading file, a `ConfigDocument`, or a higher source sets the key | Ordinary error | 1 |
 | Malformed map flag syntax in an environment variable | Ordinary error | 1 |
 | Map entry failing its `SelfValidator` check | `*conga.UsageError` for a command-line entry, ordinary error otherwise | 2 or 1, by the entry's own source |
 | Attached value on `--why` without `conga.WhyOptionJSON()`, or invalid format passed to `--why` with it enabled | `*conga.UsageError` | 2 |

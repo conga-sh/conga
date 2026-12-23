@@ -1079,8 +1079,8 @@ func (fold stringMapFold) finish() {
 
 // typedMapFold merges a map flag whose keys or values need parsing (anything
 // but a plain string-to-string map): every tier's entries decode key by key
-// through coerce.ScalarWith with the app's parsers, then merge in ascending
-// precedence.
+// through coerce.ScalarWith with the app's parsers. Tiers fold from highest to
+// lowest precedence, and an entry whose key a higher tier set is skipped.
 type typedMapFold struct {
 	binding    flagBinding
 	merged     reflect.Value
@@ -1126,6 +1126,8 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 	}
 
 	decoder := fold.binding.mapEntryDecoder()
+	decoder.higher = fold.merged
+	tierEntries := reflect.MakeMap(flagSpec.TargetType)
 
 	for _, entry := range entries {
 		key, value, err := decoder.decode(entry.Key, entry.Value)
@@ -1138,24 +1140,29 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 			}
 		}
 
-		fold.merged.SetMapIndex(key, value)
+		if !value.IsValid() {
+			continue
+		}
+
+		tierEntries.SetMapIndex(key, value)
 		fold.recordKey(key, origin.source, recorded)
 	}
 
-	result.highestTier = origin.source
-	result.highestName = origin.name
+	fold.addTier(tierEntries, origin.source, origin.name)
 
 	return nil
 }
 
 // config folds the config tier's pre-merged map entries. Keys are sorted for
-// deterministic error reporting; each entry decodes and merges with its
-// originating file recorded.
+// deterministic error reporting. Each kept entry merges with its originating
+// file recorded.
 func (fold typedMapFold) config(entries map[string]configdata.Value, configKey string) error {
 	result := fold.result
 	result.configKey = configKey
 	flagSpec := fold.binding.flagSpec
 	decoder := fold.binding.mapEntryDecoder()
+	decoder.higher = fold.merged
+	tierEntries := reflect.MakeMap(flagSpec.TargetType)
 
 	for _, keyText := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[keyText]
@@ -1174,14 +1181,30 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 			}
 		}
 
-		fold.merged.SetMapIndex(key, value)
-		fold.recordKey(key, SourceConfig, entry.Provenance())
+		if !value.IsValid() {
+			continue
+		}
 
-		result.highestTier = SourceConfig
-		result.highestName = configKey
+		tierEntries.SetMapIndex(key, value)
+		fold.recordKey(key, SourceConfig, entry.Provenance())
 	}
 
+	fold.addTier(tierEntries, SourceConfig, configKey)
+
 	return nil
+}
+
+// addTier adds one tier's kept entries to the merged map. The first tier folded
+// is the highest, so it alone names the merge's highest tier.
+func (fold typedMapFold) addTier(tierEntries reflect.Value, source ValueSource, name string) {
+	for iter := tierEntries.MapRange(); iter.Next(); {
+		fold.merged.SetMapIndex(iter.Key(), iter.Value())
+	}
+
+	if fold.result.highestTier == SourceNone {
+		fold.result.highestTier = source
+		fold.result.highestName = name
+	}
 }
 
 // recordKey records a decoded key's provenance under its display form, the
@@ -1201,10 +1224,13 @@ type mapEntryDecoder struct {
 	mapType       reflect.Type
 	parsers       coerce.Registry
 	decodeContext coerce.DecodeContext
+	// higher is the map merged from higher tiers, unset outside a tier merge.
+	higher reflect.Value
 }
 
 // decode converts keyText and valueText, wrapping a failure in mapEntryError
-// so the message names the key.
+// so the message names the key. An invalid value with a nil error means higher
+// already holds the key, so the entry is replaced and its value isn't converted.
 func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value, reflect.Value, error) {
 	key, err := decoder.scalar(keyText, decoder.mapType.Key())
 	if err != nil {
@@ -1215,6 +1241,10 @@ func (decoder mapEntryDecoder) decode(keyText, valueText string) (reflect.Value,
 		}
 
 		return reflect.Value{}, reflect.Value{}, entryErr
+	}
+
+	if decoder.higher.IsValid() && decoder.higher.MapIndex(key).IsValid() {
+		return key, reflect.Value{}, nil
 	}
 
 	value, err := decoder.scalar(valueText, decoder.mapType.Elem())
@@ -4027,13 +4057,14 @@ func getCmdTarget(cmd *spec.Command) any {
 
 // foldMapTiers resolves a map flag's contributing tiers (default, config,
 // feature environment, combined environment, CLI) and merges their
-// contributions key-by-key in ascending precedence. featureEnv is the
-// synthesized feature map's per-feature environment tier, folded between the
-// configuration and CLI tiers; it is nil for ordinary map flags. For
-// feature-map flags, keys are canonicalized during the merge so spelling
-// variants override across tiers and later tokens in the same tier win. The
-// config tier folds the per-file structured contributions in file load order,
-// so cascading files merge key by key and the nearest file wins each key.
+// contributions key by key, and a higher tier wins each key. The string merge
+// overwrites in ascending precedence, and the typed merge folds from the highest
+// tier down. featureEnv is the synthesized feature map's per-feature environment
+// tier, folded between the configuration and CLI tiers; it is nil for ordinary
+// map flags. For feature-map flags, keys are canonicalized during the merge so
+// spelling variants override across tiers and later tokens in the same tier win.
+// The config tier folds the per-file structured contributions in file load
+// order, so cascading files merge key by key and the nearest file wins each key.
 func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMergeResult) error {
 	if binding.flagSpec == nil {
 		return nil
@@ -4190,8 +4221,10 @@ func singleConfigOriginValue(entries map[string]configdata.Value) configdata.Val
 }
 
 // mergeTypedMapTiers merges a map flag whose keys or values need parsing:
-// every tier's entries decode through the app's parsers and merge key by key
-// in ascending precedence.
+// every tier's entries decode through the app's parsers and merge key by key.
+// The tiers fold from highest to lowest so that a value is converted only when
+// no higher tier set its key. stringMapFold overwrites in ascending precedence
+// because plain strings have nothing to convert.
 func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries map[string]configdata.Value, result *mapMergeResult) error {
 	state := binding.state
 
@@ -4201,6 +4234,8 @@ func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries
 		provenance: newMapProvenance(state, binding.flagSpec),
 		result:     result,
 	}
+
+	slices.Reverse(tiers)
 
 	if err := foldTiers(tiers, fold.tier); err != nil {
 		return err

@@ -1,0 +1,12 @@
+Value provenance for "sizes":
+
+  FLAG      VALUE      SOURCE   ENV                        CONFIG PATH
+  --sizes   (3 keys)            CONGA_TEST_REPLACED_SAFE   sizes
+            ├─ e=4   env
+            ├─ s=5   cli
+            └─ t=2   config (config.json)
+
+Config decoders: .json
+
+Config paths:
+  <PATH>   loaded

@@ -3,20 +3,27 @@ package binding_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alecthomas/assert/v2"
 
+	_ "embed"
+
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
+
+//go:embed testdata/why/map_replaced_entry.golden
+var goldenWhyMapReplacedEntry string
 
 type noopRunner struct{}
 
@@ -722,6 +729,585 @@ func TestBinder_MapFlagMergesTiers(t *testing.T) {
 		assert.EqualError(t, err, `empty item in "," for flag --tags`)
 		assert.Equal(t, []string{`config key "tags" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
+}
+
+// replacedSizesCLI takes sizes from every source.
+type replacedSizesCLI struct {
+	noopRunner
+
+	Sizes conga.OptionalFlag[map[string]int] `env:"CONGA_TEST_REPLACED_SIZES" help:"Sizes"`
+}
+
+// replacedDefaultCLI ships a default entry that does not parse.
+type replacedDefaultCLI struct {
+	noopRunner
+
+	Sizes conga.OptionalFlag[map[string]int] `default:"a=x" help:"Sizes"`
+}
+
+// missingFileCLI defaults an attachment to a file that does not exist.
+type missingFileCLI struct {
+	noopRunner
+
+	Missing conga.OptionalFlag[map[string]conga.FileContent] `default:"in=/conga-test-missing-file" help:"Missing"`
+}
+
+// stdinEntryCLI defaults an entry to stdin and has a second stdin reader.
+type stdinEntryCLI struct {
+	noopRunner
+
+	Values conga.OptionalFlag[map[string]conga.FileContent] `default:"in=-" help:"Values"`
+	File   conga.OptionalFlag[conga.FileContent]            `help:"File"    name:"f"`
+}
+
+// documentSizesCLI supplies sizes from a document built in code.
+type documentSizesCLI struct {
+	noopRunner
+
+	Sizes conga.OptionalFlag[map[string]int] `help:"Sizes"`
+}
+
+func (c *documentSizesCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Map("sizes", map[string]string{"small": "notanint", "large": "7"})
+	handle.SetConfig(document)
+
+	return nil
+}
+
+// Typed map entries that a higher source replaces are not converted.
+//
+//   - Field shape: plain and named keys here and in the sibling tests, int,
+//     FileContent and interface values. A map[string]string has a conversion
+//     to skip only with a registered string parser, covered by the sequential
+//     test. Features merge as text, so they have none. Bootstrap-tagged maps
+//     are bound by the same merge.
+//   - Positional maps never merge sources, because a default applies only
+//     without tokens. TestBinder_PositionalTypedMapLastEntryWins covers them.
+//   - Source: command line, environment, default, ConfigDocument, one config
+//     file, cascading files and stdin. Every decoder hands the merge the same
+//     entries, so JSON stands for YAML, TOML and HCL. A .env file sets
+//     environment variables, and --sizes=k=v is the same command-line source.
+//   - Command position: root only, because the command chain only selects the
+//     config key and the merge that follows is the same for every command.
+func TestBinder_MapFlagReplacedEntry(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a bad config value replaced on the command line is ignored", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"sizes": {"small": "notanint"}}`)
+
+		cli := new(replacedSizesCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--sizes", "small=3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 3}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a bad default value replaced on the command line is ignored", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(replacedDefaultCLI)
+		app := conga.New(cli).Args([]string{"--sizes", "a=1"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"a": 1}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a bad config document value replaced on the command line is ignored", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(documentSizesCLI)
+		app := conga.New(cli).Args([]string{"--sizes", "small=3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 3, "large": 7}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a bad value in the nearer cascading file replaced on the command line is ignored", func(t *testing.T) {
+		t.Parallel()
+
+		nearPath := writeConfigFile(t, `{"sizes": {"small": "notanint", "near": 1}}`)
+		farPath := writeConfigFile(t, `{"sizes": {"small": 2, "far": 4}}`)
+
+		cli := new(CascadeMapCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{"--sizes", "small=3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 3, "near": 1, "far": 4}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a bad config value under a key nothing replaces fails", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"sizes": {"small": "notanint"}}`)
+		expectedOrigin := fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)
+
+		app := conga.New[replacedSizesCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--sizes", "large=3"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `value for key "small": invalid integer value "notanint" for flag --sizes`, result.err.Error())
+		assert.Equal(t, []string{expectedOrigin}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("a bad default value under a key nothing replaces fails", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[replacedDefaultCLI]().Args([]string{"--sizes", "b=1"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --sizes`, result.err.Error())
+		assert.Equal(t, []string{"default value"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("a bad first occurrence on the command line fails", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[replacedSizesCLI]().Args([]string{"--sizes", "a=x", "--sizes", "a=1"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "app", usageErr.CommandPath())
+		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --sizes`, result.err.Error())
+		assert.Zero(t, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 2, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("the last occurrence on the command line wins", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(replacedSizesCLI)
+		app := conga.New(cli).Args([]string{"--sizes", "a=1", "--sizes", "a=2"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"a": 2}, cli.Sizes.Get())
+	})
+
+	t.Run("a bad last occurrence on the command line fails", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[replacedSizesCLI]().Args([]string{"--sizes", "a=1", "--sizes", "a=x"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "app", usageErr.CommandPath())
+		assert.Equal(t, `value for key "a": invalid integer value "x" for flag --sizes`, result.err.Error())
+		assert.Zero(t, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 2, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("a missing default file replaced on the command line is not opened", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, "from file")
+
+		cli := new(missingFileCLI)
+		app := conga.New(cli).Args([]string{"--missing", "in=" + path})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]conga.FileContent{"in": "from file"}, cli.Missing.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Missing.Source())
+	})
+
+	t.Run("a default stdin entry replaced by a file leaves stdin unread", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, "from file")
+		stdin := strings.NewReader("hello")
+
+		cli := new(stdinEntryCLI)
+		app := conga.New(cli).
+			Stdin(stdin).
+			Args([]string{"--values", "in=" + path})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]conga.FileContent{"in": "from file"}, cli.Values.Get())
+		assert.Equal(t, 5, stdin.Len())
+	})
+
+	t.Run("a replaced default stdin entry leaves stdin to a scalar flag", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFile(t, "from file")
+
+		cli := new(stdinEntryCLI)
+		app := conga.New(cli).
+			Stdin(strings.NewReader("hello")).
+			Args([]string{"--values", "in=" + path, "--f", "-"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]conga.FileContent{"in": "from file"}, cli.Values.Get())
+		assert.Equal(t, conga.FileContent("hello"), cli.File.Get())
+	})
+
+	t.Run("a replaced default stdin entry leaves stdin to the command line entry", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(stdinEntryCLI)
+		app := conga.New(cli).
+			Stdin(strings.NewReader("hello")).
+			Args([]string{"--values", "in=-"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]conga.FileContent{"in": "hello"}, cli.Values.Get())
+	})
+}
+
+// regionKey is a map key type whose parser rejects unknown regions.
+type regionKey string
+
+func (k *regionKey) UnmarshalText(text []byte) error {
+	if string(text) != "eu" && string(text) != "us" {
+		return errors.New("unknown region")
+	}
+
+	*k = regionKey(text)
+
+	return nil
+}
+
+// quota is a limit that a nil value leaves unbounded.
+type quota interface{ Limit() int }
+
+type fixedQuota int
+
+func (q fixedQuota) Limit() int { return int(q) }
+
+// parseQuota parses a limit, and "unlimited" is the nil quota.
+func parseQuota(text string) (quota, error) {
+	if text == "unlimited" {
+		return nil, nil //nolint:nilnil // a nil quota is the unlimited value under test
+	}
+
+	limit, err := strconv.Atoi(text)
+	if err != nil {
+		return nil, err
+	}
+
+	return fixedQuota(limit), nil
+}
+
+// parseLabel accepts a non-empty label without spaces.
+func parseLabel(text string) (string, error) {
+	if text == "" || strings.Contains(text, " ") {
+		return "", errors.New("label is empty or contains a space")
+	}
+
+	return text, nil
+}
+
+func TestBinder_MapFlagReplacedEntry_Sequential(t *testing.T) {
+	type regionCLI struct {
+		noopRunner
+
+		Regions conga.OptionalFlag[map[regionKey]int] `env:"CONGA_TEST_REPLACED_REGIONS" help:"Regions"`
+	}
+
+	type safeSizesCLI struct {
+		noopRunner
+
+		Sizes conga.OptionalFlag[map[string]int] `env:"CONGA_TEST_REPLACED_SAFE" help:"Sizes" safe:"true"`
+	}
+
+	type quotaCLI struct {
+		noopRunner
+
+		Quotas conga.OptionalFlag[map[string]quota] `env:"CONGA_TEST_REPLACED_QUOTAS" help:"Quotas"`
+	}
+
+	type labelCLI struct {
+		noopRunner
+
+		Labels conga.OptionalFlag[map[string]string] `env:"CONGA_TEST_REPLACED_LABELS" help:"Labels"`
+	}
+
+	t.Run("a bad environment value replaced on the command line is ignored", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SIZES", "small=notanint")
+
+		cli := new(replacedSizesCLI)
+		app := conga.New(cli).Args([]string{"--sizes", "small=3"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 3}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a bad config value replaced from the environment is ignored", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SIZES", "small=3")
+		configPath := writeConfigFile(t, `{"sizes": {"small": "notanint"}}`)
+
+		cli := new(replacedSizesCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 3}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Sizes.Source())
+	})
+
+	t.Run("a zero value from the command line replaces a bad lower value", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SIZES", "small=notanint,large=7")
+
+		cli := new(replacedSizesCLI)
+		app := conga.New(cli).Args([]string{"--sizes", "small=0"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"small": 0, "large": 7}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+	})
+
+	t.Run("a nil parser result from the command line replaces a bad lower value", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_QUOTAS", "builds=lots,jobs=2")
+
+		cli := new(quotaCLI)
+		app := conga.New(cli).
+			RegisterType(parseQuota).
+			Args([]string{"--quotas", "builds=unlimited"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]quota{"builds": nil, "jobs": fixedQuota(2)}, cli.Quotas.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Quotas.Source())
+	})
+
+	t.Run("a label the string parser rejects is ignored when replaced", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_LABELS", "team=platform infra,tier=web")
+
+		cli := new(labelCLI)
+		app := conga.New(cli).
+			RegisterType(parseLabel).
+			Args([]string{"--labels", "team=platform"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"team": "platform", "tier": "web"}, cli.Labels.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Labels.Source())
+	})
+
+	t.Run("an entry without = in a lower source still fails", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SIZES", "small")
+
+		app := conga.New[replacedSizesCLI]().Args([]string{"--sizes", "small=3"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `invalid key-value pair "small" for flag --sizes`, result.err.Error())
+		assert.Equal(t, []string{"environment variable CONGA_TEST_REPLACED_SIZES"}, errlines.Origins(result.err))
+		assert.Equal(t, "expected KEY=VALUE", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("bad values under different keys report the command line", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SIZES", "e=fromenv")
+
+		app := conga.New[replacedSizesCLI]().Args([]string{"--sizes", "c=fromcli"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "app", usageErr.CommandPath())
+		assert.Equal(t, `value for key "c": invalid integer value "fromcli" for flag --sizes`, result.err.Error())
+		assert.Zero(t, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 2, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("a bad key in a lower source still fails", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_REGIONS", "moon=1")
+
+		app := conga.New[regionCLI]().Args([]string{"--regions", "eu=2"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `key "moon": unknown region for flag --regions`, result.err.Error())
+		assert.Equal(t, []string{"environment variable CONGA_TEST_REPLACED_REGIONS"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+
+	t.Run("a dropped entry leaves the winning source on the bound map", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SAFE", "s=3,e=4")
+		configPath := writeConfigFile(t, `{"sizes": {"s": 1, "t": 2}}`)
+
+		cli := new(safeSizesCLI)
+		app := conga.New(cli).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--sizes", "s=5"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]int{"s": 5, "t": 2, "e": 4}, cli.Sizes.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Sizes.Source())
+		assert.Equal(t, "--sizes", cli.Sizes.SourceDetail())
+	})
+
+	t.Run("a dropped entry does not take over its key's source in the why report", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_SAFE", "s=3,e=4")
+		configPath := writeConfigFile(t, `{"sizes": {"s": 1, "t": 2}}`)
+
+		var buffer bytes.Buffer
+
+		app := conga.New[safeSizesCLI]().
+			Name("sizes").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			EnableWhy().
+			Stdout(&buffer).
+			Args([]string{"--sizes", "s=5", "--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		output := strings.ReplaceAll(buffer.String(), configPath, "<PATH>")
+		assert.Equal(t, goldenWhyMapReplacedEntry, output)
+	})
+}
+
+// foldedKey lowercases its text, so two spellings are one key.
+type foldedKey string
+
+func (k *foldedKey) UnmarshalText(text []byte) error {
+	*k = foldedKey(strings.ToLower(string(text)))
+
+	return nil
+}
+
+func TestBinder_MapFlagReplacedEntryMatchesConvertedKey(t *testing.T) {
+	type CLI struct {
+		noopRunner
+
+		Limits conga.OptionalFlag[map[foldedKey]int] `env:"CONGA_TEST_REPLACED_LIMITS" help:"Limits"`
+	}
+
+	t.Run("another spelling of the key replaces the entry", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_LIMITS", "CPU=notanint")
+
+		cli := new(CLI)
+		app := conga.New(cli).Args([]string{"--limits", "cpu=2"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[foldedKey]int{"cpu": 2}, cli.Limits.Get())
+	})
+
+	t.Run("another key leaves the entry in place", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_REPLACED_LIMITS", "CPU=notanint")
+
+		app := conga.New[CLI]().Args([]string{"--limits", "mem=2"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `value for key "CPU": invalid integer value "notanint" for flag --limits`, result.err.Error())
+		assert.Equal(t, []string{"environment variable CONGA_TEST_REPLACED_LIMITS"}, errlines.Origins(result.err))
+		assert.Equal(t, "", errlines.Note(result.err))
+		assert.Equal(t, "", errlines.Hint(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.False(t, result.usageShown)
+	})
+}
+
+func TestBinder_PositionalTypedMapLastEntryWins(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Sizes conga.RequiredArg[map[string]int] `name:"<sizes...>"`
+	}
+
+	cli := new(CLI)
+	app := conga.New(cli).Args([]string{"a=1", "a=2"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]int{"a": 2}, cli.Sizes.Get())
 }
 
 // CascadeMapCLI exercises map flags against cascading config files with the
