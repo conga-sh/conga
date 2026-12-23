@@ -316,6 +316,7 @@ Programmer errors during schema construction abort at startup before execution b
 - Setting `enumhint:"-"` on a field without declared enums, or where the `help` tag already references `{{enum}}`.
 - Ancestor flag shadowing across command-subcommand hierarchies, including the built-in version command's `--json` and a CLI-exposed `Features[T]` flag.
 - Built-in short flag collisions: assigning a short rune via `app.HelpShortFlag` or `app.VersionShortFlag` that collides with an application flag, or assigning the same rune to both built-in flags.
+- Declaring `default` or `enum` on a `Counter`: `struct CLI field Verbose: tag "enum" is not supported on counter flags`, with `note: counters count command-line occurrences starting at 0` and `hint: use OptionalFlag[T] for a fixed set of values`.
 - Declaring `default`, `xor`, or `oneof` on a `RequiredFlag[T]`.
 - Invalid group definitions: declaring `default` on a `oneof` member, two members of the same `oneof` or `xor` group sharing an `and` group, a `xor` or `and` group with fewer than two members, a `oneof` group with fewer than two members unless its sole member is a `Counter`, or an empty or whitespace group name.
 - Invalid section definitions: declaring a `section` value with leading or trailing whitespace.

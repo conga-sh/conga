@@ -165,12 +165,18 @@ func ValidateConfigFileConfigTag(tag reflect.StructTag) error {
 	return nil
 }
 
-// ValidateCounterDefaultTag rejects a default struct tag on a counter flag.
-func ValidateCounterDefaultTag(tag reflect.StructTag) error {
+// ValidateCounterTags rejects default and enum struct tags on a counter flag.
+func ValidateCounterTags(tag reflect.StructTag) error {
 	if _, ok := tag.Lookup("default"); ok {
 		return schemaError(`tag "default" is not supported on counter flags`).
 			withNote("counters count command-line occurrences starting at 0").
 			withHint("seed a base level with an env or config-file binding, or use OptionalFlag[int] for a numeric default")
+	}
+
+	if _, ok := tag.Lookup("enum"); ok {
+		return schemaError(`tag "enum" is not supported on counter flags`).
+			withNote("counters count command-line occurrences starting at 0").
+			withHint("use OptionalFlag[T] for a fixed set of values")
 	}
 
 	return nil

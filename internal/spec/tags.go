@@ -647,7 +647,7 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 	kindInfo := extractFlagKindInfo(structField, classification)
 
 	if kindInfo.isCounter {
-		if err := ValidateCounterDefaultTag(structField.Tag); err != nil {
+		if err := ValidateCounterTags(structField.Tag); err != nil {
 			return nil, err
 		}
 	}
@@ -664,7 +664,7 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		return nil, err
 	}
 
-	integerEnum, err := parseFlagEnumValues(enumValues, kindInfo, fieldTags, opts)
+	integerEnum, err := parseEnumValues(enumValues, kindInfo.targetType, fieldTags, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,16 +1222,6 @@ func parseArgSpec(structField reflect.StructField, argHandle any, classification
 		TargetType:     innerType,
 		Handle:         argHandle,
 	}, nil
-}
-
-// parseFlagEnumValues checks a flag's enum values (see parseEnumValues).
-// A Counter's enum values are not checked at schema build.
-func parseFlagEnumValues(enumValues []string, kindInfo flagKindInfo, fieldTags FieldTags, opts *Options) ([]string, error) {
-	if kindInfo.isCounter {
-		return nil, nil
-	}
-
-	return parseEnumValues(enumValues, kindInfo.targetType, fieldTags, opts)
 }
 
 // parseEnumValues checks the enum values of a field of targetType, or of a
