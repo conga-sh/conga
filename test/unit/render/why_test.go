@@ -16,7 +16,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
-	stdjson "encoding/json"
+	stdjson "encoding/json/v2"
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder"

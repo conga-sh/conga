@@ -280,7 +280,7 @@ func (s *StatusCmd) Run(ctx context.Context, session *conga.Session) error {
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 
@@ -300,7 +300,7 @@ func getJSON(path string, v any) error {
 		return fmt.Errorf("GET %s: %s", path, response.Status)
 	}
 
-	return json.NewDecoder(response.Body).Decode(v)
+	return json.UnmarshalRead(response.Body, v)
 }
 
 func services(predictContext predict.Context) predict.Predictor {

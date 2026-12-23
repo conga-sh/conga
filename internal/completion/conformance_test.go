@@ -3,7 +3,7 @@ package completion_test
 import (
 	"cmp"
 	"embed"
-	"encoding/json"
+	"encoding/json/v2"
 	"flag"
 	"io/fs"
 	"os"

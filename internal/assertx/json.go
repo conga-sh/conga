@@ -1,7 +1,6 @@
 package assertx
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	"maps"
 	"slices"
@@ -87,7 +86,7 @@ func EqualJSON(tb testing.TB, expected, actual string, checks map[string]func(va
 func ValidJSON(tb testing.TB, data []byte, msgAndArgs ...any) {
 	tb.Helper()
 
-	if json.Valid(data) {
+	if jsontext.Value(data).IsValid() {
 		return
 	}
 

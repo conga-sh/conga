@@ -3,7 +3,7 @@ package conga_test
 import (
 	"context"
 	"encoding"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"io/fs"

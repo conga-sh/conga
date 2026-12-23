@@ -6,5 +6,5 @@
     "nofilecomp": true,
     "nospace": false
   },
-  "usage": "\u003ctarget\u003e: Target path"
+  "usage": "<target>: Target path"
 }
