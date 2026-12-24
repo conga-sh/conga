@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -858,6 +859,14 @@ func TestErrorOutput_CompletionBadShellKeepsTheNote(t *testing.T) {
 // wholeMapSelfValidator is a map type with a whole-map SelfValidator.
 type wholeMapSelfValidator map[string]string
 
+type lowerOriginKey string
+
+func (k *lowerOriginKey) UnmarshalText(text []byte) error {
+	*k = lowerOriginKey(strings.ToLower(string(text)))
+
+	return nil
+}
+
 func (m wholeMapSelfValidator) Validate(_ context.Context) error {
 	return errors.New("map policy rejected")
 }
@@ -952,6 +961,32 @@ func TestErrorOrigins_MapFlagConfigAndDocument(t *testing.T) {
 
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, []string{`--labels: config key "labels"`}, errlines.Origins(err))
+	})
+
+	t.Run("xor group conflict with a map flag replaced across spellings names the nearer file", func(t *testing.T) {
+		t.Parallel()
+
+		far := writeConfigFile(t, `{"limits": {"cpu": 2}}`)
+		near := writeConfigFile(t, `{"limits": {"CPU": 1}}`)
+
+		type cascadingSpellingGroupCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                           `multi:"true"  name:"config-file"`
+			Limits conga.OptionalFlag[map[lowerOriginKey]int] `name:"limits" xor:"target"`
+			Target conga.OptionalFlag[string]                 `name:"target" xor:"target"`
+		}
+
+		app := conga.New[cascadingSpellingGroupCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(near, far), conga.ConfigCascading()).
+			Args([]string{"--target", "prod"})
+
+		err := app.RunContext(t.Context())
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "flags --limits and --target are mutually exclusive", err.Error())
+		assert.Equal(t, []string{`--limits: config key "limits" in config file "` + near + `", line 1, column 20`}, errlines.Origins(err))
 	})
 
 	t.Run("whole-map SelfValidator from a single config file names the file", func(t *testing.T) {

@@ -48,13 +48,13 @@ func TestSetScalar_LaterStoreReplacesEarlierValue(t *testing.T) {
 	assert.Equal(t, Value{Raw: "9500", Origin: "high.yaml"}, scalarVal)
 }
 
-func TestEnsureMap_SharedAcrossAliasKeys(t *testing.T) {
+func TestAddMap_SharedAcrossAliasKeys(t *testing.T) {
 	t.Parallel()
 
 	data := New()
 
 	aliases := []string{"remote.pairs", "pairs"}
-	entries := data.EnsureMap(aliases)
+	entries := data.AddMap(aliases)
 	entries["a"] = Value{Raw: "1", Origin: "sys.toml"}
 
 	remote := data.Map("remote.pairs")
@@ -65,27 +65,29 @@ func TestEnsureMap_SharedAcrossAliasKeys(t *testing.T) {
 	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, remote["a"])
 	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, bare["a"])
 
-	// Later write through one alias mutates the shared map seen by all aliases.
-	entries2 := data.EnsureMap(aliases)
+	// A second AddMap call appends a layer seen under every alias key.
+	entries2 := data.AddMap(aliases)
 	entries2["b"] = Value{Raw: "2", Origin: "local.toml"}
 
 	assertx.Len(t, data.Map("remote.pairs"), 2)
 	assertx.Len(t, data.Map("pairs"), 2)
+	assertx.Len(t, data.MapLayers("remote.pairs"), 2)
+	assertx.Len(t, data.MapLayers("pairs"), 2)
 }
 
-func TestEnsureMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
+func TestAddMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
 	t.Parallel()
 
 	data := New()
 
 	aliases := []string{"tags"}
-	entries := data.EnsureMap(aliases)
-	entries["shared"] = Value{Raw: "sys", Origin: "sys.toml"}
-	entries["onlyLow"] = Value{Raw: "1", Origin: "sys.toml"}
+	first := data.AddMap(aliases)
+	first["shared"] = Value{Raw: "sys", Origin: "sys.toml"}
+	first["onlyLow"] = Value{Raw: "1", Origin: "sys.toml"}
 
-	// Overwrite shared key with higher-precedence file.
-	entries["shared"] = Value{Raw: "local", Origin: "local.toml"}
-	entries["onlyHigh"] = Value{Raw: "2", Origin: "local.toml"}
+	second := data.AddMap(aliases)
+	second["shared"] = Value{Raw: "local", Origin: "local.toml"}
+	second["onlyHigh"] = Value{Raw: "2", Origin: "local.toml"}
 
 	tags := data.Map("tags")
 
@@ -95,12 +97,41 @@ func TestEnsureMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
 	assert.Equal(t, Value{Raw: "2", Origin: "local.toml"}, tags["onlyHigh"])
 }
 
-func TestEnsureMap_EmptyMapSectionSetsHasKeyTrue(t *testing.T) {
+func TestAddMap_TwoCallsKeepLayersInLoadOrder(t *testing.T) {
 	t.Parallel()
 
 	data := New()
 
-	data.EnsureMap([]string{"tags"})
+	first := data.AddMap([]string{"tags"})
+	first["CPU"] = Value{Raw: "2", Origin: "far.json"}
+	first["onlyFar"] = Value{Raw: "3", Origin: "far.json"}
+
+	second := data.AddMap([]string{"tags"})
+	second["cpu"] = Value{Raw: "1", Origin: "near.json"}
+
+	layers := data.MapLayers("tags")
+	assertx.Len(t, layers, 2)
+	assert.Equal(t, map[string]Value{
+		"CPU":     {Raw: "2", Origin: "far.json"},
+		"onlyFar": {Raw: "3", Origin: "far.json"},
+	}, layers[0])
+	assert.Equal(t, map[string]Value{
+		"cpu": {Raw: "1", Origin: "near.json"},
+	}, layers[1])
+
+	assert.Equal(t, map[string]Value{
+		"CPU":     {Raw: "2", Origin: "far.json"},
+		"onlyFar": {Raw: "3", Origin: "far.json"},
+		"cpu":     {Raw: "1", Origin: "near.json"},
+	}, data.Map("tags"))
+}
+
+func TestAddMap_EmptyMapSectionSetsHasKeyTrue(t *testing.T) {
+	t.Parallel()
+
+	data := New()
+
+	data.AddMap([]string{"tags"})
 
 	assert.True(t, data.HasKey("tags"))
 	assert.Zero(t, data.Map("tags"))

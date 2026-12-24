@@ -1,0 +1,17 @@
+Value provenance for "app":
+
+  FLAG            VALUE       SOURCE   ENV   CONFIG PATH
+  --config-file   (2 files)   config   -     -
+                  ├─ <FAR>
+                  └─ <NEAR>
+  --limits        (2 keys)             -     limits
+                  ├─ cpu=██████   config (near.json)
+                  └─ mem=██████   config (far.json)
+
+Config decoders: .json
+
+Config paths:
+  <NEAR>   loaded
+  <FAR>    loaded
+
+values shown as ██████ are hidden by the application

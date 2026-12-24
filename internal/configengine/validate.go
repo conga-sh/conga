@@ -16,7 +16,7 @@ import (
 	"github.com/conga-sh/conga/internal/spec"
 )
 
-// ValidateDocument validates one programmatic configuration document entry
+// ValidateDocument validates one programmatic configuration document call
 // against the Command AST and populates dest with the resolved values, exactly
 // as a decoded file entry is validated. object holds one top-level document
 // key (a scalar, a list, or a nested object for sections and map flags);
@@ -31,7 +31,7 @@ func ValidateDocument(object *decoder.Object, cmd *spec.Command, dest *configdat
 }
 
 // documentValidator validates one decoded document (a config file or one
-// programmatic document entry) against the Command AST.
+// programmatic document call) against the Command AST.
 //
 // Every flag has exactly one config key, matched byte for byte: its config
 // tag as written, or its name in the app's key case when it has none.
@@ -357,7 +357,7 @@ func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.F
 	storageKeys := flagConfigKeys(prefix, flag)
 
 	if flag.IsMap {
-		entries := v.dest.EnsureMap(storageKeys)
+		entries := v.dest.AddMap(storageKeys)
 
 		return v.storeMapEntries(cmd, flag, entry, entries)
 	}

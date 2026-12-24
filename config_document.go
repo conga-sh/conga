@@ -119,7 +119,7 @@ func (b ConfigBuilder) Section(name string) ConfigBuilder {
 // Panics:
 //   - If the builder is the zero value.
 func (b ConfigBuilder) String(key, value string) ConfigBuilder {
-	return b.write(key, documentEntryScalar, value, nil)
+	return b.write(key, documentEntryScalar, value, nil, 0)
 }
 
 // Bool records value under key as true or false.
@@ -127,7 +127,7 @@ func (b ConfigBuilder) String(key, value string) ConfigBuilder {
 // Panics:
 //   - If the builder is the zero value.
 func (b ConfigBuilder) Bool(key string, value bool) ConfigBuilder {
-	return b.write(key, documentEntryScalar, strconv.FormatBool(value), nil)
+	return b.write(key, documentEntryScalar, strconv.FormatBool(value), nil, 0)
 }
 
 // Int records value under key in decimal. Durations are rejected at compile
@@ -136,7 +136,7 @@ func (b ConfigBuilder) Bool(key string, value bool) ConfigBuilder {
 // Panics:
 //   - If the builder is the zero value.
 func (b ConfigBuilder) Int[T int | int8 | int16 | int32 | int64](key string, value T) ConfigBuilder {
-	return b.write(key, documentEntryScalar, strconv.FormatInt(int64(value), 10), nil)
+	return b.write(key, documentEntryScalar, strconv.FormatInt(int64(value), 10), nil, 0)
 }
 
 // Uint records value under key in decimal. An untyped integer literal needs a
@@ -145,7 +145,7 @@ func (b ConfigBuilder) Int[T int | int8 | int16 | int32 | int64](key string, val
 // Panics:
 //   - If the builder is the zero value.
 func (b ConfigBuilder) Uint[T uint | uint8 | uint16 | uint32 | uint64](key string, value T) ConfigBuilder {
-	return b.write(key, documentEntryScalar, strconv.FormatUint(uint64(value), 10), nil)
+	return b.write(key, documentEntryScalar, strconv.FormatUint(uint64(value), 10), nil, 0)
 }
 
 // Float records value under key in the shortest form that round-trips at its
@@ -160,7 +160,7 @@ func (b ConfigBuilder) Float[T float32 | float64](key string, value T) ConfigBui
 		bitSize = 32
 	}
 
-	return b.write(key, documentEntryScalar, strconv.FormatFloat(float64(value), 'g', -1, bitSize), nil)
+	return b.write(key, documentEntryScalar, strconv.FormatFloat(float64(value), 'g', -1, bitSize), nil, 0)
 }
 
 // Duration records value under key in the form time.ParseDuration reads back.
@@ -168,7 +168,7 @@ func (b ConfigBuilder) Float[T float32 | float64](key string, value T) ConfigBui
 // Panics:
 //   - If the builder is the zero value.
 func (b ConfigBuilder) Duration(key string, value time.Duration) ConfigBuilder {
-	return b.write(key, documentEntryScalar, value.String(), nil)
+	return b.write(key, documentEntryScalar, value.String(), nil, 0)
 }
 
 // Text records the text value marshals to under key. The text must be one the
@@ -189,10 +189,10 @@ func (b ConfigBuilder) Text(key string, value encoding.TextMarshaler) ConfigBuil
 
 	text, err := value.MarshalText()
 	if err != nil {
-		return b.write(key, documentEntryMarshalError, "", err)
+		return b.write(key, documentEntryMarshalError, "", err, 0)
 	}
 
-	return b.write(key, documentEntryScalar, string(text), nil)
+	return b.write(key, documentEntryScalar, string(text), nil, 0)
 }
 
 // List records items under key as a list, each item kept as written. A nil or
@@ -221,9 +221,10 @@ func (b ConfigBuilder) List(key string, items []string) ConfigBuilder {
 	return b
 }
 
-// Map records every entry of entries under key, in sorted key order, as
-// String writes into the section named key. A nil or empty map writes
-// nothing.
+// Map records every entry of entries under key, in sorted key order, into the
+// section named key. The entries of one call form one write, so two keys that
+// convert to the same map key fail when the flag is bound. A nil or empty map
+// writes nothing.
 //
 // Panics:
 //   - If the builder is the zero value.
@@ -232,8 +233,10 @@ func (b ConfigBuilder) Map(key string, entries map[string]string) ConfigBuilder 
 	b.requireDoc()
 
 	section := b.Section(key)
+	call := len(b.doc.entries) + 1
+
 	for _, entryKey := range slices.Sorted(maps.Keys(entries)) {
-		section.String(entryKey, entries[entryKey])
+		section.write(entryKey, documentEntryScalar, entries[entryKey], nil, call)
 	}
 
 	return b
@@ -242,15 +245,17 @@ func (b ConfigBuilder) Map(key string, entries map[string]string) ConfigBuilder 
 // documentEntryKind tells how a document entry stores its payload.
 type documentEntryKind uint8
 
-// documentEntry is one leaf written to a document: its path, payload,
-// and the origin and scope it was written with. A slot with a nil path is a
-// superseded write.
+// documentEntry is one leaf written to a document: its path, payload, call
+// number, and the origin and scope it was written with. A slot with a nil path
+// is a superseded write. Consecutive live entries sharing a nonzero call
+// number came from one [ConfigBuilder.Map] call and form one layer.
 type documentEntry struct {
 	path       []string
 	kind       documentEntryKind
 	raw        string
 	items      []string
 	marshalErr error
+	call       int
 	origin     string
 	scope      string
 }
@@ -301,10 +306,12 @@ func (d *ConfigDocument) record(entry documentEntry) {
 func (d *ConfigDocument) validate(cmd *spec.Command, dest *configdata.Data) ([]string, error) {
 	var origins []string
 
-	for _, entry := range d.entries {
-		if entry.path == nil {
-			continue
-		}
+	live := slicex.Filter(d.entries, func(entry documentEntry) bool {
+		return entry.path != nil
+	})
+
+	for index := 0; index < len(live); {
+		entry := live[index]
 
 		if entry.origin != "" {
 			origins = append(origins, entry.origin)
@@ -314,7 +321,16 @@ func (d *ConfigDocument) validate(cmd *spec.Command, dest *configdata.Data) ([]s
 			return slicex.Unique(origins), marshalEntryError(entry)
 		}
 
-		if err := configengine.ValidateDocument(entryObject(entry), cmd, dest, entry.origin, entry.scope); err != nil {
+		object := decoder.NewObject()
+		entryObject(object, entry)
+
+		index++
+		for entry.call != 0 && index < len(live) && live[index].call == entry.call {
+			entryObject(object, live[index])
+			index++
+		}
+
+		if err := configengine.ValidateDocument(object, cmd, dest, entry.origin, entry.scope); err != nil {
 			return slicex.Unique(origins), err
 		}
 	}
@@ -332,7 +348,7 @@ func (b ConfigBuilder) path(key string) []string {
 	return append(slices.Clip(b.section), key)
 }
 
-func (b ConfigBuilder) write(key string, kind documentEntryKind, raw string, marshalErr error) ConfigBuilder {
+func (b ConfigBuilder) write(key string, kind documentEntryKind, raw string, marshalErr error, call int) ConfigBuilder {
 	b.requireDoc()
 
 	b.doc.record(documentEntry{
@@ -340,6 +356,7 @@ func (b ConfigBuilder) write(key string, kind documentEntryKind, raw string, mar
 		kind:       kind,
 		raw:        raw,
 		marshalErr: marshalErr,
+		call:       call,
 		origin:     b.origin,
 		scope:      b.scope,
 	})
@@ -365,11 +382,10 @@ func entryPathKey(path []string) string {
 	return builder.String()
 }
 
-// entryObject builds the object that holds one entry: a section for every
-// path segment but the last, then the value as a string, or a list of strings.
-// Document values carry no position.
-func entryObject(entry documentEntry) *decoder.Object {
-	root := decoder.NewObject()
+// entryObject adds one entry to root: a section for every path segment but the
+// last, then the value as a string, or a list of strings. Document values carry
+// no position.
+func entryObject(root *decoder.Object, entry documentEntry) {
 	section := root
 
 	for _, segment := range entry.path[:len(entry.path)-1] {
@@ -383,8 +399,6 @@ func entryObject(entry documentEntry) *decoder.Object {
 	} else {
 		last.String(entry.raw)
 	}
-
-	return root
 }
 
 func marshalEntryError(entry documentEntry) error {
