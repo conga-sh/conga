@@ -440,8 +440,7 @@ func BootstrapFieldTypeError() error {
 // coerced in two passes, and FileContent reads its file, or stdin, each time.
 func BootstrapReadsWhileParsingError() error {
 	return schemaError(`tag "bootstrap" is not supported on conga.FileContent`).
-		withNote("bootstrap fields are parsed twice and FileContent reads its file while parsing").
-		withHint("use conga.File and read it in Bootstrap")
+		withNote("bootstrap fields are parsed twice and FileContent reads its file while parsing")
 }
 
 // BootstrapTagged reports whether the bootstrap tag is on: bare presence or
