@@ -1644,7 +1644,8 @@ func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
 // configuration (unless the request is a lone --version), binds and materializes
 // the feature map, prunes inactive flags and subcommands, and rejects a gated
 // flag supplied on the command line (a usage error even under --help, symmetric
-// with a gated subcommand). It returns the pruned flags.
+// with a gated subcommand). While configuration does not resolve, gated input
+// is not rejected. It returns the pruned flags.
 func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
 	var configOrigins []string
 
@@ -1682,6 +1683,7 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 		TypeParsers:           a.collectTypeParsers(),
 		TolerateFeatureErrors: request.toleratesFeatureErrors(),
 		WantMapProvenance:     true,
+		ConfigFailed:          a.configResolution != nil && a.configResolution.err != nil,
 	}
 
 	return featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)

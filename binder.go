@@ -53,6 +53,9 @@ type bindingState struct {
 	// canonical defaults plus valid provided keys. Builtin requests set it so
 	// rendering never fails on resolution errors.
 	TolerateFeatureErrors bool
+	// ConfigFailed records that configuration resolution returned an error,
+	// so the feature gates may be incomplete and gated input is not rejected.
+	ConfigFailed bool
 	// StdinClaim records the first value of this binding pass that reads
 	// standard input, so a second one is rejected before it reads. Nil skips
 	// the check (completion pruning).

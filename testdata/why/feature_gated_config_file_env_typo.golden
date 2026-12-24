@@ -1,0 +1,18 @@
+Value provenance for "task":
+
+  FLAG     VALUE   SOURCE   ENV   CONFIG PATH
+  --host           unset    -     host
+
+Features:
+
+  FEATURE        VALUE   SOURCE
+  gentle-force   false   default
+  packages       false   unset
+  syntax         0       unset
+
+Set with --feature-gates key=value or the "experiments" config section.
+
+Config decoders: .yaml
+
+Config paths:
+  typo.yaml   invalid (named by CONGA_TEST_GATED_CONFIG)

@@ -3354,6 +3354,196 @@ func TestWhy_ConfigFailureFeaturesApp(t *testing.T) {
 	assert.Equal(t, goldenWhyConfigFailureFeatures, buffer.String())
 }
 
+type whyUnknownFeatureFlags struct {
+	GentleForce bool `help:"Forces all dependent tasks"`
+	Packages    bool `help:"Manage packages"`
+}
+
+type whyUnknownFeatureCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile                       `help:"Config file"     multi:"true"`
+	Features   conga.Features[whyUnknownFeatureFlags] `config:"experiments"   env:"CONGA_TEST_WHY_UNKNOWN_FEATURES" flag:"feature-gates"`
+	Name       conga.OptionalFlag[string]             `help:"Name"`
+	Force      conga.OptionalFlag[bool]               `feature:"gentle-force" help:"Force"`
+	Deploy     conga.Command[whyUnknownFeatureDeploy] `feature:"gentle-force" summary:"Deploy"`
+}
+
+type whyUnknownFeatureDeploy struct {
+	noopRunner
+
+	Target conga.OptionalFlag[string] `help:"Target"`
+}
+
+func TestWhy_ConfigFailureUnknownFeature(t *testing.T) {
+	const typo = "experiments: {gntle-force: true, gentle-force: true}\n"
+
+	const (
+		unknownFeature = `unknown feature "gntle-force" in section "experiments"`
+		origin         = `config file "typo.yaml", line 1, column 15`
+		hint           = `did you mean "gentle-force"?`
+	)
+
+	run := func(buffer *bytes.Buffer, args ...string) (int, error) {
+		app := conga.New[whyUnknownFeatureCLI]().
+			Name("whyapp").
+			RegisterDecoder(".yaml", yaml.Decode).
+			Stdout(buffer).
+			EnableFeatures().
+			EnableWhy(conga.WhyOptionJSON()).
+			Args(args)
+
+		err := app.Run()
+
+		return app.ExitCode(err), err
+	}
+
+	t.Run("json report marks the file invalid", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte(typo), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "typo.yaml", "--why=json")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, unknownFeature, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assertx.EqualJSON(t, goldenWhyConfigFailureUnknownFeatureJSON, buffer.String(), whyJSONChecks())
+	})
+
+	t.Run("the file with the unknown feature is the invalid one", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("ok.yaml", []byte("name: web\n"), 0o600))
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte(typo), 0o600))
+		assert.NoError(t, os.WriteFile("case.yaml", []byte("experiments: {gentle_force: true}\n"), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer,
+			"--config-file", "ok.yaml",
+			"--config-file", "typo.yaml",
+			"--config-file", "case.yaml",
+			"--why",
+		)
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, unknownFeature, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, goldenWhyConfigFailureUnknownFeatureNamedFiles, buffer.String())
+	})
+
+	t.Run("environment feature shows beside the typo", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("CONGA_TEST_WHY_UNKNOWN_FEATURES", "packages=true")
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte(typo), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "typo.yaml", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, unknownFeature, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, goldenWhyConfigFailureUnknownFeatureEnvironment, buffer.String())
+	})
+
+	t.Run("unknown environment name renders no report", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("CONGA_TEST_WHY_UNKNOWN_FEATURES", "bogus=true")
+		assert.NoError(t, os.WriteFile("ok.yaml", []byte("name: web\n"), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "ok.yaml", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown feature "bogus"`, err.Error())
+		assert.Equal(t, []string{"environment variable CONGA_TEST_WHY_UNKNOWN_FEATURES"}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("bad feature value in the file renders no report", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("value.yaml", []byte("experiments: {packages: maybe}\n"), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "value.yaml", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `invalid boolean value "maybe" for feature "packages"`, err.Error())
+		assert.Equal(t, []string{`config key "experiments.packages" in config file "value.yaml", line 1, column 25`}, errlines.Origins(err))
+		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("gated flag", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte(typo), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "typo.yaml", "--force", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, unknownFeature, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, goldenWhyConfigFailureUnknownFeatureForce, buffer.String())
+	})
+
+	t.Run("gated command", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte(typo), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "typo.yaml", "deploy", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, unknownFeature, err.Error())
+		assert.Equal(t, []string{origin}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, hint, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, goldenWhyConfigFailureUnknownFeatureDeploy, buffer.String())
+	})
+
+	t.Run("gated flag with an unknown root key", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("typo.yaml", []byte("nope: 1\nexperiments: {gentle-force: true}\n"), 0o600))
+
+		var buffer bytes.Buffer
+
+		exit, err := run(&buffer, "--config-file", "typo.yaml", "--force", "--why")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown key "nope" in command "whyapp"`, err.Error())
+		assert.Equal(t, []string{`config file "typo.yaml", line 1, column 1`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "name"?`, errlines.Hint(err))
+		assert.Equal(t, 1, exit)
+		assert.Equal(t, goldenWhyConfigFailureUnknownFeatureRootKey, buffer.String())
+	})
+}
+
 func TestWhy_ConfigFailureBootstrapDocumentAndEmptyFlagRenderNoReport(t *testing.T) {
 	t.Parallel()
 
@@ -3411,6 +3601,95 @@ func TestWhy_ConfigFailureBootstrapDocumentAndEmptyFlagRenderNoReport(t *testing
 
 		assert.Equal(t, "empty value for flag --config-file", err.Error())
 		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, "", buffer.String())
+	})
+}
+
+type whyGatedBootstrapFailureCLI struct {
+	noopRunner
+
+	Features conga.Features[whyUnknownFeatureFlags] `config:"experiments"   flag:"feature-gates"`
+	Force    conga.OptionalFlag[bool]               `feature:"gentle-force" help:"Force"`
+}
+
+func (c *whyGatedBootstrapFailureCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("pipeline.yaml").Section("experiments").Bool("gentle-force", true)
+	handle.SetConfig(document)
+
+	return errors.New("boom bootstrap")
+}
+
+type whyGatedDocumentTypoCLI struct {
+	noopRunner
+
+	Features conga.Features[whyUnknownFeatureFlags] `config:"experiments"   flag:"feature-gates"`
+	Force    conga.OptionalFlag[bool]               `feature:"gentle-force" help:"Force"`
+}
+
+func (c *whyGatedDocumentTypoCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("pipeline.yaml").
+		Section("experiments").
+		Bool("gntle-force", true).
+		Bool("gentle-force", true)
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestWhy_ConfigFailureGatedFlagRendersNoReport(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bootstrapper failure after a document", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyGatedBootstrapFailureCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableFeatures().
+			EnableWhy().
+			Args([]string{
+				"--force",
+				"--why",
+			})
+
+		err := app.Run()
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "boom bootstrap", err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("document with an unknown feature", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyGatedDocumentTypoCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableFeatures().
+			EnableWhy().
+			Args([]string{
+				"--force",
+				"--why",
+			})
+
+		err := app.Run()
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+		assert.Equal(t, []string{"set by pipeline.yaml"}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", buffer.String())
 	})
 }

@@ -381,11 +381,17 @@ func pruneFeaturesForCompletion(cmd *spec.Command, flagValues map[*spec.Flag][]s
 
 // resolveFeatureGates binds the feature map flag, materializes the typed
 // feature struct, enforces subcommand gates, prunes inactive flags and
-// subcommands, and enforces CLI flag restrictions.
+// subcommands, and enforces CLI flag restrictions. When configuration
+// resolution failed, the gates may be incomplete, so it only prunes and skips
+// both checks.
 func resolveFeatureGates(binding featureState, target any, cmd *spec.Command, cmdChain []*spec.Command, flagValues map[*spec.Flag][]string, state *bindingState) ([]prunedFlag, error) {
 	gates, err := bindFeatureValues(binding, target, cmd, cmdChain, flagValues, state)
 	if err != nil {
 		return nil, err
+	}
+
+	if state.ConfigFailed {
+		return pruneInactiveFeatures(cmd, "", gates), nil
 	}
 
 	if err := validateSubcommandFeatures(cmdChain, gates); err != nil {
@@ -401,50 +407,25 @@ func resolveFeatureGates(binding featureState, target any, cmd *spec.Command, cm
 	return pruned, nil
 }
 
-// unknownFeatureError reports a feature map key that names no declared
-// feature. An environment key names its variable and the .env file that set it,
-// and a config key names its file or document in the shape of the config
-// engine's unknown-field errors. A config suggestion is spelled in the app's
-// config key case, because that is how the file must spell it.
+// unknownFeatureError reports a command-line or environment feature map key
+// that names no declared feature. An environment key names its variable and the
+// .env file that set it. The config engine rejects an unknown name in a config
+// file or document before any binding.
 func unknownFeatureError(cmd *spec.Command, name string, source ValueSource, envName string, recorded configdata.Value) error {
-	var hint string
-
-	kebabName := casing.Kebab(name)
-	featureNames := cmd.FeatureNames()
-
-	if suggestion := levenshtein.SuggestFor(kebabName, featureNames); suggestion != "" {
-		if source == SourceConfig {
-			suggestion = cmd.ConfigSettings.KeyCase.Apply(suggestion)
-		}
-
-		hint = levenshtein.QuotedHint(suggestion)
-	}
+	suggestion := levenshtein.SuggestFor(casing.Kebab(name), cmd.FeatureNames())
+	hint := levenshtein.QuotedHint(suggestion)
 
 	message := fmt.Sprintf("unknown feature %q", name)
 	featureOrigin := fromCommandLine
 
-	var origins []string
-
-	switch source {
-	case SourceEnv:
+	if source == SourceEnv {
 		featureOrigin = envValueOrigin(envName, recorded.Origin)
-	case SourceConfig:
-		featureOrigin = valueOrigin{source: SourceConfig}
-		origins = configFileOrigins(recorded)
-
-		if cmd.FeatureFlag != nil && cmd.FeatureFlag.ConfigKey != "-" {
-			section := spec.ConfigKeyPath(cmd.FeatureFlag, []*spec.Command{cmd})
-			message += fmt.Sprintf(" in section %q", section)
-		}
-	default:
-		// A command-line name keeps fromCommandLine.
 	}
 
 	return &inputError{
-		origin:  featureOrigin,
-		origins: origins,
-		msg:     message,
-		hint:    hint,
+		origin: featureOrigin,
+		msg:    message,
+		hint:   hint,
 	}
 }
 
@@ -650,7 +631,8 @@ func validateSubcommandFeatures(cmdChain []*spec.Command, activeFeatures map[str
 
 // checkFeatureFlagCLIRestrictions rejects command-line invocations of a flag
 // whose gating feature expression is inactive. It runs before builtin rendering
-// so --help on a gated flag fails symmetrically with a gated subcommand.
+// so --help on a gated flag fails symmetrically with a gated subcommand. It
+// does not run when configuration resolution failed.
 // Targets are inspected in flag-name order so the first diagnostic is
 // deterministic when several gated flags are supplied.
 func checkFeatureFlagCLIRestrictions(flagValues map[*spec.Flag][]string, activeFeatures map[string]bool, cmdChain []*spec.Command) error {

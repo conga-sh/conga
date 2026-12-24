@@ -270,7 +270,7 @@ listening on 0.0.0.0:8080
 | `--why` on a program without `EnableWhy()` | Usage error, exit 2: `unknown flag "--why"` |
 | `--why=json` without `conga.WhyOptionJSON()` | Usage error, exit 2: `flag --why does not take a value` (and the same for any attached value such as `--why=text`) |
 | `--why=xml` with `conga.WhyOptionJSON()` enabled | Usage error, exit 2: `invalid value "xml" for flag --why`, with a `note: accepted values: text, json` line |
-| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown key, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, an unsupported format, or conflicting files) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
+| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown key, an unknown feature name, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, an unsupported format, or conflicting files) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
 | `--why` while a config file holds a value that fails to parse or sets a map key under two spellings | The same error a normal run gives, exit 1, and no report |
 | `--why` without a required flag | The report, with the flag `unset`, exit 0 |
 | `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, exit 0 |

@@ -568,11 +568,11 @@ func (v *documentValidator) flagValueError(keyPath string, cmd *spec.Command, fl
 // storeMapEntry records one map entry. In the features section a key must be
 // a declared feature name spelled in the app's key case; another spelling of
 // a declared feature is an unknown key naming the expected one, and the
-// entry is stored under the canonical feature name the binder reads. Names
-// that match no feature pass through for the binder to reject. A null, list
-// or object value fails, and so does a typed scalar the entry type rejects
-// (see textValueNoun): a plain string entry type rejects every typed scalar,
-// and an entry type with its own parser takes a [decoder.KindNumber] or
+// entry is stored under the canonical feature name the binder reads. A name
+// that matches no feature fails as an unknown feature. A null, list or object
+// value fails, and so does a typed scalar the entry type rejects (see
+// textValueNoun): a plain string entry type rejects every typed scalar, and an
+// entry type with its own parser takes a [decoder.KindNumber] or
 // [decoder.KindBool] as written and rejects an integer, float or time, for a
 // feature and for any other map flag. An empty or blank key fails as an
 // invalid key for the flag, with the note that the key is empty.
@@ -622,18 +622,23 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, en
 }
 
 // featureEntryKey validates one features-section entry key and value and
-// returns the key to store: the declared feature's canonical name, or the key
-// as written when it matches no feature. A key that matches no feature skips
-// every value check, so the binder reports the unknown feature.
+// returns the declared feature's canonical name, the key to store. A key that
+// matches no feature is an unknown feature, reported before any value check.
+// Its hint names a close declared name, if there is one, in the app's key case.
 func (v *documentValidator) featureEntryKey(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry, shape string) (string, error) {
 	key := entry.Key
 
-	feature := cmd.FindFeature(casing.Kebab(key))
+	section := featuresSection(cmd, flag)
+	kebabKey := casing.Kebab(key)
+
+	feature := cmd.FindFeature(kebabKey)
 	if feature == nil {
-		return key, nil
+		suggestion := v.keyCase.Apply(levenshtein.SuggestFor(kebabKey, cmd.FeatureNames()))
+
+		return "", v.keyErrorf(entry.KeyPos, "unknown feature %q in section %q", key, section).
+			withHint(levenshtein.QuotedHint(suggestion))
 	}
 
-	section := featuresSection(cmd, flag)
 	subject := fmt.Sprintf("feature %q", feature.Name)
 
 	if expected := v.keyCase.Apply(feature.Name); key != expected {

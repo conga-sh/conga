@@ -969,6 +969,13 @@ func (c *CompletionCommand) Run(ctx context.Context, session *Session) error {
 // an inactive gated flag is ignored rather than rejected, keeping ambient
 // environment state from breaking runs it does not control.
 //
+// When a config file or [ConfigDocument] does not load, or Bootstrap fails,
+// --help, --why and --completion do not reject a gated flag or subcommand on
+// the command line. For a gated-off command, or a command below it, --help then
+// also shows the gated flags and subcommands declared inside the gated-off
+// command. When a config file does not load, the --why report also shows those
+// flags. A config value that fails to parse leaves the rejection in place.
+//
 // See https://docs.conga.sh/how-to/gate-behind-features/.
 type Features[T any] struct {
 	value        T

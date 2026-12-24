@@ -222,7 +222,10 @@ func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
 	switch failure.Branch {
 	case configengine.FailureBranchCLI:
 		// ConfigFile is root-only, and only its flag names the CLI branch.
-		namedBy = "--" + root.ConfigFileFlag.Name
+		// Feature pruning detaches a gated-off flag, which then names nothing.
+		if root.ConfigFileFlag != nil {
+			namedBy = "--" + root.ConfigFileFlag.Name
+		}
 	case configengine.FailureBranchEnv:
 		namedBy = failure.EnvKey
 	case configengine.FailureBranchExplicit:

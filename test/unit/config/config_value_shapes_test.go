@@ -395,7 +395,7 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 	}
 }
 
-func TestConfigValueShapes_UnknownFeatureWithListPassesThrough(t *testing.T) {
+func TestConfigValueShapes_UnknownFeatureWithListReportsUnknownFeature(t *testing.T) {
 	t.Parallel()
 
 	cfgPath := writeConfigFixture(t, "shop.yaml", []byte("features: {bogus: [1, 2]}\n"))

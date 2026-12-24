@@ -124,8 +124,26 @@ var (
 	//go:embed testdata/fixtures/feature_unsigned_valid.yml
 	fixtureFeatureUnsignedValid []byte
 
+	//go:embed testdata/help/feature_config_typo_package.golden
+	goldenHelpFeatureConfigTypoPackage string
+
+	//go:embed testdata/help/feature_config_typo_packages_active.golden
+	goldenHelpFeatureConfigTypoPackagesActive string
+
 	//go:embed testdata/help/feature_gated_config_file.golden
 	goldenHelpFeatureGatedConfigFile string
+
+	//go:embed testdata/why/feature_config_typo.golden
+	goldenWhyFeatureConfigTypo string
+
+	//go:embed testdata/why/feature_gated_config_file_env_typo.golden
+	goldenWhyFeatureGatedConfigFileEnvTypo string
+
+	//go:embed testdata/why/feature_gated_config_file_missing.golden
+	goldenWhyFeatureGatedConfigFileMissing string
+
+	//go:embed testdata/why/feature_gated_config_file_typo.golden
+	goldenWhyFeatureGatedConfigFileTypo string
 
 	//go:embed testdata/why/feature_unsigned_level_json.golden
 	goldenWhyFeatureUnsignedLevelJSON string
@@ -1811,6 +1829,194 @@ func TestFeature_ConfigTypo_HelpStillRenders(t *testing.T) {
 	assert.Equal(t, goldenHelpFeaturesInactive, buffer.String())
 }
 
+func TestFeature_ConfigTypo_HelpSkipsGateChecks(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"gntle-force": true, "gentle-force": true, "packages": true}}`)
+
+	run := func(t *testing.T, args ...string) string {
+		t.Helper()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[featureTestCLI]().
+			Name("task").
+			EnableFeatures().
+			Stdout(&buffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args(args)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 0, app.ExitCode(err))
+
+		return buffer.String()
+	}
+
+	t.Run("gated subcommand", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, goldenHelpFeatureConfigTypoPackage, run(t, "package", "--help"))
+	})
+
+	t.Run("gated flag", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, goldenHelpFeaturesInactive, run(t, "--force-all", "--help"))
+	})
+}
+
+type featureGatedCompletionCLI struct {
+	noopRunner
+
+	Features conga.Features[featureExperiments] `config:"experiments" flag:"feature-gates"`
+
+	Force conga.OptionalFlag[bool] `feature:"gentle-force" help:"Forces task execution"`
+}
+
+func TestFeature_ConfigError_CompletionScriptIgnoresGatedFlag(t *testing.T) {
+	t.Parallel()
+
+	run := func(t *testing.T, content string, args ...string) string {
+		t.Helper()
+
+		var buffer bytes.Buffer
+
+		configPath := writeConfigFile(t, content)
+		app := conga.New[featureGatedCompletionCLI]().
+			Name("task").
+			EnableFeatures().
+			EnableCompletion().
+			Stdout(&buffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args(args)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 0, app.ExitCode(err))
+
+		return buffer.String()
+	}
+
+	script := run(t, `{"experiments": {"gentle-force": true}}`, "--completion", "bash")
+
+	assert.Contains(t, script, "__complete bash")
+
+	failedScript := run(t, `{"nope": 1, "experiments": {"gentle-force": true}}`, "--force", "--completion", "bash")
+	assert.Equal(t, script, failedScript)
+}
+
+func TestFeature_ConfigTypo_ReportedBeforeLaterUnknownKey(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"gntle-force": true}, "nope": 1}`)
+
+	app := conga.New[featureTestCLI]().
+		Name("task").
+		EnableFeatures().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args([]string{})
+
+	err := app.Run()
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 18", configPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+}
+
+func TestFeature_ConfigTypo_IgnoresLaterFeatureSettings(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"packages": true, "gntle-force": true, "gentle-force": true}}`)
+
+	t.Run("help keeps the settings before the typo", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[featureTestCLI]().
+			Name("task").
+			EnableFeatures().
+			Stdout(&buffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"--help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpFeatureConfigTypoPackagesActive, buffer.String())
+	})
+
+	t.Run("completion ignores every setting of the file", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[featureTestCLI]().
+			Name("task").
+			EnableCompletion().
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath))
+
+		result, _ := app.CompleteForShell("bash", []string{""})
+
+		values := slicex.Map(result.Items, func(item predict.Item) string { return item.Value })
+		assert.Equal(t, []string{"--feature-gates", "--force", "--legacy", "--help", "--version", "-f"}, values)
+	})
+}
+
+func TestFeature_ConfigTypo_FileErrorBeatsCommandLineUnknownFeature(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"gntle-force": true}}`)
+
+	app := conga.New[featureTestCLI]().
+		Name("task").
+		EnableFeatures().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args([]string{"--feature-gates", "aaa=true"})
+
+	err := app.Run()
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 18", configPath)}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+}
+
+func TestFeature_ConfigTypo_KeepsSuggestionOfGatedFlag(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"gntle-force": true}}`)
+
+	app := conga.New[featureTestCLI]().
+		Name("task").
+		EnableFeatures().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args([]string{"--force-al"})
+
+	err := app.Run()
+
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, `unknown flag "--force-al"`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "--force-all"?`, errlines.Hint(err))
+}
+
 func TestFeature_ConfigTypo_VersionStillRenders(t *testing.T) {
 	t.Parallel()
 
@@ -1838,12 +2044,10 @@ func TestFeature_ConfigTypo_VersionStillRenders(t *testing.T) {
 	assert.Equal(t, fmt.Sprintf("task has version dev built with %s\n", runtime.Version()), buffer.String())
 }
 
-func TestFeature_ConfigTypo_WhyFails(t *testing.T) {
-	t.Parallel()
+func TestFeature_ConfigTypo_WhyRendersReport(t *testing.T) {
+	t.Chdir(t.TempDir())
 
-	configPath := filepath.Join(t.TempDir(), ".taskrc.yml")
-	err := os.WriteFile(configPath, fixtureFeatureTypo, 0o600)
-	assert.NoError(t, err)
+	assert.NoError(t, os.WriteFile("typo.yaml", fixtureFeatureTypo, 0o600))
 
 	var (
 		buffer bytes.Buffer
@@ -1857,18 +2061,19 @@ func TestFeature_ConfigTypo_WhyFails(t *testing.T) {
 		EnableWhy().
 		RegisterDecoder(".yaml", yaml.Decode).
 		RegisterDecoder(".yml", yaml.Decode).
-		ConfigOptions(conga.ConfigExplicit(configPath)).
+		ConfigOptions(conga.ConfigExplicit("typo.yaml")).
 		Args([]string{"--why"})
 
-	err = app.Run()
+	err := app.Run()
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `unknown feature "GNTLE_FORCCE" in section "experiments"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "typo.yaml", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+	assert.Equal(t, goldenWhyFeatureConfigTypo, buffer.String())
 }
 
 // TestFeature_Why_RejectedValueErrors pins that invalid feature values or unknown
@@ -5639,4 +5844,97 @@ func TestFeature_GatedConfigFile(t *testing.T) {
 		assert.True(t, cli.Config.IsSet())
 		assert.Equal(t, configPath, cli.Config.Path())
 	})
+}
+
+func TestFeature_GatedConfigFile_WhyUnknownFeature(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	assert.NoError(t, os.WriteFile("typo.yaml", []byte("experiments:\n  gntle-force: true\n"), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[featureGatedConfigFileCLI]().
+		Name("task").
+		EnableFeatures().
+		EnableWhy().
+		Stdout(&buffer).
+		RegisterDecoder(".yaml", yaml.Decode).
+		Args([]string{
+			"--config-file", "typo.yaml",
+			"--why",
+		})
+
+	err := app.RunContext(t.Context())
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+	assert.Equal(t, []string{`config file "typo.yaml", line 2, column 3`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+	assert.Equal(t, goldenWhyFeatureGatedConfigFileTypo, buffer.String())
+}
+
+type featureGatedEnvConfigFileCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile `env:"CONGA_TEST_GATED_CONFIG" feature:"gentle-force" help:"Config file"`
+
+	Features conga.Features[featureExperiments] `config:"experiments" flag:"feature-gates"`
+
+	Host conga.OptionalFlag[string] `help:"Target host"`
+}
+
+func TestFeature_GatedConfigFile_WhyUnknownFeatureNamedByEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CONGA_TEST_GATED_CONFIG", "typo.yaml")
+
+	assert.NoError(t, os.WriteFile("typo.yaml", []byte("experiments:\n  gntle-force: true\n"), 0o600))
+
+	var buffer bytes.Buffer
+
+	app := conga.New[featureGatedEnvConfigFileCLI]().
+		Name("task").
+		EnableFeatures().
+		EnableWhy().
+		Stdout(&buffer).
+		RegisterDecoder(".yaml", yaml.Decode).
+		Args([]string{"--why"})
+
+	err := app.RunContext(t.Context())
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+	assert.Equal(t, []string{`config file "typo.yaml", line 2, column 3`}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+	assert.Equal(t, goldenWhyFeatureGatedConfigFileEnvTypo, buffer.String())
+}
+
+func TestFeature_GatedConfigFile_WhyMissingFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	var buffer bytes.Buffer
+
+	app := conga.New[featureGatedConfigFileCLI]().
+		Name("task").
+		EnableFeatures().
+		EnableWhy().
+		Stdout(&buffer).
+		RegisterDecoder(".yaml", yaml.Decode).
+		Args([]string{
+			"--config-file", "missing.yaml",
+			"--why",
+		})
+
+	err := app.RunContext(t.Context())
+
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, `config file "missing.yaml" does not exist`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, goldenWhyFeatureGatedConfigFileMissing, buffer.String())
 }
