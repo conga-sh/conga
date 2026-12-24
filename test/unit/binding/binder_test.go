@@ -17,13 +17,26 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/hcl"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/decoder/toml"
+	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/network"
 )
 
-//go:embed testdata/why/map_replaced_entry.golden
-var goldenWhyMapReplacedEntry string
+var (
+	// Merged far/near map key provenance rendered in text and JSON formats.
+	//go:embed testdata/why/map_merged_files_json.golden
+	goldenWhyMapMergedFilesJSON string
+
+	//go:embed testdata/why/map_merged_files_text.golden
+	goldenWhyMapMergedFilesText string
+
+	//go:embed testdata/why/map_replaced_entry.golden
+	goldenWhyMapReplacedEntry string
+)
 
 type noopRunner struct{}
 
@@ -3233,4 +3246,1706 @@ func TestBinder_StdinSecondClaimFromEnv(t *testing.T) {
 	assert.Zero(t, errlines.Origins(result.err))
 	assert.Equal(t, 1, result.exitCode)
 	assert.False(t, result.usageShown)
+}
+
+type lowerMapKey string
+
+func (k *lowerMapKey) UnmarshalText(text []byte) error {
+	*k = lowerMapKey(strings.ToLower(string(text)))
+
+	return nil
+}
+
+type registeredLowerKey string
+
+func parseRegisteredLowerKey(text string) (registeredLowerKey, error) {
+	return registeredLowerKey(strings.ToLower(text)), nil
+}
+
+type mapLimitScore int
+
+func (s *mapLimitScore) UnmarshalText(text []byte) error {
+	parsed, err := strconv.Atoi(string(text))
+	if err != nil {
+		return err
+	}
+
+	*s = mapLimitScore(parsed)
+
+	return nil
+}
+
+func (s mapLimitScore) Validate(_ context.Context) error {
+	if s < 0 || s > 100 {
+		return fmt.Errorf("score %d must be between 0 and 100", s)
+	}
+
+	return nil
+}
+
+type mapTextValue string
+
+func (v mapTextValue) MarshalText() ([]byte, error) {
+	return []byte(v), nil
+}
+
+type cascadingKeySpellingCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile                        `multi:"true"  name:"config-file"`
+	Limits conga.OptionalFlag[map[lowerMapKey]int] `name:"limits"`
+}
+
+type docKeySpellingCLI struct {
+	noopRunner
+
+	Config   conga.ConfigFile                        `multi:"true"  name:"config-file"`
+	Limits   conga.OptionalFlag[map[lowerMapKey]int] `name:"limits"`
+	document *conga.ConfigDocument
+}
+
+func (c *docKeySpellingCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+type docSubCmd struct {
+	noopRunner
+
+	Limits conga.OptionalFlag[map[lowerMapKey]int] `config:"res.limits" name:"limits"`
+}
+
+type docSubKeySpellingCLI struct {
+	Sub      conga.Command[docSubCmd] `name:"sub"`
+	document *conga.ConfigDocument
+}
+
+func (c *docSubKeySpellingCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func assertDuplicateKeyError[T any](t *testing.T, app *conga.App[T], wantKey, wantFirst, wantOrigin string) {
+	t.Helper()
+
+	result := runClassification(t, app)
+
+	assert.Error(t, result.err)
+	assertx.NotErrorAs[*conga.UsageError](t, result.err)
+	assert.Equal(t, fmt.Sprintf("duplicate key %q for flag --limits", wantKey), result.err.Error())
+	assert.Equal(t, fmt.Sprintf("%q is the same key", wantFirst), errlines.Note(result.err))
+	assert.Equal(t, []string{wantOrigin}, errlines.Origins(result.err))
+	assert.Equal(t, 1, result.exitCode)
+	assert.False(t, result.usageShown)
+}
+
+func TestBinder_ConfigMapNearestFileWinsKeySpelling(t *testing.T) {
+	t.Parallel()
+
+	farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2}}`))
+	nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+	cli := new(cascadingKeySpellingCLI)
+	app := conga.New(cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+	assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+}
+
+// Key collision matrix dimensions:
+//   - Meeting point: near file over far file; document over file; two document
+//     calls; one file; one document call (List, String, Text, Map).
+//   - Key type (near over far, one file): own UnmarshalText that lowercases;
+//     network.HTTPMethod; parser registered with App.RegisterType; plain string
+//     (trimming only, one-file rows test " a" and "a " beside "a").
+//   - Value type (near over far with good and bad far values): int; string (no
+//     bad value); bool; time.Duration; conga.ByteSize; SelfValidator.
+//   - Format (near over far, one file): JSON, YAML, TOML (no position), HCL.
+//   - Form (one file; near and far in different forms): object, list, string.
+//
+// Every collision runs with the nearer spelling sorting first and last.
+func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
+	t.Parallel()
+
+	spellingOrders := []struct {
+		name string
+		far  string
+		near string
+	}{
+		{name: "near sorts first", far: "CPU", near: "cpu"},
+		{name: "near sorts last", far: "cpu", near: "CPU"},
+	}
+
+	t.Run("meeting points", func(t *testing.T) {
+		t.Parallel()
+
+		for _, order := range spellingOrders {
+			t.Run("near file over far file/"+order.name, func(t *testing.T) {
+				t.Parallel()
+
+				farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: 2}}`, order.far)))
+				nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: 1}}`, order.near)))
+
+				cli := new(cascadingKeySpellingCLI)
+				app := conga.New(cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+					Args([]string{})
+
+				assert.NoError(t, app.RunContext(t.Context()))
+				assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+				assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+			})
+
+			t.Run("document over file/"+order.name, func(t *testing.T) {
+				t.Parallel()
+
+				farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: 2}}`, order.far)))
+
+				var doc conga.ConfigDocument
+				doc.From("profile").Map("limits", map[string]string{order.near: "1"})
+
+				cli := &docKeySpellingCLI{document: &doc}
+				app := conga.New(cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigPaths(farPath), conga.ConfigCascading()).
+					Args([]string{})
+
+				assert.NoError(t, app.RunContext(t.Context()))
+				assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+				assert.Equal(t, "profile", cli.Limits.SourceDetail())
+			})
+
+			t.Run("document over bad file value/"+order.name, func(t *testing.T) {
+				t.Parallel()
+
+				farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: "x"}}`, order.far)))
+
+				var doc conga.ConfigDocument
+				doc.From("profile").Map("limits", map[string]string{order.near: "1"})
+
+				cli := &docKeySpellingCLI{document: &doc}
+				app := conga.New(cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigPaths(farPath), conga.ConfigCascading()).
+					Args([]string{})
+
+				assert.NoError(t, app.RunContext(t.Context()))
+				assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+				assert.Equal(t, "profile", cli.Limits.SourceDetail())
+			})
+
+			t.Run("two document calls/"+order.name, func(t *testing.T) {
+				t.Parallel()
+
+				var doc conga.ConfigDocument
+				doc.From("first").Section("limits").String(order.far, "2")
+				doc.From("second").Section("limits").String(order.near, "1")
+
+				cli := &docKeySpellingCLI{document: &doc}
+				app := conga.New(cli).Name("app").Args([]string{})
+
+				assert.NoError(t, app.RunContext(t.Context()))
+				assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+				assert.Equal(t, "second", cli.Limits.SourceDetail())
+			})
+
+			t.Run("one file/"+order.name, func(t *testing.T) {
+				t.Parallel()
+
+				path := writeConfigFixture(t, "both.json", []byte(fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, order.far, order.near)))
+				col := strings.Index(fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, order.far, order.near), `"cpu":`) + len(`"cpu": `) + 1
+				app := conga.New[cascadingKeySpellingCLI]().
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigExplicit(path)).
+					Args([]string{})
+
+				assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+			})
+		}
+
+		docCalls := []struct {
+			name  string
+			build func(*conga.ConfigDocument)
+		}{
+			{
+				name: "List",
+				build: func(doc *conga.ConfigDocument) {
+					doc.From("profile").List("limits", []string{"cpu=2", "CPU=1"})
+				},
+			},
+			{
+				name: "String",
+				build: func(doc *conga.ConfigDocument) {
+					doc.From("profile").String("limits", "cpu=2,CPU=1")
+				},
+			},
+			{
+				name: "Text",
+				build: func(doc *conga.ConfigDocument) {
+					doc.From("profile").Text("limits", mapTextValue("cpu=2,CPU=1"))
+				},
+			},
+			{
+				name: "Map",
+				build: func(doc *conga.ConfigDocument) {
+					doc.From("profile").Map("limits", map[string]string{"cpu": "2", "CPU": "1"})
+				},
+			},
+		}
+
+		for _, call := range docCalls {
+			t.Run("one document call/"+call.name, func(t *testing.T) {
+				t.Parallel()
+
+				var doc conga.ConfigDocument
+				call.build(&doc)
+
+				cli := &docKeySpellingCLI{document: &doc}
+				app := conga.New(cli).Args([]string{})
+
+				assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" set by profile`)
+				assert.Zero(t, cli.Limits.Get())
+			})
+		}
+	})
+
+	t.Run("key types", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("network.HTTPMethod", func(t *testing.T) {
+			t.Parallel()
+
+			type methodCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                               `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[network.HTTPMethod]int] `name:"limits"`
+			}
+
+			for _, order := range []struct{ name, far, near string }{
+				{"near sorts first", "get", "GET"},
+				{"near sorts last", "GET", "get"},
+			} {
+				t.Run("near over far/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: 2}}`, order.far)))
+					nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: 1}}`, order.near)))
+
+					cli := new(methodCLI)
+					app := conga.New(cli).
+						Name("app").
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+						Args([]string{})
+
+					assert.NoError(t, app.RunContext(t.Context()))
+					assert.Equal(t, map[network.HTTPMethod]int{network.HTTPMethod("GET"): 1}, cli.Limits.Get())
+					assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+					assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+				})
+
+				t.Run("one file/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					body := fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, order.far, order.near)
+					path := writeConfigFixture(t, "both.json", []byte(body))
+					col := strings.Index(body, `"get":`) + len(`"get": `) + 1
+					app := conga.New[methodCLI]().
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigExplicit(path)).
+						Args([]string{})
+
+					assertDuplicateKeyError(t, app, "get", "GET", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+				})
+			}
+		})
+
+		t.Run("registered parser", func(t *testing.T) {
+			t.Parallel()
+
+			type regCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                               `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[registeredLowerKey]int] `name:"limits"`
+			}
+
+			for _, order := range spellingOrders {
+				t.Run("near over far/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: 2}}`, order.far)))
+					nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: 1}}`, order.near)))
+
+					cli := new(regCLI)
+					app := conga.New(cli).
+						Name("app").
+						RegisterType(parseRegisteredLowerKey).
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+						Args([]string{})
+
+					assert.NoError(t, app.RunContext(t.Context()))
+					assert.Equal(t, map[registeredLowerKey]int{"cpu": 1}, cli.Limits.Get())
+					assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+					assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+				})
+
+				t.Run("one file/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					body := fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, order.far, order.near)
+					path := writeConfigFixture(t, "both.json", []byte(body))
+					col := strings.Index(body, `"cpu":`) + len(`"cpu": `) + 1
+					app := conga.New[regCLI]().
+						RegisterType(parseRegisteredLowerKey).
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigExplicit(path)).
+						Args([]string{})
+
+					assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+				})
+			}
+		})
+
+		t.Run("plain string trimming", func(t *testing.T) {
+			t.Parallel()
+
+			type stringKeyCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                   `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[string]int] `name:"limits"`
+			}
+
+			for _, order := range []struct{ name, far, near string }{
+				{"near sorts first", "a", " a"},
+				{"near sorts last", " a", "a"},
+				{"trailing near sorts last", "a", "a "},
+				{"trailing near sorts first", "a ", "a"},
+			} {
+				t.Run("near over far/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: 2}}`, order.far)))
+					nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: 1}}`, order.near)))
+
+					cli := new(stringKeyCLI)
+					app := conga.New(cli).
+						Name("app").
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+						Args([]string{})
+
+					assert.NoError(t, app.RunContext(t.Context()))
+					assert.Equal(t, map[string]int{"a": 1}, cli.Limits.Get())
+					assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+					assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+				})
+			}
+
+			for _, pair := range []struct {
+				name, body, wantKey, wantFirst string
+			}{
+				{name: "leading space", body: `{"limits": {" a": 1, "a": 2}}`, wantKey: "a", wantFirst: " a"},
+				{name: "trailing space", body: `{"limits": {"a": 1, "a ": 2}}`, wantKey: "a ", wantFirst: "a"},
+			} {
+				t.Run("one file/"+pair.name, func(t *testing.T) {
+					t.Parallel()
+
+					path := writeConfigFixture(t, "both.json", []byte(pair.body))
+					needle := fmt.Sprintf(`%q: 2`, pair.wantKey)
+					col := strings.Index(pair.body, needle) + len(fmt.Sprintf(`%q: `, pair.wantKey)) + 1
+					app := conga.New[stringKeyCLI]().
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigExplicit(path)).
+						Args([]string{})
+
+					assertDuplicateKeyError(t, app, pair.wantKey, pair.wantFirst, fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+				})
+			}
+		})
+	})
+
+	t.Run("value types", func(t *testing.T) {
+		t.Parallel()
+
+		runValueType := func(t *testing.T, name string, goodNear, goodFar, badFar string, run func(t *testing.T, farPath, nearPath string) (string, error)) {
+			t.Helper()
+
+			for _, order := range spellingOrders {
+				t.Run(name+"/good/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: %s}}`, order.far, goodFar)))
+					nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: %s}}`, order.near, goodNear)))
+
+					detail, err := run(t, farPath, nearPath)
+					assert.NoError(t, err)
+					assert.Equal(t, nearPath, detail)
+				})
+
+				if badFar != "" {
+					t.Run(name+"/bad far/"+order.name, func(t *testing.T) {
+						t.Parallel()
+
+						farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"limits": {%q: %s}}`, order.far, badFar)))
+						nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"limits": {%q: %s}}`, order.near, goodNear)))
+
+						detail, err := run(t, farPath, nearPath)
+						assert.NoError(t, err)
+						assert.Equal(t, nearPath, detail)
+					})
+				}
+			}
+		}
+
+		runValueType(t, "int", "1", "2", `"x"`, func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			cli := new(cascadingKeySpellingCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		runValueType(t, "string", `"one"`, `"two"`, "", func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			type stringValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                           `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]string] `name:"limits"`
+			}
+
+			cli := new(stringValCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				assert.Equal(t, map[lowerMapKey]string{"cpu": "one"}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		runValueType(t, "bool", "true", "false", `"nope"`, func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			type boolValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                         `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]bool] `name:"limits"`
+			}
+
+			cli := new(boolValCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				assert.Equal(t, map[lowerMapKey]bool{"cpu": true}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		runValueType(t, "time.Duration", `"5s"`, `"10s"`, `"soon"`, func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			type durationValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                                  `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]time.Duration] `name:"limits"`
+			}
+
+			cli := new(durationValCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				assert.Equal(t, map[lowerMapKey]time.Duration{"cpu": 5 * time.Second}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		runValueType(t, "conga.ByteSize", `"2KiB"`, `"4KiB"`, `"huge"`, func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			type byteSizeValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                                   `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]conga.ByteSize] `name:"limits"`
+			}
+
+			cli := new(byteSizeValCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				got := cli.Limits.Get()
+				assertx.Len(t, got, 1)
+				assert.Equal(t, int64(2048), got["cpu"].Bytes())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		runValueType(t, "SelfValidator", `"42"`, `"99"`, `"999"`, func(t *testing.T, farPath, nearPath string) (string, error) {
+			t.Helper()
+
+			type selfValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                                  `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]mapLimitScore] `name:"limits"`
+			}
+
+			cli := new(selfValCLI)
+			app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			err := app.RunContext(t.Context())
+			if err == nil {
+				assert.Equal(t, map[lowerMapKey]mapLimitScore{"cpu": 42}, cli.Limits.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+			}
+
+			return cli.Limits.SourceDetail(), err
+		})
+
+		t.Run("SelfValidator/failing near names near file", func(t *testing.T) {
+			t.Parallel()
+
+			type selfValCLI struct {
+				noopRunner
+
+				Config conga.ConfigFile                                  `multi:"true"  name:"config-file"`
+				Limits conga.OptionalFlag[map[lowerMapKey]mapLimitScore] `name:"limits"`
+			}
+
+			farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": "10"}}`))
+			nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": "999"}}`))
+
+			app := conga.New[selfValCLI]().
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+				Args([]string{})
+
+			result := runClassification(t, app)
+			assert.Error(t, result.err)
+			assertx.NotErrorAs[*conga.UsageError](t, result.err)
+			assert.Equal(t, `score 999 must be between 0 and 100 for flag --limits entry "cpu"`, result.err.Error())
+			assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 20`, nearPath)}, errlines.Origins(result.err))
+			assert.Equal(t, 1, result.exitCode)
+		})
+	})
+
+	t.Run("formats", func(t *testing.T) {
+		t.Parallel()
+
+		formats := []struct {
+			name        string
+			extension   string
+			decode      conga.ConfigDecoder
+			single      func(key string, value int) string
+			both        func(a, b string) string
+			wantOrigins func(orderName string) string
+		}{
+			{
+				name:      "JSON",
+				extension: ".json",
+				decode:    json.Decode,
+				single:    func(key string, value int) string { return fmt.Sprintf(`{"limits": {%q: %d}}`, key, value) },
+				both:      func(a, b string) string { return fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, a, b) },
+				wantOrigins: func(orderName string) string {
+					if orderName == "near sorts first" {
+						return ", line 1, column 30"
+					}
+
+					return ", line 1, column 20"
+				},
+			},
+			{
+				name:      "YAML",
+				extension: ".yaml",
+				decode:    yaml.Decode,
+				single:    func(key string, value int) string { return fmt.Sprintf("limits:\n  %s: %d\n", key, value) },
+				both:      func(a, b string) string { return fmt.Sprintf("limits:\n  %s: 2\n  %s: 1\n", a, b) },
+				wantOrigins: func(orderName string) string {
+					if orderName == "near sorts first" {
+						return ", line 3, column 8"
+					}
+
+					return ", line 2, column 8"
+				},
+			},
+			{
+				name:        "TOML",
+				extension:   ".toml",
+				decode:      toml.Decode,
+				single:      func(key string, value int) string { return fmt.Sprintf("[limits]\n%s = %d\n", key, value) },
+				both:        func(a, b string) string { return fmt.Sprintf("[limits]\n%s = 2\n%s = 1\n", a, b) },
+				wantOrigins: func(_ string) string { return "" },
+			},
+			{
+				name:      "HCL",
+				extension: ".hcl",
+				decode:    hcl.Decode,
+				single:    func(key string, value int) string { return fmt.Sprintf("limits {\n  %s = %d\n}\n", key, value) },
+				both:      func(a, b string) string { return fmt.Sprintf("limits {\n  %s = 2\n  %s = 1\n}\n", a, b) },
+				wantOrigins: func(orderName string) string {
+					if orderName == "near sorts first" {
+						return ", line 3, column 9"
+					}
+
+					return ", line 2, column 9"
+				},
+			},
+		}
+
+		for _, format := range formats {
+			for _, order := range spellingOrders {
+				t.Run(format.name+"/near over far/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					farPath := writeConfigFixture(t, "far"+format.extension, []byte(format.single(order.far, 2)))
+					nearPath := writeConfigFixture(t, "near"+format.extension, []byte(format.single(order.near, 1)))
+
+					cli := new(cascadingKeySpellingCLI)
+					app := conga.New(cli).
+						Name("app").
+						RegisterDecoder(format.extension, format.decode).
+						ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+						Args([]string{})
+
+					assert.NoError(t, app.RunContext(t.Context()))
+					assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+					assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+					assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+				})
+
+				t.Run(format.name+"/one file/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					path := writeConfigFixture(t, "both"+format.extension, []byte(format.both(order.far, order.near)))
+					app := conga.New[cascadingKeySpellingCLI]().
+						RegisterDecoder(format.extension, format.decode).
+						ConfigOptions(conga.ConfigExplicit(path)).
+						Args([]string{})
+
+					wantOrigin := fmt.Sprintf(`config key "limits" in config file %q%s`, path, format.wantOrigins(order.name))
+					assertDuplicateKeyError(t, app, "cpu", "CPU", wantOrigin)
+				})
+			}
+		}
+	})
+
+	t.Run("forms", func(t *testing.T) {
+		t.Parallel()
+
+		forms := []struct {
+			name        string
+			single      func(key string, value int) string
+			both        func(a, b string) string
+			wantOrigins func(orderName string) string
+		}{
+			{
+				name:   "object",
+				single: func(key string, value int) string { return fmt.Sprintf(`{"limits": {%q: %d}}`, key, value) },
+				both:   func(a, b string) string { return fmt.Sprintf(`{"limits": {%q: 2, %q: 1}}`, a, b) },
+				wantOrigins: func(orderName string) string {
+					if orderName == "near sorts first" {
+						return ", line 1, column 30"
+					}
+
+					return ", line 1, column 20"
+				},
+			},
+			{
+				name:   "list",
+				single: func(key string, value int) string { return fmt.Sprintf(`{"limits": ["%s=%d"]}`, key, value) },
+				both:   func(key1, key2 string) string { return fmt.Sprintf(`{"limits": ["%s=2", "%s=1"]}`, key1, key2) },
+				wantOrigins: func(orderName string) string {
+					if orderName == "near sorts first" {
+						return ", line 1, column 22"
+					}
+
+					return ", line 1, column 13"
+				},
+			},
+			{
+				name:        "string",
+				single:      func(key string, value int) string { return fmt.Sprintf(`{"limits": "%s=%d"}`, key, value) },
+				both:        func(key1, key2 string) string { return fmt.Sprintf(`{"limits": "%s=2,%s=1"}`, key1, key2) },
+				wantOrigins: func(_ string) string { return ", line 1, column 12" },
+			},
+		}
+
+		for _, form := range forms {
+			for _, order := range spellingOrders {
+				t.Run("one file/"+form.name+"/"+order.name, func(t *testing.T) {
+					t.Parallel()
+
+					path := writeConfigFixture(t, "both.json", []byte(form.both(order.far, order.near)))
+					app := conga.New[cascadingKeySpellingCLI]().
+						RegisterDecoder(".json", json.Decode).
+						ConfigOptions(conga.ConfigExplicit(path)).
+						Args([]string{})
+
+					wantOrigin := fmt.Sprintf(`config key "limits" in config file %q%s`, path, form.wantOrigins(order.name))
+					assertDuplicateKeyError(t, app, "cpu", "CPU", wantOrigin)
+				})
+			}
+		}
+
+		for _, farForm := range forms {
+			for _, nearForm := range forms {
+				if farForm.name == nearForm.name {
+					continue
+				}
+
+				for _, order := range spellingOrders {
+					t.Run("near "+nearForm.name+" over far "+farForm.name+"/"+order.name, func(t *testing.T) {
+						t.Parallel()
+
+						farPath := writeConfigFixture(t, "far.json", []byte(farForm.single(order.far, 2)))
+						nearPath := writeConfigFixture(t, "near.json", []byte(nearForm.single(order.near, 1)))
+
+						cli := new(cascadingKeySpellingCLI)
+						app := conga.New(cli).
+							Name("app").
+							RegisterDecoder(".json", json.Decode).
+							ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+							Args([]string{})
+
+						assert.NoError(t, app.RunContext(t.Context()))
+						assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+						assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+						assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+					})
+				}
+			}
+		}
+	})
+}
+
+func TestBinder_ConfigMapKeySpellings_Scenarios(t *testing.T) {
+	t.Parallel()
+
+	t.Run("three files with three spellings", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"CPU": 3}}`))
+		midPath := writeConfigFixture(t, "mid.json", []byte(`{"limits": {"Cpu": "x"}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"cpu": 1}}`))
+
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, midPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+
+		midGoodPath := writeConfigFixture(t, "mid-good.json", []byte(`{"limits": {"Cpu": 2}}`))
+		nearOtherPath := writeConfigFixture(t, "near-other.json", []byte(`{"limits": {"mem": 9}}`))
+
+		cli2 := new(cascadingKeySpellingCLI)
+		app2 := conga.New(cli2).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearOtherPath, midGoodPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app2.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 2, "mem": 9}, cli2.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli2.Limits.Source())
+		assert.Equal(t, midGoodPath+", "+nearOtherPath, cli2.Limits.SourceDetail())
+	})
+
+	t.Run("document over two files", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"CPU": 3}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"Cpu": 2}}`))
+
+		var doc conga.ConfigDocument
+		doc.From("profile").Map("limits", map[string]string{"cpu": "1"})
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, "profile", cli.Limits.SourceDetail())
+	})
+
+	t.Run("default under two files keeps other key", func(t *testing.T) {
+		t.Parallel()
+
+		type defaultKeySpellingCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                        `multi:"true"           name:"config-file"`
+			Limits conga.OptionalFlag[map[lowerMapKey]int] `default:"Cpu=7,disk=8" name:"limits"`
+		}
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		cli := new(defaultKeySpellingCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1, "disk": 8}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+	})
+
+	t.Run("repeated --config-file flags", func(t *testing.T) {
+		t.Parallel()
+
+		firstPath := writeConfigFixture(t, "first.json", []byte(`{"limits": {"cpu": 2}}`))
+		secondPath := writeConfigFixture(t, "second.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigCascading()).
+			Args([]string{"--config-file", firstPath, "--config-file", secondPath})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, secondPath, cli.Limits.SourceDetail())
+
+		cliSame := new(cascadingKeySpellingCLI)
+		appSame := conga.New(cliSame).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigCascading()).
+			Args([]string{"--config-file", firstPath, "--config-file", firstPath})
+
+		assert.NoError(t, appSame.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 2}, cliSame.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cliSame.Limits.Source())
+		assert.Equal(t, firstPath, cliSame.Limits.SourceDetail())
+	})
+
+	t.Run("subcommand with dotted config tag", func(t *testing.T) {
+		t.Parallel()
+
+		type subCmd struct {
+			noopRunner
+
+			Limits conga.OptionalFlag[map[lowerMapKey]int] `config:"res.limits" name:"limits"`
+		}
+
+		type rootCLI struct {
+			Config conga.ConfigFile      `multi:"true" name:"config-file"`
+			Sub    conga.Command[subCmd] `name:"sub"`
+		}
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"sub": {"res": {"limits": {"cpu": 2}}}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"sub": {"res": {"limits": {"CPU": 1}}}}`))
+
+		cli := new(rootCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{"sub"})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Sub.Get().Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Sub.Get().Limits.Source())
+		assert.Equal(t, nearPath, cli.Sub.Get().Limits.SourceDetail())
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"sub": {"res": {"limits": {"cpu": 2, "CPU": 1}}}}`))
+		appBoth := conga.New[rootCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(bothPath)).
+			Args([]string{"sub"})
+
+		assertDuplicateKeyError(t, appBoth, "cpu", "CPU", fmt.Sprintf(`config key "sub.res.limits" in config file %q, line 1, column 36`, bothPath))
+	})
+
+	t.Run("items constraint counts one key across spellings", func(t *testing.T) {
+		t.Parallel()
+
+		type itemsCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                        `multi:"true" name:"config-file"`
+			Limits conga.OptionalFlag[map[lowerMapKey]int] `items:"1"    name:"limits"`
+		}
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		cli := new(itemsCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+	})
+
+	t.Run("merged far and near keys credited per file in why", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2, "mem": 4}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		var whyBuffer bytes.Buffer
+
+		app := conga.New[cascadingKeySpellingCLI]().
+			Name("app").
+			EnableWhy(conga.WhyOptionJSON()).
+			Stdout(&whyBuffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+
+		replacer := strings.NewReplacer(farPath, "<FAR>", nearPath, "<NEAR>")
+		assert.Equal(t, goldenWhyMapMergedFilesText, replacer.Replace(whyBuffer.String()))
+	})
+
+	t.Run("merged far and near keys credited per file in why=json", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2, "mem": 4}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		var jsonBuffer bytes.Buffer
+
+		app := conga.New[cascadingKeySpellingCLI]().
+			Name("app").
+			EnableWhy(conga.WhyOptionJSON()).
+			Stdout(&jsonBuffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{"--why=json"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+
+		checks := map[string]func(string) error{
+			"<FAR>": func(value string) error {
+				if value == farPath {
+					return nil
+				}
+
+				return fmt.Errorf("path %q is not %q", value, farPath)
+			},
+			"<NEAR>": func(value string) error {
+				if value == nearPath {
+					return nil
+				}
+
+				return fmt.Errorf("path %q is not %q", value, nearPath)
+			},
+			"<TIMESTAMP>": func(value string) error {
+				_, err := time.Parse(time.RFC3339, value)
+
+				return err
+			},
+			"<WORKDIR>": func(value string) error {
+				if filepath.IsAbs(value) {
+					return nil
+				}
+
+				return fmt.Errorf("expected absolute working directory, got %q", value)
+			},
+		}
+		assertx.EqualJSON(t, goldenWhyMapMergedFilesJSON, jsonBuffer.String(), checks)
+	})
+
+	t.Run("bad values in both files report near file first", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"a": "bad-far"}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"z": "bad-near"}}`))
+
+		app := conga.New[cascadingKeySpellingCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `value for key "z": invalid integer value "bad-near" for flag --limits`, result.err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 18`, nearPath)}, errlines.Origins(result.err))
+		assert.Equal(t, 1, result.exitCode)
+	})
+
+	t.Run("invalid key in far file still fails under valid near file", func(t *testing.T) {
+		t.Parallel()
+
+		type methodCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                               `multi:"true"  name:"config-file"`
+			Limits conga.OptionalFlag[map[network.HTTPMethod]int] `name:"limits"`
+		}
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"BOGUS": 2}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"GET": 1}}`))
+
+		app := conga.New[methodCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `key "BOGUS": unrecognized HTTP method "BOGUS" for flag --limits`, result.err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 22`, farPath)}, errlines.Origins(result.err))
+		assert.Equal(t, 1, result.exitCode)
+	})
+}
+
+func TestBinder_ConfigMapKeySpellings_EnvAndCLI(t *testing.T) {
+	type envCLI struct {
+		noopRunner
+
+		Config conga.ConfigFile                        `multi:"true"            name:"config-file"`
+		Limits conga.OptionalFlag[map[lowerMapKey]int] `env:"CONGA_TEST_SPELLS" name:"limits"`
+	}
+
+	t.Run("environment over two files", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_SPELLS", "cPu=5")
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": 2}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": 1}}`))
+
+		cli := new(envCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 5}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceEnv, cli.Limits.Source())
+		assert.Equal(t, "CONGA_TEST_SPELLS", cli.Limits.SourceDetail())
+	})
+
+	t.Run("command line over bad environment over bad file", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_SPELLS", "Cpu=bad-env")
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"CPU": "bad-file"}}`))
+
+		cli := new(envCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(farPath), conga.ConfigCascading()).
+			Args([]string{"--limits", "cpu=9"})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 9}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Limits.Source())
+	})
+
+	t.Run("environment and command line keep last spelling", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_SPELLS", "cpu=2,CPU=1")
+
+		cliEnv := new(envCLI)
+		appEnv := conga.New(cliEnv).Name("app").Args([]string{})
+		assert.NoError(t, appEnv.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cliEnv.Limits.Get())
+
+		cliArg := new(envCLI)
+		appArg := conga.New(cliArg).Name("app").Args([]string{"--limits", "cpu=2,CPU=1"})
+		assert.NoError(t, appArg.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cliArg.Limits.Get())
+	})
+}
+
+func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("three spellings name second in sort order and first in note", func(t *testing.T) {
+		t.Parallel()
+
+		body := `{"limits": {"cpu": 3, "CPU": 1, "Cpu": 2}}`
+		path := writeConfigFixture(t, "three.json", []byte(body))
+		col := strings.Index(body, `"Cpu": 2`) + len(`"Cpu": `) + 1
+		app := conga.New[cascadingKeySpellingCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		assertDuplicateKeyError(t, app, "Cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+	})
+
+	t.Run("two spellings with same value still fail", func(t *testing.T) {
+		t.Parallel()
+
+		body := `{"limits": {"CPU": 1, "cpu": 1}}`
+		path := writeConfigFixture(t, "same.json", []byte(body))
+		col := strings.Index(body, `"cpu": 1`) + len(`"cpu": `) + 1
+		app := conga.New[cascadingKeySpellingCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+	})
+
+	t.Run("plain string map quotes both keys untrimmed", func(t *testing.T) {
+		t.Parallel()
+
+		type stringKeyCLI struct {
+			noopRunner
+
+			Limits conga.OptionalFlag[map[string]int] `name:"limits"`
+		}
+
+		body := `{"limits": {"a": 1, "a ": 2}}`
+		path := writeConfigFixture(t, "trim.json", []byte(body))
+		col := strings.Index(body, `"a ": 2`) + len(`"a ": `) + 1
+		app := conga.New[stringKeyCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		assertDuplicateKeyError(t, app, "a ", "a", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+	})
+
+	t.Run("duplicate in far file waived by nearer file", func(t *testing.T) {
+		t.Parallel()
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 2, "cpu": 3}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"Cpu": 1}}`))
+
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, bothPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, nearPath, cli.Limits.SourceDetail())
+	})
+
+	t.Run("duplicate in far file waived by later document call", func(t *testing.T) {
+		t.Parallel()
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 2, "cpu": 3}}`))
+
+		var doc conga.ConfigDocument
+		doc.From("profile").Section("limits").String("Cpu", "4")
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(bothPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 4}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, "profile", cli.Limits.SourceDetail())
+	})
+
+	t.Run("duplicate in far file waived by CLI", func(t *testing.T) {
+		t.Parallel()
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 2, "cpu": 3}}`))
+
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).Name("app").RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(bothPath), conga.ConfigCascading()).
+			Args([]string{"--limits", "Cpu=5"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 5}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceCLI, cli.Limits.Source())
+		assert.Equal(t, "--limits", cli.Limits.SourceDetail())
+	})
+
+	t.Run("duplicate in far file fails if unreplaced", func(t *testing.T) {
+		t.Parallel()
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 2, "cpu": 3}}`))
+		nearOtherPath := writeConfigFixture(t, "near-other.json", []byte(`{"limits": {"mem": 9}}`))
+		app := conga.New[cascadingKeySpellingCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearOtherPath, bothPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 30`, bothPath))
+	})
+
+	t.Run("same spelling twice in list binds last", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFixture(t, "repeat.json", []byte(`{"limits": ["cpu=x", "cpu=1"]}`))
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, path, cli.Limits.SourceDetail())
+	})
+
+	t.Run("bad value reported before duplicate key", func(t *testing.T) {
+		t.Parallel()
+
+		for _, testCase := range []struct {
+			name, body, wantKey, wantVal string
+			wantCol                      int
+		}{
+			{"second bad", `{"limits": {"CPU": 1, "cpu": "x"}}`, "cpu", "x", 30},
+			{"first bad", `{"limits": {"CPU": "x", "cpu": 1}}`, "CPU", "x", 20},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				path := writeConfigFixture(t, "bad.json", []byte(testCase.body))
+				app := conga.New[cascadingKeySpellingCLI]().
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigExplicit(path)).
+					Args([]string{})
+
+				result := runClassification(t, app)
+				assert.Error(t, result.err)
+				assertx.NotErrorAs[*conga.UsageError](t, result.err)
+				assert.Equal(t, fmt.Sprintf(`value for key %q: invalid integer value %q for flag --limits`, testCase.wantKey, testCase.wantVal), result.err.Error())
+				assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, testCase.wantCol)}, errlines.Origins(result.err))
+				assert.Equal(t, 1, result.exitCode)
+			})
+		}
+	})
+
+	t.Run("stdin under two spellings in one file reports stdin read twice", func(t *testing.T) {
+		t.Parallel()
+
+		type stdinMapCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                                      `multi:"true" name:"config-file"`
+			Files  conga.OptionalFlag[map[lowerMapKey]conga.FileContent] `name:"files" stdin:"true"`
+		}
+
+		onePath := writeConfigFixture(t, "one.json", []byte(`{"files": {"A": "-", "a": "-"}}`))
+		app := conga.New[stdinMapCLI]().
+			Stdin(strings.NewReader("payload")).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(onePath)).
+			Args([]string{})
+
+		result := runClassification(t, app)
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, "stdin can only be read once", result.err.Error())
+		assert.Equal(t, `--files uses "-" twice`, errlines.Note(result.err))
+		assert.Zero(t, errlines.Origins(result.err))
+		assert.Equal(t, 1, result.exitCode)
+	})
+
+	t.Run("stdin under two spellings across files succeeds", func(t *testing.T) {
+		t.Parallel()
+
+		type stdinMapCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                                      `multi:"true" name:"config-file"`
+			Files  conga.OptionalFlag[map[lowerMapKey]conga.FileContent] `name:"files" stdin:"true"`
+		}
+
+		for _, order := range []struct{ name, far, near string }{
+			{"near lowercase", "A", "a"},
+			{"near uppercase", "a", "A"},
+		} {
+			t.Run(order.name, func(t *testing.T) {
+				t.Parallel()
+
+				farPath := writeConfigFixture(t, "far.json", []byte(fmt.Sprintf(`{"files": {%q: "-"}}`, order.far)))
+				nearPath := writeConfigFixture(t, "near.json", []byte(fmt.Sprintf(`{"files": {%q: "-"}}`, order.near)))
+
+				cli := new(stdinMapCLI)
+				app := conga.New(cli).
+					Name("app").
+					Stdin(strings.NewReader("payload")).
+					RegisterDecoder(".json", json.Decode).
+					ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+					Args([]string{})
+
+				err := app.RunContext(t.Context())
+
+				assert.NoError(t, err)
+				assert.Equal(t, "payload", string(cli.Files.Get()["a"]))
+				assert.Equal(t, conga.SourceConfig, cli.Files.Source())
+				assert.Equal(t, nearPath, cli.Files.SourceDetail())
+			})
+		}
+	})
+
+	t.Run("YAML merge key overridden under another spelling fails", func(t *testing.T) {
+		t.Parallel()
+
+		diffPath := writeConfigFixture(t, "diff.yaml", []byte("limits: {<<: {cpu: 2}, CPU: 1}\n"))
+		app := conga.New[cascadingKeySpellingCLI]().
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(diffPath)).
+			Args([]string{})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 10`, diffPath))
+	})
+
+	t.Run("YAML merge key overridden with same spelling binds", func(t *testing.T) {
+		t.Parallel()
+
+		samePath := writeConfigFixture(t, "same.yaml", []byte("limits: {<<: {cpu: 2}, cpu: 1}\n"))
+		cli := new(cascadingKeySpellingCLI)
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".yaml", yaml.Decode).
+			ConfigOptions(conga.ConfigExplicit(samePath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, samePath, cli.Limits.SourceDetail())
+	})
+
+	t.Run("--why on a file with two spellings prints error and no report", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 1, "cpu": 2}}`))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[cascadingKeySpellingCLI]().
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(path)).
+			Args([]string{"--why"})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 30`, path))
+		assert.Equal(t, "", stdoutBuffer.String())
+	})
+
+	t.Run("one Map call with two bad values reports first key in sort order", func(t *testing.T) {
+		t.Parallel()
+
+		var doc conga.ConfigDocument
+		doc.From("profile").Map("limits", map[string]string{"z": "bad-z", "a": "bad-a"})
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Args([]string{})
+
+		result := runClassification(t, app)
+		assert.Error(t, result.err)
+		assertx.NotErrorAs[*conga.UsageError](t, result.err)
+		assert.Equal(t, `value for key "a": invalid integer value "bad-a" for flag --limits`, result.err.Error())
+		assert.Equal(t, []string{`config key "limits" set by profile`}, errlines.Origins(result.err))
+		assert.Equal(t, 1, result.exitCode)
+		assert.Zero(t, cli.Limits.Get())
+	})
+
+	t.Run("two Map calls merge with second winning", func(t *testing.T) {
+		t.Parallel()
+
+		var doc conga.ConfigDocument
+		doc.From("first").Map("limits", map[string]string{"cpu": "2", "mem": "3"})
+		doc.From("second").Map("limits", map[string]string{"CPU": "1"})
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Name("app").Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1, "mem": 3}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, "first, second", cli.Limits.SourceDetail())
+	})
+
+	t.Run("Map call duplicate waived by later String write", func(t *testing.T) {
+		t.Parallel()
+
+		var doc conga.ConfigDocument
+		doc.From("first").Map("limits", map[string]string{"CPU": "1", "cpu": "2"})
+		doc.From("second").Section("limits").String("cpu", "9")
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Name("app").Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 9}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, "second", cli.Limits.SourceDetail())
+	})
+
+	t.Run("Map call bad value replaced by later String write", func(t *testing.T) {
+		t.Parallel()
+
+		var doc conga.ConfigDocument
+		doc.From("first").Map("limits", map[string]string{"a": "1", "b": "bad"})
+		doc.From("second").Section("limits").String("b", "5")
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Name("app").Args([]string{})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"a": 1, "b": 5}, cli.Limits.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Limits.Source())
+		assert.Equal(t, "first, second", cli.Limits.SourceDetail())
+	})
+
+	t.Run("Map call replaced middle entry does not split duplicate check", func(t *testing.T) {
+		t.Parallel()
+
+		var doc conga.ConfigDocument
+		doc.From("first").Map("limits", map[string]string{"CPU": "1", "a": "2", "cpu": "3"})
+		doc.From("second").Section("limits").String("a", "5")
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Args([]string{})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" set by first`)
+		assert.Zero(t, cli.Limits.Get())
+	})
+
+	t.Run("Map call after one earlier write still groups its entries", func(t *testing.T) {
+		t.Parallel()
+
+		// One prior entry makes len(entries) == 1, so len-1 would be 0 and
+		// break call grouping if ConfigBuilder.Map used - instead of +.
+		var doc conga.ConfigDocument
+		doc.From("first").Section("limits").String("mem", "3")
+		doc.From("first").Map("limits", map[string]string{"CPU": "1", "cpu": "2"})
+
+		cli := &docKeySpellingCLI{document: &doc}
+		app := conga.New(cli).Args([]string{})
+
+		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" set by first`)
+		assert.Zero(t, cli.Limits.Get())
+	})
+
+	t.Run("Map with scope, empty origin, subcommand namespace, and String or List cross-calls", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("scoped Map duplicate", func(t *testing.T) {
+			t.Parallel()
+
+			var doc conga.ConfigDocument
+			doc.From("profiles.yaml").Scope("dev").Map("limits", map[string]string{"CPU": "1", "cpu": "2"})
+
+			cli := &docKeySpellingCLI{document: &doc}
+			app := conga.New(cli).Args([]string{})
+
+			assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" set by profiles.yaml › dev`)
+			assert.Zero(t, cli.Limits.Get())
+		})
+
+		t.Run("empty origin Map duplicate", func(t *testing.T) {
+			t.Parallel()
+
+			var doc conga.ConfigDocument
+			doc.From("").Map("limits", map[string]string{"CPU": "1", "cpu": "2"})
+
+			cli := &docKeySpellingCLI{document: &doc}
+			app := conga.New(cli).Args([]string{})
+
+			assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits"`)
+			assert.Zero(t, cli.Limits.Get())
+		})
+
+		t.Run("subcommand dotted namespace Map duplicate", func(t *testing.T) {
+			t.Parallel()
+
+			var doc conga.ConfigDocument
+			doc.From("profiles.yaml").Section("sub").Section("res").Map("limits", map[string]string{"CPU": "1", "cpu": "2"})
+
+			cli := &docSubKeySpellingCLI{document: &doc}
+			app := conga.New(cli).Args([]string{"sub"})
+
+			assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "sub.res.limits" set by profiles.yaml`)
+			assert.Zero(t, cli.Sub.Get().Limits.Get())
+		})
+
+		t.Run("Map then String and List then Map merge across layers", func(t *testing.T) {
+			t.Parallel()
+
+			var docString conga.ConfigDocument
+			docString.From("first").Map("limits", map[string]string{"cpu": "2", "mem": "3"})
+			docString.From("second").String("limits", "CPU=1")
+
+			cliString := &docKeySpellingCLI{document: &docString}
+			appString := conga.New(cliString).Name("app").Args([]string{})
+			assert.NoError(t, appString.RunContext(t.Context()))
+			assert.Equal(t, map[lowerMapKey]int{"cpu": 1, "mem": 3}, cliString.Limits.Get())
+			assert.Equal(t, conga.SourceConfig, cliString.Limits.Source())
+			assert.Equal(t, "first, second", cliString.Limits.SourceDetail())
+
+			var docList conga.ConfigDocument
+			docList.From("first").List("limits", []string{"cpu=2", "mem=3"})
+			docList.From("second").Map("limits", map[string]string{"CPU": "1"})
+
+			cliList := &docKeySpellingCLI{document: &docList}
+			appList := conga.New(cliList).Name("app").Args([]string{})
+			assert.NoError(t, appList.RunContext(t.Context()))
+			assert.Equal(t, map[lowerMapKey]int{"cpu": 1, "mem": 3}, cliList.Limits.Get())
+			assert.Equal(t, conga.SourceConfig, cliList.Limits.Source())
+			assert.Equal(t, "first, second", cliList.Limits.SourceDetail())
+		})
+	})
+}
+
+type plainStringMapDocCLI struct {
+	noopRunner
+
+	Config   conga.ConfigFile                      `multi:"true"  name:"config-file"`
+	Limits   conga.OptionalFlag[map[string]string] `name:"limits"`
+	document *conga.ConfigDocument
+}
+
+func (c *plainStringMapDocCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func TestBinder_ConfigMapKeySpellings_Unchanged(t *testing.T) {
+	t.Parallel()
+
+	t.Run("positional map keeps last spelling", func(t *testing.T) {
+		t.Parallel()
+
+		type posMapCLI struct {
+			noopRunner
+
+			Limits conga.RequiredArg[map[lowerMapKey]int] `name:"<limits>"`
+		}
+
+		cli := new(posMapCLI)
+		app := conga.New(cli).Name("app").Args([]string{"cpu=2,CPU=1"})
+
+		assert.NoError(t, app.RunContext(t.Context()))
+		assert.Equal(t, map[lowerMapKey]int{"cpu": 1}, cli.Limits.Get())
+	})
+
+	t.Run("plain map[string]string keeps both spellings across files, in one file, and in Map", func(t *testing.T) {
+		t.Parallel()
+
+		farPath := writeConfigFixture(t, "far.json", []byte(`{"limits": {"cpu": "2"}}`))
+		nearPath := writeConfigFixture(t, "near.json", []byte(`{"limits": {"CPU": "1"}}`))
+
+		cliCascade := new(plainStringMapDocCLI)
+		appCascade := conga.New(cliCascade).Name("app").RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+		assert.NoError(t, appCascade.RunContext(t.Context()))
+		assert.Equal(t, map[string]string{"cpu": "2", "CPU": "1"}, cliCascade.Limits.Get())
+
+		bothPath := writeConfigFixture(t, "both.json", []byte(`{"limits": {"cpu": "2", "CPU": "1"}}`))
+		cliOne := new(plainStringMapDocCLI)
+		appOne := conga.New(cliOne).Name("app").RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(bothPath)).
+			Args([]string{})
+		assert.NoError(t, appOne.RunContext(t.Context()))
+		assert.Equal(t, map[string]string{"cpu": "2", "CPU": "1"}, cliOne.Limits.Get())
+
+		var doc conga.ConfigDocument
+		doc.From("profile").Map("limits", map[string]string{"cpu": "2", "CPU": "1"})
+		cliDoc := &plainStringMapDocCLI{document: &doc}
+		appDoc := conga.New(cliDoc).Name("app").Args([]string{})
+		assert.NoError(t, appDoc.RunContext(t.Context()))
+		assert.Equal(t, map[string]string{"cpu": "2", "CPU": "1"}, cliDoc.Limits.Get())
+	})
 }

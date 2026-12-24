@@ -257,6 +257,7 @@ Any error that `Bootstrap` returns comes back as is ([Errors and exit codes](/re
 | `List("tags", nil)` on a required slice flag | Error, exit 1, `empty value for flag --tags` |
 | `List("labels", nil)` on a map flag | Error, exit 1, `empty value for flag --labels` |
 | A `Section` write with an empty key | Error, exit 1, `invalid string key for flag --labels` with `note: key is empty` |
+| One call (`List`, `String`, `Text`, or `Map`) sets a map key under two spellings, unless a later call or higher source sets the key | Error, exit 1, `duplicate key "<key>" for flag --<name>` with `note: "<first>" is the same key` |
 | `Map("labels", nil)` or an empty map, or a bare `Section("labels")` | Writes nothing; accepted |
 
 ```text no-copy error={1,2,3,4,7,9} wrap

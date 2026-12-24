@@ -855,14 +855,16 @@ func (result mapMergeResult) sourceDetail() string {
 }
 
 // mapTierInput is one contributing tier of a map flag's merge: raw string
-// tokens (values), the config tier's pre-merged per-key entries, or the
-// per-feature environment tier's pre-resolved per-key entries. entryNames
-// carries the contributing variable name of each env-tier entry for feature
-// error attribution; it is nil for config and raw-token tiers.
+// tokens (values), the config tier's pre-merged per-key entries and per-file
+// or per-call layers, or the per-feature environment tier's pre-resolved
+// per-key entries. entryNames carries the contributing variable name of each
+// env-tier entry for feature error attribution; it is nil for config and
+// raw-token tiers.
 type mapTierInput struct {
 	has        bool
 	values     []string
 	entries    map[string]configdata.Value
+	layers     []map[string]configdata.Value
 	entryNames map[string]string
 	source     ValueSource
 	name       string
@@ -1073,19 +1075,32 @@ func (fold stringMapFold) finish() {
 // typedMapFold merges a map flag whose keys or values need parsing (anything
 // but a plain string-to-string map): every tier's entries decode key by key
 // through coerce.ScalarWith with the app's parsers. Tiers fold from highest to
-// lowest precedence, and an entry whose key a higher tier set is skipped.
+// lowest precedence, and config layers from the nearest file or document call
+// to the farthest, so an entry whose key a higher tier or nearer layer set is
+// skipped.
 type typedMapFold struct {
 	binding    flagBinding
 	merged     reflect.Value
+	kept       map[string]configdata.Value
 	provenance mapProvenance
 	result     *mapMergeResult
 }
 
-// tier folds one tier: the config tier's structured entries or any other
+// tier folds one tier: the config tier's layers (nearest first) or any other
 // tier's raw values.
 func (fold typedMapFold) tier(tier mapTierInput) error {
-	if tier.entries != nil {
-		return fold.config(tier.entries, tier.name)
+	if tier.layers != nil {
+		for _, layer := range slices.Backward(tier.layers) {
+			if len(layer) == 0 {
+				continue
+			}
+
+			if err := fold.config(layer, tier.name); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	}
 
 	dotenvFile := tier.envOrigin()
@@ -1150,9 +1165,9 @@ func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded
 	return nil
 }
 
-// config folds the config tier's pre-merged map entries. Keys are sorted for
-// deterministic error reporting. Each kept entry merges with its originating
-// file recorded.
+// config folds one layer of the config tier's map entries (one file or one
+// ConfigDocument call). Keys are sorted for deterministic error reporting.
+// Each kept entry merges with its originating file recorded.
 func (fold typedMapFold) config(entries map[string]configdata.Value, configKey string) error {
 	result := fold.result
 	result.configKey = configKey
@@ -1162,6 +1177,7 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 	decoder.owner = flagStdinOwner(flagSpec, SourceConfig, configKey)
 	decoder.source = SourceConfig
 	tierEntries := reflect.MakeMap(flagSpec.TargetType)
+	seen := make(map[string]string, len(entries))
 
 	for _, keyText := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[keyText]
@@ -1186,7 +1202,21 @@ func (fold typedMapFold) config(entries map[string]configdata.Value, configKey s
 			continue
 		}
 
+		canonical := key.String()
+		if first, exists := seen[canonical]; exists {
+			return &inputError{
+				flag:   flagSpec,
+				origin: configValueOrigin(configKey, entry),
+				msg:    fmt.Sprintf("duplicate key %q", keyText),
+				note:   fmt.Sprintf("%q is the same key", first),
+			}
+		}
+
+		seen[canonical] = keyText
+
 		tierEntries.SetMapIndex(key, value)
+
+		fold.kept[keyText] = entry
 		fold.recordKey(key, SourceConfig, entry.Provenance())
 	}
 
@@ -1225,7 +1255,8 @@ type mapEntryDecoder struct {
 	mapType       reflect.Type
 	parsers       coerce.Registry
 	decodeContext coerce.DecodeContext
-	// higher is the map merged from higher tiers, unset outside a tier merge.
+	// higher is the map merged from higher tiers and nearer config files or
+	// document calls, unset outside a tier merge.
 	higher reflect.Value
 	// Each entry value that reads stdin is claimed through claim, under owner
 	// and source.
@@ -1384,7 +1415,7 @@ func (binding flagBinding) mapEntryDecoder() mapEntryDecoder {
 // and the combined environment variable's name.
 func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, map[string]configdata.Value, string) {
 	flagSpec := binding.flagSpec
-	configEntries, configKey, hasConfig := lookupConfigMap(flagSpec, binding.cmd, binding.cmdChain, binding.state)
+	configEntries, configLayers, configKey, hasConfig := lookupConfigMap(flagSpec, binding.cmd, binding.cmdChain, binding.state)
 	envValue, envName, hasEnv := lookupEnv(flagSpec)
 	cliValues := binding.cliValues[flagSpec]
 
@@ -1399,6 +1430,7 @@ func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, m
 		mapTierInput{
 			has:     hasConfig,
 			entries: configEntries,
+			layers:  configLayers,
 			source:  SourceConfig,
 			name:    configKey,
 		},
@@ -3237,22 +3269,23 @@ func lookupConfigValue(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.
 	return configdata.Value{}, "", false
 }
 
-// lookupConfigMap resolves a map flag's config-tier entries through the
-// same key precedence lookupConfig uses for scalars.
-func lookupConfigMap(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (map[string]configdata.Value, string, bool) {
+// lookupConfigMap resolves a map flag's config-tier entries and per-file or
+// per-call layers through the same key precedence lookupConfig uses for
+// scalars.
+func lookupConfigMap(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (map[string]configdata.Value, []map[string]configdata.Value, string, bool) {
 	if state == nil || state.ConfigData == nil || flagSpec.ConfigKey == "-" {
-		return nil, "", false
+		return nil, nil, "", false
 	}
 
 	ownerChain := flagOwnerChain(cmdChain, cmd)
 
 	for _, key := range candidateConfigKeys(flagSpec, cmd, cmdChain) {
 		if entries := state.ConfigData.Map(key); len(entries) > 0 {
-			return entries, spec.ConfigKeyPath(flagSpec, ownerChain), true
+			return entries, state.ConfigData.MapLayers(key), spec.ConfigKeyPath(flagSpec, ownerChain), true
 		}
 	}
 
-	return nil, "", false
+	return nil, nil, "", false
 }
 
 // flagOwnerChain truncates cmdChain at the command that declares the flag, as
@@ -4160,8 +4193,9 @@ func getCmdTarget(cmd *spec.Command) any {
 // tier, folded between the configuration and CLI tiers; it is nil for ordinary
 // map flags. For feature-map flags, keys are canonicalized during the merge so
 // spelling variants override across tiers and later tokens in the same tier win.
-// The config tier folds the per-file structured contributions in file load
-// order, so cascading files merge key by key and the nearest file wins each key.
+// The config tier merges cascading files and document calls key by key so the
+// nearest source wins each key: the string merge overwrites in load order, and
+// the typed merge folds each layer from nearest to farthest.
 func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMergeResult) error {
 	if binding.flagSpec == nil {
 		return nil
@@ -4183,7 +4217,7 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 	// environment tier ahead of the CLI tier. Every other map whose keys or
 	// values need parsing goes through the typed merge.
 	if !binding.flagSpec.EngineOwned && !coerce.IsPlainStringMap(binding.flagSpec.TargetType, state.TypeParsers) {
-		return mergeTypedMapTiers(binding, tiers, configEntries, result)
+		return mergeTypedMapTiers(binding, tiers, result)
 	}
 
 	fold := stringMapFold{
@@ -4322,12 +4356,13 @@ func singleConfigOriginValue(entries map[string]configdata.Value) configdata.Val
 // The tiers fold from highest to lowest so that a value is converted only when
 // no higher tier set its key. stringMapFold overwrites in ascending precedence
 // because plain strings have nothing to convert.
-func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries map[string]configdata.Value, result *mapMergeResult) error {
+func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, result *mapMergeResult) error {
 	state := binding.state
 
 	fold := typedMapFold{
 		binding:    binding,
 		merged:     reflect.MakeMap(binding.flagSpec.TargetType),
+		kept:       make(map[string]configdata.Value),
 		provenance: newMapProvenance(state, binding.flagSpec),
 		result:     result,
 	}
@@ -4343,8 +4378,8 @@ func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, configEntries
 	}
 
 	if result.highestTier == SourceConfig {
-		result.highestOrigins = orderedConfigOrigins(state, configEntries)
-		result.highestConfig = singleConfigOriginValue(configEntries)
+		result.highestOrigins = orderedConfigOrigins(state, fold.kept)
+		result.highestConfig = singleConfigOriginValue(fold.kept)
 	}
 
 	result.merged = fold.merged.Interface()

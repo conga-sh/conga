@@ -295,6 +295,7 @@ Feature gating and map folding report errors by the input source that introduced
 | Invalid feature value in the feature map environment variable | Ordinary error | 1 |
 | Map flag entry without `=`, with an invalid key, or with a structure error, in a config file (even when a higher source sets the flag) | Ordinary error | 1 |
 | Map flag entry in a config file whose value does not parse, unless a nearer cascading file, a `ConfigDocument`, or a higher source sets the key | Ordinary error | 1 |
+| Map flag entry in one config file or one `ConfigDocument` call that sets a key under two spellings, unless a nearer cascading file, a later document call, or a higher source sets the key | Ordinary error | 1 |
 | Malformed map flag syntax in an environment variable | Ordinary error | 1 |
 | Map entry failing its `SelfValidator` check | `*conga.UsageError` for a command-line entry, ordinary error otherwise | 2 or 1, by the entry's own source |
 | Attached value on `--why` without `conga.WhyOptionJSON()`, or invalid format passed to `--why` with it enabled | `*conga.UsageError` | 2 |

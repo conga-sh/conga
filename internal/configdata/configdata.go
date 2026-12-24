@@ -4,7 +4,10 @@
 // documents, and package conga folds it into the tier cascade.
 package configdata
 
-import "strconv"
+import (
+	"maps"
+	"strconv"
+)
 
 // ScopeSeparator separates an origin from its optional scope in rendered
 // provenance.
@@ -99,18 +102,18 @@ func (v Value) KeyOriginText(keyPath string) string {
 }
 
 // Data holds the validated configuration tier of one invocation: scalar values
-// and per-key map values, keyed by bindable config key. Later stores overwrite
-// earlier ones in place as files or documents are read.
+// and per-key map layers, keyed by bindable config key. Later scalar stores
+// overwrite earlier ones; each map store appends a layer in load order.
 type Data struct {
 	scalars map[string]Value
-	maps    map[string]map[string]Value
+	maps    map[string][]map[string]Value
 }
 
 // New builds an empty configuration data set.
 func New() *Data {
 	return &Data{
 		scalars: make(map[string]Value),
-		maps:    make(map[string]map[string]Value),
+		maps:    make(map[string][]map[string]Value),
 	}
 }
 
@@ -145,27 +148,27 @@ func (data *Data) SetScalarValue(key string, value Value) {
 	data.scalars[key] = value
 }
 
-// EnsureMap returns the shared per-key map for the given alias keys of a map
-// flag, creating and binding it across all alias keys if not yet present.
-// Calling EnsureMap with an empty map section still records the keys as present
-// for HasKey checks.
-func (data *Data) EnsureMap(keys []string) map[string]Value {
-	var entries map[string]Value
+// AddMap appends a new shared per-key map layer for the given alias keys of a
+// map flag, binding the updated slice across all alias keys. Calling AddMap
+// always appends a layer, and calling it with an empty map section still
+// records the keys as present for HasKey checks.
+func (data *Data) AddMap(keys []string) map[string]Value {
+	entries := make(map[string]Value)
+
+	var layers []map[string]Value
 
 	for _, key := range keys {
 		if existing, ok := data.maps[key]; ok {
-			entries = existing
+			layers = existing
 
 			break
 		}
 	}
 
-	if entries == nil {
-		entries = make(map[string]Value)
-	}
+	layers = append(layers, entries)
 
 	for _, key := range keys {
-		data.maps[key] = entries
+		data.maps[key] = layers
 	}
 
 	return entries
@@ -180,9 +183,34 @@ func (data *Data) ScalarValue(key string) (Value, bool) {
 	return val, exists
 }
 
-// Map returns the merged per-key map stored under key, or nil when no map was
-// recorded for key.
+// Map returns the merged per-key map stored under key in load order, or nil
+// when no entries were recorded for key.
 func (data *Data) Map(key string) map[string]Value {
+	layers := data.maps[key]
+	if len(layers) == 0 {
+		return nil
+	}
+
+	var merged map[string]Value
+
+	for _, layer := range layers {
+		if len(layer) == 0 {
+			continue
+		}
+
+		if merged == nil {
+			merged = make(map[string]Value, len(layer))
+		}
+
+		maps.Copy(merged, layer)
+	}
+
+	return merged
+}
+
+// MapLayers returns the per-key map layers stored under key in load order, or
+// nil when no map was recorded for key.
+func (data *Data) MapLayers(key string) []map[string]Value {
 	return data.maps[key]
 }
 
