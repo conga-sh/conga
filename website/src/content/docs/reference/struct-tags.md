@@ -308,7 +308,7 @@ The design rationale is in [About subcommands and hierarchy](/explanation/subcom
 | Tag | Meaning |
 |-----|---------|
 | `aliases` | Comma-separated long-name aliases. Each entry is trimmed and cannot start with `-`, contain whitespace, a control character or `=`. |
-| `config` | Configuration file key feeding the flag. `config:"-"` disables configuration binding. |
+| `config` | Only `config:"-"` is accepted, because a config file can't name the config file to load. |
 | `deprecated` | Deprecation notice; suppresses flag from completion. |
 | `env` | Comma-separated environment variable names. `env:"-"` disables environment binding. |
 | `feature` | Feature-gate expression: the config-file flag exists only while the expression is satisfied (see [Feature toggles](#feature-toggles-congafeaturest)). |

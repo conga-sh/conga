@@ -2,6 +2,7 @@ package conga_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -266,6 +267,87 @@ func TestDeprecation_ConfigFileFlag(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "WARNING: flag '--configs' is deprecated: use --config-dir instead\n", buffer.String())
 	})
+}
+
+type deprecationFoundConfigFileCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile        `deprecated:"use --settings" name:"config"`
+	Port   conga.OptionalFlag[int] `deprecated:"use --listen"`
+}
+
+func TestDeprecation_ConfigFileFlag_FoundFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("search path", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := filepath.Join(t.TempDir(), "tool.json")
+		assert.NoError(t, os.WriteFile(cfgPath, []byte(`{"port": 1}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[deprecationFoundConfigFileCLI]().
+			RegisterDecoder(".json", json.Decode).
+			Stderr(&buffer).
+			ConfigOptions(conga.ConfigPaths(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "WARNING: config key 'port' is deprecated: use --listen\n", buffer.String())
+	})
+
+	t.Run("explicit path", func(t *testing.T) {
+		t.Parallel()
+
+		cfgPath := filepath.Join(t.TempDir(), "tool.json")
+		assert.NoError(t, os.WriteFile(cfgPath, []byte(`{"port": 1}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[deprecationFoundConfigFileCLI]().
+			RegisterDecoder(".json", json.Decode).
+			Stderr(&buffer).
+			ConfigOptions(conga.ConfigExplicit(cfgPath)).
+			Args([]string{})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "WARNING: config key 'port' is deprecated: use --listen\n", buffer.String())
+	})
+}
+
+type deprecationBootstrapDocumentCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile        `deprecated:"use --settings" name:"config"`
+	Port   conga.OptionalFlag[int] `deprecated:"use --listen"`
+}
+
+func (c *deprecationBootstrapDocumentCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Int("port", 1)
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestDeprecation_ConfigFileFlag_BootstrapDocument(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[deprecationBootstrapDocumentCLI]().
+		Stderr(&buffer).
+		Args([]string{})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, "WARNING: config key 'port' is deprecated: use --listen\n", buffer.String())
 }
 
 type deprecationFilterCLI struct {

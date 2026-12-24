@@ -109,7 +109,7 @@ WARNING: environment variable 'CLOUDCTL_COUNT' is deprecated: use --replicas
 deploying app.yaml with 2 replicas
 ```
 
-A config file that sets `count` under `deploy:` gives `WARNING: config key 'count' is deprecated: use --replicas`. The key appears without its section.
+A config file that sets `count` under `deploy:` gives `WARNING: config key 'deploy.count' is deprecated: use --replicas`. The key includes its section.
 
 ## Reject the old and new flags together
 
@@ -278,7 +278,7 @@ Here the app also registered a YAML config decoder, so `cloudctl` reads `~/.conf
 |---|---|
 | Gives `--count 2` | `WARNING: flag '--count' is deprecated: use --replicas` on stderr, then deploys 2 replicas |
 | Sets `CLOUDCTL_COUNT=2` | `WARNING: environment variable 'CLOUDCTL_COUNT' is deprecated: use --replicas`, then deploys 2 replicas |
-| Sets `count: 2` under `deploy:` in the config file | `WARNING: config key 'count' is deprecated: use --replicas`, then deploys 2 replicas |
+| Sets `count: 2` under `deploy:` in the config file | `WARNING: config key 'deploy.count' is deprecated: use --replicas`, then deploys 2 replicas |
 | Gives `--replicas 4 --count 2` | `flags --replicas and --count are mutually exclusive`, then usage, exit 2 |
 | Sets `CLOUDCTL_REPLICAS=4` and gives `--count 2` | The same error, exit 2 |
 | Gives neither flag | Deploys 3 replicas, no warning |
