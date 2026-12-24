@@ -1,0 +1,14 @@
+Manage Taskfile packages
+
+Usage:
+  task package [flags]
+
+Flags:
+      --name=STRING  Package name
+      --help         Show help
+
+Global Flags:
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+                                     [env: CONGA_TEST_TASK_X_FEATURES]
+  -f, --force                        Forces task execution
+      --legacy                       Legacy force behavior

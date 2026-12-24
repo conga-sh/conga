@@ -141,6 +141,24 @@ var (
 	//go:embed testdata/why/config_failure_named_partial.golden
 	goldenWhyConfigFailureNamedPartial string
 
+	//go:embed testdata/why/config_failure_unknown_feature_deploy.golden
+	goldenWhyConfigFailureUnknownFeatureDeploy string
+
+	//go:embed testdata/why/config_failure_unknown_feature_environment.golden
+	goldenWhyConfigFailureUnknownFeatureEnvironment string
+
+	//go:embed testdata/why/config_failure_unknown_feature_force.golden
+	goldenWhyConfigFailureUnknownFeatureForce string
+
+	//go:embed testdata/why/config_failure_unknown_feature_json.golden
+	goldenWhyConfigFailureUnknownFeatureJSON string
+
+	//go:embed testdata/why/config_failure_unknown_feature_named_files.golden
+	goldenWhyConfigFailureUnknownFeatureNamedFiles string
+
+	//go:embed testdata/why/config_failure_unknown_feature_root_key.golden
+	goldenWhyConfigFailureUnknownFeatureRootKey string
+
 	//go:embed testdata/why/config_file_row_unset.golden
 	goldenWhyConfigFileRowUnset string
 

@@ -1,0 +1,23 @@
+Value provenance for "whyapp deploy":
+
+  FLAG       VALUE   SOURCE   ENV   CONFIG PATH
+  --target           unset    -     deploy.target
+
+Global Flags:
+
+  FLAG            VALUE       SOURCE   ENV   CONFIG PATH
+  --config-file   typo.yaml   cli      -     -
+  --name                      unset    -     name
+
+Features:
+
+  FEATURE        VALUE   SOURCE
+  gentle-force   false   unset
+  packages       false   unset
+
+Set with --feature-gates key=value, CONGA_TEST_WHY_UNKNOWN_FEATURES, or the "experiments" config section.
+
+Config decoders: .yaml
+
+Config paths:
+  typo.yaml   invalid (named by --config-file)

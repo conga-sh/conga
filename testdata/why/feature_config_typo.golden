@@ -1,0 +1,19 @@
+Value provenance for "task":
+
+  FLAG       VALUE   SOURCE   ENV   CONFIG PATH
+  --force            unset    -     force
+  --legacy           unset    -     legacy
+
+Features:
+
+  FEATURE        VALUE   SOURCE
+  gentle-force   false   default
+  packages       false   unset
+  syntax         0       unset
+
+Set with --feature-gates key=value, CONGA_TEST_TASK_X_FEATURES, or the "experiments" config section.
+
+Config decoders: .yaml, .yml
+
+Config paths:
+  typo.yaml   invalid (named by the application)

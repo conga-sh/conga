@@ -411,6 +411,8 @@ Inactive gated flags and subcommands are left out of `--help`, `--why`, and shel
 | Unknown feature name | Usage error (exit 2), with suggestion | Error (exit 1), naming the variable, with suggestion | Error (exit 1), naming the file and section, with a suggestion in the app's key casing |
 | Invalid feature value (not `true`/`false`, or a level not in `enum`) | Usage error (exit 2) | Error (exit 1), naming the variable | Error (exit 1), naming the config key |
 
+When a config file or `ConfigDocument` does not load, or `Bootstrap` fails, `--help`, `--why`, and `--completion` skip the check for a gated flag or subcommand. For a gated-off command, or a command below it, `--help` then also shows the gated flags and subcommands declared inside the gated-off command. When a config file does not load, the `--why` report also shows those flags. A config value that fails to parse leaves the check in place.
+
 Only environment variables that bind *gated flags* are ignored when inactive, so ambient variables never break a run they do not control. Feature variables (from `env` or `envprefix`) are always validated. See [Errors and exit codes](/reference/errors/).
 
 ## Trailing arguments (`DashArgs`, `RawArgs`)

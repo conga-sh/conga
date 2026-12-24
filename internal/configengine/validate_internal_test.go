@@ -836,6 +836,82 @@ func TestValidateCommandConfig_FeatureKeyOtherSpellingRejected(t *testing.T) {
 	}
 }
 
+func TestValidateCommandConfig_UnknownFeatureRejected(t *testing.T) {
+	t.Parallel()
+
+	documents := map[string]any{
+		"nested map": map[string]any{"gntle-force": true},
+		"flat list":  []any{"gntle-force=true"},
+		"flat text":  "gntle-force=true",
+	}
+
+	for name, section := range documents {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			document := map[string]any{"experiments": section}
+			dest := configdata.New()
+
+			err := validateMap(document, featureMapCommand(spec.KeyCaseKebab), dest, "config.yaml")
+
+			assert.Error(t, err)
+			assertx.ErrorAs[*configError](t, err)
+			assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
+			assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
+		})
+	}
+
+	t.Run("hint follows the key case", func(t *testing.T) {
+		t.Parallel()
+
+		document := map[string]any{"experiments": map[string]any{"gntle_force": true}}
+
+		err := validateMap(document, featureMapCommand(spec.KeyCaseSnake), configdata.New(), "config.yaml")
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*configError](t, err)
+		assert.Equal(t, `unknown feature "gntle_force" in section "experiments"`, err.Error())
+		assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "gentle_force"?`, errlines.Hint(err))
+	})
+
+	t.Run("no near match has no hint", func(t *testing.T) {
+		t.Parallel()
+
+		document := map[string]any{"experiments": map[string]any{"zzzzzzzz": true}}
+
+		err := validateMap(document, featureMapCommand(spec.KeyCaseKebab), configdata.New(), "config.yaml")
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*configError](t, err)
+		assert.Equal(t, `unknown feature "zzzzzzzz" in section "experiments"`, err.Error())
+		assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("hint compares the kebab form of the key", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := featureMapCommand(spec.KeyCaseSnake)
+		cmd.FeatureFields = []*spec.FeatureField{{Name: "use-new-api"}}
+
+		document := map[string]any{"experiments": map[string]any{"use_nw_ap": true}}
+
+		err := validateMap(document, cmd, configdata.New(), "config.yaml")
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*configError](t, err)
+		assert.Equal(t, `unknown feature "use_nw_ap" in section "experiments"`, err.Error())
+		assert.Equal(t, []string{`config file "config.yaml"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "use_new_api"?`, errlines.Hint(err))
+	})
+}
+
 func TestValidateCommandConfig_FeatureKeyExactNameBinds(t *testing.T) {
 	t.Parallel()
 
