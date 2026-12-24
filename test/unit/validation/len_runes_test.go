@@ -6,8 +6,6 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
-	"github.com/conga-sh/conga/internal/assertx"
-	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type lenRunesExactCLI struct {
@@ -64,7 +62,12 @@ func TestLen_CountsRunes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "`+decomposed+`" length 6 must be exactly 3 for flag --v`)
+		assertRejection(t, result, rejection{
+			message:     `value "` + decomposed + `" length 6 must be exactly 3 for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("range accepts boundary multi-byte rune counts", func(t *testing.T) {
@@ -92,7 +95,12 @@ func TestLen_CountsRunes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "éééé" length 4 is out of range [2..3] for flag --v`)
+		assertRejection(t, result, rejection{
+			message:     `value "éééé" length 4 is out of range [2..3] for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("slice element accepts non-ASCII rune counts", func(t *testing.T) {
@@ -114,7 +122,12 @@ func TestLen_CountsRunes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "éééé" length 4 is out of range [2..3] for flag --items`)
+		assertRejection(t, result, rejection{
+			message:     `value "éééé" length 4 is out of range [2..3] for flag --items`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("positional accepts non-ASCII rune counts", func(t *testing.T) {
@@ -142,19 +155,11 @@ func TestLen_CountsRunes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "éééé" length 4 is out of range [2..3] for argument <v>`)
+		assertRejection(t, result, rejection{
+			message:     `value "éééé" length 4 is out of range [2..3] for argument <v>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
-}
-
-func assertLenUsageRejection(t *testing.T, result classificationRunResult, expectedMessage string) {
-	t.Helper()
-
-	assert.Error(t, result.err)
-	assertx.ErrorAs[*conga.UsageError](t, result.err)
-	assert.Equal(t, expectedMessage, result.err.Error())
-	assert.Zero(t, errlines.Origins(result.err))
-	assert.Equal(t, "", errlines.Note(result.err))
-	assert.Equal(t, "", errlines.Hint(result.err))
-	assert.Equal(t, 2, result.exitCode)
-	assert.False(t, result.usageShown)
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
-	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type pointerCode string
@@ -83,7 +82,13 @@ func TestEnum_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "qa" for flag --env`, "accepted values: dev, prod")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "qa" for flag --env`,
+			note:        "accepted values: dev, prod",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("binds a listed config value", func(t *testing.T) {
@@ -128,7 +133,12 @@ func TestEnum_PointerField(t *testing.T) {
 		result := runClassification(t, app)
 
 		origin := fmt.Sprintf(`config key "env" in config file %q, line 1, column 9`, configPath)
-		assertEnumSourceRejection(t, result, `invalid value "qa" for flag --env`, origin, "accepted values: dev, prod")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "qa" for flag --env`,
+			from:     origin,
+			note:     "accepted values: dev, prod",
+			exitCode: 1,
+		})
 	})
 
 	t.Run("rejects an unlisted default", func(t *testing.T) {
@@ -139,7 +149,12 @@ func TestEnum_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumSourceRejection(t, result, `invalid value "qa" for flag --env`, "default value", "accepted values: dev, prod")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "qa" for flag --env`,
+			from:     "default value",
+			note:     "accepted values: dev, prod",
+			exitCode: 1,
+		})
 	})
 }
 
@@ -166,7 +181,12 @@ func TestEnum_PointerField_Sequential(t *testing.T) {
 		result := runClassification(t, app)
 
 		origin := "environment variable CONGA_TEST_POINTER_ENV"
-		assertEnumSourceRejection(t, result, `invalid value "qa" for flag --env`, origin, "accepted values: dev, prod")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "qa" for flag --env`,
+			from:     origin,
+			note:     "accepted values: dev, prod",
+			exitCode: 1,
+		})
 	})
 }
 
@@ -212,7 +232,13 @@ func TestEnum_PointerShapes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "c" for flag --envs`, "accepted values: a, b")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "c" for flag --envs`,
+			note:        "accepted values: a, b",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("positional accepts a listed value", func(t *testing.T) {
@@ -236,7 +262,13 @@ func TestEnum_PointerShapes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "c" for argument <v>`, "accepted values: a, b")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "c" for argument <v>`,
+			note:        "accepted values: a, b",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("text unmarshaler compares the normalized value", func(t *testing.T) {
@@ -262,7 +294,13 @@ func TestEnum_PointerShapes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "C" for flag --mode`, "accepted values: a, b")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "C" for flag --mode`,
+			note:        "accepted values: a, b",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("integer accepts a listed number", func(t *testing.T) {
@@ -288,7 +326,13 @@ func TestEnum_PointerShapes(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "3" for flag --level`, "accepted values: 1, 2")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "3" for flag --level`,
+			note:        "accepted values: 1, 2",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 }
 
@@ -322,7 +366,13 @@ func TestEnum_PointerParser(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "qa" for flag --env`, "accepted values: dev, prod")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "qa" for flag --env`,
+			note:        "accepted values: dev, prod",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("rejects a nil slice item", func(t *testing.T) {
@@ -343,7 +393,13 @@ func TestEnum_PointerParser(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "nil" for flag --envs`, "accepted values: a, b")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "nil" for flag --envs`,
+			note:        "accepted values: a, b",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 }
 
@@ -392,7 +448,12 @@ func TestLen_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "" length 0 is out of range [1..3] for flag --v`)
+		assertRejection(t, result, rejection{
+			message:     `value "" length 0 is out of range [1..3] for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("flag rejects a value out of range", func(t *testing.T) {
@@ -404,7 +465,12 @@ func TestLen_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "abcd" length 4 is out of range [1..3] for flag --v`)
+		assertRejection(t, result, rejection{
+			message:     `value "abcd" length 4 is out of range [1..3] for flag --v`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("slice argument accepts items in range", func(t *testing.T) {
@@ -430,7 +496,12 @@ func TestLen_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "abcd" length 4 is out of range [1..3] for argument <codes>`)
+		assertRejection(t, result, rejection{
+			message:     `value "abcd" length 4 is out of range [1..3] for argument <codes>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("byte slice accepts its bytes at the upper bound", func(t *testing.T) {
@@ -456,7 +527,12 @@ func TestLen_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertLenUsageRejection(t, result, `value "abcdefg" length 7 is out of range [1..6] for flag --data`)
+		assertRejection(t, result, rejection{
+			message:     `value "abcdefg" length 7 is out of range [1..6] for flag --data`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 }
 
@@ -495,31 +571,4 @@ func TestString_PointerField(t *testing.T) {
 		assertx.Nil(t, cli.V.Get())
 		assert.Equal(t, "", cli.V.String())
 	})
-}
-
-func assertEnumUsageRejection(t *testing.T, result classificationRunResult, expectedMessage, expectedNote string) {
-	t.Helper()
-
-	assert.Error(t, result.err)
-	usageErr := assertx.ErrorAs[*conga.UsageError](t, result.err)
-	assert.Equal(t, "app", usageErr.CommandPath())
-	assert.Equal(t, expectedMessage, result.err.Error())
-	assert.Zero(t, errlines.Origins(result.err))
-	assert.Equal(t, expectedNote, errlines.Note(result.err))
-	assert.Equal(t, "", errlines.Hint(result.err))
-	assert.Equal(t, 2, result.exitCode)
-	assert.False(t, result.usageShown)
-}
-
-func assertEnumSourceRejection(t *testing.T, result classificationRunResult, expectedMessage, expectedOrigin, expectedNote string) {
-	t.Helper()
-
-	assert.Error(t, result.err)
-	assertx.NotErrorAs[*conga.UsageError](t, result.err)
-	assert.Equal(t, expectedMessage, result.err.Error())
-	assert.Equal(t, []string{expectedOrigin}, errlines.Origins(result.err))
-	assert.Equal(t, expectedNote, errlines.Note(result.err))
-	assert.Equal(t, "", errlines.Hint(result.err))
-	assert.Equal(t, 1, result.exitCode)
-	assert.False(t, result.usageShown)
 }
