@@ -2117,7 +2117,9 @@ func (a *appCore) renderCompletionScriptBuiltin(cmdChain []*spec.Command, shell 
 // collectDeprecationNotices gathers provenance-aware deprecation warnings for
 // the resolved command chain. Application and subcommand notices are emitted
 // unconditionally; flag notices only when the flag was explicitly provided via
-// CLI, environment, or configuration (defaults are never warned about).
+// CLI, environment, or configuration (defaults are never warned about). A
+// ConfigFile flag is warned about only when CLI or environment named its file,
+// because no configuration key can set it.
 func (a *appCore) collectDeprecationNotices(cmdChain []*spec.Command) {
 	a.deprecationNotices = nil
 
@@ -2188,6 +2190,12 @@ func (a *appCore) appendFlagDeprecationNotice(flagSpec *spec.Flag, ownerChain []
 		a.deprecationNotices = append(a.deprecationNotices,
 			fmt.Sprintf("WARNING: environment variable '%s' is deprecated: %s", detail, flagSpec.Deprecated))
 	case SourceConfig:
+		// No config key can set a ConfigFile. This source means that the run
+		// loaded configuration the user didn't name.
+		if flagSpec.IsConfigFile {
+			return
+		}
+
 		// The container detail names the origin file (or bootstrap document
 		// origin label), so the warning derives the key from the declaration:
 		// the key path a config file writes for the flag.
