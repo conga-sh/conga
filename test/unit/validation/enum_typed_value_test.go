@@ -82,7 +82,13 @@ func TestEnum_QuotesTypedValue(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "patch" for flag --method`, "accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "patch" for flag --method`,
+			note:        "accepted values: GET, POST",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("surrounding spaces kept", func(t *testing.T) {
@@ -92,7 +98,13 @@ func TestEnum_QuotesTypedValue(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value " patch " for flag --method`, "accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:     `invalid value " patch " for flag --method`,
+			note:        "accepted values: GET, POST",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("config file", func(t *testing.T) {
@@ -107,8 +119,12 @@ func TestEnum_QuotesTypedValue(t *testing.T) {
 		result := runClassification(t, app)
 
 		origin := fmt.Sprintf(`config key "method" in config file %q, line 1, column 12`, configPath)
-		assertEnumSourceRejection(t, result, `invalid value "patch" for flag --method`, origin,
-			"accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "patch" for flag --method`,
+			from:     origin,
+			note:     "accepted values: GET, POST",
+			exitCode: 1,
+		})
 	})
 }
 
@@ -119,8 +135,12 @@ func TestEnum_QuotesTypedValue_Sequential(t *testing.T) {
 
 	result := runClassification(t, app)
 
-	assertEnumSourceRejection(t, result, `invalid value "patch" for flag --allowed`,
-		"environment variable CONGA_TEST_ENUM_TYPED_ALLOWED", "accepted values: GET, POST")
+	assertRejection(t, result, rejection{
+		message:  `invalid value "patch" for flag --allowed`,
+		from:     "environment variable CONGA_TEST_ENUM_TYPED_ALLOWED",
+		note:     "accepted values: GET, POST",
+		exitCode: 1,
+	})
 }
 
 func TestEnum_QuotesTypedDefault(t *testing.T) {
@@ -133,8 +153,12 @@ func TestEnum_QuotesTypedDefault(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumSourceRejection(t, result, `invalid value "patch" for flag --method`, "default value",
-			"accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "patch" for flag --method`,
+			from:     "default value",
+			note:     "accepted values: GET, POST",
+			exitCode: 1,
+		})
 	})
 
 	t.Run("argument", func(t *testing.T) {
@@ -144,8 +168,12 @@ func TestEnum_QuotesTypedDefault(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumSourceRejection(t, result, `invalid value "patch" for argument [verb]`, "default value",
-			"accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "patch" for argument [verb]`,
+			from:     "default value",
+			note:     "accepted values: GET, POST",
+			exitCode: 1,
+		})
 	})
 
 	t.Run("slice argument", func(t *testing.T) {
@@ -155,8 +183,12 @@ func TestEnum_QuotesTypedDefault(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumSourceRejection(t, result, `invalid value "patch" for argument [verbs]`, "default value",
-			"accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "patch" for argument [verbs]`,
+			from:     "default value",
+			note:     "accepted values: GET, POST",
+			exitCode: 1,
+		})
 	})
 }
 
@@ -170,7 +202,13 @@ func TestEnum_QuotesTypedItem(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "patch" for flag --allowed`, "accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "patch" for flag --allowed`,
+			note:        "accepted values: GET, POST",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("config list", func(t *testing.T) {
@@ -185,8 +223,12 @@ func TestEnum_QuotesTypedItem(t *testing.T) {
 		result := runClassification(t, app)
 
 		origin := fmt.Sprintf(`config key "allowed" in config file %q, line 1, column 13`, configPath)
-		assertEnumSourceRejection(t, result, `invalid value " patch " for flag --allowed`, origin,
-			"accepted values: GET, POST")
+		assertRejection(t, result, rejection{
+			message:  `invalid value " patch " for flag --allowed`,
+			from:     origin,
+			note:     "accepted values: GET, POST",
+			exitCode: 1,
+		})
 	})
 }
 
@@ -200,7 +242,13 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "1048576" for flag --size`, "accepted values: 1MB, 2MB")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "1048576" for flag --size`,
+			note:        "accepted values: 1MB, 2MB",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("float", func(t *testing.T) {
@@ -210,7 +258,13 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "1.50" for flag --ratio`, "accepted values: 0.5, 1")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "1.50" for flag --ratio`,
+			note:        "accepted values: 0.5, 1",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("float from a config file", func(t *testing.T) {
@@ -225,8 +279,12 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 		result := runClassification(t, app)
 
 		origin := fmt.Sprintf(`config key "ratio" in config file %q, line 1, column 10`, configPath)
-		assertEnumSourceRejection(t, result, `invalid value "1.50" for flag --ratio`, origin,
-			"accepted values: 0.5, 1")
+		assertRejection(t, result, rejection{
+			message:  `invalid value "1.50" for flag --ratio`,
+			from:     origin,
+			note:     "accepted values: 0.5, 1",
+			exitCode: 1,
+		})
 	})
 
 	t.Run("bool", func(t *testing.T) {
@@ -236,7 +294,13 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "0" for flag --on`, "accepted values: true")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "0" for flag --on`,
+			note:        "accepted values: true",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 
 	t.Run("negated bool", func(t *testing.T) {
@@ -246,7 +310,13 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertEnumUsageRejection(t, result, `invalid value "false" for flag --on`, "accepted values: true")
+		assertRejection(t, result, rejection{
+			message:     `invalid value "false" for flag --on`,
+			note:        "accepted values: true",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
+		})
 	})
 }
 
@@ -258,11 +328,23 @@ func TestEnum_ReusedRoot(t *testing.T) {
 
 	firstResult := runClassification(t, first)
 
-	assertEnumUsageRejection(t, firstResult, `invalid value "patch" for flag --method`, "accepted values: GET, POST")
+	assertRejection(t, firstResult, rejection{
+		message:     `invalid value "patch" for flag --method`,
+		note:        "accepted values: GET, POST",
+		usage:       true,
+		commandPath: "app",
+		exitCode:    2,
+	})
 
 	second := conga.New(cli).Args([]string{})
 
 	secondResult := runClassification(t, second)
 
-	assertEnumUsageRejection(t, secondResult, `invalid value "PATCH" for flag --method`, "accepted values: GET, POST")
+	assertRejection(t, secondResult, rejection{
+		message:     `invalid value "PATCH" for flag --method`,
+		note:        "accepted values: GET, POST",
+		usage:       true,
+		commandPath: "app",
+		exitCode:    2,
+	})
 }

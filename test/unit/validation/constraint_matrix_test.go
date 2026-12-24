@@ -10,8 +10,6 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
-	"github.com/conga-sh/conga/internal/assertx"
-	"github.com/conga-sh/conga/internal/errlines"
 )
 
 const matrixEnumNote = "accepted values: low, high"
@@ -280,6 +278,7 @@ type matrixCase struct {
 	note               string
 	hint               string
 	usage              bool
+	commandPath        string
 	exitCode           int
 }
 
@@ -404,67 +403,17 @@ func assertConstraintOutcome(t *testing.T, result classificationRunResult, dynam
 		wantFrom = dynamicOrigin
 	}
 
-	want := matrixRejection{
-		message:  testCase.message,
-		from:     wantFrom,
-		note:     testCase.note,
-		hint:     testCase.hint,
-		usage:    testCase.usage,
-		exitCode: testCase.exitCode,
+	want := rejection{
+		message:     testCase.message,
+		from:        wantFrom,
+		note:        testCase.note,
+		hint:        testCase.hint,
+		usage:       testCase.usage,
+		commandPath: testCase.commandPath,
+		exitCode:    testCase.exitCode,
 	}
 
-	assertMatrixRejection(t, result, want)
-}
-
-// matrixRejection is what a rejected row must show: line 1, the origin, note
-// and hint lines, whether the error is a usage error, and the exit code.
-type matrixRejection struct {
-	message  string
-	from     string
-	note     string
-	hint     string
-	usage    bool
-	exitCode int
-}
-
-func assertMatrixRejection(t *testing.T, result classificationRunResult, want matrixRejection) {
-	t.Helper()
-
-	assert.Error(t, result.err)
-	assert.Equal(t, want.message, result.err.Error())
-
-	if want.usage {
-		assertx.ErrorAs[*conga.UsageError](t, result.err)
-	} else {
-		assertx.NotErrorAs[*conga.UsageError](t, result.err)
-	}
-
-	if want.from != "" {
-		assert.Equal(t, []string{want.from}, errlines.Origins(result.err))
-	} else {
-		assert.Zero(t, errlines.Origins(result.err))
-	}
-
-	assert.Equal(t, want.note, errlines.Note(result.err))
-	assert.Equal(t, want.hint, errlines.Hint(result.err))
-	assert.Equal(t, want.exitCode, result.exitCode)
-	assert.False(t, result.usageShown)
-
-	expectedOutput := "app: error: " + want.message + "\n"
-	if want.from != "" {
-		expectedOutput += "  from: " + want.from + "\n"
-	}
-
-	if want.note != "" {
-		expectedOutput += "  note: " + want.note + "\n"
-	}
-
-	if want.hint != "" {
-		expectedOutput += "  hint: " + want.hint + "\n"
-	}
-
-	assert.Equal(t, expectedOutput, result.output)
-	assert.NotContains(t, result.output, "\nUsage:\n")
+	assertRejection(t, result, want)
 }
 
 type matrixDocumentFlagsCLI struct {
@@ -530,7 +479,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "value 6 is out of range [2..5] for flag --size",
 			from:     `config key "size" set by profile dev`,
 			exitCode: 1,
@@ -549,7 +498,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
 			from:     `config key "label" set by profile dev`,
 			exitCode: 1,
@@ -568,7 +517,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `invalid value "mid" for flag --level`,
 			from:     `config key "level" set by profile dev`,
 			note:     matrixEnumNote,
@@ -588,7 +537,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "value 6 is out of range [2..5] for flag --nums",
 			from:     `config key "nums" set by profile dev`,
 			exitCode: 1,
@@ -607,7 +556,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
 			from:     `config key "words" set by profile dev`,
 			exitCode: 1,
@@ -626,7 +575,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `invalid value "mid" for flag --modes`,
 			from:     `config key "modes" set by profile dev`,
 			note:     matrixEnumNote,
@@ -646,7 +595,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "item count 1 is out of range [2..3] for flag --zones",
 			from:     `config key "zones" set by profile dev`,
 			exitCode: 1,
@@ -666,7 +615,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 		result := runClassification(t, app)
 
 		// A map merges keys across tiers, so the error names no origin.
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "item count 1 is out of range [2..3] for flag --labels",
 			exitCode: 1,
 		})
@@ -684,7 +633,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "value 6 is out of range [2..5] for flag --size",
 			from:     `config key "sub.size" set by profile dev`,
 			exitCode: 1,
@@ -703,7 +652,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
 			from:     `config key "sub.label" set by profile dev`,
 			exitCode: 1,
@@ -722,7 +671,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `invalid value "mid" for flag --level`,
 			from:     `config key "sub.level" set by profile dev`,
 			note:     matrixEnumNote,
@@ -742,7 +691,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  "value 6 is out of range [2..5] for flag --size",
 			from:     `config key "run.size" set by profile dev`,
 			exitCode: 1,
@@ -761,7 +710,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
 			from:     `config key "run.label" set by profile dev`,
 			exitCode: 1,
@@ -780,7 +729,7 @@ func TestConstraintMatrix_ConfigDocument(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		assertMatrixRejection(t, result, matrixRejection{
+		assertRejection(t, result, rejection{
 			message:  `invalid value "mid" for flag --level`,
 			from:     `config key "run.level" set by profile dev`,
 			note:     matrixEnumNote,
@@ -867,32 +816,36 @@ func TestConstraintMatrix(t *testing.T) {
 			accept: true,
 		},
 		{
-			name:     "scalar flag/range/cli attached",
-			args:     []string{"--size=6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/range/cli attached",
+			args:        []string{"--size=6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "scalar flag/range/cli short",
-			args:     []string{"-s", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/range/cli short",
+			args:        []string{"-s", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "scalar flag/len/cli attached",
-			args:     []string{"--label=a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/len/cli attached",
+			args:        []string{"--label=a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "scalar flag/len/cli short",
-			args:     []string{"-l", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/len/cli short",
+			args:        []string{"-l", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
 			name:     "scalar flag/len/json config",
@@ -902,41 +855,46 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "scalar flag/enum/cli attached",
-			args:     []string{"--level=mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/enum/cli attached",
+			args:        []string{"--level=mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "scalar flag/enum/cli short",
-			args:     []string{"-e", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "scalar flag/enum/cli short",
+			args:        []string{"-e", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/range/cli separate",
-			args:     []string{"--nums", "2,6"},
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/range/cli separate",
+			args:        []string{"--nums", "2,6"},
+			message:     "value 6 is out of range [2..5] for flag --nums",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/range/cli attached",
-			args:     []string{"--nums=2,6"},
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/range/cli attached",
+			args:        []string{"--nums=2,6"},
+			message:     "value 6 is out of range [2..5] for flag --nums",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/range/cli short",
-			args:     []string{"-n", "2,6"},
-			message:  "value 6 is out of range [2..5] for flag --nums",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/range/cli short",
+			args:        []string{"-n", "2,6"},
+			message:     "value 6 is out of range [2..5] for flag --nums",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
 			name:     "slice flag element/range/json config",
@@ -946,25 +904,28 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "slice flag element/len/cli separate",
-			args:     []string{"--words", "ab,a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/len/cli separate",
+			args:        []string{"--words", "ab,a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/len/cli attached",
-			args:     []string{"--words=ab,a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/len/cli attached",
+			args:        []string{"--words=ab,a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/len/cli short",
-			args:     []string{"-w", "ab,a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --words`,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/len/cli short",
+			args:        []string{"-w", "ab,a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --words`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
 			name:     "slice flag element/len/json config",
@@ -974,28 +935,31 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "slice flag element/enum/cli separate",
-			args:     []string{"--modes", "low,mid"},
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/enum/cli separate",
+			args:        []string{"--modes", "low,mid"},
+			message:     `invalid value "mid" for flag --modes`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/enum/cli attached",
-			args:     []string{"--modes=low,mid"},
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/enum/cli attached",
+			args:        []string{"--modes=low,mid"},
+			message:     `invalid value "mid" for flag --modes`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag element/enum/cli short",
-			args:     []string{"-o", "low,mid"},
-			message:  `invalid value "mid" for flag --modes`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag element/enum/cli short",
+			args:        []string{"-o", "low,mid"},
+			message:     `invalid value "mid" for flag --modes`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
 			name:     "slice flag element/enum/json config",
@@ -1006,39 +970,44 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "slice flag items/items/cli attached",
-			args:     []string{"--zones=a"},
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag items/items/cli attached",
+			args:        []string{"--zones=a"},
+			message:     "item count 1 is out of range [2..3] for flag --zones",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "slice flag items/items/cli short",
-			args:     []string{"-z", "a"},
-			message:  "item count 1 is out of range [2..3] for flag --zones",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice flag items/items/cli short",
+			args:        []string{"-z", "a"},
+			message:     "item count 1 is out of range [2..3] for flag --zones",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "map flag items/items/cli separate",
-			args:     []string{"--labels", "a=1"},
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
+			name:        "map flag items/items/cli separate",
+			args:        []string{"--labels", "a=1"},
+			message:     "item count 1 is out of range [2..3] for flag --labels",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "map flag items/items/cli attached",
-			args:     []string{"--labels=a=1"},
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
+			name:        "map flag items/items/cli attached",
+			args:        []string{"--labels=a=1"},
+			message:     "item count 1 is out of range [2..3] for flag --labels",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "map flag items/items/cli short",
-			args:     []string{"-m", "a=1"},
-			message:  "item count 1 is out of range [2..3] for flag --labels",
-			usage:    true,
-			exitCode: 2,
+			name:        "map flag items/items/cli short",
+			args:        []string{"-m", "a=1"},
+			message:     "item count 1 is out of range [2..3] for flag --labels",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
 			name:     "map flag items/items/json config",
@@ -1120,11 +1089,12 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixReqLenArgCLI](t, []matrixCase{
 		{
-			name:     "required arg/len/cli separate",
-			args:     []string{"a"},
-			message:  `value "a" length 1 is out of range [2..4] for argument <val>`,
-			usage:    true,
-			exitCode: 2,
+			name:        "required arg/len/cli separate",
+			args:        []string{"a"},
+			message:     `value "a" length 1 is out of range [2..4] for argument <val>`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1139,12 +1109,13 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixReqEnumArgCLI](t, []matrixCase{
 		{
-			name:     "required arg/enum/cli separate",
-			args:     []string{"mid"},
-			message:  `invalid value "mid" for argument <val>`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "required arg/enum/cli separate",
+			args:        []string{"mid"},
+			message:     `invalid value "mid" for argument <val>`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1160,11 +1131,12 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixOptRangeArgCLI](t, []matrixCase{
 		{
-			name:     "optional arg/range/cli separate",
-			args:     []string{"6"},
-			message:  "value 6 is out of range [2..5] for argument [val]",
-			usage:    true,
-			exitCode: 2,
+			name:        "optional arg/range/cli separate",
+			args:        []string{"6"},
+			message:     "value 6 is out of range [2..5] for argument [val]",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1179,11 +1151,12 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixOptLenArgCLI](t, []matrixCase{
 		{
-			name:     "optional arg/len/cli separate",
-			args:     []string{"a"},
-			message:  `value "a" length 1 is out of range [2..4] for argument [val]`,
-			usage:    true,
-			exitCode: 2,
+			name:        "optional arg/len/cli separate",
+			args:        []string{"a"},
+			message:     `value "a" length 1 is out of range [2..4] for argument [val]`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1198,12 +1171,13 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixOptEnumArgCLI](t, []matrixCase{
 		{
-			name:     "optional arg/enum/cli separate",
-			args:     []string{"mid"},
-			message:  `invalid value "mid" for argument [val]`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "optional arg/enum/cli separate",
+			args:        []string{"mid"},
+			message:     `invalid value "mid" for argument [val]`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1219,11 +1193,12 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixSliceRangeArgCLI](t, []matrixCase{
 		{
-			name:     "slice arg element/range/cli separate",
-			args:     []string{"2", "6"},
-			message:  "value 6 is out of range [2..5] for argument [vals...]",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice arg element/range/cli separate",
+			args:        []string{"2", "6"},
+			message:     "value 6 is out of range [2..5] for argument [vals...]",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1238,11 +1213,12 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixSliceLenArgCLI](t, []matrixCase{
 		{
-			name:     "slice arg element/len/cli separate",
-			args:     []string{"ab", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for argument [vals...]`,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice arg element/len/cli separate",
+			args:        []string{"ab", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for argument [vals...]`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1257,12 +1233,13 @@ func TestConstraintMatrix(t *testing.T) {
 
 	runConstraintCases[matrixSliceEnumArgCLI](t, []matrixCase{
 		{
-			name:     "slice arg element/enum/cli separate",
-			args:     []string{"low", "mid"},
-			message:  `invalid value "mid" for argument [vals...]`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "slice arg element/enum/cli separate",
+			args:        []string{"low", "mid"},
+			message:     `invalid value "mid" for argument [vals...]`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1288,11 +1265,12 @@ func TestConstraintMatrix(t *testing.T) {
 			accept: true,
 		},
 		{
-			name:     "slice arg items/items/cli separate",
-			args:     []string{"a"},
-			message:  "item count 1 is out of range [2..3] for argument [vals...]",
-			usage:    true,
-			exitCode: 2,
+			name:        "slice arg items/items/cli separate",
+			args:        []string{"a"},
+			message:     "item count 1 is out of range [2..3] for argument [vals...]",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1317,11 +1295,12 @@ func TestConstraintMatrix(t *testing.T) {
 			accept: true,
 		},
 		{
-			name:     "map arg items/items/cli separate",
-			args:     []string{"a=1"},
-			message:  "item count 1 is out of range [2..3] for argument [labels...]",
-			usage:    true,
-			exitCode: 2,
+			name:        "map arg items/items/cli separate",
+			args:        []string{"a=1"},
+			message:     "item count 1 is out of range [2..3] for argument [labels...]",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 
@@ -1341,25 +1320,28 @@ func TestConstraintMatrix(t *testing.T) {
 			accept: true,
 		},
 		{
-			name:     "subcommand scalar/range/cli separate",
-			args:     []string{"sub", "--size", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/range/cli separate",
+			args:        []string{"sub", "--size", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/range/cli attached",
-			args:     []string{"sub", "--size=6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/range/cli attached",
+			args:        []string{"sub", "--size=6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/range/cli short",
-			args:     []string{"sub", "-s", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/range/cli short",
+			args:        []string{"sub", "-s", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
 			name:     "subcommand scalar/range/json config",
@@ -1370,25 +1352,28 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "subcommand scalar/len/cli separate",
-			args:     []string{"sub", "--label", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/len/cli separate",
+			args:        []string{"sub", "--label", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/len/cli attached",
-			args:     []string{"sub", "--label=a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/len/cli attached",
+			args:        []string{"sub", "--label=a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/len/cli short",
-			args:     []string{"sub", "-l", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/len/cli short",
+			args:        []string{"sub", "-l", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
 			name:     "subcommand scalar/len/json config",
@@ -1399,28 +1384,31 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "subcommand scalar/enum/cli separate",
-			args:     []string{"sub", "--level", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/enum/cli separate",
+			args:        []string{"sub", "--level", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/enum/cli attached",
-			args:     []string{"sub", "--level=mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/enum/cli attached",
+			args:        []string{"sub", "--level=mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
-			name:     "subcommand scalar/enum/cli short",
-			args:     []string{"sub", "-e", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "subcommand scalar/enum/cli short",
+			args:        []string{"sub", "-e", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app sub",
+			exitCode:    2,
 		},
 		{
 			name:     "subcommand scalar/enum/json config",
@@ -1465,25 +1453,28 @@ func TestConstraintMatrix(t *testing.T) {
 			accept: true,
 		},
 		{
-			name:     "implicit subcommand scalar/range/cli separate",
-			args:     []string{"--size", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/range/cli separate",
+			args:        []string{"--size", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/range/cli attached",
-			args:     []string{"--size=6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/range/cli attached",
+			args:        []string{"--size=6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/range/cli short",
-			args:     []string{"-s", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/range/cli short",
+			args:        []string{"-s", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
 			name:     "implicit subcommand scalar/range/json config",
@@ -1493,25 +1484,28 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "implicit subcommand scalar/len/cli separate",
-			args:     []string{"--label", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/len/cli separate",
+			args:        []string{"--label", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/len/cli attached",
-			args:     []string{"--label=a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/len/cli attached",
+			args:        []string{"--label=a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/len/cli short",
-			args:     []string{"-l", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/len/cli short",
+			args:        []string{"-l", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
 			name:     "implicit subcommand scalar/len/json config",
@@ -1521,28 +1515,31 @@ func TestConstraintMatrix(t *testing.T) {
 			exitCode: 1,
 		},
 		{
-			name:     "implicit subcommand scalar/enum/cli separate",
-			args:     []string{"--level", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/enum/cli separate",
+			args:        []string{"--level", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/enum/cli attached",
-			args:     []string{"--level=mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/enum/cli attached",
+			args:        []string{"--level=mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
-			name:     "implicit subcommand scalar/enum/cli short",
-			args:     []string{"-e", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "implicit subcommand scalar/enum/cli short",
+			args:        []string{"-e", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app run",
+			exitCode:    2,
 		},
 		{
 			name:     "implicit subcommand scalar/enum/json config",
@@ -1587,70 +1584,79 @@ func TestConstraintMatrix(t *testing.T) {
 			accept:             true,
 		},
 		{
-			name:     "bootstrap scalar/range/cli separate",
-			args:     []string{"--size", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/range/cli separate",
+			args:        []string{"--size", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/range/cli attached",
-			args:     []string{"--size=6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/range/cli attached",
+			args:        []string{"--size=6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/range/cli short",
-			args:     []string{"-s", "6"},
-			message:  "value 6 is out of range [2..5] for flag --size",
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/range/cli short",
+			args:        []string{"-s", "6"},
+			message:     "value 6 is out of range [2..5] for flag --size",
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/len/cli separate",
-			args:     []string{"--label", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/len/cli separate",
+			args:        []string{"--label", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/len/cli attached",
-			args:     []string{"--label=a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/len/cli attached",
+			args:        []string{"--label=a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/len/cli short",
-			args:     []string{"-l", "a"},
-			message:  `value "a" length 1 is out of range [2..4] for flag --label`,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/len/cli short",
+			args:        []string{"-l", "a"},
+			message:     `value "a" length 1 is out of range [2..4] for flag --label`,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/enum/cli separate",
-			args:     []string{"--level", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/enum/cli separate",
+			args:        []string{"--level", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/enum/cli attached",
-			args:     []string{"--level=mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/enum/cli attached",
+			args:        []string{"--level=mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 		{
-			name:     "bootstrap scalar/enum/cli short",
-			args:     []string{"-e", "mid"},
-			message:  `invalid value "mid" for flag --level`,
-			note:     matrixEnumNote,
-			usage:    true,
-			exitCode: 2,
+			name:        "bootstrap scalar/enum/cli short",
+			args:        []string{"-e", "mid"},
+			message:     `invalid value "mid" for flag --level`,
+			note:        matrixEnumNote,
+			usage:       true,
+			commandPath: "app",
+			exitCode:    2,
 		},
 	})
 

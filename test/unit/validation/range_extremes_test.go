@@ -158,7 +158,12 @@ func TestRangeBounds_Extremes(t *testing.T) {
 
 				result := runClassification(t, app)
 
-				assertRangeUsageRejection(t, result, testCase.message)
+				assertRejection(t, result, rejection{
+					message:     testCase.message,
+					usage:       true,
+					commandPath: "app",
+					exitCode:    2,
+				})
 			})
 		}
 	})
@@ -204,7 +209,12 @@ func TestRangeBounds_Extremes(t *testing.T) {
 
 				result := runClassification(t, app)
 
-				assertRangeUsageRejection(t, result, testCase.message)
+				assertRejection(t, result, rejection{
+					message:     testCase.message,
+					usage:       true,
+					commandPath: "app",
+					exitCode:    2,
+				})
 			})
 		}
 	})
@@ -279,17 +289,4 @@ func TestRangeBounds_Extremes(t *testing.T) {
 			assertx.NoErrorCause(t, result.err)
 		})
 	})
-}
-
-func assertRangeUsageRejection(t *testing.T, result classificationRunResult, expectedMessage string) {
-	t.Helper()
-
-	assert.Error(t, result.err)
-	assertx.ErrorAs[*conga.UsageError](t, result.err)
-	assert.Equal(t, expectedMessage, result.err.Error())
-	assert.Zero(t, errlines.Origins(result.err))
-	assert.Equal(t, "", errlines.Note(result.err))
-	assert.Equal(t, "", errlines.Hint(result.err))
-	assert.Equal(t, 2, result.exitCode)
-	assert.False(t, result.usageShown)
 }
