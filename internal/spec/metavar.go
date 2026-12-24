@@ -2,6 +2,7 @@ package spec
 
 import (
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/conga-sh/conga/internal/casing"
@@ -67,7 +68,8 @@ func DerefType(targetType reflect.Type) reflect.Type {
 // (registered) or an UnmarshalText method. Predeclared and unnamed types always
 // use the kind word, and time.Duration is a duration. Any other named type uses
 // its name as words, keeping acronyms upper case (network.Port is port,
-// url.URL is URL), and an unnamed one its Go spelling.
+// url.URL is URL), and an unnamed one its Go spelling. A generic type is named
+// without its type arguments.
 func FriendlyTypeName(targetType reflect.Type, registered bool) string {
 	if targetType == nil {
 		return "type"
@@ -84,7 +86,7 @@ func FriendlyTypeName(targetType reflect.Type, registered bool) string {
 	}
 
 	if targetType.PkgPath() != "" {
-		return casing.HumanWords(targetType.Name())
+		return casing.HumanWords(baseTypeName(targetType))
 	}
 
 	return targetType.String()
@@ -119,7 +121,7 @@ func typeMetavar(targetType reflect.Type) string {
 		targetType = targetType.Elem()
 	}
 
-	if name := targetType.Name(); name != "" {
+	if name := baseTypeName(targetType); name != "" {
 		return casing.UppercaseWords(name)
 	}
 
@@ -142,4 +144,12 @@ func kindMetavar(kind reflect.Kind) string {
 	default:
 		return "VALUE"
 	}
+}
+
+// baseTypeName returns targetType's name without the type arguments of a
+// generic type (ID for ID[net/url.URL]), or "" for an unnamed type.
+func baseTypeName(targetType reflect.Type) string {
+	name, _, _ := strings.Cut(targetType.Name(), "[")
+
+	return name
 }

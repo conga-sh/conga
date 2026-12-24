@@ -83,6 +83,8 @@ Flags:
       --version           Show version
 ```
 
+A generic type shows its name without the type arguments, so a flag of type `ID[User]` shows `--owner=ID`, and the [`placeholder` tag](/reference/struct-tags/) sets another text.
+
 A command-line error from `UnmarshalText` is a `*conga.UsageError` (exit 2):
 
 ```sh error={2}

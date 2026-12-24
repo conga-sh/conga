@@ -144,7 +144,7 @@ func TestPredict_NotCalledOutsideCompletion(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.NoError(t, err)
-		assert.Contains(t, buffer.String(), "--service")
+		assert.Equal(t, goldenHelpPredictNotCalled, buffer.String())
 		assert.Equal(t, int32(0), predictCallCounter[helpCase]().Load()-before)
 	})
 

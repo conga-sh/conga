@@ -45,6 +45,11 @@ var (
 	//go:embed testdata/help/hoist_subcommand_help.golden
 	goldenHelpHoistSubcommandHelp string
 
+	// Golden help screen of a root with a predictable flag type, which must
+	// render without calling Predict.
+	//go:embed testdata/help/predict_not_called.golden
+	goldenHelpPredictNotCalled string
+
 	// Golden sections of the bare completion help screens, compared with whySection.
 	//go:embed testdata/help/section_flags_help.golden
 	goldenHelpSectionFlagsHelp string
