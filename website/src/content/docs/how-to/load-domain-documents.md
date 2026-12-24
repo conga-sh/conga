@@ -43,7 +43,7 @@ type CLI struct {
 }
 ```
 
-CONGA binds the tagged fields from the command line, the environment, and their defaults, then calls `Bootstrap`. After it returns, CONGA binds every field again, now with the document's settings in place for fields that have a config key. Tagged fields have no config key, so the document adds nothing for them. They keep their command-line, environment, and `default` values, and a `SetConfig` key naming one is rejected. CONGA leaves unexported fields alone, so `pipelines` can hold the application data for `Run`. [Bootstrap fields](/reference/struct-tags/#bootstrap-fields) lists which types and fields the tag accepts.
+CONGA binds the tagged fields from the command line, the environment, and their defaults, then calls `Bootstrap`. After it returns, CONGA binds every field again, now with the document's settings in place for fields that have a config key. Tagged fields have no config key, so the document adds nothing for them. They keep their command-line, environment, and `default` values, and a `SetConfig` key naming one is rejected. CONGA leaves an unexported field of an ordinary type alone, so `pipelines` can hold the application data for `Run`. An unexported field that declares a flag, argument, or command fails at startup with `container field must be exported`. [Bootstrap fields](/reference/struct-tags/#bootstrap-fields) lists which types and fields the tag accepts.
 
 ## Map the document to Go types
 

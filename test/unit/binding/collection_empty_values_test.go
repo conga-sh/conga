@@ -904,9 +904,9 @@ func runPositional[T any](cli *T, args ...string) error {
 	return conga.New(cli).Args(args).Run()
 }
 
-// assertCollectionUsage checks a command-line value failure: the exact line 1,
-// a *conga.UsageError, exit 2, and no origin, note or hint.
-func assertCollectionUsage(t *testing.T, err error, message string) {
+// assertUsageError checks a usage error that carries no origin, note or hint:
+// the exact line 1, a *conga.UsageError, and exit 2.
+func assertUsageError(t *testing.T, err error, message string) {
 	t.Helper()
 
 	assert.EqualError(t, err, message)
@@ -965,7 +965,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 			err := runPositional(new(collectionPositionalSliceCLI), row.args...)
 
-			assertCollectionUsage(t, err, row.message)
+			assertUsageError(t, err, row.message)
 		})
 
 		t.Run("required string slice "+row.name, func(t *testing.T) {
@@ -973,7 +973,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 			err := runPositional(new(collectionRequiredSliceCLI), row.args...)
 
-			assertCollectionUsage(t, err, row.message)
+			assertUsageError(t, err, row.message)
 		})
 	}
 
@@ -982,7 +982,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 		err := runPositional(new(collectionIntSliceCLI), "")
 
-		assertCollectionUsage(t, err, "empty value for argument <files>")
+		assertUsageError(t, err, "empty value for argument <files>")
 	})
 
 	t.Run("optional int slice blank token", func(t *testing.T) {
@@ -990,7 +990,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 		err := runPositional(new(collectionIntSliceCLI), " ")
 
-		assertCollectionUsage(t, err, "empty value for argument <files>")
+		assertUsageError(t, err, "empty value for argument <files>")
 	})
 
 	t.Run("optional int slice empty token between", func(t *testing.T) {
@@ -998,7 +998,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 		err := runPositional(new(collectionIntSliceCLI), "1", "", "2")
 
-		assertCollectionUsage(t, err, "empty value for argument <files>")
+		assertUsageError(t, err, "empty value for argument <files>")
 	})
 
 	t.Run("optional int slice empty item", func(t *testing.T) {
@@ -1006,7 +1006,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 		err := runPositional(new(collectionIntSliceCLI), "1,,2")
 
-		assertCollectionUsage(t, err, `empty item in "1,,2" for argument <files>`)
+		assertUsageError(t, err, `empty item in "1,,2" for argument <files>`)
 	})
 
 	t.Run("explicit name tag names the argument", func(t *testing.T) {
@@ -1014,7 +1014,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 		err := runPositional(new(collectionNamedSliceCLI), "")
 
-		assertCollectionUsage(t, err, "empty value for argument [files]")
+		assertUsageError(t, err, "empty value for argument [files]")
 	})
 
 	t.Run("slice default with trailing separator", func(t *testing.T) {
@@ -1042,7 +1042,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 			err := runPositional(new(collectionPositionalMapCLI), row.args...)
 
-			assertCollectionUsage(t, err, row.message)
+			assertUsageError(t, err, row.message)
 		})
 
 		t.Run("required string map "+row.name, func(t *testing.T) {
@@ -1050,7 +1050,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 			err := runPositional(new(collectionRequiredMapCLI), row.args...)
 
-			assertCollectionUsage(t, err, row.message)
+			assertUsageError(t, err, row.message)
 		})
 
 		t.Run("optional int map "+row.name, func(t *testing.T) {
@@ -1058,7 +1058,7 @@ func TestCollectionEmptyValue_Positional(t *testing.T) {
 
 			err := runPositional(new(collectionIntMapCLI), row.args...)
 
-			assertCollectionUsage(t, err, row.message)
+			assertUsageError(t, err, row.message)
 		})
 	}
 
@@ -1087,7 +1087,7 @@ func TestCollectionEmptyValue_StdinOrder(t *testing.T) {
 
 		err := app.Run()
 
-		assertCollectionUsage(t, err, `empty item in "-," for flag --files`)
+		assertUsageError(t, err, `empty item in "-," for flag --files`)
 	})
 
 	t.Run("positional token", func(t *testing.T) {
@@ -1095,7 +1095,7 @@ func TestCollectionEmptyValue_StdinOrder(t *testing.T) {
 
 		err := runPositional(new(collectionStdinSliceCLI), "-", "")
 
-		assertCollectionUsage(t, err, "empty value for argument <files>")
+		assertUsageError(t, err, "empty value for argument <files>")
 	})
 }
 
@@ -1233,7 +1233,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		cli := new(collectionBootstrapSliceCLI)
 		err := runPositional(cli, "")
 
-		assertCollectionUsage(t, err, "empty value for argument <files>")
+		assertUsageError(t, err, "empty value for argument <files>")
 		assert.False(t, cli.bootstrapped)
 	})
 
@@ -1243,7 +1243,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		cli := new(collectionBootstrapSliceCLI)
 		err := runPositional(cli, "a,")
 
-		assertCollectionUsage(t, err, `empty item in "a," for argument <files>`)
+		assertUsageError(t, err, `empty item in "a," for argument <files>`)
 		assert.False(t, cli.bootstrapped)
 	})
 
@@ -1263,7 +1263,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		cli := new(collectionBootstrapMapCLI)
 		err := runPositional(cli, "")
 
-		assertCollectionUsage(t, err, "empty value for argument <labels>")
+		assertUsageError(t, err, "empty value for argument <labels>")
 		assert.False(t, cli.bootstrapped)
 	})
 
@@ -1273,7 +1273,7 @@ func TestCollectionEmptyValue_Bootstrap(t *testing.T) {
 		cli := new(collectionBootstrapMapCLI)
 		err := runPositional(cli, "a=1,")
 
-		assertCollectionUsage(t, err, `empty item in "a=1," for argument <labels>`)
+		assertUsageError(t, err, `empty item in "a=1," for argument <labels>`)
 		assert.False(t, cli.bootstrapped)
 	})
 
@@ -1364,7 +1364,7 @@ func TestCollectionEmptyValue_Features(t *testing.T) {
 
 			err := app.Run()
 
-			assertCollectionUsage(t, err, testCase.message)
+			assertUsageError(t, err, testCase.message)
 		}
 	})
 

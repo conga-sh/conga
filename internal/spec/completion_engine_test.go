@@ -49,6 +49,14 @@ type FlagsTestCLI struct {
 	Verbose mockFlag[int]      `help:"Verbosity"  short:"v"`
 }
 
+type RegionFlags struct {
+	Region mockFlag[string] `help:"Region"`
+}
+
+type EmbeddedFlagsCLI struct {
+	RegionFlags
+}
+
 type NegatableImplicitLeafCLI struct {
 	Force  mockFlag[bool]     `help:"Force"   negatable:"true"`
 	DryRun mockFlag[bool]     `help:"Dry run"`
@@ -318,6 +326,21 @@ func TestCompletion_FlagNames(t *testing.T) {
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
 		assert.Equal(t, []string{"--no-debug"}, values)
+	})
+
+	t.Run("completes a flag declared in an embedded struct", func(t *testing.T) {
+		t.Parallel()
+
+		var cli EmbeddedFlagsCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+		assert.NoError(t, err)
+
+		invoked := spec.Complete(cmdSpec, []string{"--reg"}, spec.CompleteOptions{})
+
+		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
+
+		assert.Equal(t, []string{"--region"}, values)
 	})
 
 	t.Run("completes short flags with dash prefix", func(t *testing.T) {

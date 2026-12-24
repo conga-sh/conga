@@ -612,7 +612,7 @@ func (b *schemaBuilder) installFeatureFlag(structField reflect.StructField, fiel
 	noCLI := name == "" || name == "-"
 
 	if noCLI {
-		name = casing.Kebab(structField.Name)
+		name = casing.Kebab(leafFieldName(structField))
 	}
 
 	sep, found := structField.Tag.Lookup("sep")

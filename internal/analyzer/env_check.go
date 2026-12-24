@@ -15,9 +15,9 @@ import (
 // runtime's field-context wrapping. The result reports whether a conflict was
 // found, so a broken declaration records no collision bindings (the runtime
 // aborts before the collision validator runs).
-func (w *walker) checkFeatureEnvSurfaceConflicts(node *commandNode, fieldObject types.Object, tag reflect.StructTag, envDeclarer string) bool {
+func (w *walker) checkFeatureEnvSurfaceConflicts(node *commandNode, field *commandField, tag reflect.StructTag, envDeclarer string) bool {
 	if err := spec.ValidateFeatureEnvSurfaces(tag, envDeclarer); err != nil {
-		w.reportFieldError(node, fieldObject, err)
+		w.reportFieldError(node, field, err)
 
 		return true
 	}
@@ -30,9 +30,9 @@ func (w *walker) checkFeatureEnvSurfaceConflicts(node *commandNode, fieldObject 
 // collision check: explicit env names bind the combined map variable, and
 // each feature field resolves an explicit env tag or a name derived from the
 // container's envprefix.
-func (w *walker) recordFeatureEnvBindings(node *commandNode, fieldObject types.Object, tag reflect.StructTag, structType *types.Struct, flagName string, noCLI bool) {
+func (w *walker) recordFeatureEnvBindings(node *commandNode, field *commandField, tag reflect.StructTag, structType *types.Struct, flagName string, noCLI bool) {
 	w.featureEnvNode = node
-	w.featureEnvFieldObject = fieldObject
+	w.featureEnvField = field
 
 	if envVars, envExcluded := spec.ParseFeatureContainerEnv(tag); !envExcluded {
 		for _, envVar := range envVars {
@@ -81,7 +81,7 @@ func (w *walker) recordFeatureEnvBindings(node *commandNode, fieldObject types.O
 // names are skipped when the effective prefix is unknown, so the checks may
 // only miss collisions, never invent them. The root ConfigFile flag's
 // variables are also kept as the config env check's reserved set.
-func (w *walker) recordFlagEnvOwners(node *commandNode, fieldObject types.Object, tag reflect.StructTag, flagName string, configFile bool) {
+func (w *walker) recordFlagEnvOwners(node *commandNode, field *commandField, tag reflect.StructTag, flagName string, configFile bool) {
 	effectivePrefix := ""
 	if node.envPrefixKnown {
 		effectivePrefix = node.envPrefix
@@ -109,11 +109,11 @@ func (w *walker) recordFlagEnvOwners(node *commandNode, fieldObject types.Object
 
 	for _, envVar := range envVars {
 		w.flagEnvBindings = append(w.flagEnvBindings, envBinding{
-			envVar:      envVar,
-			owner:       "flag --" + flagName,
-			node:        node,
-			fieldObject: fieldObject,
-			configFile:  configFile,
+			envVar:     envVar,
+			owner:      "flag --" + flagName,
+			node:       node,
+			field:      field,
+			configFile: configFile,
 			configCollision: func(envVar string, configSide string) error {
 				return spec.ConfigEnvFlagCollisionError(envVar, configSide, flagName)
 			},
@@ -139,7 +139,7 @@ func (w *walker) checkConfigEnvCollisions() bool {
 			continue
 		}
 
-		w.reportFieldError(binding.node, binding.fieldObject, binding.configCollision(binding.envVar, configSide))
+		w.reportFieldError(binding.node, binding.field, binding.configCollision(binding.envVar, configSide))
 
 		return true
 	}
@@ -149,7 +149,7 @@ func (w *walker) checkConfigEnvCollisions() bool {
 			continue
 		}
 
-		w.reportFieldError(w.featureEnvNode, w.featureEnvFieldObject, binding.configCollision(binding.envVar, configSide))
+		w.reportFieldError(w.featureEnvNode, w.featureEnvField, binding.configCollision(binding.envVar, configSide))
 
 		return true
 	}
@@ -185,7 +185,7 @@ func (w *walker) checkFeatureEnvCollisions() {
 
 	for _, binding := range w.featureEnvBindings {
 		if previous, ok := featureOwners[binding.envVar]; ok {
-			w.reportFieldError(w.featureEnvNode, w.featureEnvFieldObject, spec.FeatureEnvCollisionError(binding.envVar, previous, binding.owner))
+			w.reportFieldError(w.featureEnvNode, w.featureEnvField, spec.FeatureEnvCollisionError(binding.envVar, previous, binding.owner))
 
 			return
 		}
@@ -195,7 +195,7 @@ func (w *walker) checkFeatureEnvCollisions() {
 
 	for _, binding := range w.flagEnvBindings {
 		if featureOwner, ok := featureOwners[binding.envVar]; ok {
-			w.reportFieldError(w.featureEnvNode, w.featureEnvFieldObject, spec.FeatureEnvCollisionError(binding.envVar, featureOwner, binding.owner))
+			w.reportFieldError(w.featureEnvNode, w.featureEnvField, spec.FeatureEnvCollisionError(binding.envVar, featureOwner, binding.owner))
 
 			return
 		}

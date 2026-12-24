@@ -241,6 +241,202 @@ func newSchemaBuilder(target any, defaultName, anonymousName string, structValue
 	}, nil
 }
 
+// processFields processes the fields of the command struct, or of a struct
+// embedded in it, in declaration order. pathPrefix is the selector path of
+// the embedded struct with its trailing dot, and "" for the command struct
+// itself. Each field is renamed to its selector path, which every error that
+// names a field then carries. leafFieldName recovers the Go field name.
+func (b *schemaBuilder) processFields(structValue reflect.Value, pathPrefix string) error {
+	structType := structValue.Type()
+
+	for i := range structType.NumField() {
+		structField := structType.Field(i)
+		structField.Name = pathPrefix + structField.Name
+
+		if b.isWalkedEmbed(structField) {
+			fieldTagKeys := FieldTagKeys(fieldTagSpecsForField(structField.Type))
+
+			tagErr := ValidateNonContainerFieldTags(structField.Tag, fieldTagKeys, ValidationOptions{AllowedTags: b.opts.AllowedTags})
+			if tagErr != nil {
+				return b.fieldContextError(structField.Name, tagErr)
+			}
+
+			if err := b.processFields(structValue.Field(i), structField.Name+"."); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if err := b.checkUnboundContainers(structField); err != nil {
+			return err
+		}
+
+		if err := b.processField(structField, structValue.Field(i)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// isWalkedEmbed reports whether the fields of structField are processed as
+// fields of the command. They are for every struct embedded by value, unless
+// it is a CONGA container itself, or is exported and binds as a container.
+func (b *schemaBuilder) isWalkedEmbed(structField reflect.StructField) bool {
+	embedded := structField.Type
+	if !structField.Anonymous || embedded.Kind() != reflect.Struct || b.isCongaContainer(embedded) {
+		return false
+	}
+
+	return !structField.IsExported() || !b.bindsAsContainer(embedded)
+}
+
+// checkUnboundContainers rejects a field, not walked as an embedded struct,
+// that declares containers CONGA cannot bind.
+func (b *schemaBuilder) checkUnboundContainers(structField reflect.StructField) error {
+	fieldType := structField.Type
+
+	var err error
+
+	switch {
+	case fieldType.Kind() == reflect.Pointer:
+		pointee := fieldType.Elem()
+
+		switch {
+		case structField.IsExported() && b.bindsAsContainer(pointee):
+			err = PointerContainerError()
+		case structField.Anonymous && pointee.Kind() == reflect.Struct && b.holdsContainer(pointee):
+			err = EmbeddedPointerContainersError()
+		}
+	case b.bindsAsContainer(fieldType):
+		if !structField.IsExported() {
+			err = UnexportedContainerError()
+		}
+	case b.holdsContainer(fieldType):
+		err = NamedStructContainersError()
+	}
+
+	return b.fieldContextError(structField.Name, err)
+}
+
+// bindsAsContainer reports whether a field of type fieldType is a container.
+// It is one when fieldType is a CONGA container, or carries a promoted
+// marker and holds exactly one container. A marker promoted through an
+// embedded pointer does not count, because calling it on a fresh value
+// dereferences nil. Every other promoted marker comes from a container
+// reached through embedded fields only, so when the count is one, that
+// container is the only one fieldType holds.
+func (b *schemaBuilder) bindsAsContainer(fieldType reflect.Type) bool {
+	if b.isCongaContainer(fieldType) {
+		return true
+	}
+
+	if !b.carriesMarker(fieldType) {
+		return false
+	}
+
+	return b.countContainers(fieldType) == 1 && !b.markerThroughPointer(fieldType)
+}
+
+// holdsContainer reports whether fieldType holds a container by value, at
+// any depth of embedded and named structs, unexported fields included.
+func (b *schemaBuilder) holdsContainer(fieldType reflect.Type) bool {
+	return b.countContainers(fieldType) > 0
+}
+
+// countContainers counts the containers fieldType holds by value. It follows
+// no pointer and does not enter a CONGA container.
+func (b *schemaBuilder) countContainers(fieldType reflect.Type) int {
+	if b.isCongaContainer(fieldType) {
+		return 1
+	}
+
+	if fieldType.Kind() != reflect.Struct {
+		return 0
+	}
+
+	count := 0
+
+	for field := range fieldType.Fields() {
+		count += b.countContainers(field.Type)
+	}
+
+	return count
+}
+
+// isCongaContainer reports whether fieldType has the container marker
+// itself, not through an embedded field.
+func (b *schemaBuilder) isCongaContainer(fieldType reflect.Type) bool {
+	if !b.carriesMarker(fieldType) {
+		return false
+	}
+
+	if fieldType.Kind() != reflect.Struct {
+		return true
+	}
+
+	for field := range fieldType.Fields() {
+		if field.Anonymous && b.carriesMarker(pointee(field.Type)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// carriesMarker reports whether fieldType has the container marker, its own
+// or a promoted one.
+func (b *schemaBuilder) carriesMarker(fieldType reflect.Type) bool {
+	if b.opts.IsContainerType != nil {
+		return b.opts.IsContainerType(fieldType)
+	}
+
+	return b.opts.ClassifyContainer != nil && b.opts.ClassifyContainer(reflect.New(fieldType).Interface()).Kind != container.KindNone
+}
+
+// markerThroughPointer reports whether the container marker containerType
+// carries is promoted through an embedded pointer. It searches the embedded
+// fields level by level, because Go promotes the shallowest one.
+func (b *schemaBuilder) markerThroughPointer(containerType reflect.Type) bool {
+	type embed struct {
+		structType reflect.Type
+		viaPointer bool
+	}
+
+	level := []embed{{structType: containerType}}
+	seen := map[reflect.Type]bool{containerType: true}
+
+	for len(level) > 0 {
+		var next []embed
+
+		for _, current := range level {
+			for field := range current.structType.Fields() {
+				if !field.Anonymous {
+					continue
+				}
+
+				fieldType := pointee(field.Type)
+				viaPointer := current.viaPointer || field.Type.Kind() == reflect.Pointer
+
+				if b.isCongaContainer(fieldType) {
+					return viaPointer
+				}
+
+				if fieldType.Kind() == reflect.Struct && !seen[fieldType] {
+					seen[fieldType] = true
+
+					next = append(next, embed{structType: fieldType, viaPointer: viaPointer})
+				}
+			}
+		}
+
+		level = next
+	}
+
+	return false
+}
+
 func (b *schemaBuilder) validateFieldTags(structField reflect.StructField, role string, candidates []string) error {
 	return ValidateFieldTags(structField.Tag, role, candidates, ValidationOptions{
 		AllowedTags:    b.opts.AllowedTags,
@@ -262,7 +458,7 @@ func (b *schemaBuilder) checkDuplicateSubcommand(name, fieldName string, isAlias
 }
 
 func (b *schemaBuilder) processSubcommand(structField reflect.StructField, commandHandle any, target any) error {
-	subName := cmp.Or(structField.Tag.Get("name"), casing.Kebab(structField.Name))
+	subName := cmp.Or(structField.Tag.Get("name"), casing.Kebab(leafFieldName(structField)))
 
 	if err := b.checkDuplicateSubcommand(subName, structField.Name, false); err != nil {
 		return b.fieldContextError(structField.Name, err)
@@ -817,7 +1013,7 @@ func (b *schemaBuilder) processField(structField reflect.StructField, fieldValue
 	fieldAddr := fieldValue.Addr().Interface()
 
 	classification := container.Classification{}
-	if b.opts.ClassifyContainer != nil {
+	if b.opts.ClassifyContainer != nil && b.bindsAsContainer(structField.Type) {
 		classification = b.opts.ClassifyContainer(fieldAddr)
 	}
 
@@ -844,14 +1040,22 @@ func (b *schemaBuilder) processField(structField reflect.StructField, fieldValue
 	case container.KindArg:
 		return b.processArgField(structField, fieldAddr, classification)
 	default:
+		// A plain field inside an embedded struct, named by its selector path,
+		// gets no tag check.
+		if strings.Contains(structField.Name, ".") {
+			return nil
+		}
+
 		fieldTagKeys := FieldTagKeys(fieldTagSpecsForField(structField.Type))
 
 		return b.fieldContextError(structField.Name, ValidateNonContainerFieldTags(structField.Tag, fieldTagKeys, ValidationOptions{AllowedTags: b.opts.AllowedTags}))
 	}
 }
 
-// processUnexportedField validates the struct tags of blank (_) fields, which
-// accept no CONGA tags; every other unexported field is ignored.
+// processUnexportedField validates the struct tags of the command struct's
+// blank (_) fields, which accept no CONGA tags. Every other unexported field
+// is ignored, as is a blank field inside an embedded struct, whose name is a
+// selector path.
 func (b *schemaBuilder) processUnexportedField(structField reflect.StructField) error {
 	if structField.Name != "_" {
 		return nil
@@ -1557,13 +1761,8 @@ func buildInternal(target any, defaultName, anonymousName string, isRoot bool, o
 		return nil, err
 	}
 
-	for i := range structValue.NumField() {
-		structField := structValue.Type().Field(i)
-		fieldValue := structValue.Field(i)
-
-		if err := builder.processField(structField, fieldValue); err != nil {
-			return nil, err
-		}
+	if err := builder.processFields(structValue, ""); err != nil {
+		return nil, err
 	}
 
 	if singleMemberGroups := builder.groupCensus.SingleMemberGroups(); len(singleMemberGroups) > 0 {
@@ -1634,4 +1833,19 @@ func validateTagCandidates(keys []string, role string, candidates []string, allo
 	}
 
 	return nil
+}
+
+// leafFieldName returns the Go name of a field that processFields renamed to
+// its selector path. Go field names cannot contain a dot.
+func leafFieldName(structField reflect.StructField) string {
+	return structField.Name[strings.LastIndexByte(structField.Name, '.')+1:]
+}
+
+// pointee returns the element type of a pointer type, and any other type as is.
+func pointee(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
+	}
+
+	return t
 }

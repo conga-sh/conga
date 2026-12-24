@@ -1,0 +1,6 @@
+Usage:
+  app deploy [flags]
+
+Flags:
+      --name=STRING
+      --help         Show help

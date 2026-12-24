@@ -314,26 +314,6 @@ func (e *EmbeddedGenericFlagLeaf) Run(ctx context.Context, session *conga.Sessio
 
 var _ = conga.New[EmbeddedGenericFlagLeaf]()
 
-// PointerSharedRoot holds a pointer-to-container field, which the runtime
-// classifies as plain because the field address has an empty method set.
-type PointerSharedRoot struct {
-	Shared *conga.OptionalFlag[string]
-	Child  conga.Command[PointerSharedChild] `summary:"Child"`
-}
-
-// PointerSharedChild redeclares the name as a real flag; it must not collide
-// with the ignored pointer field on the ancestor.
-type PointerSharedChild struct {
-	Shared conga.OptionalFlag[string] `name:"shared" help:"Shared value"`
-}
-
-// Run executes the leaf.
-func (p *PointerSharedChild) Run(ctx context.Context, session *conga.Session) error {
-	return nil
-}
-
-var _ = conga.New[PointerSharedRoot]()
-
 // ImplicitRun is an implicit leaf command with a positional operand.
 type ImplicitRun struct {
 	File conga.RequiredArg[string] `name:"file"`

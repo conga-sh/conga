@@ -322,7 +322,12 @@ Programmer errors during schema construction abort at startup before execution b
 - Declaring `default`, `xor`, or `oneof` on a `RequiredFlag[T]`.
 - Invalid group definitions: declaring `default` on a `oneof` member, two members of the same `oneof` or `xor` group sharing an `and` group, a `xor` or `and` group with fewer than two members, a `oneof` group with fewer than two members unless its sole member is a `Counter`, or an empty or whitespace group name.
 - Invalid section definitions: declaring a `section` value with leading or trailing whitespace.
-- CONGA tags on plain non-container fields, such as `name` or `help` on a plain struct field, instead of silently ignoring them.
+- CONGA tags on an exported plain field or a blank `_` field of a command struct, such as `name` or `help`, or on an embedded field whose struct's fields CONGA reads, such as `section` on an embedded `CloudFlags`: `struct CLI field CloudFlags: tag "section" is not valid on a plain field`. Tags on plain fields inside an embedded struct are ignored.
+- A container that CONGA can't bind. An error about a field of an embedded struct names its Go selector path, such as `CloudFlags.Region`.
+  - An unexported container field, including `_`: `struct CLI field region: container field must be exported`.
+  - An exported pointer to a container, named or embedded: `struct CLI field Region: container field must not be a pointer`.
+  - A named struct field that holds containers by value, unless its type [counts as a container](/reference/struct-tags/#flags-optionalflagt-requiredflagt-counter): `struct CLI field Cloud: containers inside a named struct field are not supported`, with a `hint: embed the struct, or use conga.Command[T] for a subcommand` line.
+  - A struct that holds containers, embedded through a pointer: `struct CLI field CloudFlags: struct with containers must be embedded by value`.
 - Unrecognized struct tags without calling `app.AllowTags(...)` (including `conga:"..."` directives).
 - A boolean tag (`hidden`, `negatable`, `bootstrap`, `implicit`, `safe`, `multi`, or a domain type's boolean tag such as `existing`) with a value other than empty, `true`, or `false`: `struct CLI field Debug: tag "hidden" expects "true" or "false", got "yes"`.
 - Declaring `ConfigFile` or `Features` on any command struct other than the root.

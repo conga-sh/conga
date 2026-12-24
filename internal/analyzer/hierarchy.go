@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"go/token"
@@ -67,8 +68,22 @@ type groupPair struct {
 }
 
 // groupCensus is the shared single-member group census; violations are
-// attributed to the declaring field object.
-type groupCensus = spec.GroupCensus[types.Object]
+// attributed to the declaring commandField.
+type groupCensus = spec.GroupCensus[*commandField]
+
+// commandField is one field of a command struct, or of a struct it embeds by
+// value. The entry identifies the field, because a struct embedded twice
+// yields one object under two selector paths.
+type commandField struct {
+	object *types.Var
+	tag    reflect.StructTag
+	// path is the selector path from the command struct.
+	path string
+	// embed is the outermost embedding field, nil for a direct field.
+	embed *types.Var
+	// walked marks an embedded struct whose own fields follow it in the list.
+	walked bool
+}
 
 // commandNode is one command struct in the static hierarchy rooted at a
 // conga.New anchor.
@@ -97,24 +112,24 @@ type commandNode struct {
 	// runtime allows exactly one, and featureFlagName carries the resolved
 	// synthesized flag name of that container for the duplicate-container
 	// diagnostic, whose note points at featuresField.
-	featuresField   types.Object
+	featuresField   *commandField
 	featureFlagName string
 	// rawArgsField and dashArgsField are the first declared trailing-argument
 	// collector of each kind; the runtime allows exactly one of each and
 	// rejects a second one, naming the first declaration in the
 	// duplicate-container diagnostic, whose note points at it.
-	rawArgsField  types.Object
-	dashArgsField types.Object
+	rawArgsField  *commandField
+	dashArgsField *commandField
 	// configFileField is the first ConfigFile container and implicitField the
 	// first implicit command; the runtime rejects a second one of each,
 	// naming the first.
-	configFileField types.Object
-	implicitField   types.Object
+	configFileField *commandField
+	implicitField   *commandField
 	// versionJSONFields records the VersionCommand fields declared on this
 	// command. Their synthesized --json flag is checked against the completed
 	// ancestor shadow map after the field loop, so declaration order does not
 	// decide whether the collision is found.
-	versionJSONFields []types.Object
+	versionJSONFields []*commandField
 	// rejected records that a field-level schema error was reported for this
 	// command. The runtime aborts the command build on the first error, so its
 	// group census never runs; single-member group diagnostics would be
@@ -148,10 +163,10 @@ type walker struct {
 	// configFileMulti tracks the root command's config-file flag arity
 	// (multi tag) for the cascading guard: nil when no field is declared.
 	// The state is reset per walked root.
-	configFileMulti       *bool
-	configFileFlagName    string
-	configFileFieldObject types.Object
-	configFileNode        *commandNode
+	configFileMulti    *bool
+	configFileFlagName string
+	configFileField    *commandField
+	configFileNode     *commandNode
 	// featureEnvBindings records the environment variables the root Features
 	// container binds (the combined map variable and per-feature fields)
 	// with owner descriptions, for the env collision check. The state is
@@ -161,10 +176,10 @@ type walker struct {
 	// declaration order across the walked tree. Feature-vs-flag collisions
 	// iterate it in flag order, mirroring the runtime walk.
 	flagEnvBindings []envBinding
-	// featureEnvNode and featureEnvFieldObject locate the Features container
-	// field for collision diagnostics.
-	featureEnvNode        *commandNode
-	featureEnvFieldObject types.Object
+	// featureEnvNode and featureEnvField locate the Features container field
+	// for collision diagnostics.
+	featureEnvNode  *commandNode
+	featureEnvField *commandField
 	// decoderState is the per-anchor RegisterDecoder verdict: without a root
 	// ConfigFile, <PREFIX>_CONFIG is reserved only when the anchored app
 	// definitely registers a config decoder.
@@ -197,11 +212,11 @@ func (w *walker) walkRoot(root *anchor) {
 
 	w.configFileMulti = nil
 	w.configFileFlagName = ""
-	w.configFileFieldObject = nil
+	w.configFileField = nil
 	w.configFileNode = nil
 	w.featureEnvBindings = nil
 	w.featureEnvNode = nil
-	w.featureEnvFieldObject = nil
+	w.featureEnvField = nil
 	w.flagEnvBindings = nil
 	w.rootConfigFile = nil
 
@@ -243,24 +258,23 @@ func (w *walker) walkCommand(node *commandNode, ancestorNames map[string]shadowO
 	branchNames := maps.Clone(ancestorNames)
 	branchShorts := maps.Clone(ancestorShorts)
 	branchGroups := make(map[groupPair]string)
-	census := spec.NewGroupCensus[types.Object]()
+	census := spec.NewGroupCensus[*commandField]()
 
 	subcommandCount := 0
 
 	var childNodes []*commandNode
 
-	for index := range node.structType.NumFields() {
-		fieldObject := node.structType.Field(index)
-		tag := reflect.StructTag(node.structType.Tag(index))
+	fields := w.commandFields(node.structType)
 
+	for _, field := range fields {
 		// A Command[T] field makes the command a branch whether or not the
 		// analyzer can follow T: an anonymous or generic command struct isn't
 		// walked, but its parent must not be treated as a leaf.
-		if w.isSubcommandField(fieldObject) {
+		if !field.walked && w.isSubcommandField(field) {
 			subcommandCount++
 		}
 
-		if childNode := w.checkField(node, fieldObject, tag, branchNames, branchShorts, branchGroups, census); childNode != nil {
+		if childNode := w.checkField(node, field, branchNames, branchShorts, branchGroups, census); childNode != nil {
 			childNodes = append(childNodes, childNode)
 		}
 	}
@@ -269,80 +283,208 @@ func (w *walker) walkCommand(node *commandNode, ancestorNames map[string]shadowO
 	w.checkSingleMemberGroups(node, census)
 	w.checkLifecycleReceivers(node)
 	w.checkRunner(node, subcommandCount)
-	w.checkBranchGrammar(node)
-	w.checkTrailingGrammar(node)
+	w.checkBranchGrammar(node, fields)
+	w.checkTrailingGrammar(node, fields)
 
 	for _, childNode := range childNodes {
 		w.walkCommand(childNode, branchNames, branchShorts)
 	}
 }
 
-// isSubcommandField reports whether fieldObject is an exported user
-// Command[T] field.
-func (w *walker) isSubcommandField(fieldObject types.Object) bool {
-	return fieldObject.Exported() && congaWrapperRoles[w.congaWrapperName(fieldObject.Type())] == "subcommand"
+// commandFields lists the fields of a command struct in declaration order, each
+// embedded struct the runtime walks followed by its fields.
+func (w *walker) commandFields(structType *types.Struct) []*commandField {
+	var fields []*commandField
+
+	var visit func(current *types.Struct, prefix string, embed *types.Var)
+
+	visit = func(current *types.Struct, prefix string, embed *types.Var) {
+		for index := range current.NumFields() {
+			object := current.Field(index)
+			field := &commandField{
+				object: object,
+				tag:    reflect.StructTag(current.Tag(index)),
+				path:   prefix + object.Name(),
+				embed:  embed,
+			}
+			fields = append(fields, field)
+
+			embedded, ok := w.walkedEmbed(object)
+			if !ok {
+				continue
+			}
+
+			field.walked = true
+
+			visit(embedded, field.path+".", cmp.Or(embed, object))
+		}
+	}
+
+	visit(structType, "", nil)
+
+	return fields
 }
 
-// checkField validates the tags of a single field and returns the child
-// command node for user subcommand fields. Flag fields are folded into the
-// shadow maps.
-func (w *walker) checkField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) *commandNode {
-	if !fieldObject.Exported() {
-		if fieldObject.Name() == "_" {
-			w.validateNodeFieldTags(node, fieldObject, tag, "blank field", nil)
+// walkedEmbed returns the struct type of a field whose fields the runtime
+// processes as fields of the command. That is every struct embedded by
+// value, unless it is a CONGA container itself, or is exported and binds as
+// a container.
+func (w *walker) walkedEmbed(object *types.Var) (*types.Struct, bool) {
+	if !object.Embedded() {
+		return nil, false
+	}
+
+	structType, ok := object.Type().Underlying().(*types.Struct)
+	if !ok || congaNamedWrapperName(types.Unalias(object.Type())) != "" {
+		return nil, false
+	}
+
+	if object.Exported() && w.congaWrapperName(object.Type()) != "" {
+		return nil, false
+	}
+
+	return structType, true
+}
+
+// holdsContainer reports whether targetType holds a container by value, at any
+// depth of embedded and named structs, unexported fields included.
+func (w *walker) holdsContainer(targetType types.Type) bool {
+	return countContainers(targetType) > 0
+}
+
+// unboundContainersError mirrors the runtime rejection of a field, not walked
+// as an embedded struct, that declares containers CONGA cannot bind.
+func (w *walker) unboundContainersError(field *commandField) error {
+	fieldType := types.Unalias(field.object.Type())
+
+	if pointer, ok := fieldType.(*types.Pointer); ok {
+		pointee := types.Unalias(pointer.Elem())
+
+		if field.object.Exported() && w.congaWrapperName(pointee) != "" {
+			return spec.PointerContainerError()
+		}
+
+		if _, isStruct := pointee.Underlying().(*types.Struct); isStruct && field.object.Embedded() && w.holdsContainer(pointee) {
+			return spec.EmbeddedPointerContainersError()
 		}
 
 		return nil
 	}
 
-	role, known := congaWrapperRoles[w.congaWrapperName(fieldObject.Type())]
-	if !known {
-		allowedKeys := spec.FieldTagKeys(w.congaFieldTagSpecs(fieldObject.Type()))
-		tagErr := spec.ValidateNonContainerFieldTags(tag, allowedKeys, w.options.validationOptionsFor(node))
-		w.reportFieldError(node, fieldObject, tagErr)
+	if w.congaWrapperName(fieldType) != "" {
+		if !field.object.Exported() {
+			return spec.UnexportedContainerError()
+		}
+
+		return nil
+	}
+
+	if w.holdsContainer(fieldType) {
+		return spec.NamedStructContainersError()
+	}
+
+	return nil
+}
+
+// isSubcommandField reports whether field is an exported user Command[T] field.
+func (w *walker) isSubcommandField(field *commandField) bool {
+	return field.object.Exported() && congaWrapperRoles[w.congaWrapperName(field.object.Type())] == "subcommand"
+}
+
+// checkField validates the tags of a single field and returns the child
+// command node for user subcommand fields. Flag fields are folded into the
+// shadow maps.
+func (w *walker) checkField(node *commandNode, field *commandField, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) *commandNode {
+	tag := field.tag
+
+	if !w.bindable(node, field) {
+		return nil
+	}
+
+	role, known := congaWrapperRoles[w.congaWrapperName(field.object.Type())]
+	if field.walked || !known {
+		w.checkPlainField(node, field)
 
 		return nil
 	}
 
 	switch role {
 	case "subcommand":
-		return w.checkSubcommandField(node, fieldObject, tag)
+		return w.checkSubcommandField(node, field, tag)
 	case "help command":
-		w.checkBuiltinCommandField(node, fieldObject, tag, role)
+		w.checkBuiltinCommandField(node, field, tag, role)
 
 		return nil
 	case "version command":
-		if w.checkBuiltinCommandField(node, fieldObject, tag, role) {
-			node.versionJSONFields = append(node.versionJSONFields, fieldObject)
+		if w.checkBuiltinCommandField(node, field, tag, role) {
+			node.versionJSONFields = append(node.versionJSONFields, field)
 		}
 
 		return nil
 	case "completion command":
-		w.checkCompletionCommandField(node, fieldObject, tag)
+		w.checkCompletionCommandField(node, field, tag)
 
 		return nil
 	case "config file flag":
-		w.checkConfigFileField(node, fieldObject, tag, branchNames, branchShorts)
+		w.checkConfigFileField(node, field, tag, branchNames, branchShorts)
 
 		return nil
 	case "features":
-		w.checkFeaturesField(node, fieldObject, tag, branchNames)
+		w.checkFeaturesField(node, field, tag, branchNames)
 
 		return nil
 	case "dash args", "raw args":
-		w.checkTrailingArgsField(node, fieldObject, tag, role)
+		w.checkTrailingArgsField(node, field, tag, role)
 
 		return nil
 	case "flag":
-		w.checkFlagField(node, fieldObject, tag, branchNames, branchShorts, branchGroups, census)
+		w.checkFlagField(node, field, tag, branchNames, branchShorts, branchGroups, census)
 
 		return nil
 	case "positional argument":
-		w.checkArgField(node, fieldObject, tag)
+		w.checkArgField(node, field, tag)
 
 		return nil
 	default:
 		return nil
+	}
+}
+
+// bindable reports whether a field goes on to the role checks. A walked
+// embedded struct always does. For any other field it reports unbound
+// containers and checks the tags of the command struct's own blank fields.
+func (w *walker) bindable(node *commandNode, field *commandField) bool {
+	if field.walked {
+		return true
+	}
+
+	if err := w.unboundContainersError(field); err != nil {
+		w.reportFieldError(node, field, err)
+
+		return false
+	}
+
+	if !field.object.Exported() {
+		// Only the command struct's own blank fields are checked.
+		if field.object.Name() == "_" && field.embed == nil {
+			w.validateNodeFieldTags(node, field, field.tag, "blank field", nil)
+		}
+
+		return false
+	}
+
+	return true
+}
+
+// checkPlainField checks the tags of a walked embedded struct field or of a
+// field that is not a CONGA container.
+func (w *walker) checkPlainField(node *commandNode, field *commandField) {
+	// A plain field inside an embedded struct gets no tag check, while the
+	// embedded struct's own tags are checked.
+	if field.walked || field.embed == nil {
+		allowedKeys := spec.FieldTagKeys(w.congaFieldTagSpecs(field.object.Type()))
+		tagErr := spec.ValidateNonContainerFieldTags(field.tag, allowedKeys, w.options.validationOptionsFor(node))
+		w.reportFieldError(node, field, tagErr)
 	}
 }
 
@@ -366,57 +508,57 @@ func (w *walker) checkSingleMemberGroups(node *commandNode, census *groupCensus)
 // checkTrailingArgsField validates a DashArgs/RawArgs field and mirrors the
 // duplicate-container, bootstrap-tag, and predictor-tag guards in the runtime
 // schema builder's field order.
-func (w *walker) checkTrailingArgsField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, role string) {
-	if w.validateNodeFieldTags(node, fieldObject, tag, role, nil) {
-		w.checkDuplicateTrailingCollector(node, fieldObject, role)
-		w.checkBootstrapField(node, fieldObject, tag, nil)
-		w.reportFieldError(node, fieldObject, spec.ValidatePredictorTag(tag, false, w.options.registeredNames, !w.options.registeredNamesAmbiguous))
+func (w *walker) checkTrailingArgsField(node *commandNode, field *commandField, tag reflect.StructTag, role string) {
+	if w.validateNodeFieldTags(node, field, tag, role, nil) {
+		w.checkDuplicateTrailingCollector(node, field, role)
+		w.checkBootstrapField(node, field, tag, nil)
+		w.reportFieldError(node, field, spec.ValidatePredictorTag(tag, false, w.options.registeredNames, !w.options.registeredNamesAmbiguous))
 	}
 }
 
 // checkDuplicateTrailingCollector mirrors the runtime's one-collector-per-kind
 // guard: a second RawArgs or DashArgs field on one command struct is a schema
 // error naming the first declaration.
-func (w *walker) checkDuplicateTrailingCollector(node *commandNode, fieldObject types.Object, role string) {
+func (w *walker) checkDuplicateTrailingCollector(node *commandNode, field *commandField, role string) {
 	if role == "dash args" {
 		if node.dashArgsField == nil {
-			node.dashArgsField = fieldObject
+			node.dashArgsField = field
 
 			return
 		}
 
-		w.reportFieldErrorAt(node, fieldObject, node.dashArgsField.Pos(), spec.ContainerAlreadyDeclaredError("DashArgs", node.dashArgsField.Name()))
+		w.reportFieldErrorAt(node, field, node.dashArgsField, spec.ContainerAlreadyDeclaredError("DashArgs", node.dashArgsField.path))
 
 		return
 	}
 
 	if node.rawArgsField == nil {
-		node.rawArgsField = fieldObject
+		node.rawArgsField = field
 
 		return
 	}
 
-	w.reportFieldErrorAt(node, fieldObject, node.rawArgsField.Pos(), spec.ContainerAlreadyDeclaredError("RawArgs", node.rawArgsField.Name()))
+	w.reportFieldErrorAt(node, field, node.rawArgsField, spec.ContainerAlreadyDeclaredError("RawArgs", node.rawArgsField.path))
 }
 
 // checkBranchGrammar mirrors the runtime branch/leaf invariant: a command may
 // declare positional arguments or user subcommands, never both. Built-in help,
 // version, and completion commands are not branching.
-func (w *walker) checkBranchGrammar(node *commandNode) {
+func (w *walker) checkBranchGrammar(node *commandNode, fields []*commandField) {
 	if node.rejected {
 		return
 	}
 
 	grammar := spec.BranchGrammar{}
 
-	var subcommandField types.Object
+	var subcommandField *commandField
 
-	for fieldObject := range node.structType.Fields() {
-		if !fieldObject.Exported() {
+	for _, field := range fields {
+		if field.walked || !field.object.Exported() {
 			continue
 		}
 
-		role, known := congaWrapperRoles[w.congaWrapperName(fieldObject.Type())]
+		role, known := congaWrapperRoles[w.congaWrapperName(field.object.Type())]
 		if !known {
 			continue
 		}
@@ -424,12 +566,12 @@ func (w *walker) checkBranchGrammar(node *commandNode) {
 		switch role {
 		case "subcommand":
 			if grammar.SubcommandField == "" {
-				grammar.SubcommandField = fieldObject.Name()
-				subcommandField = fieldObject
+				grammar.SubcommandField = field.path
+				subcommandField = field
 			}
 		case "positional argument":
 			if grammar.PositionalField == "" {
-				grammar.PositionalField = fieldObject.Name()
+				grammar.PositionalField = field.path
 			}
 		}
 	}
@@ -444,40 +586,37 @@ func (w *walker) checkBranchGrammar(node *commandNode) {
 // checkTrailingGrammar mirrors the runtime RawArgs boundary invariant: a raw
 // collector cannot coexist with command branches, and its positional prefix
 // must contain only required scalar arguments.
-func (w *walker) checkTrailingGrammar(node *commandNode) {
+func (w *walker) checkTrailingGrammar(node *commandNode, fields []*commandField) {
 	if node.rejected {
 		return
 	}
 
 	grammar := spec.TrailingGrammar{}
 
-	var rawField types.Object
+	var rawField *commandField
 
-	for index := range node.structType.NumFields() {
-		fieldObject := node.structType.Field(index)
-		if !fieldObject.Exported() {
+	for _, field := range fields {
+		if field.walked || !field.object.Exported() {
 			continue
 		}
 
-		wrapperName := w.congaWrapperName(fieldObject.Type())
+		wrapperName := w.congaWrapperName(field.object.Type())
 
 		role, known := congaWrapperRoles[wrapperName]
 		if !known {
 			continue
 		}
 
-		tag := reflect.StructTag(node.structType.Tag(index))
-
 		switch role {
 		case "raw args":
 			grammar.HasRawArgs = true
-			rawField = fieldObject
+			rawField = field
 		case "subcommand", "help command", "version command", "completion command":
 			if grammar.CommandField == "" {
-				grammar.CommandField = fieldObject.Name()
+				grammar.CommandField = field.path
 			}
 		case "positional argument":
-			innerType := types.Unalias(w.containerInnerType(fieldObject.Type()))
+			innerType := types.Unalias(w.containerInnerType(field.object.Type()))
 			collection := staticIsCollection(innerType)
 
 			_, isSlice := innerType.Underlying().(*types.Slice)
@@ -486,7 +625,7 @@ func (w *walker) checkTrailingGrammar(node *commandNode) {
 			isMap = isMap && collection
 
 			grammar.Args = append(grammar.Args, spec.TrailingArgGrammar{
-				Name:     spec.DefaultArgName(fieldObject.Name(), tag),
+				Name:     spec.DefaultArgName(field.object.Name(), field.tag),
 				Required: wrapperName == "RequiredArg",
 				IsSlice:  isSlice,
 				IsMap:    isMap,
@@ -507,8 +646,11 @@ func (w *walker) checkTrailingGrammar(node *commandNode) {
 // field address (a pointer to the pointer), whose method set is empty. Wrapper
 // structs declare their marker methods on pointer receivers, so a value-typed
 // field is classified through the runtime's addressable interface assertion.
-// Type aliases resolve to the wrapper they name, and a type that embeds a
-// wrapper is classified through Go's promoted marker method.
+// Type aliases resolve to the wrapper they name. A type that embeds a wrapper is
+// classified through Go's promoted marker method when it holds exactly one
+// container and the promotion crosses no embedded pointer. Such a promotion
+// comes from a container reached through embedded fields only, so when the count
+// is one, that container is the only one the type holds.
 func (w *walker) congaWrapperName(fieldType types.Type) string {
 	containerType := types.Unalias(fieldType)
 	if _, isPointer := containerType.(*types.Pointer); isPointer {
@@ -519,7 +661,7 @@ func (w *walker) congaWrapperName(fieldType types.Type) string {
 		return name
 	}
 
-	methodObject, _, _ := types.LookupFieldOrMethod(containerType, true, w.conga.packageObject, "containerKind")
+	methodObject, path, _ := types.LookupFieldOrMethod(containerType, true, w.conga.packageObject, "containerKind")
 
 	method, ok := methodObject.(*types.Func)
 	if !ok {
@@ -528,6 +670,10 @@ func (w *walker) congaWrapperName(fieldType types.Type) string {
 
 	signature, ok := method.Type().(*types.Signature)
 	if !ok || signature.Recv() == nil {
+		return ""
+	}
+
+	if countContainers(containerType) != 1 || crossesPointer(containerType, path) {
 		return ""
 	}
 
@@ -541,8 +687,8 @@ func (w *walker) congaWrapperName(fieldType types.Type) string {
 
 // buildChildNode resolves the command struct referenced by a Command[T]
 // field into a child command node.
-func (w *walker) buildChildNode(node *commandNode, fieldObject types.Object, tag reflect.StructTag) *commandNode {
-	named, ok := w.containerInnerType(fieldObject.Type()).(*types.Named)
+func (w *walker) buildChildNode(node *commandNode, field *commandField, tag reflect.StructTag) *commandNode {
+	named, ok := w.containerInnerType(field.object.Type()).(*types.Named)
 	if !ok || named.TypeArgs().Len() > 0 {
 		return nil
 	}
@@ -558,7 +704,7 @@ func (w *walker) buildChildNode(node *commandNode, fieldObject types.Object, tag
 		named:           named,
 		structType:      structType,
 		inPackage:       w.isCurrentPackage(named.Obj()),
-		reportPos:       w.fieldReportPos(node, fieldObject),
+		reportPos:       w.fieldReportPos(node, field),
 		hasBootstrapper: node.hasBootstrapper || w.implements(types.NewPointer(named), w.conga.bootstrapper),
 	}
 
@@ -634,30 +780,76 @@ func (w *walker) reportDiagnostic(diagnostic analysis.Diagnostic) {
 	w.pass.Report(diagnostic)
 }
 
-func (w *walker) reportFieldError(node *commandNode, fieldObject types.Object, err error) {
-	w.reportFieldErrorAt(node, fieldObject, token.NoPos, err)
+func (w *walker) reportFieldError(node *commandNode, field *commandField, err error) {
+	w.reportFieldErrorAt(node, field, nil, err)
 }
 
-// reportFieldErrorAt reports err for a field of node as reportFieldError does,
-// with the note at notePos (see reportErrorAt).
-func (w *walker) reportFieldErrorAt(node *commandNode, fieldObject types.Object, notePos token.Pos, err error) {
+// reportFieldErrorAt reports err for a field of node as reportFieldError does.
+// A non-nil earlier is the declaration on node that field conflicts with, where
+// the note points (see conflictPositions).
+func (w *walker) reportFieldErrorAt(node *commandNode, field, earlier *commandField, err error) {
 	if err == nil {
 		return
 	}
 
 	node.rejected = true
 
-	position := w.fieldReportPos(node, fieldObject)
+	position, notePos := w.fieldReportPos(node, field), token.NoPos
+	if earlier != nil {
+		position, notePos = w.conflictPositions(node, field, node, earlier)
+	}
 
-	w.reportErrorAt(position, notePos, spec.WithOwner(err, node.named.Obj().Name(), fieldObject.Name()))
+	w.reportErrorAt(position, notePos, spec.WithOwner(err, node.named.Obj().Name(), field.path))
+}
+
+// conflictPositions returns two positions for a conflict between two fields.
+// The diagnostic goes at the later field and its note at the earlier one.
+// When both resolve to one position, as for a struct embedded twice, an
+// embedded side uses its embedding field instead, unless that leaves them
+// equal too.
+func (w *walker) conflictPositions(node *commandNode, field *commandField, earlierNode *commandNode, earlier *commandField) (token.Pos, token.Pos) {
+	position, notePos := w.fieldReportPos(node, field), w.declarationPos(earlier)
+	if position != notePos {
+		return position, notePos
+	}
+
+	embedPosition, embedNotePos := position, notePos
+	if field.embed != nil {
+		embedPosition = w.fieldReportPos(node, &commandField{object: field.embed})
+	}
+
+	if earlier.embed != nil {
+		embedNotePos = w.fieldReportPos(earlierNode, &commandField{object: earlier.embed})
+	}
+
+	if embedPosition != embedNotePos {
+		return embedPosition, embedNotePos
+	}
+
+	return position, notePos
+}
+
+// declarationPos returns the position of the field's declaration, or of its
+// outermost embedding field when only that one is declared in the analyzed
+// package.
+func (w *walker) declarationPos(field *commandField) token.Pos {
+	if field.embed != nil && !w.isCurrentPackage(field.object) && w.isCurrentPackage(field.embed) {
+		return field.embed.Pos()
+	}
+
+	return field.object.Pos()
 }
 
 // fieldReportPos resolves the diagnostic position for a field of the command
-// struct: the field declaration when it lives in the analyzed package, the
-// referencing subcommand field (or the conga.New anchor) otherwise.
-func (w *walker) fieldReportPos(node *commandNode, fieldObject types.Object) token.Pos {
-	if node.inPackage && w.isCurrentPackage(fieldObject) {
-		return fieldObject.Pos()
+// struct. It is the field's declarationPos when that lies in the analyzed
+// package, and the referencing subcommand field (or the conga.New anchor)
+// otherwise.
+func (w *walker) fieldReportPos(node *commandNode, field *commandField) token.Pos {
+	position := w.declarationPos(field)
+	declaredHere := w.isCurrentPackage(field.object) || field.embed != nil && w.isCurrentPackage(field.embed)
+
+	if node.inPackage && declaredHere {
+		return position
 	}
 
 	return node.reportPos
@@ -672,7 +864,7 @@ type envBinding struct {
 	envVar          string
 	owner           string
 	node            *commandNode
-	fieldObject     types.Object
+	field           *commandField
 	configFile      bool
 	configCollision func(envVar string, configSide string) error
 }
@@ -684,6 +876,49 @@ type configFileEnv struct {
 	flagName string
 	envVars  []string
 	known    bool
+}
+
+// countContainers counts the containers targetType holds by value, as the
+// runtime schema builder does. It follows no pointer and does not enter a CONGA
+// container.
+func countContainers(targetType types.Type) int {
+	targetType = types.Unalias(targetType)
+	if congaNamedWrapperName(targetType) != "" {
+		return 1
+	}
+
+	structType, ok := targetType.Underlying().(*types.Struct)
+	if !ok {
+		return 0
+	}
+
+	count := 0
+
+	for field := range structType.Fields() {
+		count += countContainers(field.Type())
+	}
+
+	return count
+}
+
+// crossesPointer reports whether the embedded field path of a promoted method,
+// as types.LookupFieldOrMethod returns it, goes through an embedded pointer.
+func crossesPointer(targetType types.Type, path []int) bool {
+	current := targetType
+
+	for _, index := range path[:len(path)-1] {
+		structType, ok := current.Underlying().(*types.Struct)
+		if !ok {
+			return false
+		}
+
+		current = types.Unalias(structType.Field(index).Type())
+		if _, isPointer := current.(*types.Pointer); isPointer {
+			return true
+		}
+	}
+
+	return false
 }
 
 // congaNamedWrapperName returns the classified wrapper name of a named conga

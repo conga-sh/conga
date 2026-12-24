@@ -912,7 +912,7 @@ func extractFlagName(structField reflect.StructField) string {
 		return name
 	}
 
-	return casing.Kebab(structField.Name)
+	return casing.Kebab(leafFieldName(structField))
 }
 
 func extractFlagShort(structTag reflect.StructTag) rune {
@@ -1179,7 +1179,7 @@ func isUnsignedKind(kind reflect.Kind) bool {
 }
 
 func parseArgSpec(structField reflect.StructField, argHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Arg, error) {
-	name := DefaultArgName(structField.Name, structField.Tag)
+	name := DefaultArgName(leafFieldName(structField), structField.Tag)
 
 	innerType := extractGenericType(structField.Type)
 	isSlice := isSliceCollection(innerType)

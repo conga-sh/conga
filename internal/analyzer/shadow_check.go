@@ -1,8 +1,6 @@
 package analyzer
 
 import (
-	"go/token"
-	"go/types"
 	"reflect"
 
 	"github.com/conga-sh/conga/internal/spec"
@@ -19,31 +17,30 @@ type shadowOwner struct {
 	spec.FlagOwner
 
 	node        *commandNode
-	field       types.Object
+	field       *commandField
 	negatedFlag string
 }
 
 // checkAndCollectFlag mirrors the runtime ancestor shadowing contract: the
 // flag's name, aliases, and short rune are checked against every ancestor
 // declaration, then folded into the branch maps for descendants.
-func (w *walker) checkAndCollectFlag(node *commandNode, fieldObject types.Object, tag reflect.StructTag, flagName string, isBool bool, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner) {
+func (w *walker) checkAndCollectFlag(node *commandNode, field *commandField, tag reflect.StructTag, flagName string, isBool bool, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner) {
 	shortRune := spec.ParseFlagShort(tag)
-	position := w.fieldReportPos(node, fieldObject)
-	declared := flagOwner(node, fieldObject)
+	declared := flagOwner(node, field)
 
 	if owner, ok := branchNames[flagName]; ok {
-		w.reportFlagShadow(node, fieldObject, position, declared, owner, spec.FlagNameDeclaration(flagName))
+		w.reportFlagShadow(node, field, declared, owner, spec.FlagNameDeclaration(flagName))
 	}
 
 	for _, alias := range splitAliases(tag) {
 		if owner, ok := branchNames[alias]; ok {
-			w.reportFlagShadow(node, fieldObject, position, declared, owner, spec.FlagAliasDeclaration(alias))
+			w.reportFlagShadow(node, field, declared, owner, spec.FlagAliasDeclaration(alias))
 		}
 	}
 
 	if shortRune != 0 {
 		if owner, ok := branchShorts[shortRune]; ok {
-			w.reportFlagShadow(node, fieldObject, position, declared, owner, spec.ShortFlagDeclaration(shortRune))
+			w.reportFlagShadow(node, field, declared, owner, spec.ShortFlagDeclaration(shortRune))
 		}
 	}
 
@@ -63,7 +60,7 @@ func (w *walker) checkAndCollectFlag(node *commandNode, fieldObject types.Object
 				negatedName := "no-" + spelling
 
 				if owner, ok := branchNames[negatedName]; ok {
-					w.reportFlagShadow(node, fieldObject, position, declared, owner, spec.FlagNameDeclaration(negatedName))
+					w.reportFlagShadow(node, field, declared, owner, spec.FlagNameDeclaration(negatedName))
 
 					continue
 				}
@@ -80,12 +77,11 @@ func (w *walker) checkAndCollectFlag(node *commandNode, fieldObject types.Object
 // flag (the Features container's flag tag) into the branch shadow map. The
 // engine installs no aliases or short rune for the synthesized flag, so only
 // the name participates in ancestor-shadow and sibling-collision reporting.
-func (w *walker) checkAndCollectSynthesizedFlag(node *commandNode, fieldObject types.Object, flagName string, branchNames map[string]shadowOwner) {
-	position := w.fieldReportPos(node, fieldObject)
-	declared := flagOwner(node, fieldObject)
+func (w *walker) checkAndCollectSynthesizedFlag(node *commandNode, field *commandField, flagName string, branchNames map[string]shadowOwner) {
+	declared := flagOwner(node, field)
 
 	if owner, ok := branchNames[flagName]; ok {
-		w.reportFlagShadow(node, fieldObject, position, declared, owner, spec.FlagNameDeclaration(flagName))
+		w.reportFlagShadow(node, field, declared, owner, spec.FlagNameDeclaration(flagName))
 	}
 
 	branchNames[flagName] = declared
@@ -103,11 +99,11 @@ func (w *walker) checkVersionJSONShadows(node *commandNode, branchNames map[stri
 			continue
 		}
 
-		position := w.fieldReportPos(node, versionField)
+		position, notePos := w.conflictPositions(node, versionField, owner.node, owner.field)
 
 		ownerName := flagOwner(node, versionField).FlagOwner
 		shadowErr := spec.VersionJSONShadowError(ownerName, owner.FlagOwner)
-		w.reportErrorAt(position, owner.field.Pos(), shadowErr)
+		w.reportErrorAt(position, notePos, shadowErr)
 	}
 }
 
@@ -117,36 +113,38 @@ func (w *walker) checkVersionJSONShadows(node *commandNode, branchNames map[stri
 // the field loop, before the group census runs, so census diagnostics would be
 // unreachable. An ancestor collision is validated only after the whole command
 // tree is built, so descendant census diagnostics stay reportable.
-func (w *walker) reportFlagShadow(node *commandNode, fieldObject types.Object, position token.Pos, declared, owner shadowOwner, declaration spec.FlagDeclaration) {
+func (w *walker) reportFlagShadow(node *commandNode, field *commandField, declared, owner shadowOwner, declaration spec.FlagDeclaration) {
 	if owner.node == node {
 		if owner.negatedFlag != "" {
-			w.reportFieldErrorAt(node, fieldObject, owner.field.Pos(), spec.NegatedFlagReservationError(declaration, owner.Field, owner.negatedFlag))
+			w.reportFieldErrorAt(node, field, owner.field, spec.NegatedFlagReservationError(declaration, owner.Field, owner.negatedFlag))
 
 			return
 		}
 
-		w.reportFieldErrorAt(node, fieldObject, owner.field.Pos(), spec.DuplicateFlagError(declaration, owner.Field))
+		w.reportFieldErrorAt(node, field, owner.field, spec.DuplicateFlagError(declaration, owner.Field))
 
 		return
 	}
+
+	position, notePos := w.conflictPositions(node, field, owner.node, owner.field)
 
 	if owner.negatedFlag != "" {
-		w.reportErrorAt(position, owner.field.Pos(), spec.AncestorNegatedFlagReservationError(declared.FlagOwner, declaration, owner.FlagOwner, owner.negatedFlag))
+		w.reportErrorAt(position, notePos, spec.AncestorNegatedFlagReservationError(declared.FlagOwner, declaration, owner.FlagOwner, owner.negatedFlag))
 
 		return
 	}
 
-	w.reportErrorAt(position, owner.field.Pos(), spec.AncestorShadowError(declared.FlagOwner, declaration, owner.FlagOwner))
+	w.reportErrorAt(position, notePos, spec.AncestorShadowError(declared.FlagOwner, declaration, owner.FlagOwner))
 }
 
 // flagOwner names the declaration of a flag field on node for shadowing
 // diagnostics, in the shape the runtime records on spec.Flag.
-func flagOwner(node *commandNode, fieldObject types.Object) shadowOwner {
+func flagOwner(node *commandNode, field *commandField) shadowOwner {
 	return shadowOwner{
 		Struct: node.named.Obj().Name(),
-		Field:  fieldObject.Name(),
+		Field:  field.path,
 		node:   node,
-		field:  fieldObject,
+		field:  field,
 	}
 }
 
