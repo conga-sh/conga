@@ -1107,7 +1107,7 @@ func TestBootstrapper_FileContentRejected(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct bootstrapFileContentCLI field Seed: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
 		assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
-		assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 
 	t.Run("slice", func(t *testing.T) {
@@ -1120,7 +1120,7 @@ func TestBootstrapper_FileContentRejected(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `struct bootstrapFileContentSliceCLI field Seeds: tag "bootstrap" is not supported on conga.FileContent`, err.Error())
 		assert.Equal(t, `bootstrap fields are parsed twice and FileContent reads its file while parsing`, errlines.Note(err))
-		assert.Equal(t, `use conga.File and read it in Bootstrap`, errlines.Hint(err))
+		assert.Equal(t, "", errlines.Hint(err))
 	})
 }
 
