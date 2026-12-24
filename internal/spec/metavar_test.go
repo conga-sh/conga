@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -11,6 +12,10 @@ import (
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/network"
 )
+
+type genericID[T any] string
+
+type genericPair[K, V any] struct{}
 
 func TestFlagMetavar(t *testing.T) {
 	t.Parallel()
@@ -31,6 +36,11 @@ func TestFlagMetavar(t *testing.T) {
 		{name: "struct", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[struct{}]()}, expected: "VALUE"},
 		{name: "bool", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[bool]()}, expected: "BOOL"},
 		{name: "sized integer", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[uint16]()}, expected: "UINT16"},
+		{name: "generic type", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[genericID[url.URL]]()}, expected: "GENERIC-ID"},
+		{name: "pointer to a generic type", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[*genericID[url.URL]]()}, expected: "GENERIC-ID"},
+		{name: "slice of a generic type", flagSpec: &spec.Flag{IsSlice: true, TargetType: reflect.TypeFor[[]genericID[url.URL]]()}, expected: "GENERIC-ID"},
+		{name: "generic type with two arguments", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[genericPair[string, url.URL]]()}, expected: "GENERIC-PAIR"},
+		{name: "nested generic type", flagSpec: &spec.Flag{TargetType: reflect.TypeFor[genericID[genericID[url.URL]]]()}, expected: "GENERIC-ID"},
 	}
 
 	for _, testCase := range testCases {
@@ -66,6 +76,7 @@ func TestFlagTypeNoun(t *testing.T) {
 		{"named int without a parser", &spec.Flag{TargetType: reflect.TypeFor[noParserLevel]()}, "integer"},
 		{"named int with a registered parser", &spec.Flag{TargetType: reflect.TypeFor[registeredLevel](), RegisteredParser: true}, "registered level"},
 		{"named int with UnmarshalText", &spec.Flag{TargetType: reflect.TypeFor[parsingLevel]()}, "parsing level"},
+		{"generic type with a registered parser", &spec.Flag{TargetType: reflect.TypeFor[genericID[url.URL]](), RegisteredParser: true}, "generic ID"},
 		{"no type", &spec.Flag{IsSlice: true}, "type"},
 	}
 
