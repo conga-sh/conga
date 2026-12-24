@@ -1516,6 +1516,7 @@ func (a *appCore) buildSpec() (*spec.Command, error) {
 		RegisteredPredictors: a.predictors,
 		TypePredictors:       a.collectTypePredictors(),
 		ClassifyContainer:    classifyContainer,
+		IsContainerType:      isContainerType,
 		IsBootstrapper:       isBootstrapper,
 		ReadsWhileParsing:    readsWhileParsing,
 		IsPathType:           isPathType,

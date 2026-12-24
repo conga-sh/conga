@@ -486,18 +486,21 @@ func ValidatePredictorTag(tag reflect.StructTag, isBool bool, registeredNames []
 }
 
 // ValidateNonContainerFieldTags rejects CONGA tags on fields that schema
-// building ignores. Plain struct fields are not flattened, so a tag such as
-// name or help on one would silently do nothing; surfacing it as a schema error
-// keeps the declaration honest. fieldTagKeys carries the domain-type tags the
-// field's value type registers, which are equally ignored on a plain field.
+// building ignores. CONGA applies no tag of a plain field, nor of an embedded
+// struct field itself, so a tag such as name or help on one would silently do
+// nothing. Surfacing it as a schema error keeps the declaration honest.
+// fieldTagKeys carries the domain-type tags the field's value type registers,
+// which are equally ignored on a plain field.
 // Tag syntax is always validated; well-formed foreign keys are ignored, and
-// keys listed in AllowedTags are accepted. The reserved ~-prefixed namespace and the required
-// tag stay rejected regardless of AllowedTags, mirroring container roles. The
-// static analyzer resolves only the built-in CONGA domain types, so
-// user-defined TagSpecProviders stay runtime-only, and it skips the key
-// rejection when it cannot prove the allow-list (SkipUnknownTagKeyCheck), so it
-// never invents a diagnostic. Unexported fields never reach this check, so
-// embedded behavior mixins remain supported.
+// keys listed in AllowedTags are accepted. The reserved ~-prefixed namespace
+// and the required tag stay rejected regardless of AllowedTags, mirroring
+// container roles. The static analyzer resolves only the built-in CONGA
+// domain types, so user-defined TagSpecProviders stay runtime-only, and it
+// skips the key rejection when it cannot prove the allow-list
+// (SkipUnknownTagKeyCheck), so it never invents a diagnostic. It checks the
+// plain fields of a command struct and every embedded struct field that is
+// walked, unexported ones included. Plain fields inside an embedded struct
+// and unexported named fields never reach it.
 func ValidateNonContainerFieldTags(tag reflect.StructTag, fieldTagKeys []string, opts ValidationOptions) error {
 	keys, err := parseStructTagKeys(tag)
 	if err != nil {
@@ -526,6 +529,31 @@ func ValidateNonContainerFieldTags(tag reflect.StructTag, fieldTagKeys []string,
 	}
 
 	return nil
+}
+
+// NamedStructContainersError builds the error for a named struct field whose
+// type holds containers. The runtime schema builder and the static analyzer
+// share it and the three errors below as the single source of truth.
+func NamedStructContainersError() error {
+	return schemaError("containers inside a named struct field are not supported").
+		withHint("embed the struct, or use conga.Command[T] for a subcommand")
+}
+
+// EmbeddedPointerContainersError builds the error for an embedded pointer to a
+// struct that holds containers.
+func EmbeddedPointerContainersError() error {
+	return schemaError("struct with containers must be embedded by value")
+}
+
+// UnexportedContainerError builds the error for an unexported container field.
+func UnexportedContainerError() error {
+	return schemaError("container field must be exported")
+}
+
+// PointerContainerError builds the error for an exported pointer to a
+// container.
+func PointerContainerError() error {
+	return schemaError("container field must not be a pointer")
 }
 
 // ValidateValueTarget checks the tags of a flag or positional argument against

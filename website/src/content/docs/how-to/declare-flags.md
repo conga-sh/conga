@@ -343,6 +343,123 @@ form: map[lang:rust name:ada]
 
 Map values decode like single flag values, so a `map[string]int` or a `map[string]time.Duration` flag works the same way. For a map of your own type, see [Use a custom type in a map flag](/how-to/add-custom-flag-types/#use-a-custom-type-in-a-map-flag).
 
+## Share flags between commands
+
+A struct embedded by value adds its flags to the command that embeds it, so several commands can share one set. The fields behave as if declared on the command itself. They keep the flag names, environment variables, and config keys they would have there, and help lists them where the embedded struct sits. This example is a separate `cloud` app whose two [subcommands](/how-to/declare-subcommands/) both embed `CloudFlags`:
+
+```go title="main.go" hidden={1-8}
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/conga-sh/conga"
+)
+
+type CloudFlags struct {
+	Region  conga.RequiredFlag[string] `help:"Region to act in" short:"r"`
+	Profile conga.OptionalFlag[string] `default:"default" help:"Credentials profile"`
+}
+
+type DeployCmd struct {
+	CloudFlags
+	DryRun conga.OptionalFlag[bool] `help:"Print the plan only"`
+}
+
+func (d *DeployCmd) Run(ctx context.Context, session *conga.Session) error {
+	fmt.Fprintf(session.Stdout(), "deploying to %s as %s (dry run: %t)\n", d.Region.Get(), d.Profile.Get(), d.DryRun.Get())
+
+	return nil
+}
+
+type DestroyCmd struct {
+	CloudFlags
+}
+
+func (d *DestroyCmd) Run(ctx context.Context, session *conga.Session) error {
+	fmt.Fprintf(session.Stdout(), "destroying %s as %s\n", d.Region.Get(), d.Profile.Get())
+
+	return nil
+}
+
+type Cloud struct {
+	Deploy  conga.Command[DeployCmd]  `summary:"Deploy the stack"`
+	Destroy conga.Command[DestroyCmd] `summary:"Destroy the stack"`
+}
+
+func main() {
+	app := conga.New[Cloud]().Name("cloud").EnvPrefix("CLOUD")
+
+	if err := app.Run(); err != nil {
+		app.Exit(err)
+	}
+}
+```
+
+Each command reads `d.Region.Get()` directly, and each lists the shared flags in its help:
+
+```sh
+$ cloud deploy --help
+Deploy the stack
+
+Usage:
+  cloud deploy --region=STRING [flags]
+
+Flags:
+  -r, --region=STRING      Region to act in [env: CLOUD_REGION]
+      --profile="default"  Credentials profile [env: CLOUD_PROFILE]
+      --dry-run            Print the plan only [env: CLOUD_DRY_RUN]
+      --help               Show help
+```
+
+```sh
+$ cloud destroy -r eu --profile ci
+destroying eu as ci
+```
+
+```sh error={2}
+$ cloud deploy
+cloud: error: flag --region is required
+
+Usage:
+  cloud deploy --region=STRING [flags]
+
+Run 'cloud deploy --help' for more information.
+```
+
+:::note
+Embed a struct with flags in a command or in its subcommands, and only in one of the two. With `CloudFlags` also embedded in `Cloud`, the app fails at startup:
+
+```sh error={2}
+$ cloud deploy
+cloud: error: struct DeployCmd field CloudFlags.Region: duplicate flag --region
+  note: already declared by struct Cloud field CloudFlags.Region on an ancestor command
+```
+
+To offer the flags on every command, embed the struct in the root alone and read it in a subcommand through `session.Root[Cloud]()`.
+:::
+
+:::caution
+Go promotes a [lifecycle hook](/how-to/use-lifecycle-hooks/) from an embedded struct only when the command doesn't declare it and no other embedded struct declares it at the same or a shallower depth. Otherwise, the command's own hook must call each embedded one:
+
+```go
+func (d *DeployCmd) Validate(ctx context.Context, session *conga.Session) error {
+	if err := d.CloudFlags.Validate(ctx, session); err != nil {
+		return err
+	}
+
+	// DeployCmd's own checks
+
+	return nil
+}
+```
+
+Without that call, `CloudFlags.Validate` never runs. Two embedded structs that each define `Validate`, on a command with none of its own, run neither, and nothing reports it.
+
+Give a built-in command in a shared struct a field name, as in `Version conga.VersionCommand`. Go promotes the `Run` method of an embedded `conga.VersionCommand` to a command that has no `Run` of its own, so with the shared struct embedded in `Cloud`, a bare `cloud` prints the version. With the field name, a bare `cloud` reports `command "cloud" requires a subcommand`.
+:::
+
 ## Know what users see
 
 | What happens | When | Result |

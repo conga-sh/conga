@@ -548,6 +548,12 @@ type Options struct {
 	// classification (container kind, required flag, command target). Nil
 	// leaves every field unclassified, so no field is treated as a container.
 	ClassifyContainer func(any) container.Classification
+	// IsContainerType reports whether a type carries the container marker, its
+	// own or one promoted through an embedded value or pointer, without calling
+	// it. It does not say whether the type binds as a container. Nil falls back
+	// to ClassifyContainer on a fresh value, which dereferences nil for a marker
+	// promoted through an embedded pointer.
+	IsContainerType func(reflect.Type) bool
 	// IsBootstrapper reports whether a command struct implements the
 	// conga.Bootstrapper lifecycle interface. The builder calls it for every
 	// command during schema build and records the result in HasBootstrapper so

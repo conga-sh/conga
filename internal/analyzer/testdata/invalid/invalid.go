@@ -255,10 +255,10 @@ func (p *PlainReservedApp) Run(ctx context.Context, session *conga.Session) erro
 
 var _ = conga.New[PlainReservedApp]()
 
-// PointerFlagApp tags a pointer-to-container field. The runtime classifies the
-// field address (**OptionalFlag) as plain, so the CONGA tag is rejected.
+// PointerFlagApp declares a pointer-to-container field, which the runtime
+// rejects before it reads the field's tags.
 type PointerFlagApp struct {
-	Flag *conga.OptionalFlag[string] `name:"flag" help:"Flag"` // want `tag "name" is not valid on a plain field`
+	Flag *conga.OptionalFlag[string] `name:"flag" help:"Flag"` // want `container field must not be a pointer`
 }
 
 // Run executes the leaf.

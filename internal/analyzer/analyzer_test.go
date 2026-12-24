@@ -15,7 +15,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean", "./embeddedstructs", "./embeddedstructsclean")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
@@ -221,4 +221,62 @@ func TestAnalyzer_PlainByteSliceDiagnosticsCarryNoteAndHint(t *testing.T) {
 		"struct OrderingFlags field LenOverflow: unsupported type []byte":         {note, topUnnamedHint},
 		"struct OrderingFlags field RequiredDefault: unsupported type []byte":     {note, topUnnamedHint},
 	}, related)
+}
+
+func TestAnalyzer_EmbeddedConflictsReportAtLaterFieldWithNoteAtEarlier(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./embeddedstructs")
+
+	assertx.Len(t, results, 1)
+
+	conflicts := map[string][]string{}
+
+	for _, result := range results {
+		for _, diagnostic := range result.Diagnostics {
+			switch diagnostic.Message {
+			case "struct AncestorLeaf field CloudFlags.Region: duplicate flag --region",
+				"struct TwiceApp field Twice.Other: duplicate flag --region",
+				"struct Diamond field Right.Base.Region: duplicate flag --region",
+				"struct DeployCmd field Zone: duplicate flag --zone":
+			default:
+				continue
+			}
+
+			position := result.Pass.Fset.Position(diagnostic.Pos)
+			lines := make([]string, 0, 1+len(diagnostic.Related))
+			lines = append(lines, fmt.Sprintf("%d:%d", position.Line, position.Column))
+
+			for _, information := range diagnostic.Related {
+				notePosition := result.Pass.Fset.Position(information.Pos)
+
+				lines = append(lines, fmt.Sprintf("%d:%d %s", notePosition.Line, notePosition.Column, information.Message))
+			}
+
+			conflicts[diagnostic.Message] = lines
+		}
+	}
+
+	assert.Equal(t, map[string][]string{
+		// A root and a subcommand embed one struct.
+		"struct AncestorLeaf field CloudFlags.Region: duplicate flag --region": {
+			"32:2",
+			"36:2 note: already declared by struct AncestorRoot field CloudFlags.Region on an ancestor command",
+		},
+		// Two fields inside one embedded struct.
+		"struct TwiceApp field Twice.Other: duplicate flag --region": {
+			"45:2",
+			"44:2 note: already declared by field Twice.Region",
+		},
+		// One struct embedded through two embeds.
+		"struct Diamond field Right.Base.Region: duplicate flag --region": {
+			"66:2",
+			"65:2 note: already declared by field Left.Base.Region",
+		},
+		// A struct embedded in the root and used as a subcommand.
+		"struct DeployCmd field Zone: duplicate flag --zone": {
+			"74:2",
+			"78:2 note: already declared by struct Reused field DeployCmd.Zone on an ancestor command",
+		},
+	}, conflicts)
 }

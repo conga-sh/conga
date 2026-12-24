@@ -1,0 +1,13 @@
+Usage:
+  app --region=STRING [flags]
+
+Flags:
+      --config-file=PATH  Path to config file (no configuration decoder registered)
+      --first=STRING
+  -r, --region=STRING     [env: CONGA_TEST_EMBED_REGION]
+      --profile="dev"     [env: CONGA_TEST_EMBED_PROFILE]
+      --tags=STRING,...   [env: CONGA_TEST_EMBED_TAGS]
+  -v, --verbose           [env: CONGA_TEST_EMBED_VERBOSE]
+      --last
+      --help              Show help
+      --version           Show version

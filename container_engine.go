@@ -1,6 +1,8 @@
 package conga
 
 import (
+	"reflect"
+
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/container"
 	"github.com/conga-sh/conga/internal/spec"
@@ -60,6 +62,13 @@ type trailingInputState interface {
 // which keeps user-defined container types out of scope.
 type containerClassified interface {
 	containerKind() container.Classification
+}
+
+// isContainerType reports whether t carries the containerKind marker, its own or
+// one promoted through an embedded value or pointer. It calls nothing, so a
+// marker behind a nil embedded pointer is safe to ask about.
+func isContainerType(t reflect.Type) bool {
+	return reflect.PointerTo(t).Implements(reflect.TypeFor[containerClassified]())
 }
 
 // classifyContainer maps a command-struct field address to its engine

@@ -131,12 +131,6 @@ type SchemaTestCLI struct {
 
 	Config mockArg[string]   `name:"[config]"`
 	Files  mockArg[[]string] `name:"<files...>"`
-
-	Subcommand Subcommand
-}
-
-type Subcommand struct {
-	Inner mockCmd[LeafCommand] `summary:"Leaf"`
 }
 
 type LeafCommand struct {

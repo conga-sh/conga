@@ -32,13 +32,13 @@ var congaBuiltinTaggedTypes = map[string]spec.TagSpecProvider{
 // the command node and reports whether role-specific checks should proceed.
 // tagSpecs are the field's domain-type tag registrations; their keys join the
 // strict tag-key candidates.
-func (w *walker) validateNodeFieldTags(node *commandNode, fieldObject types.Object, tag reflect.StructTag, role string, tagSpecs []spec.TagSpec) bool {
+func (w *walker) validateNodeFieldTags(node *commandNode, field *commandField, tag reflect.StructTag, role string, tagSpecs []spec.TagSpec) bool {
 	roleKnown, err := w.fieldTagsError(node, tag, role, tagSpecs)
 	if !roleKnown {
 		return false
 	}
 
-	w.reportFieldError(node, fieldObject, err)
+	w.reportFieldError(node, field, err)
 
 	return err == nil
 }
@@ -102,36 +102,36 @@ func (w *walker) congaFieldTagSpecs(targetType types.Type) []spec.TagSpec {
 
 // checkSubcommandField validates a user subcommand field and returns the
 // child command node to recurse into.
-func (w *walker) checkSubcommandField(node *commandNode, fieldObject types.Object, tag reflect.StructTag) *commandNode {
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "subcommand", nil) {
+func (w *walker) checkSubcommandField(node *commandNode, field *commandField, tag reflect.StructTag) *commandNode {
+	if !w.validateNodeFieldTags(node, field, tag, "subcommand", nil) {
 		return nil
 	}
 
-	w.reportFieldError(node, fieldObject, summaryTagError(tag))
-	w.checkFeatureExpression(node, fieldObject, tag)
-	w.checkImplicitCommand(node, fieldObject, tag)
+	w.reportFieldError(node, field, summaryTagError(tag))
+	w.checkFeatureExpression(node, field, tag)
+	w.checkImplicitCommand(node, field, tag)
 
-	return w.buildChildNode(node, fieldObject, tag)
+	return w.buildChildNode(node, field, tag)
 }
 
 // checkImplicitCommand mirrors the runtime one-implicit-command-per-command
 // invariant. The strict-bool tag value is validated by the shared field tag
 // validator before this check runs.
-func (w *walker) checkImplicitCommand(node *commandNode, fieldObject types.Object, tag reflect.StructTag) {
+func (w *walker) checkImplicitCommand(node *commandNode, field *commandField, tag reflect.StructTag) {
 	implicit, _, err := spec.ParseStrictBoolTag(tag, "implicit")
 	if err != nil || !implicit {
 		return
 	}
 
-	w.reportFieldError(node, fieldObject, spec.ValidateImplicitFeature(tag))
+	w.reportFieldError(node, field, spec.ValidateImplicitFeature(tag))
 
 	if node.implicitField != nil {
-		w.reportFieldErrorAt(node, fieldObject, node.implicitField.Pos(), spec.ImplicitCommandAlreadyDeclaredError(node.implicitField.Name()))
+		w.reportFieldErrorAt(node, field, node.implicitField, spec.ImplicitCommandAlreadyDeclaredError(node.implicitField.path))
 
 		return
 	}
 
-	node.implicitField = fieldObject
+	node.implicitField = field
 }
 
 // checkFeatureExpression mirrors the runtime feature-tag handling: a declared
@@ -139,31 +139,31 @@ func (w *walker) checkImplicitCommand(node *commandNode, fieldObject types.Objec
 // and an enabled app validates the expression syntax. The runtime schema
 // builder validates subcommand, flag, and config-file flag feature tags through
 // the same shared validators, so the analyzer reports the identical diagnostic.
-func (w *walker) checkFeatureExpression(node *commandNode, fieldObject types.Object, tag reflect.StructTag) {
+func (w *walker) checkFeatureExpression(node *commandNode, field *commandField, tag reflect.StructTag) {
 	featureExpr := strings.TrimSpace(tag.Get("feature"))
 	if featureExpr == "" {
 		return
 	}
 
 	if w.featureState == optInDisabled {
-		w.reportFieldError(node, fieldObject, spec.FeatureTagRequiresEnableError())
+		w.reportFieldError(node, field, spec.FeatureTagRequiresEnableError())
 
 		return
 	}
 
-	w.reportFieldError(node, fieldObject, spec.ValidateFeatureExpression(featureExpr))
+	w.reportFieldError(node, field, spec.ValidateFeatureExpression(featureExpr))
 }
 
 // checkBuiltinCommandField validates the shared tags of a built-in command
 // field and reports whether the field is well-formed enough for the runtime to
 // install the built-in command.
-func (w *walker) checkBuiltinCommandField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, role string) bool {
-	if !w.validateNodeFieldTags(node, fieldObject, tag, role, nil) {
+func (w *walker) checkBuiltinCommandField(node *commandNode, field *commandField, tag reflect.StructTag, role string) bool {
+	if !w.validateNodeFieldTags(node, field, tag, role, nil) {
 		return false
 	}
 
 	err := summaryTagError(tag)
-	w.reportFieldError(node, fieldObject, err)
+	w.reportFieldError(node, field, err)
 
 	return err == nil
 }
@@ -174,15 +174,15 @@ func (w *walker) checkBuiltinCommandField(node *commandNode, fieldObject types.O
 // validation runs first (an invalid field short-circuits the guard, exactly
 // like the runtime), and undecided per-anchor evidence leaves the diagnostic
 // suppressed.
-func (w *walker) checkCompletionCommandField(node *commandNode, fieldObject types.Object, tag reflect.StructTag) {
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "completion command", nil) {
+func (w *walker) checkCompletionCommandField(node *commandNode, field *commandField, tag reflect.StructTag) {
+	if !w.validateNodeFieldTags(node, field, tag, "completion command", nil) {
 		return
 	}
 
-	w.reportFieldError(node, fieldObject, summaryTagError(tag))
+	w.reportFieldError(node, field, summaryTagError(tag))
 
 	if w.completionState == optInDisabled {
-		w.reportFieldError(node, fieldObject, spec.CompletionRequiresEnableError())
+		w.reportFieldError(node, field, spec.CompletionRequiresEnableError())
 	}
 }
 
@@ -190,7 +190,7 @@ func (w *walker) checkCompletionCommandField(node *commandNode, fieldObject type
 // the ancestor shadow maps (runtime config file flags join cmd.Flags). The
 // config-file tag vocabulary (multi) is engine-owned and shared through the
 // spec facade, mirroring the runtime schema builder.
-func (w *walker) checkConfigFileField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner) {
+func (w *walker) checkConfigFileField(node *commandNode, field *commandField, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner) {
 	tagSpecs := spec.ConfigFileFieldTagSpecs()
 
 	// A declared root ConfigFile decides the reserved config variables alone,
@@ -201,30 +201,30 @@ func (w *walker) checkConfigFileField(node *commandNode, fieldObject types.Objec
 		w.rootConfigFile = &configFileEnv{}
 	}
 
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "config file flag", tagSpecs) {
+	if !w.validateNodeFieldTags(node, field, tag, "config file flag", tagSpecs) {
 		return
 	}
 
 	if node.configFileField != nil {
-		w.reportFieldErrorAt(node, fieldObject, node.configFileField.Pos(), spec.ContainerAlreadyDeclaredError("ConfigFile", node.configFileField.Name()))
+		w.reportFieldErrorAt(node, field, node.configFileField, spec.ContainerAlreadyDeclaredError("ConfigFile", node.configFileField.path))
 
 		return
 	}
 
-	node.configFileField = fieldObject
+	node.configFileField = field
 
-	w.reportFieldError(node, fieldObject, spec.ValidateConfigFileConfigTag(tag))
+	w.reportFieldError(node, field, spec.ValidateConfigFileConfigTag(tag))
 
-	w.checkFeatureExpression(node, fieldObject, tag)
+	w.checkFeatureExpression(node, field, tag)
 
 	fieldTags, err := spec.ParseFieldTags(tag, tagSpecs)
-	w.reportFieldError(node, fieldObject, err)
+	w.reportFieldError(node, field, err)
 
 	flagName := cmp.Or(tag.Get("name"), "config-file")
-	w.trackRootConfigFileArity(node, fieldObject, fieldTags, flagName)
+	w.trackRootConfigFileArity(node, field, fieldTags, flagName)
 
-	w.checkAndCollectFlag(node, fieldObject, tag, flagName, false, branchNames, branchShorts)
-	w.recordFlagEnvOwners(node, fieldObject, tag, flagName, true)
+	w.checkAndCollectFlag(node, field, tag, flagName, false, branchNames, branchShorts)
+	w.recordFlagEnvOwners(node, field, tag, flagName, true)
 }
 
 // checkFeaturesField validates a root feature-declaration field
@@ -235,34 +235,34 @@ func (w *walker) checkConfigFileField(node *commandNode, fieldObject types.Objec
 // declaration set. A CLI-exposed container registers its synthesized flag name
 // in the branch shadow maps, and a second container on the root reports the
 // duplicate-container error.
-func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, branchNames map[string]shadowOwner) {
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "features", nil) {
+func (w *walker) checkFeaturesField(node *commandNode, field *commandField, tag reflect.StructTag, branchNames map[string]shadowOwner) {
+	if !w.validateNodeFieldTags(node, field, tag, "features", nil) {
 		return
 	}
 
 	if w.featureState == optInDisabled {
-		w.reportFieldError(node, fieldObject, spec.FeaturesRequiresEnableError())
+		w.reportFieldError(node, field, spec.FeaturesRequiresEnableError())
 
 		return
 	}
 
 	if !node.isRoot {
-		w.reportFieldError(node, fieldObject, spec.FeaturesMustBeOnRootError())
+		w.reportFieldError(node, field, spec.FeaturesMustBeOnRootError())
 
 		return
 	}
 
 	if node.featuresField != nil {
-		w.reportFieldErrorAt(node, fieldObject, node.featuresField.Pos(), spec.FeaturesAlreadyDeclaredError(node.featureFlagName))
+		w.reportFieldErrorAt(node, field, node.featuresField, spec.FeaturesAlreadyDeclaredError(node.featureFlagName))
 
 		return
 	}
 
-	innerType := w.containerInnerType(fieldObject.Type())
+	innerType := w.containerInnerType(field.object.Type())
 
 	structType, ok := innerType.Underlying().(*types.Struct)
 	if !ok {
-		w.reportFieldError(node, fieldObject, spec.FeaturesMustBeStructParameterError())
+		w.reportFieldError(node, field, spec.FeaturesMustBeStructParameterError())
 
 		return
 	}
@@ -270,29 +270,29 @@ func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object,
 	// The runtime installs the synthesized flag only after every inner field
 	// validates, so a failed container neither reserves the flag name against
 	// descendants nor counts as the first declaration.
-	valid, envDeclarer := w.checkFeatureFields(node, fieldObject, innerType, structType)
+	valid, envDeclarer := w.checkFeatureFields(node, field, innerType, structType)
 	if !valid {
 		return
 	}
 
-	envConflict := w.checkFeatureEnvSurfaceConflicts(node, fieldObject, tag, envDeclarer)
+	envConflict := w.checkFeatureEnvSurfaceConflicts(node, field, tag, envDeclarer)
 
 	flagName := strings.TrimSpace(tag.Get("flag"))
 	noCLI := flagName == "" || flagName == "-"
 
 	if noCLI {
-		flagName = casing.Kebab(fieldObject.Name())
+		flagName = casing.Kebab(field.object.Name())
 	}
 
-	node.featuresField = fieldObject
+	node.featuresField = field
 	node.featureFlagName = flagName
 
 	if !noCLI {
-		w.checkAndCollectSynthesizedFlag(node, fieldObject, flagName, branchNames)
+		w.checkAndCollectSynthesizedFlag(node, field, flagName, branchNames)
 	}
 
 	if !envConflict {
-		w.recordFeatureEnvBindings(node, fieldObject, tag, structType, flagName, noCLI)
+		w.recordFeatureEnvBindings(node, field, tag, structType, flagName, noCLI)
 	}
 }
 
@@ -302,18 +302,20 @@ func (w *walker) checkFeaturesField(node *commandNode, fieldObject types.Object,
 // binding pass need no additional scan for the declarer.
 //
 //nolint:funlen // linear per-field validation loop plus stage check
-func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object, innerType types.Type, structType *types.Struct) (bool, string) {
+func (w *walker) checkFeatureFields(node *commandNode, field *commandField, innerType types.Type, structType *types.Struct) (bool, string) {
 	// An anonymous feature struct is named by the path of its declaring
 	// field, mirroring the runtime schema builder.
-	innerStructName := node.named.Obj().Name() + "." + fieldObject.Name()
+	innerStructName := node.named.Obj().Name() + "." + field.path
 	if named, ok := types.Unalias(innerType).(*types.Named); ok {
 		innerStructName = named.Obj().Name()
 	}
 
 	// Feature field errors name the feature struct and its field, mirroring
 	// the runtime schema builder.
-	reportFeatureFieldError := func(featureField types.Object, err error) {
-		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.Name()))
+	// A feature struct's fields are not fields of the command. Each keeps its
+	// own name and position.
+	reportFeatureFieldError := func(featureField *commandField, err error) {
+		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.path))
 	}
 
 	var (
@@ -322,13 +324,13 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 	)
 
 	// seen maps each feature name to the field that declared it first.
-	seen := make(map[string]types.Object)
+	seen := make(map[string]*commandField)
 
 	// stagedFields accumulates the fields that survived validation so the
 	// all-or-nothing stage guard can report the first stage-less field after
 	// the whole struct is inspected.
 	type stagedField struct {
-		obj   types.Object
+		obj   *commandField
 		name  string
 		stage string
 	}
@@ -342,9 +344,14 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		innerTag := reflect.StructTag(structType.Tag(index))
+		inner := &commandField{
+			object: innerField,
+			tag:    innerTag,
+			path:   innerField.Name(),
+		}
 
 		_, tagErr := w.fieldTagsError(node, innerTag, "feature", nil)
-		reportFeatureFieldError(innerField, tagErr)
+		reportFeatureFieldError(inner, tagErr)
 
 		if tagErr != nil {
 			valid = false
@@ -352,9 +359,9 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 			continue
 		}
 
-		field, ok := featureField(innerField.Type(), w.pass.TypesSizes)
+		feature, ok := featureField(innerField.Type(), w.pass.TypesSizes)
 		if !ok {
-			reportFeatureFieldError(innerField, spec.FeatureFieldTypeError(innerField.Type().String()))
+			reportFeatureFieldError(inner, spec.FeatureFieldTypeError(innerField.Type().String()))
 
 			valid = false
 
@@ -362,7 +369,7 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		name, err := spec.FeatureFieldName(innerField.Name(), innerTag)
-		reportFeatureFieldError(innerField, err)
+		reportFeatureFieldError(inner, err)
 
 		if err != nil {
 			valid = false
@@ -371,20 +378,20 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		if firstField, ok := seen[name]; ok {
-			duplicateErr := spec.DuplicateFeatureError(name, firstField.Name())
+			duplicateErr := spec.DuplicateFeatureError(name, firstField.path)
 			ownedErr := spec.WithOwner(duplicateErr, innerStructName, innerField.Name())
-			w.reportFieldErrorAt(node, innerField, firstField.Pos(), ownedErr)
+			w.reportFieldErrorAt(node, inner, firstField, ownedErr)
 
 			valid = false
 
 			continue
 		}
 
-		seen[name] = innerField
-		field.Name = name
+		seen[name] = inner
+		feature.Name = name
 
-		if err := spec.ValidateFeatureFieldTags(field, innerTag); err != nil {
-			reportFeatureFieldError(innerField, err)
+		if err := spec.ValidateFeatureFieldTags(feature, innerTag); err != nil {
+			reportFeatureFieldError(inner, err)
 
 			valid = false
 
@@ -396,9 +403,9 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 		}
 
 		stagedFields = append(stagedFields, stagedField{
-			obj:   innerField,
+			obj:   inner,
 			name:  name,
-			stage: field.Stage,
+			stage: feature.Stage,
 		})
 	}
 
@@ -420,7 +427,7 @@ func (w *walker) checkFeatureFields(node *commandNode, fieldObject types.Object,
 // trackRootConfigFileArity records the root command's config-file flag arity
 // (multi tag) and resolved flag name for the cascading guard. Nested commands
 // can never declare config-file flags, so the first record wins.
-func (w *walker) trackRootConfigFileArity(node *commandNode, fieldObject types.Object, fieldTags spec.FieldTags, flagName string) {
+func (w *walker) trackRootConfigFileArity(node *commandNode, field *commandField, fieldTags spec.FieldTags, flagName string) {
 	if w.configFileMulti != nil {
 		return
 	}
@@ -430,7 +437,7 @@ func (w *walker) trackRootConfigFileArity(node *commandNode, fieldObject types.O
 	w.configFileFlagName = flagName
 
 	if !isMulti {
-		w.configFileFieldObject = fieldObject
+		w.configFileField = field
 		w.configFileNode = node
 	}
 }
@@ -457,35 +464,35 @@ func (w *walker) checkCascadingArity() {
 		return
 	}
 
-	w.reportFieldError(w.configFileNode, w.configFileFieldObject, spec.CascadingRequiresMultiError(w.configFileFlagName))
+	w.reportFieldError(w.configFileNode, w.configFileField, spec.CascadingRequiresMultiError(w.configFileFlagName))
 }
 
 // checkFlagField validates a flag field: the shared facade, the
 // flag-specific value tags, the domain-type field tags, and the ancestor
 // shadow contract.
-func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) {
-	targetType := w.flagTargetType(fieldObject)
+func (w *walker) checkFlagField(node *commandNode, field *commandField, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) {
+	targetType := w.flagTargetType(field)
 	isBool := isBasicKind(targetType, types.Bool)
 	tagSpecs := w.congaFieldTagSpecs(targetType)
 
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "flag", tagSpecs) {
+	if !w.validateNodeFieldTags(node, field, tag, "flag", tagSpecs) {
 		return
 	}
 
-	flagName := cmp.Or(tag.Get("name"), casing.Kebab(fieldObject.Name()))
+	flagName := cmp.Or(tag.Get("name"), casing.Kebab(field.object.Name()))
 
 	// The runtime parses the domain-type tags, then checks the tags against the
 	// value type before any other flag guard, and stops at the first error.
 	// A value-type rejection skips the remaining value checks but still
 	// registers the flag, so other fields' shadowing and env checks hold.
-	if w.valueTargetRejected(node, fieldObject, tag, targetType, tagSpecs) {
-		w.checkAndCollectFlag(node, fieldObject, tag, flagName, isBool, branchNames, branchShorts)
-		w.recordFlagEnvOwners(node, fieldObject, tag, flagName, false)
+	if w.valueTargetRejected(node, field, tag, targetType, tagSpecs) {
+		w.checkAndCollectFlag(node, field, tag, flagName, isBool, branchNames, branchShorts)
+		w.recordFlagEnvOwners(node, field, tag, flagName, false)
 
 		return
 	}
 
-	wrapperName := w.congaWrapperName(fieldObject.Type())
+	wrapperName := w.congaWrapperName(field.object.Type())
 
 	guardRejected := false
 
@@ -493,31 +500,31 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 		if err := spec.ValidateCounterTags(tag); err != nil {
 			guardRejected = true
 
-			w.reportFieldError(node, fieldObject, err)
+			w.reportFieldError(node, field, err)
 		}
 	}
 
-	if w.checkFlagValueGuards(node, fieldObject, tag, wrapperName) {
+	if w.checkFlagValueGuards(node, field, tag, wrapperName) {
 		guardRejected = true
 	}
 
 	// A flag that shares both an exclusive group and an and group with another
 	// member can never be supplied: selecting it forces the other member, which
 	// then violates the exclusive rule.
-	if w.checkExclusiveAndOverlap(node, fieldObject, tag, flagName, wrapperName == "RequiredFlag", branchGroups) {
+	if w.checkExclusiveAndOverlap(node, field, tag, flagName, wrapperName == "RequiredFlag", branchGroups) {
 		guardRejected = true
 	}
 
 	// Flags the runtime rejects before the built-in short guard are never
 	// checked for a collision, so skip them here as well.
 	if !guardRejected {
-		w.checkBuiltinShortConflict(node, fieldObject, tag, flagName)
+		w.checkBuiltinShortConflict(node, field, tag, flagName)
 	}
 
 	// Census registration mirrors the declared membership rather than the
 	// runtime append point; helper keeps the flag check within the complexity
 	// budget.
-	w.recordFlagGroups(census, fieldObject, tag, flagName, wrapperName)
+	w.recordFlagGroups(census, field, tag, flagName, wrapperName)
 
 	// Feature-tag syntax is validated before the required-flag guard, mirroring
 	// the runtime parse order: an invalid expression reports its syntax error
@@ -526,24 +533,24 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 	featureExpr := strings.TrimSpace(tag.Get("feature"))
 	if featureExpr != "" {
 		if w.featureState == optInDisabled {
-			w.reportFieldError(node, fieldObject, spec.FeatureTagRequiresEnableError())
+			w.reportFieldError(node, field, spec.FeatureTagRequiresEnableError())
 		} else {
 			syntaxErr := spec.ValidateFeatureExpression(featureExpr)
-			w.reportFieldError(node, fieldObject, syntaxErr)
+			w.reportFieldError(node, field, syntaxErr)
 
 			if syntaxErr == nil && wrapperName == "RequiredFlag" {
-				w.reportFieldError(node, fieldObject, spec.FeatureOnRequiredFlagError())
+				w.reportFieldError(node, field, spec.FeatureOnRequiredFlagError())
 			}
 		}
 	}
 
 	predictorErr := spec.ValidatePredictorTag(tag, isBool, w.options.registeredNames, !w.options.registeredNamesAmbiguous)
-	w.reportFieldError(node, fieldObject, predictorErr)
-	w.checkBootstrapField(node, fieldObject, tag, targetType)
-	w.checkValidationSpecs(node, fieldObject, tag, targetType, tagSpecs)
+	w.reportFieldError(node, field, predictorErr)
+	w.checkBootstrapField(node, field, tag, targetType)
+	w.checkValidationSpecs(node, field, tag, targetType, tagSpecs)
 
-	w.checkAndCollectFlag(node, fieldObject, tag, flagName, isBool, branchNames, branchShorts)
-	w.recordFlagEnvOwners(node, fieldObject, tag, flagName, false)
+	w.checkAndCollectFlag(node, field, tag, flagName, isBool, branchNames, branchShorts)
+	w.recordFlagEnvOwners(node, field, tag, flagName, false)
 }
 
 // recordFlagGroups records a flag's declared group memberships for the
@@ -551,19 +558,19 @@ func (w *walker) checkFlagField(node *commandNode, fieldObject types.Object, tag
 // declared members, so counting them avoids spurious single-member
 // diagnostics. Any field-level guard failure on this command sets node.rejected
 // and suppresses the census, mirroring the runtime's first-error abort.
-func (w *walker) recordFlagGroups(census *groupCensus, fieldObject types.Object, tag reflect.StructTag, flagName, wrapperName string) {
+func (w *walker) recordFlagGroups(census *groupCensus, field *commandField, tag reflect.StructTag, flagName, wrapperName string) {
 	isCounter := wrapperName == "Counter"
 
-	census.Add("oneof", tag.Get("oneof"), flagName, isCounter, fieldObject)
-	census.Add("xor", tag.Get("xor"), flagName, isCounter, fieldObject)
-	census.Add("and", tag.Get("and"), flagName, isCounter, fieldObject)
+	census.Add("oneof", tag.Get("oneof"), flagName, isCounter, field)
+	census.Add("xor", tag.Get("xor"), flagName, isCounter, field)
+	census.Add("and", tag.Get("and"), flagName, isCounter, field)
 }
 
 // checkFlagValueGuards reports the value-tag guards the runtime applies while
 // building a flag and reports whether one rejected it. Required flags reject
 // fallback, deprecation, and group tags; optional oneof members reject a
 // default.
-func (w *walker) checkFlagValueGuards(node *commandNode, fieldObject types.Object, tag reflect.StructTag, wrapperName string) bool {
+func (w *walker) checkFlagValueGuards(node *commandNode, field *commandField, tag reflect.StructTag, wrapperName string) bool {
 	_, hasDefault := tag.Lookup("default")
 	_, hasDeprecated := tag.Lookup("deprecated")
 	_, hasXor := tag.Lookup("xor")
@@ -572,19 +579,19 @@ func (w *walker) checkFlagValueGuards(node *commandNode, fieldObject types.Objec
 	if wrapperName == "RequiredFlag" {
 		switch {
 		case hasDeprecated:
-			w.reportFieldError(node, fieldObject, spec.DeprecatedOnRequiredFlagError())
+			w.reportFieldError(node, field, spec.DeprecatedOnRequiredFlagError())
 
 			return true
 		case hasDefault:
-			w.reportFieldError(node, fieldObject, spec.DefaultOnRequiredFlagError())
+			w.reportFieldError(node, field, spec.DefaultOnRequiredFlagError())
 
 			return true
 		case hasXor:
-			w.reportFieldError(node, fieldObject, spec.GroupTagOnRequiredFlagError("xor"))
+			w.reportFieldError(node, field, spec.GroupTagOnRequiredFlagError("xor"))
 
 			return true
 		case hasOneOf:
-			w.reportFieldError(node, fieldObject, spec.GroupTagOnRequiredFlagError("oneof"))
+			w.reportFieldError(node, field, spec.GroupTagOnRequiredFlagError("oneof"))
 
 			return true
 		}
@@ -593,7 +600,7 @@ func (w *walker) checkFlagValueGuards(node *commandNode, fieldObject types.Objec
 	}
 
 	if hasOneOf && hasDefault {
-		w.reportFieldError(node, fieldObject, spec.DefaultOnOneOfFlagError())
+		w.reportFieldError(node, field, spec.DefaultOnOneOfFlagError())
 
 		return true
 	}
@@ -609,7 +616,7 @@ func (w *walker) checkFlagValueGuards(node *commandNode, fieldObject types.Objec
 // overlap first; the analyzer reports every overlap so a second broken pair is
 // not hidden behind the first. Both diagnostics are genuine, so this stays
 // within the analyzer contract.
-func (w *walker) checkExclusiveAndOverlap(node *commandNode, fieldObject types.Object, tag reflect.StructTag, flagName string, required bool, branchGroups map[groupPair]string) bool {
+func (w *walker) checkExclusiveAndOverlap(node *commandNode, field *commandField, tag reflect.StructTag, flagName string, required bool, branchGroups map[groupPair]string) bool {
 	if required {
 		return false
 	}
@@ -649,9 +656,9 @@ func (w *walker) checkExclusiveAndOverlap(node *commandNode, fieldObject types.O
 		if firstFlag, ok := branchGroups[pair]; ok {
 			switch exclusive.kind {
 			case "oneof":
-				w.reportFieldError(node, fieldObject, spec.OneOfAndOverlapError(group, andGroup, firstFlag, flagName))
+				w.reportFieldError(node, field, spec.OneOfAndOverlapError(group, andGroup, firstFlag, flagName))
 			case "xor":
-				w.reportFieldError(node, fieldObject, spec.XorAndOverlapError(group, andGroup, firstFlag, flagName))
+				w.reportFieldError(node, field, spec.XorAndOverlapError(group, andGroup, firstFlag, flagName))
 			}
 
 			reported = true
@@ -675,7 +682,7 @@ func (w *walker) checkExclusiveAndOverlap(node *commandNode, fieldObject types.O
 // specific root without risking a diagnostic on an innocent sibling; the
 // analyzer may only miss diagnostics, never invent them. The runtime schema
 // guard stays per-root and remains the source of truth for multi-root packages.
-func (w *walker) checkBuiltinShortConflict(node *commandNode, fieldObject types.Object, tag reflect.StructTag, flagName string) {
+func (w *walker) checkBuiltinShortConflict(node *commandNode, field *commandField, tag reflect.StructTag, flagName string) {
 	if !w.singleAnchor {
 		return
 	}
@@ -686,13 +693,13 @@ func (w *walker) checkBuiltinShortConflict(node *commandNode, fieldObject types.
 	}
 
 	if !w.options.helpShortAmbiguous && w.options.helpShort != 0 && !w.options.disableHelp && short == w.options.helpShort {
-		w.reportFieldError(node, fieldObject, spec.BuiltinShortConflictError("help", short, flagName))
+		w.reportFieldError(node, field, spec.BuiltinShortConflictError("help", short, flagName))
 
 		return
 	}
 
 	if !w.options.versionShortAmbiguous && w.options.versionShort != 0 && !w.options.disableVersion && node.isRoot && short == w.options.versionShort {
-		w.reportFieldError(node, fieldObject, spec.BuiltinShortConflictError("version", short, flagName))
+		w.reportFieldError(node, field, spec.BuiltinShortConflictError("version", short, flagName))
 	}
 }
 
@@ -722,21 +729,21 @@ func (w *walker) checkBuiltinShortPair(node *commandNode) {
 }
 
 // checkArgField validates a positional argument field.
-func (w *walker) checkArgField(node *commandNode, fieldObject types.Object, tag reflect.StructTag) {
-	targetType := w.containerInnerType(fieldObject.Type())
+func (w *walker) checkArgField(node *commandNode, field *commandField, tag reflect.StructTag) {
+	targetType := w.containerInnerType(field.object.Type())
 	tagSpecs := w.congaFieldTagSpecs(targetType)
 
-	if !w.validateNodeFieldTags(node, fieldObject, tag, "positional argument", tagSpecs) {
+	if !w.validateNodeFieldTags(node, field, tag, "positional argument", tagSpecs) {
 		return
 	}
 
-	if w.valueTargetRejected(node, fieldObject, tag, targetType, tagSpecs) {
+	if w.valueTargetRejected(node, field, tag, targetType, tagSpecs) {
 		return
 	}
 
-	w.reportFieldError(node, fieldObject, spec.ValidatePredictorTag(tag, false, w.options.registeredNames, !w.options.registeredNamesAmbiguous))
-	w.checkBootstrapField(node, fieldObject, tag, targetType)
-	w.checkValidationSpecs(node, fieldObject, tag, targetType, tagSpecs)
+	w.reportFieldError(node, field, spec.ValidatePredictorTag(tag, false, w.options.registeredNames, !w.options.registeredNamesAmbiguous))
+	w.checkBootstrapField(node, field, tag, targetType)
+	w.checkValidationSpecs(node, field, tag, targetType, tagSpecs)
 }
 
 // valueTargetRejected mirrors the start of the runtime flag and
@@ -746,21 +753,21 @@ func (w *walker) checkArgField(node *commandNode, fieldObject types.Object, tag 
 // either error and returns true only for a value-type rejection, after which
 // the caller skips the field's remaining value checks. A domain-tag error keeps
 // the other checks running, as before the value-type check existed.
-func (w *walker) valueTargetRejected(node *commandNode, fieldObject types.Object, tag reflect.StructTag, targetType types.Type, tagSpecs []spec.TagSpec) bool {
+func (w *walker) valueTargetRejected(node *commandNode, field *commandField, tag reflect.StructTag, targetType types.Type, tagSpecs []spec.TagSpec) bool {
 	if _, err := spec.ParseFieldTags(tag, tagSpecs); err != nil {
-		w.reportFieldError(node, fieldObject, err)
+		w.reportFieldError(node, field, err)
 
 		return false
 	}
 
 	if err := spec.ValidateValueTarget(tag, staticValueTarget(targetType)); err != nil {
-		w.reportFieldError(node, fieldObject, err)
+		w.reportFieldError(node, field, err)
 
 		return true
 	}
 
 	if err := staticPlainByteSliceError(targetType); err != nil {
-		w.reportFieldError(node, fieldObject, err)
+		w.reportFieldError(node, field, err)
 
 		return true
 	}
@@ -772,10 +779,10 @@ func (w *walker) valueTargetRejected(node *commandNode, fieldObject types.Object
 // against the element type, and non-negative len/items counts. The field's
 // domain-type tags are parsed and threaded into bound validation so tag-aware
 // types (conga.ByteSize) reject bounds that contradict their tags.
-func (w *walker) checkValidationSpecs(node *commandNode, fieldObject types.Object, tag reflect.StructTag, targetType types.Type, tagSpecs []spec.TagSpec) {
+func (w *walker) checkValidationSpecs(node *commandNode, field *commandField, tag reflect.StructTag, targetType types.Type, tagSpecs []spec.TagSpec) {
 	if rangeTag := tag.Get("range"); rangeTag != "" {
 		rangeSpec, err := spec.ParseRangeSpec(rangeTag)
-		w.reportFieldError(node, fieldObject, err)
+		w.reportFieldError(node, field, err)
 
 		if err == nil {
 			// The caller reports ParseFieldTags errors separately; bound
@@ -783,7 +790,7 @@ func (w *walker) checkValidationSpecs(node *commandNode, fieldObject types.Objec
 			// rather than duplicating the diagnostic.
 			fieldTags, err := spec.ParseFieldTags(tag, tagSpecs)
 			if err == nil {
-				w.reportFieldError(node, fieldObject, w.validateRangeBounds(rangeSpec, targetType, fieldTags))
+				w.reportFieldError(node, field, w.validateRangeBounds(rangeSpec, targetType, fieldTags))
 			}
 		}
 	}
@@ -791,10 +798,10 @@ func (w *walker) checkValidationSpecs(node *commandNode, fieldObject types.Objec
 	for _, countTag := range []string{"len", "items"} {
 		if countValue := tag.Get(countTag); countValue != "" {
 			countSpec, err := spec.ParseRangeSpec(countValue)
-			w.reportFieldError(node, fieldObject, err)
+			w.reportFieldError(node, field, err)
 
 			if err == nil {
-				w.reportFieldError(node, fieldObject, spec.ValidateCountRangeSpec(countSpec, countTag))
+				w.reportFieldError(node, field, spec.ValidateCountRangeSpec(countSpec, countTag))
 			}
 		}
 	}
@@ -804,31 +811,31 @@ func (w *walker) checkValidationSpecs(node *commandNode, fieldObject types.Objec
 // bootstrap tag requires the command or an ancestor command to implement
 // conga.Bootstrapper, cannot carry a feature expression, and must target a
 // scalar, slice-of-scalar, or map-of-scalar type.
-func (w *walker) checkBootstrapField(node *commandNode, fieldObject types.Object, tag reflect.StructTag, targetType types.Type) {
+func (w *walker) checkBootstrapField(node *commandNode, field *commandField, tag reflect.StructTag, targetType types.Type) {
 	if !spec.BootstrapTagged(tag) {
 		return
 	}
 
 	if !node.hasBootstrapper {
-		w.reportFieldError(node, fieldObject, spec.BootstrapRequiresBootstrapperError())
+		w.reportFieldError(node, field, spec.BootstrapRequiresBootstrapperError())
 
 		return
 	}
 
 	if strings.TrimSpace(tag.Get("feature")) != "" {
-		w.reportFieldError(node, fieldObject, spec.BootstrapFeatureConflictError())
+		w.reportFieldError(node, field, spec.BootstrapFeatureConflictError())
 
 		return
 	}
 
 	if targetType != nil && staticBootstrapReadsWhileParsing(targetType) {
-		w.reportFieldError(node, fieldObject, spec.BootstrapReadsWhileParsingError())
+		w.reportFieldError(node, field, spec.BootstrapReadsWhileParsingError())
 
 		return
 	}
 
 	if targetType != nil && !isStaticBootstrapType(targetType) {
-		w.reportFieldError(node, fieldObject, spec.BootstrapFieldTypeError())
+		w.reportFieldError(node, field, spec.BootstrapFieldTypeError())
 	}
 }
 
@@ -909,12 +916,12 @@ func (w *walker) basicBits(basic *types.Basic) int {
 	}
 }
 
-func (w *walker) flagTargetType(fieldObject types.Object) types.Type {
-	if w.congaWrapperName(fieldObject.Type()) == "Counter" {
+func (w *walker) flagTargetType(field *commandField) types.Type {
+	if w.congaWrapperName(field.object.Type()) == "Counter" {
 		return types.Typ[types.Int]
 	}
 
-	return w.containerInnerType(fieldObject.Type())
+	return w.containerInnerType(field.object.Type())
 }
 
 // containerInnerType extracts the value type of a container field, mirroring
