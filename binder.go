@@ -3634,23 +3634,20 @@ func checkTypedRange[T cmp.Ordered](value T, rangeSpec *spec.Range, parse func(s
 		maxValue = parsed
 	}
 
-	if rangeSpec.HasMin && rangeSpec.HasMax {
-		if value < minValue || value > maxValue {
-			return fmt.Sprintf(coerce.IntervalFormat, rangeSpec.MinStr, rangeSpec.MaxStr), false
-		}
+	// Every comparison with NaN is false, so each side states what it accepts.
+	aboveMin := !rangeSpec.HasMin || value >= minValue
+	belowMax := !rangeSpec.HasMax || value <= maxValue
 
+	switch {
+	case aboveMin && belowMax:
 		return "", true
-	}
-
-	if rangeSpec.HasMin && value < minValue {
+	case rangeSpec.HasMin && rangeSpec.HasMax:
+		return fmt.Sprintf(coerce.IntervalFormat, rangeSpec.MinStr, rangeSpec.MaxStr), false
+	case rangeSpec.HasMin:
 		return "must be >= " + rangeSpec.MinStr, false
-	}
-
-	if rangeSpec.HasMax && value > maxValue {
+	default:
 		return "must be <= " + rangeSpec.MaxStr, false
 	}
-
-	return "", true
 }
 
 func parseInt64Bound(raw string) (int64, error) {

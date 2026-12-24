@@ -464,6 +464,10 @@ func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func
 			return buildError(boundKind, "min", rangeSpec.MinStr, err)
 		}
 
+		if isNaN(value) {
+			return nanBoundError("min", rangeSpec.MinStr)
+		}
+
 		minValue = value
 	}
 
@@ -471,6 +475,10 @@ func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func
 		value, err := parse(rangeSpec.MaxStr)
 		if err != nil {
 			return buildError(boundKind, "max", rangeSpec.MaxStr, err)
+		}
+
+		if isNaN(value) {
+			return nanBoundError("max", rangeSpec.MaxStr)
 		}
 
 		maxValue = value
@@ -542,6 +550,17 @@ func countBoundError(tagName, side, raw string, err error) error {
 	}
 
 	return boundErr
+}
+
+// isNaN reports whether value is NaN, the only value not equal to itself.
+func isNaN[T cmp.Ordered](value T) bool {
+	return value != value //nolint:gocritic // NaN is the only value not equal to itself; math.IsNaN accepts only float64, not T
+}
+
+// nanBoundError reports a range bound a parser accepted as NaN, which no
+// range includes.
+func nanBoundError(side, raw string) *SchemaError {
+	return schemaErrorf("range %s bound %q is not a number", side, raw)
 }
 
 func parseStructTagKeys(tag reflect.StructTag) ([]string, error) {

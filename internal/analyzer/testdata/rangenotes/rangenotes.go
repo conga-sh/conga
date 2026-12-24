@@ -29,6 +29,7 @@ type RangeNotesApp struct {
 	Plenty    conga.OptionalFlag[conga.ByteSize] `name:"plenty" range:"0..99999999PB" help:"Plenty"`       // want `byte size max bound "99999999PB" is out of range`
 	Unit      conga.OptionalFlag[time.Duration]  `name:"unit" range:"0..99999999999999999999x" help:"U"`   // want `invalid duration max bound "99999999999999999999x"`
 	Countless conga.OptionalFlag[[]string]       `name:"countless" len:"0..99999999999999999999" help:"C"` // want `len max bound "99999999999999999999" is out of range for int`
+	NaN       conga.OptionalFlag[float64]        `name:"nan" range:"NaN..9" help:"NaN"`                    // want `range min bound "NaN" is not a number`
 }
 
 // Port is a named numeric type: its bounds report the underlying basic type.

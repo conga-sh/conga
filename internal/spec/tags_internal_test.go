@@ -1726,3 +1726,50 @@ func TestParseStructTagKeys_MissingValueQuote(t *testing.T) {
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
+
+func TestValidateRangeSpec_NaNBound(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		elemType reflect.Type
+		side     string
+		raw      string
+		expected string
+	}{
+		{"float64 min", reflect.TypeFor[float64](), "min", "NaN", `range min bound "NaN" is not a number`},
+		{"float64 max", reflect.TypeFor[float64](), "max", "nan", `range max bound "nan" is not a number`},
+		{"float64 exact", reflect.TypeFor[float64](), "exact", "NaN", `range min bound "NaN" is not a number`},
+		{"float32 min", reflect.TypeFor[float32](), "min", "NaN", `range min bound "NaN" is not a number`},
+		{"float32 max", reflect.TypeFor[float32](), "max", "nan", `range max bound "nan" is not a number`},
+		{"float32 exact", reflect.TypeFor[float32](), "exact", "NaN", `range min bound "NaN" is not a number`},
+		{"Ratio min", reflect.TypeFor[Ratio](), "min", "NaN%", `range min bound "NaN%" is not a number`},
+		{"Ratio max", reflect.TypeFor[Ratio](), "max", "NaN%", `range max bound "NaN%" is not a number`},
+		{"Ratio exact", reflect.TypeFor[Ratio](), "exact", "NaN%", `range min bound "NaN%" is not a number`},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var rangeSpec *Range
+
+			switch test.side {
+			case "min":
+				rangeSpec = &Range{MinStr: test.raw, HasMin: true}
+			case "max":
+				rangeSpec = &Range{MaxStr: test.raw, HasMax: true}
+			default:
+				rangeSpec = &Range{MinStr: test.raw, MaxStr: test.raw, HasMin: true, HasMax: true}
+			}
+
+			err := validateRangeSpec(rangeSpec, test.elemType, nil, nil)
+
+			assert.True(t, IsSchemaError(err))
+			assert.Equal(t, test.expected, err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Zero(t, errlines.Origins(err))
+		})
+	}
+}

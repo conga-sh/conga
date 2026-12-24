@@ -118,6 +118,7 @@ func TestAnalyzer_RangeBoundDiagnosticsCarryNoteAndHint(t *testing.T) {
 		},
 		`struct RangeNotesApp field Unit: invalid duration max bound "99999999999999999999x"`:                {},
 		`struct RangeNotesApp field Countless: len max bound "99999999999999999999" is out of range for int`: {},
+		`struct RangeNotesApp field NaN: range min bound "NaN" is not a number`:                              {},
 	}, related)
 }
 
