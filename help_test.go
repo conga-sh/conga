@@ -191,6 +191,77 @@ type helpPrecedingFlagsCLI struct {
 	Help   conga.HelpCommand
 }
 
+type flatHelpCommandCLI struct {
+	Help conga.HelpCommand
+}
+
+type helpWithServeCLI struct {
+	Serve conga.Command[plainSubcommand] `summary:"Serve requests"`
+	Help  conga.HelpCommand
+}
+
+func TestHelpCommand_LeadingOperandErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		args      []string
+		wantError string
+	}{
+		{name: "word before help", args: []string{"foo", "help"}, wantError: `unexpected argument "foo"`},
+		{name: "negative number before help", args: []string{"-5", "help"}, wantError: `unexpected argument "-5"`},
+		{name: "word before help with help flag", args: []string{"foo", "help", "--help"}, wantError: `unexpected argument "foo"`},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[flatHelpCommandCLI]().
+				Name("myapp").
+				Args(testCase.args)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assert.Equal(t, testCase.wantError, err.Error())
+			assert.Equal(t, []string(nil), errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, "Usage:\n  myapp help [<command>...]\n\nRun 'myapp help --help' for more information.", app.UsageBlock(err))
+		})
+	}
+}
+
+func TestHelpCommand_TerminatorBeforeCommand(t *testing.T) {
+	t.Parallel()
+
+	var (
+		buffer    bytes.Buffer
+		refBuffer bytes.Buffer
+	)
+
+	app := conga.New[helpWithServeCLI]().
+		Name("myapp").
+		Stdout(&buffer).
+		Args([]string{"help", "--", "serve"})
+
+	refApp := conga.New[helpWithServeCLI]().
+		Name("myapp").
+		Stdout(&refBuffer).
+		Args([]string{"serve", "--help"})
+
+	err := app.Run()
+	refErr := refApp.Run()
+
+	assert.NoError(t, err)
+	assert.NoError(t, refErr)
+	assert.Equal(t, refBuffer.String(), buffer.String())
+	assert.Equal(t, "Usage:\n  myapp serve\n", helpSection(buffer.String(), "Usage"))
+}
+
 func TestHelpCommand_PrecedingFlags(t *testing.T) {
 	t.Parallel()
 

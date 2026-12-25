@@ -467,15 +467,222 @@ func TestCompletionScript_EnvPrefixResolvedAfterBuilderChain(t *testing.T) {
 	assert.Equal(t, expected, buffer.String())
 }
 
+type completionCommandWithConfigCLI struct {
+	Config     conga.OptionalFlag[string] `help:"Config path"`
+	Completion conga.CompletionCommand    `summary:"Generate shell completion scripts"`
+}
+
+type nestedCompletionRootCLI struct {
+	Tool conga.Command[nestedCompletionToolCLI] `summary:"Tool command"`
+}
+
+type nestedCompletionToolCLI struct {
+	noopRunner
+
+	Completion conga.CompletionCommand `summary:"Generate shell completion scripts"`
+}
+
 func TestCompletionCommand_Errors(t *testing.T) {
 	t.Parallel()
 
-	t.Run("unknown shell argument", func(t *testing.T) {
+	const supportedShellsNote = "supported shells: bash, elvish, fish, nushell, powershell, zsh"
+
+	tests := []struct {
+		name      string
+		args      []string
+		wantError string
+		wantNote  string
+		wantUsage string
+		nested    bool
+	}{
+		{
+			name:      "unknown shell argument",
+			args:      []string{"completion", "unknownshell"},
+			wantError: `unknown shell "unknownshell"`,
+			wantNote:  supportedShellsNote,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown shell after terminator",
+			args:      []string{"completion", "--", "nope"},
+			wantError: `unknown shell "nope"`,
+			wantNote:  supportedShellsNote,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "negative number as shell",
+			args:      []string{"completion", "-5"},
+			wantError: `unknown shell "-5"`,
+			wantNote:  supportedShellsNote,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown mixed-case shell before valid shell reports as typed",
+			args:      []string{"completion", "Nope", "bash"},
+			wantError: `unknown shell "Nope"`,
+			wantNote:  supportedShellsNote,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "second valid shell rejected",
+			args:      []string{"completion", "bash", "zsh"},
+			wantError: `unexpected argument "zsh"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown second word after valid shell rejected",
+			args:      []string{"completion", "bash", "nope"},
+			wantError: `unexpected argument "nope"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "second word after terminator rejected",
+			args:      []string{"completion", "bash", "--", "nope"},
+			wantError: `unexpected argument "nope"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "empty second word after valid shell rejected",
+			args:      []string{"completion", "bash", ""},
+			wantError: `unexpected argument ""`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "second word after empty shell rejected",
+			args:      []string{"completion", "", "bash"},
+			wantError: `unexpected argument "bash"`,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown flag after unknown shell omits unknown shell from usage",
+			args:      []string{"completion", "unknownshell", "--bogus"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown flag after valid shell keeps shell in usage",
+			args:      []string{"completion", "bash", "--bogus"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown flag before valid shell keeps shell in usage",
+			args:      []string{"completion", "--bogus", "bash"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown flag before unknown shell omits unknown shell from usage",
+			args:      []string{"completion", "--bogus", "unknownshell"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "invalid help flag value prints error without usage block",
+			args:      []string{"completion", "bash", "--help=maybe"},
+			wantError: `invalid boolean value "maybe" for flag --help`,
+			wantNote:  "expected true or false (or 1 or 0)",
+			wantUsage: "",
+		},
+		{
+			name:      "unknown flag before invalid help flag value reports unknown flag with shell usage",
+			args:      []string{"completion", "bash", "--bogus", "--help=maybe"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "shell word before completion with shell after",
+			args:      []string{"fish", "completion", "zsh"},
+			wantError: `unexpected argument "fish"`,
+			wantUsage: "Usage:\n  myapp completion zsh\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "operand before completion with shell after",
+			args:      []string{"foo", "completion", "bash"},
+			wantError: `unexpected argument "foo"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "operand before completion without shell",
+			args:      []string{"foo", "completion"},
+			wantError: `unexpected argument "foo"`,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "shell word before completion without shell",
+			args:      []string{"bash", "completion"},
+			wantError: `unexpected argument "bash"`,
+			wantUsage: "Usage:\n  myapp completion [<shell>]\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "negative number before completion with shell after",
+			args:      []string{"-5", "completion", "bash"},
+			wantError: `unexpected argument "-5"`,
+			wantUsage: "Usage:\n  myapp completion bash\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "unknown flag before completion keeps trailing shell in usage",
+			args:      []string{"fish", "--bogus", "completion", "zsh"},
+			wantError: `unknown flag "--bogus"`,
+			wantUsage: "Usage:\n  myapp completion zsh\n\nRun 'myapp completion --help' for more information.",
+		},
+		{
+			name:      "operand between parent command and completion",
+			args:      []string{"tool", "foo", "completion", "bash"},
+			wantError: `unexpected argument "foo"`,
+			wantUsage: "Usage:\n  myapp tool completion bash\n\nRun 'myapp tool completion --help' for more information.",
+			nested:    true,
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				err  error
+				code int
+				used string
+			)
+
+			if testCase.nested {
+				app := conga.New[nestedCompletionRootCLI]().
+					EnableCompletion().
+					Name("myapp").
+					Args(testCase.args)
+
+				err = app.Run()
+				code = app.ExitCode(err)
+				used = app.UsageBlock(err)
+			} else {
+				app := conga.New[completionCommandWithConfigCLI]().
+					EnableCompletion().
+					Name("myapp").
+					Args(testCase.args)
+
+				err = app.Run()
+				code = app.ExitCode(err)
+				used = app.UsageBlock(err)
+			}
+
+			assert.Error(t, err)
+			assert.Equal(t, testCase.wantError, err.Error())
+			assert.Equal(t, []string(nil), errlines.Origins(err))
+			assert.Equal(t, testCase.wantNote, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, code)
+			assert.Equal(t, testCase.wantUsage, used)
+		})
+	}
+
+	t.Run("unknown shell with UsageFull renders generic completion help", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[StructCompletionCLI]().
+		app := conga.New[completionCommandWithConfigCLI]().
 			EnableCompletion().
 			Name("myapp").
+			UsageOnError(conga.UsageFull).
 			Args([]string{"completion", "unknownshell"})
 
 		err := app.Run()
@@ -483,11 +690,159 @@ func TestCompletionCommand_Errors(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, `unknown shell "unknownshell"`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
-		assert.Equal(t, "supported shells: bash, elvish, fish, nushell, powershell, zsh", errlines.Note(err))
+		assert.Equal(t, supportedShellsNote, errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
+
+		usageBlock := app.UsageBlock(err)
+		assert.Equal(t, goldenHelpSectionUsageMyappCompletion, helpSection(usageBlock, "Usage"))
+		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(usageBlock, "Supported shells"))
 	})
+
+	t.Run("shell after terminator prints script", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[completionCommandWithConfigCLI]().
+			EnableCompletion().
+			Name("myapp").
+			Stdout(&buffer).
+			Args([]string{"completion", "--", "bash"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		expected, err := completion.Generate(completion.ShellBash, completion.DriverOptions{CommandName: "myapp"})
+		assert.NoError(t, err)
+		assert.Equal(t, expected, buffer.String())
+	})
+
+	t.Run("shell after root flag prints script", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[completionCommandWithConfigCLI]().
+			EnableCompletion().
+			Name("myapp").
+			Stdout(&buffer).
+			Args([]string{"completion", "--config", "x", "bash"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		expected, err := completion.Generate(completion.ShellBash, completion.DriverOptions{CommandName: "myapp"})
+		assert.NoError(t, err)
+		assert.Equal(t, expected, buffer.String())
+	})
+}
+
+func TestCompletionCommand_Help(t *testing.T) {
+	t.Parallel()
+
+	genericCases := []struct {
+		name string
+		args []string
+	}{
+		{name: "empty shell", args: []string{"completion", ""}},
+		{name: "root flag with non-shell value", args: []string{"completion", "--config", "x"}},
+		{name: "root flag with shell-like value", args: []string{"completion", "--config", "bash"}},
+		{name: "unknown shell with help", args: []string{"completion", "unknownshell", "--help"}},
+		{name: "help before unknown shell", args: []string{"completion", "--help", "unknownshell"}},
+		{name: "unknown shell before valid shell with help", args: []string{"completion", "nope", "bash", "--help"}},
+		{name: "operand before completion with help", args: []string{"foo", "completion", "--help"}},
+	}
+
+	for _, testCase := range genericCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[completionCommandWithConfigCLI]().
+				EnableCompletion().
+				Name("myapp").
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+
+			output := buffer.String()
+			assert.Equal(t, goldenHelpSectionUsageMyappCompletion, helpSection(output, "Usage"))
+			assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
+		})
+	}
+
+	shellHelpCases := []struct {
+		name      string
+		args      []string
+		reference []string
+		wantUsage string
+	}{
+		{
+			name:      "padded uppercase shell with help",
+			args:      []string{"completion", " BASH ", "--help"},
+			reference: []string{"completion", "bash", "--help"},
+			wantUsage: "Usage:\n  myapp completion bash\n",
+		},
+		{
+			name:      "help before valid shell",
+			args:      []string{"completion", "--help", "bash"},
+			reference: []string{"completion", "bash", "--help"},
+			wantUsage: "Usage:\n  myapp completion bash\n",
+		},
+		{
+			name:      "valid shell before unknown word with help",
+			args:      []string{"completion", "bash", "nope", "--help"},
+			reference: []string{"completion", "bash", "--help"},
+			wantUsage: "Usage:\n  myapp completion bash\n",
+		},
+		{
+			name:      "operand before completion with shell and help",
+			args:      []string{"fish", "completion", "zsh", "--help"},
+			reference: []string{"completion", "zsh", "--help"},
+			wantUsage: "Usage:\n  myapp completion zsh\n",
+		},
+	}
+
+	for _, testCase := range shellHelpCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				buffer    bytes.Buffer
+				refBuffer bytes.Buffer
+			)
+
+			app := conga.New[completionCommandWithConfigCLI]().
+				EnableCompletion().
+				Name("myapp").
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			refApp := conga.New[completionCommandWithConfigCLI]().
+				EnableCompletion().
+				Name("myapp").
+				Stdout(&refBuffer).
+				Args(testCase.reference)
+
+			err := app.Run()
+			refErr := refApp.Run()
+
+			assert.NoError(t, err)
+			assert.NoError(t, refErr)
+
+			output := buffer.String()
+			assert.Equal(t, refBuffer.String(), output)
+			assert.Equal(t, testCase.wantUsage, helpSection(output, "Usage"))
+		})
+	}
 }
 
 func TestCompletionCommand_NoShellShowsHelp(t *testing.T) {
@@ -843,6 +1198,29 @@ func TestCompletionFlag_FlatCLI(t *testing.T) {
 		assert.NoError(t, err)
 
 		expected, err := completion.Generate(completion.ShellZsh, completion.DriverOptions{CommandName: "myapp", EnvPrefix: "MYAPP_"})
+		assert.NoError(t, err)
+		assert.Equal(t, expected, buffer.String())
+	})
+
+	t.Run("completion flag ignores trailing word", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[PlainAppCLI]().
+			EnableCompletion().
+			Name("myapp").
+			Stdout(&buffer).
+			Args([]string{"--completion", "bash", "extra"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+
+		expected, err := completion.Generate(
+			completion.ShellBash,
+			completion.DriverOptions{CommandName: "myapp", EnvPrefix: "MYAPP_"},
+		)
 		assert.NoError(t, err)
 		assert.Equal(t, expected, buffer.String())
 	})

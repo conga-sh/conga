@@ -127,11 +127,12 @@ func (b *bindingState) decodeContext(tags spec.FieldTags) coerce.DecodeContext {
 	}
 }
 
-// flagTokens carries the per-flag values and typed spellings parsed from the
-// command line.
+// flagTokens carries the per-flag values, typed spellings, and count of
+// positional operands parsed before the last entered command word.
 type flagTokens struct {
-	values    map[*spec.Flag][]string
-	spellings map[*spec.Flag]string
+	values          map[*spec.Flag][]string
+	spellings       map[*spec.Flag]string
+	leadingOperands int
 }
 
 type tokenParser struct {
@@ -2319,18 +2320,27 @@ func populateHelpCommandPath(helpCmd *spec.Command, tokens []tokenizer.Token, st
 	}
 }
 
-func populateCompletionCommandShell(compCmd *spec.Command, tokens []tokenizer.Token, startIndex int) {
-	target := getCmdTarget(compCmd)
-	if compCommand, ok := target.(*CompletionCommand); ok {
-		for j := startIndex; j < len(tokens); j++ {
-			if tokens[j].Type == tokenizer.TokenTypePositional {
-				compCommand.shell = tokens[j].Raw
-				compCmd.Shell = tokens[j].Raw
-
-				break
-			}
-		}
+// bindCompletionCommandShell records the first operand after a completion
+// command on its target, and sets compCmd.Shell only when it names a supported
+// shell so help screens and usage lines never echo an unknown one.
+func bindCompletionCommandShell(compCmd *spec.Command, operands []string) {
+	if len(operands) == 0 {
+		return
 	}
+
+	raw := operands[0]
+	if compCommand, ok := getCmdTarget(compCmd).(*CompletionCommand); ok {
+		compCommand.shell = raw
+	}
+
+	normalized := strings.ToLower(strings.TrimSpace(raw))
+	if len(compCmd.Args) > 0 && slices.Contains(compCmd.Args[0].Enum, normalized) {
+		compCmd.Shell = normalized
+
+		return
+	}
+
+	compCmd.Shell = ""
 }
 
 // bindVersionCommandJSON feeds the parsed --json flag into the opt-in
@@ -2399,12 +2409,6 @@ func handlePositionalRouting(
 			}, nil
 		}
 
-		if matched.IsCompletionCmd {
-			populateCompletionCommandShell(matched, tokens, position+1)
-
-			return positionalRoute{command: matched, chain: append(chain, matched)}, nil
-		}
-
 		return positionalRoute{command: matched, chain: append(chain, matched)}, nil
 	}
 
@@ -2416,12 +2420,6 @@ func handlePositionalRouting(
 			chain:         chain,
 			helpRequested: true,
 		}, nil
-	}
-
-	if current.IsCompletionCmd {
-		populateCompletionCommandShell(current, tokens, position)
-
-		return positionalRoute{command: current, chain: chain}, nil
 	}
 
 	if implicit := current.ImplicitCommand(); implicit != nil {
@@ -2456,12 +2454,17 @@ func markChainSelected(chain []*spec.Command) {
 	}
 }
 
-// routeSubcommands walks the token stream and selects the command chain.
-func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Command, []tokenizer.Token, error) {
+// routeSubcommands walks the token stream and selects the command chain. It
+// also returns the token index of the last command word it entered (0 when
+// none).
+func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Command, []tokenizer.Token, int, error) {
 	current := cmd
 	chain := []*spec.Command{current}
 
-	var remaining []tokenizer.Token
+	var (
+		remaining         []tokenizer.Token
+		commandTokenIndex int
+	)
 
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
@@ -2497,7 +2500,7 @@ func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Comm
 
 		route, err := handlePositionalRouting(current, chain, tokens, i)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 
 		changed := route.command != current
@@ -2509,7 +2512,7 @@ func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Comm
 		if route.helpRequested {
 			markChainSelected(route.chain)
 
-			return route.chain, remaining, nil
+			return route.chain, remaining, tok.Index, nil
 		}
 
 		if route.reprocess {
@@ -2519,13 +2522,8 @@ func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Comm
 		}
 
 		if changed {
-			continue
-		}
+			commandTokenIndex = tok.Index
 
-		// A positional routed into the completion command is consumed as
-		// the shell argument; keep routing so trailing flags (e.g.
-		// completion zsh --help) survive into token parsing.
-		if current.IsCompletionCmd {
 			continue
 		}
 
@@ -2535,7 +2533,7 @@ func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Comm
 	chain = applyTerminalImplicitRoute(chain, remaining)
 	markChainSelected(chain)
 
-	return chain, remaining, nil
+	return chain, remaining, commandTokenIndex, nil
 }
 
 // applyTerminalImplicitRoute selects implicit commands when the invocation
@@ -2607,17 +2605,20 @@ func skipFlagValue(tokens []tokenizer.Token, position int, chain []*spec.Command
 // so a built-in --help or --version request anywhere before the -- terminator
 // and the raw-args boundary renders instead of failing. Without such a
 // request the first error is returned, together with the flag values parsed
-// before it.
-func parseTokens(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flagIndex) (flagTokens, []string, []string, []string, error) {
+// before it, the positional operands, and the count parsed from tokens before
+// commandTokenIndex.
+func parseTokens(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flagIndex, commandTokenIndex int) (flagTokens, []string, []string, []string, error) {
 	parser := newTokenParser(cmdChain, tokens, index)
 
 	var (
 		firstErr         error
 		valuesAtFirstErr map[*spec.Flag][]string
+		leadingOperands  int
 	)
 
 	for parser.scanner.HasNext() {
 		tok, _ := parser.scanner.Next()
+		beforePos := len(parser.posTokens)
 
 		var err error
 
@@ -2632,6 +2633,10 @@ func parseTokens(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flag
 			parser.parseTerminator()
 		case tokenizer.TokenTypeUnknown:
 			// No-op for unknown token type
+		}
+
+		if tok.Index < commandTokenIndex {
+			leadingOperands += len(parser.posTokens) - beforePos
 		}
 
 		if err != nil && firstErr == nil {
@@ -2649,14 +2654,18 @@ func parseTokens(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flag
 	builtinErr := resolveBuiltinBoolFlags(parser.flagValues)
 
 	if firstErr != nil && !requestsHelpOrVersion(parser.flagValues) {
-		return flagTokens{values: valuesAtFirstErr}, nil, nil, nil, firstErr
+		return flagTokens{values: valuesAtFirstErr, leadingOperands: leadingOperands}, parser.posTokens, nil, nil, firstErr
 	}
 
 	if builtinErr != nil {
 		return flagTokens{values: parser.flagValues}, nil, nil, nil, builtinErr
 	}
 
-	parsed := flagTokens{values: parser.flagValues, spellings: parser.flagSpellings}
+	parsed := flagTokens{
+		values:          parser.flagValues,
+		spellings:       parser.flagSpellings,
+		leadingOperands: leadingOperands,
+	}
 
 	return parsed, parser.posTokens, parser.dashTokens, parser.rawTokens, nil
 }

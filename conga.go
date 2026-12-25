@@ -1728,7 +1728,7 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 	if tokens != nil {
 		// The partial flag values are wanted even when a later token fails to
 		// parse, so the parse error itself is irrelevant here.
-		parsed, _, _, _, _ := parseTokens(unknown.cmdChain, tokens, newParseFlagIndex(unknown.cmdChain)) //nolint:errcheck // only the flags parsed before a failure are wanted; the routing error is what gets reported
+		parsed, _, _, _, _ := parseTokens(unknown.cmdChain, tokens, newParseFlagIndex(unknown.cmdChain), 0) //nolint:errcheck // only the flags parsed before a failure are wanted; the routing error is what gets reported
 		flagValues = parsed.values
 	}
 
@@ -1858,7 +1858,7 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 
 	tokens := tokenizer.Tokenize(a.args)
 
-	cmdChain, remainingTokens, err := routeSubcommands(cmd, tokens)
+	cmdChain, remainingTokens, commandTokenIndex, err := routeSubcommands(cmd, tokens)
 	if err != nil {
 		if a.dropGatedSuggestion != nil {
 			err = a.dropGatedSuggestion(a, err, nil, tokens)
@@ -1870,7 +1870,11 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 	leaf := cmdChain[len(cmdChain)-1]
 	index := newParseFlagIndex(cmdChain)
 
-	parsedFlags, posTokens, dashArgs, rawTokens, err := parseTokens(cmdChain, remainingTokens, index)
+	parsedFlags, posTokens, dashArgs, rawTokens, err := parseTokens(cmdChain, remainingTokens, index, commandTokenIndex)
+	if leaf.IsCompletionCmd && parsedFlags.leadingOperands <= len(posTokens) {
+		bindCompletionCommandShell(leaf, posTokens[parsedFlags.leadingOperands:])
+	}
+
 	if err != nil {
 		err = commandLineError(cmdChain, err)
 
@@ -1900,14 +1904,15 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 	}
 
 	invocation := parsedInvocation{
-		root:          cmd,
-		leaf:          leaf,
-		cmdChain:      cmdChain,
-		flagValues:    parsedFlags.values,
-		flagSpellings: parsedFlags.spellings,
-		posTokens:     posTokens,
-		dashTokens:    dashArgs,
-		rawTokens:     rawTokens,
+		root:            cmd,
+		leaf:            leaf,
+		cmdChain:        cmdChain,
+		flagValues:      parsedFlags.values,
+		flagSpellings:   parsedFlags.spellings,
+		posTokens:       posTokens,
+		leadingOperands: parsedFlags.leadingOperands,
+		dashTokens:      dashArgs,
+		rawTokens:       rawTokens,
 	}
 
 	handled, err := a.bindInvocation(ctx, session, invocation)
@@ -1963,15 +1968,21 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		return true, nil
 	}
 
-	resolver := argResolver{
-		cmdChain:      invocation.cmdChain,
-		parsers:       a.collectTypeParsers(),
-		decodeContext: coerce.DecodeContext{Stdin: session.stdin, Stdout: session.stdout},
-		stdin:         &session.stdinClaim,
-	}
+	if invocation.leaf.IsHelpCmd || invocation.leaf.IsCompletionCmd {
+		if err := validateBuiltinCommandOperands(invocation); err != nil {
+			return false, err
+		}
+	} else {
+		resolver := argResolver{
+			cmdChain:      invocation.cmdChain,
+			parsers:       a.collectTypeParsers(),
+			decodeContext: coerce.DecodeContext{Stdin: session.stdin, Stdout: session.stdout},
+			stdin:         &session.stdinClaim,
+		}
 
-	if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
-		return false, err
+		if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
+			return false, err
+		}
 	}
 
 	bindSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens)
@@ -2616,6 +2627,27 @@ func (a *App[T]) buildSpec() (*spec.Command, error) {
 	a.ensureRoot()
 
 	return a.appCore.buildSpec()
+}
+
+func validateBuiltinCommandOperands(invocation parsedInvocation) error {
+	if invocation.leaf.IsHelpCmd {
+		if len(invocation.posTokens) > 0 {
+			return handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
+		}
+
+		return nil
+	}
+
+	if invocation.leadingOperands > 0 {
+		return handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
+	}
+
+	operands := invocation.posTokens[invocation.leadingOperands:]
+	if len(operands) > 1 && (invocation.leaf.Shell != "" || operands[0] == "") {
+		return handleUnexpectedPositional(invocation.cmdChain, operands[1])
+	}
+
+	return nil
 }
 
 // newDecoderRequiredError is the config-incapable rejection of the named

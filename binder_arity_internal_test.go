@@ -96,7 +96,7 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 			chain := []*spec.Command{root}
 			tokens := tokenizer.Tokenize(test.args)
 
-			_, posTokens, _, _, err := parseTokens(chain, tokens, newParseFlagIndex(chain))
+			_, posTokens, _, _, err := parseTokens(chain, tokens, newParseFlagIndex(chain), 0)
 			assert.NoError(t, err)
 
 			skipped, _ := skipFlagValue(tokens, 0, chain)
