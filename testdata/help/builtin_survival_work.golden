@@ -1,0 +1,15 @@
+Run the tasks
+
+Usage:
+  tool work [flags]
+
+Flags:
+      --jobs=INT  Parallel jobs
+      --why       Show resolved values and where they came from
+      --help      Show help
+
+Global Flags:
+      --config-file=PATH             Config file [decoders: .json]
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+                                     [env: CONGA_TEST_BUILTIN_FEATURES]
+      --prof                         Profile startup

@@ -53,9 +53,9 @@ type bindingState struct {
 	// canonical defaults plus valid provided keys. Builtin requests set it so
 	// rendering never fails on resolution errors.
 	TolerateFeatureErrors bool
-	// ConfigFailed records that configuration resolution returned an error,
-	// so the feature gates may be incomplete and gated input is not rejected.
-	ConfigFailed bool
+	// GatesIncomplete records that the feature gates may be incomplete, because
+	// configuration resolution returned an error or was skipped.
+	GatesIncomplete bool
 	// StdinClaim records the first value of this binding pass that reads
 	// standard input, so a second one is rejected before it reads. Nil skips
 	// the check (completion pruning).
@@ -702,9 +702,9 @@ func (r builtinRequest) toleratesConfigErrors() bool {
 }
 
 // versionOnly reports a request that renders solely from app metadata and never
-// consults features, flags, or configuration: a lone --version. Any other
-// builtin flag (help, why, completion) consumes the feature/config tiers, so it
-// is not version-only.
+// consults features, flags, or configuration: a lone --version, or the version
+// command, which prepareFeatures counts as one. Any other builtin flag (help,
+// why, completion) consumes the feature/config tiers, so it is not version-only.
 func (r builtinRequest) versionOnly() bool {
 	return r.hasVersion && !r.hasHelp && !r.hasWhy && !r.hasCompletion
 }

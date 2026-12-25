@@ -354,10 +354,12 @@ type Finalizer interface {
 // when Bootstrap runs, so it must be deterministic and free of external side
 // effects beyond bounded local I/O.
 //
-// Bootstrap runs on real executions, --why, and shell completion invocations;
-// a lone --version skips it, --help runs it only when features are enabled, and
-// completion tolerates its errors. The handle loads .env files and supplies an
-// optional [ConfigDocument] that composes with file-resolved configuration.
+// Bootstrap runs on real executions, --why, and shell completion invocations.
+// A lone --version and the version command skip it. --help and the help and
+// completion commands run it only when features are enabled, and ignore its
+// errors, as completion does. With --why, the three commands run it, and its
+// errors are fatal. The handle loads .env files and supplies an optional
+// [ConfigDocument] that composes with file-resolved configuration.
 //
 // See https://docs.conga.sh/explanation/lifecycle/.
 type Bootstrapper interface {

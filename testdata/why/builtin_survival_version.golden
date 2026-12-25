@@ -1,0 +1,21 @@
+Value provenance for "tool version":
+
+Global Flags:
+
+  FLAG            VALUE   SOURCE   ENV   CONFIG PATH
+  --config-file           unset    -     -
+  --prof                  unset    -     -
+
+Features:
+
+  FEATURE        VALUE   SOURCE
+  gentle-force   false   default
+  packages       false   unset
+  syntax         0       unset
+
+Set with --feature-gates key=value, CONGA_TEST_BUILTIN_FEATURES, or the "experiments" config section.
+
+Config decoders: .json
+
+Config paths:
+  SEARCH_DIR   invalid: CONFIG_PATH

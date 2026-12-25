@@ -382,15 +382,15 @@ func pruneFeaturesForCompletion(cmd *spec.Command, flagValues map[*spec.Flag][]s
 // resolveFeatureGates binds the feature map flag, materializes the typed
 // feature struct, enforces subcommand gates, prunes inactive flags and
 // subcommands, and enforces CLI flag restrictions. When configuration
-// resolution failed, the gates may be incomplete, so it only prunes and skips
-// both checks.
+// resolution failed or was skipped, the gates may be incomplete, so it only
+// prunes and skips both checks.
 func resolveFeatureGates(binding featureState, target any, cmd *spec.Command, cmdChain []*spec.Command, flagValues map[*spec.Flag][]string, state *bindingState) ([]prunedFlag, error) {
 	gates, err := bindFeatureValues(binding, target, cmd, cmdChain, flagValues, state)
 	if err != nil {
 		return nil, err
 	}
 
-	if state.ConfigFailed {
+	if state.GatesIncomplete {
 		return pruneInactiveFeatures(cmd, "", gates), nil
 	}
 
@@ -632,7 +632,7 @@ func validateSubcommandFeatures(cmdChain []*spec.Command, activeFeatures map[str
 // checkFeatureFlagCLIRestrictions rejects command-line invocations of a flag
 // whose gating feature expression is inactive. It runs before builtin rendering
 // so --help on a gated flag fails symmetrically with a gated subcommand. It
-// does not run when configuration resolution failed.
+// does not run when configuration resolution failed or was skipped.
 // Targets are inspected in flag-name order so the first diagnostic is
 // deterministic when several gated flags are supplied.
 func checkFeatureFlagCLIRestrictions(flagValues map[*spec.Flag][]string, activeFeatures map[string]bool, cmdChain []*spec.Command) error {
