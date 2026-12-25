@@ -118,13 +118,14 @@ type astCompletionWalker struct {
 	posArgs          []string
 	inTerminator     bool
 	rawActive        bool
-	// deferredTokens records an unknown flag consumed where the current
-	// command cannot fall back to RawArgs, plus the positional operands
-	// consumed while the flag stays deferred. The runtime parser decides
-	// the fallback on the routed command, so the walker replays the tokens
-	// against the entered command (resolveDeferredRawFallback): a flag the
-	// entered command declares binds normally, and only a flag it does not
-	// declare falls back to RawArgs or stays deferred for deeper commands.
+	// deferredTokens records an unknown flag (or the unresolved remainder of a
+	// shorthand cluster) consumed where the current command cannot fall back to
+	// RawArgs, plus the positional operands consumed while a flag stays
+	// deferred. The runtime parser decides the fallback on the routed command,
+	// so the walker replays the tokens against the entered command
+	// (resolveDeferredRawFallback): a flag the entered command declares binds
+	// normally, and only a flag it does not declare falls back to RawArgs or
+	// stays deferred for deeper commands.
 	deferredTokens   []tokenizer.Token
 	pendingFlagValue *Flag
 	// terminatorOperandsFollow records whether operands follow the -- terminator,
@@ -451,23 +452,15 @@ func (w *astCompletionWalker) consumeToken(tok tokenizer.Token, operandsFollow b
 
 	matchedSubcommand := w.matchSubcommand(tok)
 
-	routed := false
-
 	if matchedSubcommand != nil {
 		w.enterCommand(matchedSubcommand)
 		w.resolveDeferredRawFallback()
-
-		routed = true
 	} else if w.entersImplicitOnToken(tok) {
 		matchedSubcommand = w.enterPositionalImplicit(tok.Raw)
 		w.resolveDeferredRawFallback()
-
-		routed = true
 	} else if tok.Type == tokenizer.TokenTypeTerminator && !w.inTerminator {
 		w.enterTerminatorImplicit(operandsFollow)
 		w.resolveDeferredRawFallback()
-
-		routed = true
 	}
 
 	w.trackAnalysisToken(tok, matchedSubcommand)
@@ -495,17 +488,19 @@ func (w *astCompletionWalker) consumeToken(tok tokenizer.Token, operandsFollow b
 		// No-op for unclassified token
 	}
 
-	w.recordDeferredOperand(tok, routed)
+	w.recordDeferredOperand(tok, matchedSubcommand)
 }
 
 // recordDeferredOperand records a positional operand consumed while a flag
 // stays deferred, because entering a command discards the posArgs it filled
-// and the replay at the entered command must still see it. Unknown flags
-// record themselves through fallBackToRawOnUnknownFlag, and a flag the
-// current chain declares (and its value) already bound and needs no replay;
-// recording it again would bind it twice.
-func (w *astCompletionWalker) recordDeferredOperand(tok tokenizer.Token, routed bool) {
-	if routed || len(w.deferredTokens) == 0 || w.rawActive {
+// and the replay at the entered command must still see it. A word that named
+// a subcommand is skipped because routing consumed it; an operand that only
+// entered an implicit command is still recorded. Unknown flags record
+// themselves through fallBackToRawOnUnknownFlag, and a flag the current chain
+// declares (and its value) already bound and needs no replay; recording it
+// again would bind it twice.
+func (w *astCompletionWalker) recordDeferredOperand(tok tokenizer.Token, matchedSubcommand *Command) {
+	if matchedSubcommand != nil || len(w.deferredTokens) == 0 || w.rawActive {
 		return
 	}
 
@@ -785,12 +780,12 @@ func (w *astCompletionWalker) fallBackToRawOnUnknownFlag(tok tokenizer.Token) {
 }
 
 // resolveDeferredRawFallback settles the deferred tokens after the walker
-// entered a command by replaying them through the walker's own token handlers
-// against the entered command. A flag the entered command declares binds
-// normally, so a leaf flag typed before the leaf's name counts as given. A
-// flag it does not declare enters raw mode when the entered command takes the
-// RawArgs fallback, and otherwise stays deferred, together with the tokens
-// after it, for deeper subcommands.
+// entered a command by replaying every token through the walker's own handlers
+// against the entered command, stopping once rawActive is set. A word consumed
+// as a pending flag value is not recorded again. A flag the entered command
+// declares binds normally, and a flag it does not declare falls back to RawArgs
+// or stays deferred for deeper subcommands while replay continues for the
+// remaining tokens.
 func (w *astCompletionWalker) resolveDeferredRawFallback() {
 	if len(w.deferredTokens) == 0 {
 		return
@@ -799,7 +794,7 @@ func (w *astCompletionWalker) resolveDeferredRawFallback() {
 	deferred := w.deferredTokens
 	w.deferredTokens = nil
 
-	for index, tok := range deferred {
+	for _, tok := range deferred {
 		if w.rawActive {
 			return
 		}
@@ -810,49 +805,26 @@ func (w *astCompletionWalker) resolveDeferredRawFallback() {
 
 		switch tok.Type {
 		case tokenizer.TokenTypeLongFlag:
-			if w.resolveLongFlag(tok.Name) == nil && w.resolveNegatableFlag(tok.Name) == nil {
-				w.deferRemainingTokens(deferred[index:])
-
-				return
-			}
-
 			w.consumeLongFlag(tok)
 		case tokenizer.TokenTypeShortFlag:
-			if w.unregisteredShorthand(tok) && !w.negativeNumberOperand(tok) {
-				w.deferRemainingTokens(deferred[index:])
-
-				return
-			}
-
 			w.consumeShortFlag(tok)
 		case tokenizer.TokenTypePositional:
 			w.consumePositional(tok, nil)
 		default:
 			// Terminator and unclassified tokens carry no deferred binding.
 		}
+
+		w.recordDeferredOperand(tok, nil)
 	}
-}
-
-// deferRemainingTokens settles tokens whose first flag the entered command
-// does not declare: they route into RawArgs when the entered command takes
-// the fallback, and otherwise stay deferred for deeper subcommands.
-func (w *astCompletionWalker) deferRemainingTokens(remaining []tokenizer.Token) {
-	if w.canFallbackToRaw() {
-		w.rawActive = true
-
-		return
-	}
-
-	w.deferredTokens = append(w.deferredTokens, remaining...)
 }
 
 // deferredFlagValueOnlyOnDescendants reports whether the word being completed
 // is the value of the last deferred flag token: a long flag, short flag, or
-// short cluster without an attached value that the current chain does not
-// declare, but that at least one descendant declares and every descendant
-// declaring it takes a value. A descendant declaring it as a bool or counter
-// keeps subcommand candidates, because the word after such a flag may still
-// name the subcommand at run time.
+// short cluster without an attached value whose last rune takes a value on the
+// active chain or on every descendant that declares it (with at least one
+// descendant declaring it). A bool or counter declaration keeps subcommand
+// candidates, because the word after such a flag may still name the subcommand
+// at run time.
 func (w *astCompletionWalker) deferredFlagValueOnlyOnDescendants() bool {
 	if len(w.deferredTokens) == 0 {
 		return false
@@ -877,16 +849,17 @@ func (w *astCompletionWalker) deferredFlagValueOnlyOnDescendants() bool {
 			return false
 		}
 
-		lastRune := tok.ShortRunes[len(tok.ShortRunes)-1]
-		if w.resolveShortFlag(lastRune) != nil {
+		// A cluster with an earlier value-taking rune already took the rest of
+		// the cluster as its value, so the next word may still name a
+		// subcommand. Check this before resolving lastRune in case lastRune
+		// names a value-taking flag on the active chain (such as -eg or -fge).
+		if len(tok.ShortRunes) > 1 && w.clusterValueStartsEarly(tok) {
 			return false
 		}
 
-		// A cluster whose last rune takes no value accepts the next word as a
-		// subcommand, and one with an earlier value-taking rune already took
-		// the rest of the cluster as its value.
-		if len(tok.ShortRunes) > 1 && w.clusterValueStartsEarly(tok) {
-			return false
+		lastRune := tok.ShortRunes[len(tok.ShortRunes)-1]
+		if flag := FindShortFlagInChain(w.cmdChain, lastRune); flag != nil {
+			return flag.TakesValue()
 		}
 
 		return descendantFlagsTakeValueOnly(w.currentCmd, func(flag *Flag) bool {
@@ -897,12 +870,20 @@ func (w *astCompletionWalker) deferredFlagValueOnlyOnDescendants() bool {
 	}
 }
 
-// clusterValueStartsEarly reports whether a descendant declaration makes an
-// earlier rune of the cluster value-taking, so the cluster's last rune is
+// clusterValueStartsEarly reports whether an earlier rune of the cluster takes
+// a value on the active chain or on a descendant, so the cluster's last rune is
 // part of that value rather than a flag awaiting the next word.
 func (w *astCompletionWalker) clusterValueStartsEarly(tok tokenizer.Token) bool {
+	earlier := tok.ShortRunes[:len(tok.ShortRunes)-1]
+
+	for _, r := range earlier {
+		if flag := FindShortFlagInChain(w.cmdChain, r); flag != nil && flag.TakesValue() {
+			return true
+		}
+	}
+
 	return descendantFlagsTakeValueOnly(w.currentCmd, func(flag *Flag) bool {
-		for _, r := range tok.ShortRunes[:len(tok.ShortRunes)-1] {
+		for _, r := range earlier {
 			if flag.Short == r && flag.TakesValue() {
 				return true
 			}
@@ -912,6 +893,10 @@ func (w *astCompletionWalker) clusterValueStartsEarly(tok tokenizer.Token) bool 
 	})
 }
 
+// consumeShortFlag binds the resolved prefix of a shorthand cluster and defers
+// any unresolved remainder so entering a subcommand that declares it can bind
+// it. Raw is kept unchanged on the deferred copy so a digit after a resolved
+// rune (such as -q5) is not re-read as a negative-number operand.
 func (w *astCompletionWalker) consumeShortFlag(tok tokenizer.Token) {
 	runes := tok.ShortRunes
 
@@ -971,6 +956,12 @@ func (w *astCompletionWalker) consumeShortFlag(tok tokenizer.Token) {
 		w.pendingFlagValue = flag
 
 		return
+	}
+
+	if walk.UnresolvedAt >= 0 {
+		remainder := tok
+		remainder.ShortRunes = runes[walk.UnresolvedAt:]
+		w.deferredTokens = append(w.deferredTokens, remainder)
 	}
 }
 
