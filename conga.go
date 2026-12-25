@@ -1641,15 +1641,26 @@ func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
 }
 
 // prepareFeatures resolves feature gating before builtin rendering: it resolves
-// configuration (unless the request is a lone --version), binds and materializes
-// the feature map, prunes inactive flags and subcommands, and rejects a gated
-// flag supplied on the command line (a usage error even under --help, symmetric
-// with a gated subcommand). While configuration does not resolve, gated input
-// is not rejected. It returns the pruned flags.
+// configuration, binds and materializes the feature map, prunes inactive flags
+// and subcommands, and rejects a gated flag supplied on the command line (a
+// usage error even under --help, symmetric with a gated subcommand). The help,
+// version and completion commands count as their flags unless --why is given.
+// A lone --version or version command skips configuration. Gated input is not
+// rejected then, or while configuration does not resolve. It returns the pruned
+// flags.
 func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error) {
 	var configOrigins []string
 
 	continuation := false
+
+	// A built-in command counts as its flag, so that a broken configuration
+	// cannot stop it either. --why is excluded because it reports on that
+	// configuration, and must show its failure.
+	if !request.hasWhy {
+		request.hasHelp = request.hasHelp || invocation.leaf.IsHelpCmd
+		request.hasVersion = request.hasVersion || invocation.leaf.IsVersionCmd
+		request.hasCompletion = request.hasCompletion || invocation.leaf.IsCompletionCmd
+	}
 
 	if !request.versionOnly() {
 		resolution := a.resolveConfig(ctx, configRequest{
@@ -1683,7 +1694,7 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 		TypeParsers:           a.collectTypeParsers(),
 		TolerateFeatureErrors: request.toleratesFeatureErrors(),
 		WantMapProvenance:     true,
-		ConfigFailed:          a.configResolution != nil && a.configResolution.err != nil,
+		GatesIncomplete:       request.versionOnly() || a.configResolution != nil && a.configResolution.err != nil,
 	}
 
 	return featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)

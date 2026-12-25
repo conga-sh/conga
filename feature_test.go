@@ -3,10 +3,12 @@ package conga_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,6 +126,12 @@ var (
 	//go:embed testdata/fixtures/feature_unsigned_valid.yml
 	fixtureFeatureUnsignedValid []byte
 
+	//go:embed testdata/help/builtin_survival_root.golden
+	goldenHelpBuiltinSurvivalRoot string
+
+	//go:embed testdata/help/builtin_survival_work.golden
+	goldenHelpBuiltinSurvivalWork string
+
 	//go:embed testdata/help/feature_config_typo_package.golden
 	goldenHelpFeatureConfigTypoPackage string
 
@@ -132,6 +140,9 @@ var (
 
 	//go:embed testdata/help/feature_gated_config_file.golden
 	goldenHelpFeatureGatedConfigFile string
+
+	//go:embed testdata/why/builtin_survival_version.golden
+	goldenWhyBuiltinSurvivalVersion string
 
 	//go:embed testdata/why/feature_config_typo.golden
 	goldenWhyFeatureConfigTypo string
@@ -5937,4 +5948,494 @@ func TestFeature_GatedConfigFile_WhyMissingFile(t *testing.T) {
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, goldenWhyFeatureGatedConfigFileMissing, buffer.String())
+}
+
+type builtinSurvivalCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile                   `help:"Config file"`
+	Features   conga.Features[featureExperiments] `config:"experiments" env:"CONGA_TEST_BUILTIN_FEATURES" flag:"feature-gates"`
+
+	Prof  conga.OptionalFlag[bool] `bootstrap:"true"       help:"Profile startup"`
+	Force conga.OptionalFlag[bool] `feature:"gentle-force" help:"Forces task execution"`
+
+	Work  conga.Command[builtinSurvivalWork] `summary:"Run the tasks"`
+	Gated conga.Command[builtinSurvivalWork] `feature:"packages"      summary:"Manage packages"`
+
+	Help       conga.HelpCommand       `summary:"Show help"`
+	Version    conga.VersionCommand    `summary:"Show version information"`
+	Completion conga.CompletionCommand `summary:"Generate shell completion scripts"`
+
+	Bootstraps int
+}
+
+func (c *builtinSurvivalCLI) Bootstrap(context.Context, *conga.Bootstrap) error {
+	c.Bootstraps++
+
+	if c.Prof.Get() {
+		return errors.New("profiler unavailable")
+	}
+
+	return nil
+}
+
+type builtinSurvivalWork struct {
+	noopRunner
+
+	Jobs conga.OptionalFlag[int] `help:"Parallel jobs"`
+}
+
+func builtinSurvivalApp(app *conga.App[builtinSurvivalCLI], searchDir string, stdout *bytes.Buffer, args []string) *conga.App[builtinSurvivalCLI] {
+	return app.
+		Name("tool").
+		Version("1.2.3").
+		EnableFeatures().
+		EnableCompletion().
+		EnableWhy().
+		Stdout(stdout).
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(searchDir)).
+		Args(args)
+}
+
+// builtinSurvivalScript returns the bash completion script of a run whose
+// configuration loads.
+func builtinSurvivalScript(t *testing.T) string {
+	t.Helper()
+
+	var buffer bytes.Buffer
+
+	app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, []string{"completion", "bash"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Contains(t, buffer.String(), "__complete bash")
+
+	return buffer.String()
+}
+
+// builtinSurvivalVersion is what the version command prints.
+func builtinSurvivalVersion() string {
+	return fmt.Sprintf(
+		"tool:\n Version:    1.2.3\n Go version: %s\n OS/Arch:    %s/%s\n",
+		runtime.Version(), runtime.GOOS, runtime.GOARCH,
+	)
+}
+
+type builtinSurvivalCommand struct {
+	name string
+	args []string
+	want string
+}
+
+func builtinSurvivalCommands(t *testing.T) []builtinSurvivalCommand {
+	t.Helper()
+
+	versionJSON := fmt.Sprintf(
+		`{"version":"1.2.3","gitCommit":"","built":"","goVersion":%q,"os":%q,"arch":%q,"modified":false}`+"\n",
+		runtime.Version(), runtime.GOOS, runtime.GOARCH,
+	)
+
+	return []builtinSurvivalCommand{
+		{name: "version", args: []string{"version"}, want: builtinSurvivalVersion()},
+		{name: "version as JSON", args: []string{"version", "--json"}, want: versionJSON},
+		{name: "help", args: []string{"help"}, want: goldenHelpBuiltinSurvivalRoot},
+		{name: "help for a command", args: []string{"help", "work"}, want: goldenHelpBuiltinSurvivalWork},
+		{name: "completion", args: []string{"completion", "bash"}, want: builtinSurvivalScript(t)},
+	}
+}
+
+// TestFeature_BuiltinCommandsSurviveBrokenConfig runs the help, version and
+// completion commands against each way the configuration can fail. Each
+// failure also has a case showing that it stops an ordinary command.
+func TestFeature_BuiltinCommandsSurviveBrokenConfig(t *testing.T) {
+	t.Parallel()
+
+	breakages := []struct {
+		name       string
+		args       []string
+		namedFile  string
+		searchFile string
+		wantError  string
+		wantNote   string
+		wantUsage  bool
+		wantExit   int
+	}{
+		{name: "malformed file named by the flag", namedFile: `{`, wantError: `cannot parse config file %q: line 1, column 2: unexpected EOF`, wantExit: 1},
+		{name: "malformed file on the search path", searchFile: `{`, wantError: `cannot parse config file %q: line 1, column 2: unexpected EOF`, wantExit: 1},
+		{name: "failing Bootstrap", args: []string{"--prof"}, wantError: "profiler unavailable", wantExit: 1},
+		{
+			name: "invalid bootstrap flag value", args: []string{"--prof=x"},
+			wantError: `invalid boolean value "x" for flag --prof`,
+			wantNote:  "expected true or false (or 1 or 0)", wantUsage: true, wantExit: 2,
+		},
+		{
+			name: "unknown feature", args: []string{"--feature-gates", "bogus=true"},
+			wantError: `unknown feature "bogus"`, wantUsage: true, wantExit: 2,
+		},
+	}
+
+	for _, breakage := range breakages {
+		t.Run(breakage.name, func(t *testing.T) {
+			t.Parallel()
+
+			setup := func(t *testing.T, command []string) (string, string, []string) {
+				t.Helper()
+
+				searchDir := t.TempDir()
+				path := ""
+
+				if breakage.searchFile != "" {
+					path = filepath.Join(searchDir, "config.json")
+					assert.NoError(t, os.WriteFile(path, []byte(breakage.searchFile), 0o600))
+				}
+
+				args := slices.Clone(breakage.args)
+				if breakage.namedFile != "" {
+					path = writeConfigFile(t, breakage.namedFile)
+					args = append(args, "--config-file", path)
+				}
+
+				return searchDir, path, append(args, command...)
+			}
+
+			t.Run("stops an ordinary command", func(t *testing.T) {
+				t.Parallel()
+
+				var buffer bytes.Buffer
+
+				searchDir, path, args := setup(t, []string{"work"})
+				app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), searchDir, &buffer, args)
+
+				err := app.Run()
+
+				assert.Error(t, err)
+
+				wantError := breakage.wantError
+				if path != "" {
+					wantError = fmt.Sprintf(wantError, path)
+				}
+
+				assert.Equal(t, wantError, err.Error())
+
+				if breakage.wantUsage {
+					assertx.ErrorAs[*conga.UsageError](t, err)
+				} else {
+					assertx.NotErrorAs[*conga.UsageError](t, err)
+				}
+
+				assert.Zero(t, errlines.Origins(err))
+				assert.Equal(t, breakage.wantNote, errlines.Note(err))
+				assert.Equal(t, "", errlines.Hint(err))
+				assert.Equal(t, breakage.wantExit, app.ExitCode(err))
+				assert.Equal(t, "", buffer.String())
+			})
+
+			for _, command := range builtinSurvivalCommands(t) {
+				t.Run(command.name, func(t *testing.T) {
+					t.Parallel()
+
+					var buffer bytes.Buffer
+
+					searchDir, _, args := setup(t, command.args)
+					app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), searchDir, &buffer, args)
+
+					err := app.Run()
+
+					assert.NoError(t, err)
+					assert.Equal(t, 0, app.ExitCode(err))
+					assert.Equal(t, command.want, buffer.String())
+				})
+			}
+		})
+	}
+
+	t.Run("gated flag before the help command with a malformed file", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		args := []string{
+			"--config-file", writeConfigFile(t, `{`),
+			"--force",
+			"help",
+		}
+		app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, args)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, 0, app.ExitCode(err))
+		assert.Equal(t, goldenHelpBuiltinSurvivalRoot, buffer.String())
+	})
+}
+
+func TestFeature_BuiltinCommandsSurviveBrokenConfig_Sequential(t *testing.T) {
+	t.Run("stops an ordinary command", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_BUILTIN_FEATURES", "bogus=true")
+
+		var buffer bytes.Buffer
+
+		app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, []string{"work"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `unknown feature "bogus"`, err.Error())
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, []string{"environment variable CONGA_TEST_BUILTIN_FEATURES"}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", buffer.String())
+	})
+
+	for _, command := range builtinSurvivalCommands(t) {
+		t.Run(command.name, func(t *testing.T) {
+			t.Setenv("CONGA_TEST_BUILTIN_FEATURES", "bogus=true")
+
+			var buffer bytes.Buffer
+
+			app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, command.args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, 0, app.ExitCode(err))
+			assert.Equal(t, command.want, buffer.String())
+		})
+	}
+}
+
+func TestFeature_BuiltinCommandsKeepTheirUsageErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		args        []string
+		wantError   string
+		wantNote    string
+		wantCommand string
+	}{
+		{
+			name: "invalid version flag value", args: []string{"version", "--json=bad"},
+			wantError: `invalid boolean value "bad" for flag --json`, wantCommand: "tool version",
+			wantNote: "expected true or false (or 1 or 0)",
+		},
+		{
+			name: "unknown help topic", args: []string{"help", "nope"},
+			wantError: `unknown command "nope"`, wantCommand: "tool",
+		},
+		{
+			name: "unknown completion shell", args: []string{"completion", "nope"},
+			wantError: `unknown shell "nope"`, wantCommand: "tool completion",
+			wantNote: "supported shells: bash, elvish, fish, nushell, powershell, zsh",
+		},
+		{
+			name: "help for a gated command", args: []string{"help", "gated"},
+			wantError: `unknown command "gated"`, wantCommand: "tool",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			args := append([]string{"--config-file", writeConfigFile(t, `{`)}, test.args...)
+			app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, args)
+
+			err := app.Run()
+
+			usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, test.wantError, err.Error())
+			assert.Zero(t, errlines.Origins(err))
+			assert.Equal(t, test.wantNote, errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, test.wantCommand, usageErr.CommandPath())
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+}
+
+func TestFeature_VersionCommandSkipsBootstrapAndConfig(t *testing.T) {
+	t.Parallel()
+
+	configPath := writeConfigFile(t, `{"experiments": {"gentle-force": true}}`)
+
+	var loads atomic.Int64
+
+	decode := func(data []byte) (*decoder.Object, error) {
+		loads.Add(1)
+
+		return json.Decode(data)
+	}
+
+	var (
+		buffer bytes.Buffer
+		cli    builtinSurvivalCLI
+	)
+
+	// This RegisterDecoder replaces the one builtinSurvivalApp registered, so
+	// that loads counts every decode.
+	app := builtinSurvivalApp(conga.New(&cli), t.TempDir(), &buffer, []string{"--config-file", configPath, "version"}).
+		RegisterDecoder(".json", decode)
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0), loads.Load())
+	assert.Equal(t, 0, cli.Bootstraps)
+	assert.Equal(t, builtinSurvivalVersion(), buffer.String())
+}
+
+// TestFeature_VersionSkipsGateChecks passes a gated flag to --version and to
+// the version command, with the feature on in the config file and off.
+func TestFeature_VersionSkipsGateChecks(t *testing.T) {
+	t.Parallel()
+
+	line := fmt.Sprintf("tool has version 1.2.3 built with %s\n", runtime.Version())
+
+	tests := []struct {
+		name    string
+		content string
+		request string
+		want    string
+	}{
+		{name: "flag with the feature on", content: `{"experiments": {"gentle-force": true}}`, request: "--version", want: line},
+		{name: "command with the feature on", content: `{"experiments": {"gentle-force": true}}`, request: "version", want: builtinSurvivalVersion()},
+		{name: "flag with the feature off", content: `{}`, request: "--version", want: line},
+		{name: "command with the feature off", content: `{}`, request: "version", want: builtinSurvivalVersion()},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			args := []string{
+				"--config-file", writeConfigFile(t, test.content),
+				"--force",
+				test.request,
+			}
+			app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, 0, app.ExitCode(err))
+			assert.Equal(t, test.want, buffer.String())
+		})
+	}
+}
+
+func TestFeature_HelpCommandKeepsGateChecks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		args        []string
+		wantCommand string
+	}{
+		{name: "help command", args: []string{"--force", "help"}, wantCommand: "tool help"},
+		{name: "completion command", args: []string{"--force", "completion", "bash"}, wantCommand: "tool completion"},
+		{name: "version command under --help", args: []string{"--force", "version", "--help"}, wantCommand: "tool version"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, test.args)
+
+			err := app.Run()
+
+			usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, `flag --force requires feature "gentle-force"`, err.Error())
+			assert.Zero(t, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, test.wantCommand, usageErr.CommandPath())
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+}
+
+func TestFeature_VersionCommandWhy_ConfigFails(t *testing.T) {
+	t.Parallel()
+
+	t.Run("malformed file prints the report before the error", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		searchDir := t.TempDir()
+		configPath := filepath.Join(searchDir, "config.json")
+		assert.NoError(t, os.WriteFile(configPath, []byte(`{`), 0o600))
+
+		app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), searchDir, &buffer, []string{"version", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 2: unexpected EOF", configPath), err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+
+		report := strings.NewReplacer("SEARCH_DIR", searchDir, "CONFIG_PATH", configPath)
+		assert.Equal(t, report.Replace(goldenWhyBuiltinSurvivalVersion), buffer.String())
+	})
+
+	t.Run("failing Bootstrap", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, []string{"--prof", "version", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "profiler unavailable", err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("unknown feature", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		args := []string{
+			"--feature-gates", "bogus=true",
+			"version",
+			"--why",
+		}
+		app := builtinSurvivalApp(conga.New[builtinSurvivalCLI](), t.TempDir(), &buffer, args)
+
+		err := app.Run()
+
+		usageErr := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown feature "bogus"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "tool version", usageErr.CommandPath())
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, "", buffer.String())
+	})
 }

@@ -1,0 +1,22 @@
+Usage:
+  tool [<command>] [flags]
+
+Commands:
+  work        Run the tasks
+  help        Show help
+  version     Show version information
+  completion  Generate shell completion scripts
+
+Flags:
+      --config-file=PATH             Config file [decoders: .json]
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+                                     [env: CONGA_TEST_BUILTIN_FEATURES]
+      --prof                         Profile startup
+      --why                          Show resolved values and where they came from
+      --help                         Show help
+      --version                      Show version
+
+Features:
+  gentle-force  Forces all dependent tasks [default: false]
+  packages      Manage Taskfile packages
+  syntax        Syntax version (0 = off) [levels: 0, 1, 2]
