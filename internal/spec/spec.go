@@ -64,9 +64,10 @@ type Command struct {
 	// IsCompletionFlag is true when a completion command was synthesized from the
 	// --completion flag on a flat CLI, tailoring help screens to flag syntax.
 	IsCompletionFlag bool
-	// Shell names the completion target shell for IsCompletionCmd commands,
-	// populated during binding so `completion <shell> --help` renders that
-	// shell's enable instructions. Empty on all other commands.
+	// Shell holds the canonical name of a supported completion target shell for
+	// IsCompletionCmd commands, populated during binding so
+	// `completion <shell> --help` renders that shell's enable instructions and
+	// usage lines name it. Empty for an unknown shell and on all other commands.
 	Shell string
 	// HelpShort and VersionShort carry the optional short runes assigned to the
 	// injected built-in --help and --version flags through app.HelpShortFlag and
