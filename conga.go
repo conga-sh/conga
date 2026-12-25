@@ -901,26 +901,50 @@ type typeRegistration struct {
 }
 
 // configResolution memoizes the outcome of the run's single configuration
-// resolution: the loaded origins and their winning source, the resolution
-// failure (bootstrap, extraction, load, or document overlay), and the
-// candidate paths probed. Document scopes stay on the stored configuration
-// values rather than in this resolution summary.
+// resolution: the loaded files, any programmatic document origins, the winning
+// file source, the resolution failure (bootstrap, extraction, load, or document
+// overlay), and the candidate paths probed. Document scopes stay on the stored
+// configuration values rather than in this resolution summary.
 type configResolution struct {
-	loadedPaths  []string
-	loadedSource ValueSource
-	err          error
-	candidates   []string
-	skipped      []string
+	loadedFiles     []configdata.File
+	documentOrigins []string
+	loadedSource    ValueSource
+	err             error
+	candidates      []string
+	skipped         []string
 	// failure is the configuration file failure behind err, when err is one.
 	// It drives the --why report's failure row.
 	failure *configengine.Failure
 }
 
-// configFiles is the file half of a configuration resolution: the loaded file
-// paths and their source, the decoded values, the candidate paths probed, and
-// the named targets skipped because a higher-precedence named source won.
+func (r *configResolution) loadedPaths() []string {
+	if len(r.loadedFiles) == 0 {
+		return nil
+	}
+
+	return slicex.Map(r.loadedFiles, func(file configdata.File) string {
+		return file.Path
+	})
+}
+
+func (r *configResolution) configOrigins() []string {
+	if len(r.loadedFiles) == 0 && len(r.documentOrigins) == 0 {
+		return nil
+	}
+
+	origins := make([]string, 0, len(r.loadedFiles)+len(r.documentOrigins))
+	for _, file := range r.loadedFiles {
+		origins = append(origins, file.Path)
+	}
+
+	return append(origins, r.documentOrigins...)
+}
+
+// configFiles is the file half of a configuration resolution: the loaded files
+// and their source, the decoded values, the candidate paths probed, and the
+// named targets skipped because a higher-precedence named source won.
 type configFiles struct {
-	paths      []string
+	files      []configdata.File
 	data       *configdata.Data
 	source     ValueSource
 	candidates []string
@@ -1667,7 +1691,7 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 			invocation:        invocation,
 			tolerateBootstrap: request.toleratesFeatureErrors(),
 		})
-		configOrigins = resolution.loadedPaths
+		configOrigins = resolution.configOrigins()
 
 		if !request.toleratesConfigErrors() {
 			if err := resolution.err; err != nil {
@@ -1771,7 +1795,8 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 	if session != nil {
 		session.candidateFiles = resolution.candidates
 		session.skippedFiles = resolution.skipped
-		session.loadedFiles = resolution.loadedPaths
+		session.loadedFiles = resolution.loadedPaths()
+		session.documentOrigins = resolution.documentOrigins
 	}
 
 	// A --why report over a failed configuration file continues binding with
@@ -1796,7 +1821,7 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		Session:           session,
 		WantMapProvenance: a.whyHooks != nil,
 		ConfigData:        configData,
-		ConfigOrigins:     resolution.loadedPaths,
+		ConfigOrigins:     resolution.configOrigins(),
 		DotenvOrigins:     a.dotenvOrigins,
 		TypeParsers:       a.collectTypeParsers(),
 		Stdin:             session.stdin,
@@ -1811,8 +1836,10 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		return err
 	}
 
-	if cmd := invocation.root; cmd.ConfigFileFlag != nil && len(resolution.loadedPaths) > 0 && !flagStateOf(cmd.ConfigFileFlag.Handle).IsSet() {
-		flagStateOf(cmd.ConfigFileFlag.Handle).setValue(resolution.loadedPaths, resolution.loadedSource, strings.Join(resolution.loadedPaths, ", "))
+	if cmd := invocation.root; cmd.ConfigFileFlag != nil && !flagStateOf(cmd.ConfigFileFlag.Handle).IsSet() {
+		if paths := resolution.loadedPaths(); len(paths) > 0 {
+			flagStateOf(cmd.ConfigFileFlag.Handle).setValue(paths, resolution.loadedSource, strings.Join(paths, ", "))
+		}
 	}
 
 	a.collectDeprecationNotices(invocation.cmdChain)
@@ -2309,27 +2336,23 @@ func (a *appCore) resolveConfig(ctx context.Context, request configRequest) *con
 	bootstrap := a.runBootstrap(ctx, request)
 	files, filesErr := a.resolveConfigFiles(request.invocation)
 
-	var overlayErr error
+	var (
+		documentOrigins []string
+		overlayErr      error
+	)
 
 	if bootstrap.configSet && bootstrap.err == nil {
-		var origins []string
-
-		origins, overlayErr = overlayBootstrapDocument(bootstrap, request.invocation.root, files.data)
-		files.paths = slices.Concat(origins, files.paths)
-		files.candidates = slices.Concat(origins, files.candidates)
-
-		if files.source == SourceNone {
-			files.source = SourceConfig
-		}
+		documentOrigins, overlayErr = overlayBootstrapDocument(bootstrap, request.invocation.root, files.data)
 	}
 
 	a.configData = files.data
 
 	a.configResolution = &configResolution{
-		loadedPaths:  files.paths,
-		loadedSource: files.source,
-		candidates:   files.candidates,
-		skipped:      files.skipped,
+		loadedFiles:     files.files,
+		documentOrigins: documentOrigins,
+		loadedSource:    files.source,
+		candidates:      files.candidates,
+		skipped:         files.skipped,
 		// The failure is kept only when it is the error returned, so a
 		// non-nil failure means the resolution failed on a config file.
 		failure: cond.If(bootstrap.err == nil, files.failure, nil),
@@ -2364,8 +2387,8 @@ func (a *appCore) resolveConfigFiles(invocation parsedInvocation) (configFiles, 
 		}
 	}
 
-	paths, values, source, err := view.Resolve(flagTargets, cmd)
-	files.paths, files.source = paths, source
+	resolvedFiles, values, source, err := view.Resolve(flagTargets, cmd)
+	files.files, files.source = resolvedFiles, source
 
 	if values != nil {
 		files.data = values
@@ -2374,14 +2397,6 @@ func (a *appCore) resolveConfigFiles(invocation parsedInvocation) (configFiles, 
 	if err != nil {
 		if failure, ok := a.configFailureOf(err); ok {
 			files.failure = &failure
-
-			// Named targets resolution did not read (verified before the failing
-			// one and never reached after it) travel as skipped.
-			for _, unread := range failure.Unread {
-				if !slices.Contains(files.skipped, unread) {
-					files.skipped = append(files.skipped, unread)
-				}
-			}
 		}
 	}
 
@@ -2533,7 +2548,7 @@ func (a *appCore) recordCaughtSignal(sig os.Signal) {
 // deliberately mentions no configengine type so the engine package is reachable
 // only through the factory installed by installConfigEngine.
 type configView interface {
-	Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, ValueSource, error)
+	Resolve(flagTargets []string, cmd *spec.Command) ([]configdata.File, *configdata.Data, ValueSource, error)
 	EnvTargets(cmd *spec.Command) ([]string, string, error)
 	CandidatePaths(flagPaths []string, cmd *spec.Command) []string
 	SkippedTargets(flagTargets []string, cmd *spec.Command) []string
@@ -2555,7 +2570,7 @@ type emptyConfigView struct {
 	envPrefix string
 }
 
-func (view emptyConfigView) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, ValueSource, error) {
+func (view emptyConfigView) Resolve(flagTargets []string, cmd *spec.Command) ([]configdata.File, *configdata.Data, ValueSource, error) {
 	if len(flagTargets) > 0 {
 		subject := valueSubject(cmd.ConfigFileFlag, nil)
 

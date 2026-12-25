@@ -168,11 +168,41 @@ var (
 	//go:embed testdata/why/config_file_rows_single.golden
 	goldenWhyConfigFileRowsSingle string
 
+	//go:embed testdata/why/config_paths_cli_dollar_malformed.golden
+	goldenWhyConfigPathsCLIDollarMalformed string
+
+	//go:embed testdata/why/config_paths_conflict_cascading_good_after.golden
+	goldenWhyConfigPathsConflictCascadingGoodAfter string
+
+	//go:embed testdata/why/config_paths_conflict_cascading_good_before.golden
+	goldenWhyConfigPathsConflictCascadingGoodBefore string
+
+	//go:embed testdata/why/config_paths_conflict_then_parent.golden
+	goldenWhyConfigPathsConflictThenParent string
+
+	//go:embed testdata/why/config_paths_dir_then_file_cascading.golden
+	goldenWhyConfigPathsDirThenFileCascading string
+
+	//go:embed testdata/why/config_paths_dollar_empty_dir.golden
+	goldenWhyConfigPathsDollarEmptyDir string
+
 	//go:embed testdata/why/config_paths_env_skips.golden
 	goldenWhyConfigPathsEnvSkips string
 
 	//go:embed testdata/why/config_paths_explicit_loaded.golden
 	goldenWhyConfigPathsExplicitLoaded string
+
+	//go:embed testdata/why/config_paths_file_and_dir_same_file_cascading.golden
+	goldenWhyConfigPathsFileAndDirSameFileCascading string
+
+	//go:embed testdata/why/config_paths_file_and_dir_same_file_first_hit.golden
+	goldenWhyConfigPathsFileAndDirSameFileFirstHit string
+
+	//go:embed testdata/why/config_paths_file_then_dir_first_hit.golden
+	goldenWhyConfigPathsFileThenDirFirstHit string
+
+	//go:embed testdata/why/config_paths_file_then_dir_malformed_first_hit.golden
+	goldenWhyConfigPathsFileThenDirMalformedFirstHit string
 
 	//go:embed testdata/why/config_paths_first_hit.golden
 	goldenWhyConfigPathsFirstHit string
@@ -183,6 +213,12 @@ var (
 	//go:embed testdata/why/config_paths_loaded.golden
 	goldenWhyConfigPathsLoaded string
 
+	//go:embed testdata/why/config_paths_malformed_same_file_cascading_dir_first.golden
+	goldenWhyConfigPathsMalformedSameFileCascadingDirFirst string
+
+	//go:embed testdata/why/config_paths_malformed_same_file_cascading_file_first.golden
+	goldenWhyConfigPathsMalformedSameFileCascadingFileFirst string
+
 	//go:embed testdata/why/config_paths_missing.golden
 	goldenWhyConfigPathsMissing string
 
@@ -191,6 +227,9 @@ var (
 
 	//go:embed testdata/why/config_paths_omitted.golden
 	goldenWhyConfigPathsOmitted string
+
+	//go:embed testdata/why/config_paths_two_conflicts_cascading.golden
+	goldenWhyConfigPathsTwoConflictsCascading string
 
 	//go:embed testdata/why/config_paths_xdg_loaded.golden
 	goldenWhyConfigPathsXDGLoaded string

@@ -72,7 +72,7 @@ const rowIndent = 2
 // Config path statuses rendered in the text report's Config paths section.
 const (
 	statusLoaded           = "loaded"
-	statusSkipped          = "skipped (an earlier location loaded)"
+	statusSkipped          = "skipped (an earlier location has a config file)"
 	statusSkippedNamed     = "skipped"
 	statusDirectoryMissing = "directory does not exist"
 	statusNoConfigFile     = "no config file"
@@ -203,12 +203,13 @@ type ConfigPath struct {
 	// Status is the probe outcome: "loaded" when the candidate resolved to a
 	// configuration file, "directory does not exist" when the candidate
 	// location is absent, "no config file" when the candidate is an existing
-	// directory holding no matching file, "skipped (an earlier location
-	// loaded)" when first-hit resolution stopped at an earlier search path
+	// directory holding no matching file, "skipped (an earlier location has a
+	// config file)" when first-hit resolution stopped at an earlier search path
 	// before reaching it, or "skipped" when the candidate is a named target
 	// (a config-file flag path, a configuration environment variable path, or
 	// the explicit option path) that lost to a higher-precedence named source
-	// and was never opened.
+	// and was never opened, or when a file was not read because another one
+	// failed.
 	Status string
 	// Loaded is the concrete file the candidate resolved to when it differs
 	// from Path, such as a search-directory tier or a stem candidate. It is
@@ -235,15 +236,14 @@ type ConfigPath struct {
 type FailureKind int
 
 // Failure describes a configuration file load failure for the Config paths
-// section: File is the failing file (or the tier path for a conflict, which
-// has no single concrete file), Loaded is the concrete failing file to mark
-// (empty for a conflict), Kind selects the status, and NamedBy holds the
-// source that named the file.
+// section: SearchPath is the expanded candidate location the failure belongs
+// to, Loaded is the concrete failing file to mark (empty for a conflict), Kind
+// selects the status, and NamedBy holds the source that named the file.
 type Failure struct {
-	File    string
-	Loaded  string
-	Kind    FailureKind
-	NamedBy string
+	SearchPath string
+	Loaded     string
+	Kind       FailureKind
+	NamedBy    string
 }
 
 // Report is the complete --why report: the invocation's command path, the

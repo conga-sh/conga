@@ -1035,7 +1035,9 @@ func (f *Features[T]) SourceDetail() string { return f.sourceDetail }
 // ones on key conflicts) and reports both through [ConfigFile.Paths].
 //
 // Probed candidate paths that were absent on disk are reported by
-// [Session.CandidateConfigFiles].
+// [Session.CandidateConfigFiles]. A programmatic document supplied through
+// [Bootstrap.SetConfig] is not included; call [Session.LoadedConfigFiles] to
+// inspect its origins alongside loaded files.
 //
 // See https://docs.conga.sh/how-to/manage-config-files/.
 type ConfigFile struct {
@@ -1047,11 +1049,13 @@ type ConfigFile struct {
 }
 
 // IsSet reports whether any configuration file path resolved: from a CLI flag,
-// an environment variable, or the probed search tier.
+// an environment variable, or the probed search tier. A programmatic document
+// supplied through [Bootstrap.SetConfig] is not included.
 func (c *ConfigFile) IsSet() bool { return c.set }
 
 // Path returns the effective configuration file path: the highest-precedence loaded
-// file, or an empty string if no configuration file was loaded.
+// file, or an empty string if no configuration file was loaded. A programmatic
+// document supplied through [Bootstrap.SetConfig] is not included.
 func (c *ConfigFile) Path() string {
 	if len(c.paths) == 0 {
 		return ""
@@ -1061,7 +1065,8 @@ func (c *ConfigFile) Path() string {
 }
 
 // Paths returns a copy of the configuration files actually loaded for this flag,
-// ordered from lowest to highest precedence.
+// ordered from lowest to highest precedence. A programmatic document supplied
+// through [Bootstrap.SetConfig] is not included.
 //
 // To inspect probed candidate paths that were absent on disk, call
 // [Session.CandidateConfigFiles].

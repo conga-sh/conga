@@ -1,0 +1,11 @@
+Value provenance for "app":
+
+  FLAG            VALUE      SOURCE   ENV   CONFIG PATH
+  --config-file   bad.json   cli      -     -
+  --labels                   unset    -     labels
+
+Config decoders: .json
+
+Config paths:
+  pipeline.yaml   loaded
+  bad.json        invalid (named by --config-file)

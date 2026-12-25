@@ -146,7 +146,7 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 
 	features := whyFeatureRows(root)
 
-	configDecoders, configProbed, configExamples, failure := a.whyConfigPathInputs(session, root)
+	configDecoders, configExamples, configPathsInput := a.whyConfigPathInputs(session, root)
 
 	return why.Report{
 		CommandPath:    session.Path(),
@@ -155,7 +155,7 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		GlobalRows:     globalRows,
 		Features:       features,
 		FeatureFlag:    root.FeatureFlag,
-		ConfigPaths:    why.BuildConfigPaths(session.candidateFiles, session.skippedFiles, session.loadedFiles, configProbed, !a.configSettings.Cascading, failure),
+		ConfigPaths:    why.BuildConfigPaths(configPathsInput),
 		ConfigDecoders: configDecoders,
 		ConfigExamples: configExamples,
 		RedactedRows:   why.HasRedactedRows(rows, globalRows),
@@ -163,11 +163,11 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 }
 
 // whyConfigPathInputs gathers the configuration-paths inputs of the report:
-// the registered decoder extensions, the per-tier probe results for the
-// session's candidate files, the example locations (suppressed when a
-// configuration file failed to load, since the failing file, not a suggestion
-// for another one, is what the user needs), and the failure record itself.
-func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]string, map[string][]string, []string, *why.Failure) {
+// the registered decoder extensions, the example locations (suppressed when a
+// configuration file or document loaded, or when a configuration file failed
+// to load), and the [why.ConfigPathsInput] carrying per-tier probes, loaded
+// and unread file maps, conflicts, and the failure record.
+func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]string, []string, why.ConfigPathsInput) {
 	var configDecoders []string
 
 	if a.configRegistry != nil {
@@ -184,24 +184,56 @@ func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]s
 		}
 	}
 
-	failure := a.whyFailure(root)
+	failure, unread, conflicts := a.whyFailure(root)
 
 	var configExamples []string
 
-	if len(session.loadedFiles) == 0 && failure == nil {
+	if len(session.loadedFiles) == 0 && len(session.documentOrigins) == 0 && failure == nil {
 		configExamples = resolver.ConfigExamples(session.candidateFiles, expandedTiers, configDecoders)
 	}
 
-	return configDecoders, configProbed, configExamples, failure
+	input := a.whyConfigPathsInput(session, configProbed, unread, conflicts, failure)
+
+	return configDecoders, configExamples, input
 }
 
-// whyFailure builds the report failure row from the memoized configuration
-// resolution, when the resolution failed on a configuration file. The
-// failure kind and namedBy derive from the kind and branch the engine
-// recorded; a conflict has no single concrete file, so its Loaded stays empty.
-func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
+func (a *appCore) whyConfigPathsInput(
+	session *Session,
+	configProbed map[string][]string,
+	unread map[string]string,
+	conflicts []string,
+	failure *why.Failure,
+) why.ConfigPathsInput {
+	var loaded map[string]string
+
+	if a.configResolution != nil && len(a.configResolution.loadedFiles) > 0 {
+		loaded = make(map[string]string, len(a.configResolution.loadedFiles))
+		for _, file := range a.configResolution.loadedFiles {
+			loaded[file.SearchPath] = file.Path
+		}
+	}
+
+	return why.ConfigPathsInput{
+		DocumentOrigins: session.documentOrigins,
+		Candidates:      session.candidateFiles,
+		Skipped:         session.skippedFiles,
+		Loaded:          loaded,
+		Unread:          unread,
+		Conflicts:       conflicts,
+		Probed:          configProbed,
+		FirstHit:        !a.configSettings.Cascading,
+		Failure:         failure,
+	}
+}
+
+// whyFailure builds the report failure row, unread file map, and later
+// conflict search paths from the memoized configuration resolution, when the
+// resolution failed on a configuration file. The failure kind and namedBy derive
+// from the kind and branch the engine recorded; a conflict has no single
+// concrete file, so its Loaded stays empty.
+func (a *appCore) whyFailure(root *spec.Command) (*why.Failure, map[string]string, []string) {
 	if a.configResolution == nil || a.configResolution.failure == nil {
-		return nil
+		return nil, nil, nil
 	}
 
 	failure := a.configResolution.failure
@@ -233,18 +265,27 @@ func (a *appCore) whyFailure(root *spec.Command) *why.Failure {
 	case configengine.FailureBranchTier:
 	}
 
-	loaded := pathx.Expand(failure.Path)
+	loaded := failure.Path
 
 	if failure.Kind == configengine.FailureConflict {
 		loaded = ""
 	}
 
-	return &why.Failure{
-		File:    failure.Path,
-		Loaded:  loaded,
-		Kind:    kind,
-		NamedBy: namedBy,
+	var unread map[string]string
+
+	if len(failure.Unread) > 0 {
+		unread = make(map[string]string, len(failure.Unread))
+		for _, file := range failure.Unread {
+			unread[file.SearchPath] = file.Path
+		}
 	}
+
+	return &why.Failure{
+		SearchPath: failure.SearchPath,
+		Loaded:     loaded,
+		Kind:       kind,
+		NamedBy:    namedBy,
+	}, unread, failure.Conflicts
 }
 
 func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*spec.Command, cmdIndex int, flagSpec *spec.Flag, rowType whyRowTypeFunc) why.FlagInput {

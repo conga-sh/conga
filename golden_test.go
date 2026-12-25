@@ -305,6 +305,36 @@ var (
 	//go:embed testdata/why/config_document_scoped_slash.golden
 	goldenWhyConfigDocumentScopedSlash string
 
+	//go:embed testdata/why/document_why_cascading.golden
+	goldenWhyDocumentCascading string
+
+	//go:embed testdata/why/document_why_cli_malformed.golden
+	goldenWhyDocumentCLIMalformed string
+
+	//go:embed testdata/why/document_why_cli_missing.golden
+	goldenWhyDocumentCLIMissing string
+
+	//go:embed testdata/why/document_why_file_in_second_tier.golden
+	goldenWhyDocumentFileInSecondTier string
+
+	//go:embed testdata/why/document_why_file_single.golden
+	goldenWhyDocumentFileSingle string
+
+	//go:embed testdata/why/document_why_label_equals_tier.golden
+	goldenWhyDocumentLabelEqualsTier string
+
+	//go:embed testdata/why/document_why_label_extends_tier.golden
+	goldenWhyDocumentLabelExtendsTier string
+
+	//go:embed testdata/why/document_why_label_inside_tier.golden
+	goldenWhyDocumentLabelInsideTier string
+
+	//go:embed testdata/why/document_why_no_file.golden
+	goldenWhyDocumentNoFile string
+
+	//go:embed testdata/why/document_why_no_file_json.golden
+	goldenWhyDocumentNoFileJSON string
+
 	//go:embed testdata/why/executable_boundary.golden
 	goldenWhyExecutableBoundary string
 )

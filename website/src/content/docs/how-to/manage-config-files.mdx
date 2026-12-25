@@ -127,8 +127,8 @@ Config decoders: .yaml, .yml
 
 Config paths:
   .                                           loaded: cascading-searchpaths.yaml
-  /home/alice/.config/cascading-searchpaths   skipped (an earlier location loaded)
-  /etc/cascading-searchpaths                  skipped (an earlier location loaded)
+  /home/alice/.config/cascading-searchpaths   skipped (an earlier location has a config file)
+  /etc/cascading-searchpaths                  skipped (an earlier location has a config file)
 ```
 
 Without `ConfigPaths`, the program looks in the user's config directory, `${XDG_CONFIG_HOME:-~/.config}`, and [About the config cascade](/explanation/config-cascade/) covers that default. To load one fixed file instead of searching, use `conga.ConfigExplicit(path)`. The run then fails if that file is missing. `ConfigExplicit` takes the place of the search, so a program that also passes `ConfigPaths` or `ConfigCascading` fails at startup:

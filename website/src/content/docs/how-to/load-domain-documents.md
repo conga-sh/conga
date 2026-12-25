@@ -238,7 +238,7 @@ To let users pass several files, make `-f` a list and write each file's settings
 
 ## Combine with config files
 
-A document combines with config files key by key. It wins the keys it sets, and file keys it leaves alone keep their values. `Bootstrap` therefore works alongside `conga.ConfigPaths`, `conga.ConfigExplicit`, `conga.ConfigCascading`, registered decoders, and a root `conga.ConfigFile` flag. A `Bootstrap` that only loads `.env` files skips `SetConfig`.
+A document combines with config files key by key. It wins the keys it sets, and file keys it leaves alone keep their values. `Bootstrap` therefore works alongside `conga.ConfigPaths`, `conga.ConfigExplicit`, `conga.ConfigCascading`, registered decoders, and a root `conga.ConfigFile` flag. Because the document overrides the files, `session.LoadedConfigFiles()` lists the document's origins after the loaded files, and a root `ConfigFile` flag holds only the config files (so with only a document loaded, `IsSet()` and `Changed()` are false, `Source()` is `SourceNone`, and `Path()` is empty). A `Bootstrap` that only loads `.env` files skips `SetConfig`.
 
 ## Know what users see when a document is wrong
 

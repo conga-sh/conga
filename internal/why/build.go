@@ -4,7 +4,6 @@ import (
 	"encoding"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/container"
-	"github.com/conga-sh/conga/internal/pathx"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/internal/stringx"
 )
@@ -64,6 +62,36 @@ type FeatureInput struct {
 	Origins map[string]configdata.Value
 	// Values holds the canonical resolved value of each feature toggle.
 	Values map[string]string
+}
+
+// ConfigPathsInput carries the configuration-path provenance inputs for
+// [BuildConfigPaths].
+type ConfigPathsInput struct {
+	// DocumentOrigins lists programmatic document origin labels, rendered as
+	// loaded before Candidates.
+	DocumentOrigins []string
+	// Candidates lists the expanded candidate file or search-path locations
+	// in precedence order.
+	Candidates []string
+	// Skipped lists named targets that lost to a higher-precedence named
+	// source and were never opened.
+	Skipped []string
+	// Loaded maps each expanded search path that loaded a file to that
+	// concrete file path.
+	Loaded map[string]string
+	// Unread maps each expanded search path whose file was not read because
+	// another location failed to that concrete file path.
+	Unread map[string]string
+	// Conflicts lists additional expanded search paths that held conflicting
+	// configuration files in cascading mode.
+	Conflicts []string
+	// Probed holds the probed locations for every search-path tier candidate.
+	Probed map[string][]string
+	// FirstHit reports whether resolution stopped at the first tier that
+	// yielded a file or failure.
+	FirstHit bool
+	// Failure describes the primary configuration file failure, if any.
+	Failure *Failure
 }
 
 // BuildFlagRow assembles one report row for a flag from prepared provenance
@@ -150,59 +178,40 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 	return rows
 }
 
-// BuildConfigPaths assembles the candidate configuration path table from the
-// session's candidate, skipped, and loaded paths and the per-tier probe
-// results. configProbed holds an entry for every search-path tier candidate.
-// In first-hit mode (firstHit), resolution stops at the first tier that yields
-// a file, so every later tier is reported as skipped rather than probed.
-// Skipped named targets, which lost to a higher-precedence named source, follow
-// the candidates in precedence order; a skipped path that is also a candidate
-// is listed once, as the candidate.
-//
-// A non-nil failure marks a configuration load failure: the candidate the
-// failing file belongs to (associated by the loadedConfigFile rule against
-// the expanded failing path) renders as a failure row and counts as a first
-// hit, named targets resolution did not read (carried in skipped) render as
-// skipped with their file, and a failure row is appended when no candidate
-// matches.
-func BuildConfigPaths(candidates, skipped, loaded []string, configProbed map[string][]string, firstHit bool, failure *Failure) []ConfigPath {
-	if len(candidates) == 0 && failure == nil {
+// BuildConfigPaths assembles the candidate configuration path table from input.
+// Programmatic document origins come first, each marked loaded. Candidates are
+// then matched strictly by search path against Loaded, Failure.SearchPath,
+// Conflicts, and Unread (never guessed from filenames or directories). A
+// candidate whose unread file equals Failure.Loaded is also marked as the
+// failed row, so one malformed file reached through two search paths renders
+// invalid in both. Rows in Conflicts render invalid. In first-hit mode, a
+// search tier after a loaded or failed tier renders as skipped rather than
+// probed. Skipped named targets that are not already candidates follow at the
+// end. No failure row is appended when no candidate matches, and nil is
+// returned only when the table has no rows.
+func BuildConfigPaths(input ConfigPathsInput) []ConfigPath {
+	capacity := len(input.DocumentOrigins) + len(input.Candidates) + len(input.Skipped)
+	if capacity == 0 {
 		return nil
 	}
 
-	table := configPathTable{
-		skipped:      skipped,
-		loaded:       loaded,
-		configProbed: configProbed,
-		firstHit:     firstHit,
-		failure:      failure,
+	paths := make([]ConfigPath, 0, capacity)
+
+	for _, origin := range input.DocumentOrigins {
+		paths = append(paths, ConfigPath{Path: origin, Status: statusLoaded})
 	}
 
-	if failure != nil {
-		table.expandedFailure = pathx.Expand(failure.File)
+	tierLoaded := false
+
+	for _, candidate := range input.Candidates {
+		configPath, loaded := classifyConfigPath(candidate, input, tierLoaded)
+		tierLoaded = tierLoaded || loaded
+
+		paths = append(paths, configPath)
 	}
 
-	paths := make([]ConfigPath, 0, len(candidates)+len(skipped))
-
-	for _, candidate := range candidates {
-		paths = append(paths, table.row(candidate))
-	}
-
-	if failure != nil && !table.failureMatched {
-		paths = append(paths, table.failureRow(table.expandedFailure))
-	}
-
-	for _, target := range skipped {
-		if slices.Contains(candidates, target) {
-			continue
-		}
-
-		// An unread file whose candidate row was already overridden above is
-		// listed once, as that candidate, not again through the skipped
-		// channel.
-		if failure != nil && slices.ContainsFunc(candidates, func(candidate string) bool {
-			return loadedConfigFile(candidate, []string{target}) != ""
-		}) {
+	for _, target := range input.Skipped {
+		if slices.Contains(input.Candidates, target) {
 			continue
 		}
 
@@ -277,73 +286,6 @@ func FormatJSONReport(report *Report) string {
 	enrichJSONReport(report)
 
 	return report.FormatJSON()
-}
-
-// configPathTable classifies candidates into Config paths rows. It holds the
-// inputs BuildConfigPaths received plus the state that carries from one
-// candidate to the next: whether a search tier loaded (or failed, which
-// counts as a first hit) and whether the failure matched a candidate.
-type configPathTable struct {
-	skipped         []string
-	loaded          []string
-	configProbed    map[string][]string
-	firstHit        bool
-	failure         *Failure
-	expandedFailure string
-	tierLoaded      bool
-	failureMatched  bool
-}
-
-// row classifies one candidate. A loaded candidate wins first; then the
-// candidate the failure belongs to, which counts as a first hit; then, in
-// first-hit mode, a tier after a loaded one is skipped; then an unread
-// (skipped) file under a failure; anything else is absent.
-func (t *configPathTable) row(candidate string) ConfigPath {
-	probedFiles, isTier := t.configProbed[candidate]
-
-	if loadedFile := loadedConfigFile(candidate, t.loaded); loadedFile != "" {
-		t.tierLoaded = t.tierLoaded || isTier
-
-		configPath := ConfigPath{Path: candidate, Status: statusLoaded}
-		if loadedFile != candidate {
-			configPath.Loaded = loadedFile
-		}
-
-		return configPath
-	}
-
-	if t.failure != nil && loadedConfigFile(candidate, []string{t.expandedFailure}) != "" {
-		t.tierLoaded = t.tierLoaded || isTier
-		t.failureMatched = true
-
-		return t.failureRow(candidate)
-	}
-
-	if t.firstHit && isTier && t.tierLoaded {
-		return ConfigPath{Path: candidate, Status: statusSkipped}
-	}
-
-	if t.failure != nil {
-		if skippedFile := loadedConfigFile(candidate, t.skipped); skippedFile != "" {
-			return ConfigPath{
-				Path:   candidate,
-				Status: statusSkippedNamed,
-				Loaded: skippedFile,
-			}
-		}
-	}
-
-	return absentConfigPath(candidate, probedFiles)
-}
-
-// failureRow renders the failure at path.
-func (t *configPathTable) failureRow(path string) ConfigPath {
-	return ConfigPath{
-		Path:    path,
-		Status:  failureStatus(t.failure.Kind),
-		Loaded:  t.failure.Loaded,
-		NamedBy: t.failure.NamedBy,
-	}
 }
 
 // flagRowDetail resolves a flag row's detail and scope: the configuration
@@ -505,16 +447,6 @@ func absentConfigPath(candidate string, probedFiles []string) ConfigPath {
 	return configPath
 }
 
-func loadedConfigFile(candidate string, loadedPaths []string) string {
-	for _, loaded := range loadedPaths {
-		if loaded == candidate || filepath.Dir(loaded) == candidate || strings.HasPrefix(loaded, candidate+".") {
-			return loaded
-		}
-	}
-
-	return ""
-}
-
 func sourceWord(source container.Source) string {
 	switch source {
 	case container.SourceCLI:
@@ -617,4 +549,57 @@ func enrichJSONReport(report *Report) {
 	if workingDirectory, err := os.Getwd(); err == nil {
 		report.WorkingDirectory = workingDirectory
 	}
+}
+
+// classifyConfigPath classifies one candidate configuration path against input
+// and reports whether it counts as a loaded or failed search tier for first-hit
+// skipping.
+func classifyConfigPath(candidate string, input ConfigPathsInput, tierLoaded bool) (ConfigPath, bool) {
+	probedFiles, isTier := input.Probed[candidate]
+
+	if loadedFile, ok := input.Loaded[candidate]; ok {
+		configPath := ConfigPath{Path: candidate, Status: statusLoaded}
+		if loadedFile != candidate {
+			configPath.Loaded = loadedFile
+		}
+
+		return configPath, isTier
+	}
+
+	unreadFile, isUnread := input.Unread[candidate]
+
+	if matchesFailure(candidate, unreadFile, isUnread, input.Failure) {
+		return ConfigPath{
+			Path:    candidate,
+			Status:  failureStatus(input.Failure.Kind),
+			Loaded:  input.Failure.Loaded,
+			NamedBy: input.Failure.NamedBy,
+		}, isTier
+	}
+
+	if slices.Contains(input.Conflicts, candidate) {
+		return ConfigPath{Path: candidate, Status: statusInvalid}, isTier
+	}
+
+	if input.FirstHit && isTier && tierLoaded {
+		return ConfigPath{Path: candidate, Status: statusSkipped}, false
+	}
+
+	if input.Failure != nil && isUnread {
+		return ConfigPath{
+			Path:   candidate,
+			Status: statusSkippedNamed,
+			Loaded: unreadFile,
+		}, false
+	}
+
+	return absentConfigPath(candidate, probedFiles), false
+}
+
+func matchesFailure(candidate, unreadFile string, isUnread bool, failure *Failure) bool {
+	if failure == nil {
+		return false
+	}
+
+	return candidate == failure.SearchPath || (isUnread && failure.Loaded != "" && unreadFile == failure.Loaded)
 }

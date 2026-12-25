@@ -21,7 +21,7 @@ The complete scenarios, fixtures included, live in
 - Removing the top candidate falls through to the next one.
 - With no file at all, struct defaults apply and the container is `○ unset`.
 - `--why` reports the first-found candidate and marks the remaining tiers
-  `skipped (an earlier location loaded)`, since resolution never reads them.
+  `skipped (an earlier location has a config file)`, since resolution never reads them.
 
 ## Test
 

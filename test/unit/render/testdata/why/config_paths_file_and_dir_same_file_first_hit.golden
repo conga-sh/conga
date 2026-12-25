@@ -1,0 +1,12 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE         SOURCE                 ENV   CONFIG PATH
+  --config-file   whyapp.json   config                 -     -
+  --port          8080          default                -     port
+  --region        same          config (whyapp.json)   -     region
+
+Config decoders: .json
+
+Config paths:
+  whyapp.json   loaded
+  .             skipped (an earlier location has a config file)

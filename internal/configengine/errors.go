@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -43,16 +44,20 @@ type FailureKind string
 type FailureBranch string
 
 // Failure is the exported record of a configuration file failure: the failing
-// file as recorded by the engine, its kind, the resolution branch that named
-// it, the environment variable that named it (environment branch only), and
-// the named targets resolution did not read: the paths verified before the
-// failure and the targets after it that were never reached.
+// file as recorded by the engine, the expanded search path or target it
+// belongs to, its kind, the resolution branch that named it, the environment
+// variable that named it (environment branch only), the files resolution did
+// not read (verified or found before or after the failure, including files in
+// other search paths when a location conflicts), and the search paths of any
+// later conflicting locations in cascading mode.
 type Failure struct {
-	Path   string
-	Kind   FailureKind
-	Branch FailureBranch
-	EnvKey string
-	Unread []string
+	Path       string
+	SearchPath string
+	Kind       FailureKind
+	Branch     FailureBranch
+	EnvKey     string
+	Unread     []configdata.File
+	Conflicts  []string
 }
 
 // FailureOf extracts the Failure record from err when err is a configuration
@@ -65,11 +70,13 @@ func FailureOf(err error) (Failure, bool) {
 	}
 
 	return Failure{
-		Path:   failure.path,
-		Kind:   failure.kind,
-		Branch: failure.branch,
-		EnvKey: failure.envKey,
-		Unread: failure.unread,
+		Path:       failure.path,
+		SearchPath: failure.searchPath,
+		Kind:       failure.kind,
+		Branch:     failure.branch,
+		EnvKey:     failure.envKey,
+		Unread:     failure.unread,
+		Conflicts:  failure.conflicts,
 	}, true
 }
 
@@ -79,17 +86,21 @@ func FailureOf(err error) (Failure, bool) {
 // offending entry came from) and may carry a hint; the errors from finding and
 // loading files name their file or directory in the message instead.
 type configError struct {
-	path  string
-	msg   string
-	cause error
-	kind  FailureKind
-	// branch and envKey record how the failing file was named, and unread
-	// the named targets resolution did not read (verified before the failure
-	// and never reached after it). They travel to FailureOf callers for
-	// --why failure reporting.
-	branch FailureBranch
-	envKey string
-	unread []string
+	path       string
+	searchPath string
+	msg        string
+	cause      error
+	kind       FailureKind
+	// branch and envKey record how the failing file was named, unread the
+	// files resolution did not read (verified or found before or after the
+	// failure, including files in other search paths when a location
+	// conflicts), and conflicts the search paths of later conflicting
+	// locations in cascading mode. They travel to FailureOf callers for --why
+	// failure reporting.
+	branch    FailureBranch
+	envKey    string
+	unread    []configdata.File
+	conflicts []string
 
 	// origin is the text of the "from:" line, or "" for none.
 	origin string

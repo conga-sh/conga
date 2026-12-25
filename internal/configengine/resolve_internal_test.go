@@ -511,7 +511,7 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, data, source, err := resolver.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{explicit}, loaded)
+		assert.Equal(t, []configdata.File{{Path: explicit, SearchPath: explicit}}, loaded)
 		assert.Equal(t, container.SourceConfig, source)
 
 		value, ok := data.ScalarValue("host")
@@ -532,7 +532,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 		loaded, partial, source, err := resolver.Resolve([]string{explicit, bad, after}, cmd)
 
-		assert.Equal(t, []string{explicit}, loaded)
+		assert.Equal(t, []configdata.File{{Path: explicit, SearchPath: explicit}}, loaded)
 		assert.Equal(t, container.SourceCLI, source)
 		assert.EqualError(t, err, `unknown key "unknown" in command "app"`)
 		assert.Equal(t, []string{fmt.Sprintf(`config file %q`, bad)}, errlines.Origins(err))
@@ -546,10 +546,11 @@ func TestResolver_Resolve(t *testing.T) {
 		failure, ok := FailureOf(err)
 		assert.True(t, ok)
 		assert.Equal(t, Failure{
-			Path:   bad,
-			Kind:   FailureInvalid,
-			Branch: FailureBranchCLI,
-			Unread: []string{after},
+			Path:       bad,
+			SearchPath: bad,
+			Kind:       FailureInvalid,
+			Branch:     FailureBranchCLI,
+			Unread:     []configdata.File{{Path: after, SearchPath: after}},
 		}, failure)
 	})
 
@@ -579,7 +580,7 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, data, source, err := firstHit.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{highFile}, loaded)
+		assert.Equal(t, []configdata.File{{Path: highFile, SearchPath: highDir}}, loaded)
 		assert.Equal(t, container.SourceConfig, source)
 
 		_, hasPort := data.ScalarValue("port")
@@ -607,7 +608,10 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, data, source, err := cascading.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{lowFile, highFile}, loaded)
+		assert.Equal(t, []configdata.File{
+			{Path: lowFile, SearchPath: lowDir},
+			{Path: highFile, SearchPath: highDir},
+		}, loaded)
 		assert.Equal(t, container.SourceConfig, source)
 
 		host, _ := data.ScalarValue("host")
@@ -630,7 +634,7 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, data, source, err := resolver.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string(nil), loaded)
+		assert.Equal(t, []configdata.File(nil), loaded)
 		assert.Equal(t, (*configdata.Data)(nil), data)
 		assert.Equal(t, container.SourceNone, source)
 	})
@@ -650,7 +654,7 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, _, source, err := resolver.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{stemFile}, loaded)
+		assert.Equal(t, []configdata.File{{Path: stemFile, SearchPath: stemDir}}, loaded)
 		assert.Equal(t, container.SourceConfig, source)
 	})
 
@@ -694,7 +698,7 @@ func TestResolver_Resolve(t *testing.T) {
 		loaded, _, _, err := directResolver.Resolve(nil, cmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{directFile}, loaded)
+		assert.Equal(t, []configdata.File{{Path: directFile, SearchPath: directFile}}, loaded)
 	})
 
 	t.Run("cascading tier conflict fails", func(t *testing.T) {
@@ -711,10 +715,20 @@ func TestResolver_Resolve(t *testing.T) {
 
 		_, _, _, err := cascadingErr.Resolve(nil, cmd)
 
-		assert.EqualError(t, err, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir))
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir), err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       conflictDir,
+			SearchPath: conflictDir,
+			Kind:       FailureConflict,
+			Branch:     FailureBranchTier,
+		}, failure)
 	})
 
 	t.Run("unsupported extension fails", func(t *testing.T) {
@@ -828,7 +842,7 @@ func TestResolver_Resolve_Sequential(t *testing.T) {
 		loaded, data, source, err := resolver.Resolve([]string{flagFile}, flagCmd)
 
 		assert.NoError(t, err)
-		assert.Equal(t, []string{flagFile}, loaded)
+		assert.Equal(t, []configdata.File{{Path: flagFile, SearchPath: flagFile}}, loaded)
 		assert.Equal(t, container.SourceCLI, source)
 
 		value, ok := data.ScalarValue("host")
@@ -852,7 +866,7 @@ func TestResolver_Resolve_Sequential(t *testing.T) {
 
 		loaded, _, source, err := resolver.Resolve(nil, envCmd)
 
-		assert.Equal(t, []string(nil), loaded)
+		assert.Equal(t, []configdata.File(nil), loaded)
 		assert.Equal(t, container.SourceEnv, source)
 		assert.EqualError(t, err, fmt.Sprintf("config file %q does not exist", missing))
 		assert.Equal(t, []string(nil), errlines.Origins(err))
@@ -862,11 +876,210 @@ func TestResolver_Resolve_Sequential(t *testing.T) {
 		failure, ok := FailureOf(err)
 		assert.True(t, ok)
 		assert.Equal(t, Failure{
-			Path:   missing,
-			Kind:   FailureMissing,
-			Branch: FailureBranchEnv,
-			EnvKey: "RES_ENV_CONFIG",
-			Unread: []string{first, later},
+			Path:       missing,
+			SearchPath: missing,
+			Kind:       FailureMissing,
+			Branch:     FailureBranchEnv,
+			EnvKey:     "RES_ENV_CONFIG",
+			Unread: []configdata.File{
+				{Path: first, SearchPath: first},
+				{Path: later, SearchPath: later},
+			},
+		}, failure)
+	})
+
+	t.Run("named target with dollar in expanded value is expanded once", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("SUB", "a$b")
+		assert.NoError(t, os.MkdirAll("a$b", 0o700))
+
+		appPath := writeResolveFixture(t, "a$b", "app.json", "host=dollar\n")
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		loaded, data, source, err := resolver.Resolve([]string{"$SUB/app.json"}, cmd)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []configdata.File{{Path: appPath, SearchPath: appPath}}, loaded)
+		assert.Equal(t, container.SourceCLI, source)
+
+		value, ok := data.ScalarValue("host")
+		assert.True(t, ok)
+		assert.Equal(t, "dollar", value.Raw)
+	})
+
+	t.Run("malformed named target with dollar in expanded value is expanded once", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("SUB", "a$b")
+		assert.NoError(t, os.MkdirAll("a$b", 0o700))
+
+		badPath := writeResolveFixture(t, "a$b", "bad.json", "INVALID")
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+
+		_, _, _, err := resolver.Resolve([]string{"$SUB/bad.json"}, cmd)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: bad syntax", badPath), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       badPath,
+			SearchPath: badPath,
+			Kind:       FailureInvalid,
+			Branch:     FailureBranchCLI,
+		}, failure)
+	})
+
+	t.Run("missing named target with dollar in expanded value is expanded once", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("SUB", "a$b")
+
+		resolver := Resolver{Registry: testJSONRegistry(t)}
+		missingPath := filepath.Join("a$b", "missing.json")
+
+		_, _, _, err := resolver.Resolve([]string{"$SUB/missing.json"}, cmd)
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "$SUB/missing.json" does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       missingPath,
+			SearchPath: missingPath,
+			Kind:       FailureMissing,
+			Branch:     FailureBranchCLI,
+		}, failure)
+	})
+}
+
+func TestResolver_CascadingTierErrors(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name: "app",
+		Flags: []*spec.Flag{
+			{Name: "host"},
+			{Name: "port"},
+		},
+	}
+
+	t.Run("multiple conflicts keep first error and record later conflicts and unread files", func(t *testing.T) {
+		t.Parallel()
+
+		bothDir := t.TempDir()
+		farDir := t.TempDir()
+		both2Dir := t.TempDir()
+		writeResolveFixture(t, bothDir, "config.json", "host=a\n")
+		writeResolveFixture(t, bothDir, "demo.json", "host=b\n")
+		farFile := writeResolveFixture(t, farDir, "demo.json", "host=far\n")
+		writeResolveFixture(t, both2Dir, "config.json", "host=c\n")
+		writeResolveFixture(t, both2Dir, "demo.json", "host=d\n")
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{bothDir, farDir, both2Dir}, Cascading: true},
+			Registry: testJSONRegistry(t),
+		}
+
+		_, _, _, err := resolver.Resolve(nil, cmd)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", bothDir), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       bothDir,
+			SearchPath: bothDir,
+			Kind:       FailureConflict,
+			Branch:     FailureBranchTier,
+			Unread:     []configdata.File{{Path: farFile, SearchPath: farDir}},
+			Conflicts:  []string{both2Dir},
+		}, failure)
+	})
+
+	t.Run("unreadable directory stops probing", func(t *testing.T) {
+		t.Parallel()
+
+		unreadableDir := t.TempDir()
+		assert.NoError(t, os.Chmod(unreadableDir, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(unreadableDir, 0o700) })
+
+		_, readErr := os.ReadDir(unreadableDir)
+		if readErr == nil {
+			t.Skip("running with privileges or platform that bypasses directory modes")
+		}
+
+		bothDir := t.TempDir()
+		writeResolveFixture(t, bothDir, "config.json", "host=a\n")
+		writeResolveFixture(t, bothDir, "demo.json", "host=b\n")
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{unreadableDir, bothDir}, Cascading: true},
+			Registry: testJSONRegistry(t),
+		}
+
+		_, _, _, err := resolver.Resolve(nil, cmd)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("read dir %q: %v", unreadableDir, readErr), err.Error())
+		assert.IsError(t, err, os.ErrPermission)
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		_, ok := FailureOf(err)
+		assert.False(t, ok)
+	})
+
+	t.Run("conflict before unreadable directory keeps conflict error", func(t *testing.T) {
+		t.Parallel()
+
+		unreadableDir := t.TempDir()
+		assert.NoError(t, os.Chmod(unreadableDir, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(unreadableDir, 0o700) })
+
+		_, readErr := os.ReadDir(unreadableDir)
+		if readErr == nil {
+			t.Skip("running with privileges or platform that bypasses directory modes")
+		}
+
+		bothDir := t.TempDir()
+		writeResolveFixture(t, bothDir, "config.json", "host=a\n")
+		writeResolveFixture(t, bothDir, "demo.json", "host=b\n")
+
+		resolver := Resolver{
+			AppName:  "demo",
+			Settings: spec.ConfigSettings{Tier: []string{bothDir, unreadableDir}, Cascading: true},
+			Registry: testJSONRegistry(t),
+		}
+
+		_, _, _, err := resolver.Resolve(nil, cmd)
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", bothDir), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       bothDir,
+			SearchPath: bothDir,
+			Kind:       FailureConflict,
+			Branch:     FailureBranchTier,
 		}, failure)
 	})
 }
@@ -883,7 +1096,10 @@ func TestProbeStemConfigFile_UnregisteredDirectoryFilterAndMissingStem(t *testin
 		matched, err := probeDirectoryConfigFile(dir, "demo", nil)
 
 		assert.NoError(t, err)
-		assert.Equal(t, filepath.Join(dir, "config.json"), matched)
+		assert.Equal(t, configdata.File{
+			Path:       filepath.Join(dir, "config.json"),
+			SearchPath: dir,
+		}, matched)
 	})
 
 	t.Run("missing directory returns not-exist error", func(t *testing.T) {
@@ -907,7 +1123,7 @@ func TestProbeStemConfigFile_UnregisteredDirectoryFilterAndMissingStem(t *testin
 		matched, err := probeStemConfigFile(filepath.Join(dir, "nope"), []string{".json"})
 
 		assert.NoError(t, err)
-		assert.Equal(t, "", matched)
+		assert.Equal(t, configdata.File{}, matched)
 	})
 }
 
