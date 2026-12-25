@@ -37,9 +37,9 @@ func foldMapTiers(binding flagBinding) error {
 }
 
 func packedLiterals(targetType reflect.Type, parsers int, decodeContext string) {
-	owner := stdinOwner{name: "host", targetType: targetType, tags: "env:\"HOST\""} // want "struct literal with 3 keyed fields: put one field per line"
-	decoder := mapEntryDecoder{mapType: targetType, parsers: parsers, decodeContext: decodeContext} // want "struct literal with 3 keyed fields: put one field per line"
-	partial := stdinOwner{ // want "struct literal with 3 keyed fields: put one field per line"
+	owner := stdinOwner{name: "host", targetType: targetType, tags: "env:\"HOST\""} // want `^struct literal with 3 keyed fields: put one field per line$`
+	decoder := mapEntryDecoder{mapType: targetType, parsers: parsers, decodeContext: decodeContext} // want `^struct literal with 3 keyed fields: put one field per line$`
+	partial := stdinOwner{ // want `^struct literal with 3 keyed fields: put one field per line$`
 		name: "port", targetType: targetType,
 		tags: "env:\"PORT\"",
 	}
@@ -50,7 +50,7 @@ func packedLiterals(targetType reflect.Type, parsers int, decodeContext string) 
 }
 
 func ifHeaderLiteral(cmd string, cmdChain string, flagSpec string, cliValues string, state string) error {
-	if err := foldMapTiers(flagBinding{cmd: cmd, cmdChain: cmdChain, flagSpec: flagSpec, cliValues: cliValues, state: state}); err != nil { // want "bind the struct literal to a variable before the if"
+	if err := foldMapTiers(flagBinding{cmd: cmd, cmdChain: cmdChain, flagSpec: flagSpec, cliValues: cliValues, state: state}); err != nil { // want `^bind the struct literal to a variable before the if$`
 		return err
 	}
 
@@ -58,5 +58,5 @@ func ifHeaderLiteral(cmd string, cmdChain string, flagSpec string, cliValues str
 }
 
 func returnAfterBracedLiteral(keyText string, err error) (reflect.Value, reflect.Value, error) {
-	return reflect.Value{}, reflect.Value{}, &mapEntryError{key: keyText, kind: 1, cause: err} // want "bind the struct literal to a variable before the return"
+	return reflect.Value{}, reflect.Value{}, &mapEntryError{key: keyText, kind: 1, cause: err} // want `^bind the struct literal to a variable before the return$`
 }

@@ -183,6 +183,23 @@ func TestIntegerSyntax_UnderscoreRejected(t *testing.T) {
 	assertx.ErrorAs[*conga.UsageError](t, err)
 }
 
+func TestIntegerSyntax_NegativeUnderscoreRejected(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[integerSyntaxCLI]().Args([]string{"--offset", "-1_000"})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assert.Equal(t, `invalid integer value "-1_000" for flag --offset`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+
+	usage := assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, usage.ExitCode())
+}
+
 func TestIntegerSyntax_PrefixWithoutDigits(t *testing.T) {
 	t.Parallel()
 

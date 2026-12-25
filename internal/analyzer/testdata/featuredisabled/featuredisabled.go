@@ -15,9 +15,9 @@ type disabledFeatures struct {
 
 // CLI declares features and a gated flag without enabling features.
 type CLI struct {
-	Features conga.Features[disabledFeatures] // want `conga\.Features declared on root command requires app\.EnableFeatures\(\)`
+	Features conga.Features[disabledFeatures] // want `^struct CLI field Features: conga\.Features declared on root command requires app\.EnableFeatures\(\)$`
 
-	HTTP3 conga.OptionalFlag[bool] `feature:"http3" help:"Experimental listener"` // want `feature struct tag requires app\.EnableFeatures\(\)`
+	HTTP3 conga.OptionalFlag[bool] `feature:"http3" help:"Experimental listener"` // want `^struct CLI field HTTP3: feature struct tag requires app\.EnableFeatures\(\)$`
 }
 
 // Run executes the CLI.

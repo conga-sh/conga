@@ -13,8 +13,8 @@ import (
 
 // ShortCollisionApp declares shorts that claim both built-in runes.
 type ShortCollisionApp struct {
-	Host    conga.OptionalFlag[string] `name:"host"    short:"h" help:"Host"`           // want `built-in --help short flag -h collides with --host`
-	Verbose conga.OptionalFlag[bool]   `name:"verbose" short:"V" help:"Verbose output"` // want `built-in --version short flag -V collides with --verbose`
+	Host    conga.OptionalFlag[string] `name:"host"    short:"h" help:"Host"`           // want `^struct ShortCollisionApp field Host: built-in --help short flag -h collides with --host$`
+	Verbose conga.OptionalFlag[bool]   `name:"verbose" short:"V" help:"Verbose output"` // want `^struct ShortCollisionApp field Verbose: built-in --version short flag -V collides with --verbose$`
 }
 
 // Run executes the fixture.

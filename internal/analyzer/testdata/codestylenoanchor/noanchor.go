@@ -7,6 +7,6 @@ type item struct {
 }
 
 func noAnchorPacked() {
-	it := item{first: 1, second: 2, third: 3} // want "struct literal with 3 keyed fields: put one field per line"
+	it := item{first: 1, second: 2, third: 3} // want `^struct literal with 3 keyed fields: put one field per line$`
 	_ = it
 }

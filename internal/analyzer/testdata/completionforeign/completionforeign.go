@@ -10,6 +10,6 @@ import (
 )
 
 func run() {
-	app := conga.New[completionlib.Root]() // want `completion command declared without completion enabled`
+	app := conga.New[completionlib.Root]() // want `^struct Root field Completion: completion command declared without completion enabled$`
 	app.Run()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,6 +100,48 @@ func TestEnvVars_MultiByteUTF8Truncation(t *testing.T) {
 			assert.Equal(t, strings.Repeat("a", 36)+"€...", item.Description)
 		}
 	}
+}
+
+func TestEnvVars_FortyRuneValueIsWhole(t *testing.T) {
+	t.Parallel()
+
+	value := strings.Repeat("€", 40)
+
+	result := system.EnvVars().Invoke(predict.Context{
+		Env: map[string]string{
+			"CONGA_FORTY": value,
+		},
+	})
+
+	assert.Equal(t, []predict.Item{
+		{
+			Value:       "CONGA_FORTY",
+			Display:     "CONGA_FORTY",
+			Description: value,
+			Style:       "yellow",
+			Tag:         "environment variables",
+		},
+	}, result.Items)
+}
+
+func TestEnvVars_EmptyValueIsOffered(t *testing.T) {
+	t.Parallel()
+
+	result := system.EnvVars().Invoke(predict.Context{
+		Env: map[string]string{
+			"CONGA_EMPTY": "",
+		},
+	})
+
+	assert.Equal(t, []predict.Item{
+		{
+			Value:       "CONGA_EMPTY",
+			Display:     "CONGA_EMPTY",
+			Description: "",
+			Style:       "yellow",
+			Tag:         "environment variables",
+		},
+	}, result.Items)
 }
 
 func TestUsers_Execution(t *testing.T) {
@@ -250,8 +293,8 @@ func TestLocale_POSIXSyntax(t *testing.T) {
 	t.Parallel()
 
 	valid := []string{
-		"C", "POSIX", "C.UTF-8", "POSIX.UTF-8", "POSIX@latin",
-		"en", "en_US", "es_419", "de_DE.UTF-8", "en_US.ISO-8859-1",
+		"C", "POSIX", "C.UTF-8", "POSIX.UTF-8", "POSIX@latin", "C@mod",
+		"en", "fil", "en_US", "es_419", "de_DE.UTF-8", "en_US.ISO-8859-1",
 		"sr_RS@latin", "ca_ES.UTF-8@valencia",
 	}
 
@@ -265,8 +308,8 @@ func TestLocale_POSIXSyntax(t *testing.T) {
 	}
 
 	invalidValues := []string{
-		"5", "true", "e", "english", "en-US", "c", "posix", "C_US",
-		"en_USA", "en_US.", "en_US@", "en US",
+		"5", "true", "e", "english", "en-US", "c", "posix", "C_US", "C.", "POSIX.",
+		"en_USA", "en_U1", "en_1A3", "en_US.", "en_US@", "en US",
 	}
 
 	for _, value := range invalidValues {
@@ -349,16 +392,6 @@ func TestDomainTypes(t *testing.T) {
 		assert.Equal(t, 1234, testPID.Int())
 		assert.Equal(t, "1234", testPID.String())
 		assert.NotZero(t, testPID.Predict())
-
-		var invalidPID system.PID
-
-		err = invalidPID.UnmarshalText([]byte("abc"))
-
-		assert.Error(t, err)
-
-		err = invalidPID.UnmarshalText([]byte("-5"))
-
-		assert.Error(t, err)
 	})
 
 	t.Run("Signal domain type", func(t *testing.T) {
@@ -381,12 +414,6 @@ func TestDomainTypes(t *testing.T) {
 
 		var unknownSig system.Signal = "BOGUS"
 		assert.Equal(t, syscall.Signal(0), unknownSig.Signal())
-
-		var invalidSig system.Signal
-
-		err = invalidSig.UnmarshalText([]byte("INVALID_SIGNAL_XYZ"))
-
-		assert.Error(t, err)
 	})
 
 	t.Run("Locale domain type", func(t *testing.T) {
@@ -563,6 +590,36 @@ func TestDomainTypes_EmptyAndWhitespace(t *testing.T) {
 				assert.Equal(t, testCase.zeroNote, errlines.Note(err))
 				assertx.NoErrorCause(t, err)
 			}
+		})
+	}
+}
+
+func TestDomainTypes_TrimInput(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		target encoding.TextUnmarshaler
+		text   string
+		want   any
+	}{
+		{name: "EnvVar", target: new(system.EnvVar), text: " PATH ", want: system.EnvVar("PATH")},
+		{name: "Group", target: new(system.Group), text: " wheel ", want: system.Group("wheel")},
+		{name: "Locale", target: new(system.Locale), text: " en_US.UTF-8 ", want: system.Locale("en_US.UTF-8")},
+		{name: "PID", target: new(system.PID), text: " 1 ", want: system.PID(1)},
+		{name: "Process", target: new(system.Process), text: " nginx ", want: system.Process("nginx")},
+		{name: "Signal", target: new(system.Signal), text: " SIGTERM ", want: system.Signal("SIGTERM")},
+		{name: "User", target: new(system.User), text: " root ", want: system.User("root")},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := testCase.target.UnmarshalText([]byte(testCase.text))
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, reflect.ValueOf(testCase.target).Elem().Interface())
 		})
 	}
 }

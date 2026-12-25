@@ -155,7 +155,8 @@ func TestParseUnknownTokensIgnored(t *testing.T) {
 	tests := []string{
 		"gray", "grey", "underline", "reverse", "bright_black", "fg-blue",
 		"fg:red", "default", "bogus", "color256", "color-1", "color",
-		"#fff", "#gg0000", "rgb(1,2)", "rgb(256,0,0)", "rgb(-1,0,0)",
+		"#fff", "#gg0000", "rgb(1,2)", "rgb(r,2,3)", "rgb(1,g,3)", "rgb(1,2,b)",
+		"rgb(256,0,0)", "rgb(-1,0,0)",
 	}
 
 	for _, token := range tests {

@@ -40,7 +40,7 @@ type toolsCmd struct {
 type App struct {
 	Features conga.Features[gates] `flag:"feature-gates"`
 
-	Run   conga.Command[runCmd]   `feature:"runner" implicit:"true" summary:"Run a script"` // want `struct App field Run: tag "feature" cannot be combined with implicit:"true"`
+	Run   conga.Command[runCmd]   `feature:"runner" implicit:"true" summary:"Run a script"` // want `^struct App field Run: tag "feature" cannot be combined with implicit:"true"$`
 	Build conga.Command[buildCmd] `summary:"Build"`
 	Tools conga.Command[toolsCmd] `feature:"runner" summary:"Gated parent of an implicit command"`
 }

@@ -9,7 +9,7 @@ import (
 )
 
 type BootstrapNoBootstrapper struct {
-	Dir conga.OptionalFlag[string] `bootstrap:"true"` // want `tag "bootstrap" requires the command or an ancestor command to implement conga.Bootstrapper`
+	Dir conga.OptionalFlag[string] `bootstrap:"true"` // want `^struct BootstrapNoBootstrapper field Dir: tag "bootstrap" requires the command or an ancestor command to implement conga\.Bootstrapper$`
 }
 
 func (c *BootstrapNoBootstrapper) Run(ctx context.Context, session *conga.Session) error { return nil }

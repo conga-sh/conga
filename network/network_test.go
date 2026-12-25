@@ -3,9 +3,11 @@ package network_test
 import (
 	"context"
 	"encoding"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -238,16 +240,6 @@ func TestDomainTypes(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, "network interface: empty interface name", err.Error())
 
-		var badNetif network.NetInterface = "nonexistent_iface_999"
-
-		_, err = badNetif.Interface()
-
-		assert.Error(t, err)
-
-		_, err = badNetif.Addrs()
-
-		assert.Error(t, err)
-
 		ifaces, err := net.Interfaces()
 		if err == nil && len(ifaces) > 0 {
 			realNetif := network.NetInterface(ifaces[0].Name)
@@ -315,12 +307,6 @@ func TestDomainTypes(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.False(t, unprivPort.IsPrivileged())
-
-		var invalidPort network.Port
-
-		err = invalidPort.UnmarshalText([]byte("99999"))
-
-		assert.Error(t, err)
 	})
 
 	t.Run("HTTPStatus domain type", func(t *testing.T) {
@@ -361,12 +347,6 @@ func TestDomainTypes(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, 201, namedStatus.Code())
-
-		var invalidStatus network.HTTPStatus
-
-		err = invalidStatus.UnmarshalText([]byte("999"))
-
-		assert.Error(t, err)
 	})
 
 	t.Run("MIMEType domain type", func(t *testing.T) {
@@ -381,12 +361,6 @@ func TestDomainTypes(t *testing.T) {
 		assert.Equal(t, "json", mime.Subtype())
 		assert.Equal(t, "application/json; charset=utf-8", mime.String())
 		assert.NotZero(t, mime.Predict())
-
-		var invalidMime network.MIMEType
-
-		err = invalidMime.UnmarshalText([]byte("not-a-mime"))
-
-		assert.Error(t, err)
 	})
 
 	t.Run("HTTPMethod domain type", func(t *testing.T) {
@@ -399,13 +373,195 @@ func TestDomainTypes(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "POST", method.String())
 		assert.NotZero(t, method.Predict())
+	})
+}
 
-		var invalidMethod network.HTTPMethod
+func TestNetInterface_UnknownName(t *testing.T) {
+	t.Parallel()
 
-		err = invalidMethod.UnmarshalText([]byte("INVALID_METHOD"))
+	const name = "nonexistent_iface_999"
+
+	_, stdErr := net.InterfaceByName(name)
+	assert.Error(t, stdErr)
+
+	wantMessage := `network interface "` + name + `": ` + stdErr.Error()
+	badNetif := network.NetInterface(name)
+
+	t.Run("Interface", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := badNetif.Interface()
 
 		assert.Error(t, err)
+		assert.Equal(t, wantMessage, err.Error())
+		assert.Equal(t, stdErr.Error(), errors.Unwrap(err).Error())
 	})
+
+	t.Run("Addrs", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := badNetif.Addrs()
+
+		assert.Error(t, err)
+		assert.Equal(t, wantMessage, err.Error())
+		assert.Equal(t, stdErr.Error(), errors.Unwrap(err).Error())
+	})
+}
+
+func TestPort_Boundaries(t *testing.T) {
+	t.Parallel()
+
+	accepted := []struct {
+		text       string
+		want       network.Port
+		privileged bool
+	}{
+		{text: "1", want: 1, privileged: true},
+		{text: "1023", want: 1023, privileged: true},
+		{text: "1024", want: 1024, privileged: false},
+		{text: "65535", want: 65535, privileged: false},
+	}
+
+	for _, testCase := range accepted {
+		t.Run("accepts "+testCase.text, func(t *testing.T) {
+			t.Parallel()
+
+			var port network.Port
+
+			err := port.UnmarshalText([]byte(testCase.text))
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, port)
+			assert.Equal(t, testCase.privileged, port.IsPrivileged())
+		})
+	}
+
+	t.Run("rejects 65536", func(t *testing.T) {
+		t.Parallel()
+
+		var port network.Port
+
+		err := port.UnmarshalText([]byte("65536"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `invalid port "65536"`, err.Error())
+		assert.Equal(t, "must be between 1 and 65535", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NoErrorCause(t, err)
+	})
+}
+
+func TestHTTPStatus_Boundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("accepts 100", func(t *testing.T) {
+		t.Parallel()
+
+		var status network.HTTPStatus
+
+		err := status.UnmarshalText([]byte("100"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, network.HTTPStatus(100), status)
+		assert.Equal(t, "Continue", status.Text())
+	})
+
+	t.Run("accepts 599", func(t *testing.T) {
+		t.Parallel()
+
+		var status network.HTTPStatus
+
+		err := status.UnmarshalText([]byte("599"))
+
+		assert.NoError(t, err)
+		assert.Equal(t, network.HTTPStatus(599), status)
+	})
+
+	t.Run("Text returns empty for unassigned code", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", network.HTTPStatus(299).Text())
+	})
+}
+
+func TestHTTPStatus_Classes(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		code        network.HTTPStatus
+		success     bool
+		clientError bool
+		serverError bool
+	}{
+		{code: 199, success: false, clientError: false, serverError: false},
+		{code: 200, success: true, clientError: false, serverError: false},
+		{code: 299, success: true, clientError: false, serverError: false},
+		{code: 300, success: false, clientError: false, serverError: false},
+		{code: 399, success: false, clientError: false, serverError: false},
+		{code: 400, success: false, clientError: true, serverError: false},
+		{code: 499, success: false, clientError: true, serverError: false},
+		{code: 500, success: false, clientError: false, serverError: true},
+		{code: 599, success: false, clientError: false, serverError: true},
+		{code: 600, success: false, clientError: false, serverError: false},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.code.String(), func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.success, testCase.code.IsSuccess())
+			assert.Equal(t, testCase.clientError, testCase.code.IsClientError())
+			assert.Equal(t, testCase.serverError, testCase.code.IsServerError())
+		})
+	}
+}
+
+func TestHTTPMethod_AcceptsEveryMethod(t *testing.T) {
+	t.Parallel()
+
+	methods := []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
+
+	for _, raw := range methods {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			var method network.HTTPMethod
+
+			err := method.UnmarshalText([]byte(raw))
+
+			assert.NoError(t, err)
+			assert.Equal(t, network.HTTPMethod(raw), method)
+		})
+	}
+}
+
+func TestDomainTypes_TrimInput(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		target encoding.TextUnmarshaler
+		text   string
+		want   any
+	}{
+		{name: "Host", target: new(network.Host), text: " example.com ", want: network.Host("example.com")},
+		{name: "HTTPMethod", target: new(network.HTTPMethod), text: " get ", want: network.HTTPMethod("GET")},
+		{name: "HTTPStatus", target: new(network.HTTPStatus), text: " 200 ", want: network.HTTPStatus(200)},
+		{name: "MIMEType", target: new(network.MIMEType), text: " text/plain ", want: network.MIMEType("text/plain")},
+		{name: "NetInterface", target: new(network.NetInterface), text: " lo ", want: network.NetInterface("lo")},
+		{name: "Port", target: new(network.Port), text: " 80 ", want: network.Port(80)},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := testCase.target.UnmarshalText([]byte(testCase.text))
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.want, reflect.ValueOf(testCase.target).Elem().Interface())
+		})
+	}
 }
 
 func TestDomainTypes_MarshalText(t *testing.T) {

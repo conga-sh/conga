@@ -47,6 +47,79 @@ func TestDistance(t *testing.T) {
 
 		assert.Equal(t, 1, levenshtein.Distance("café", "cafe"))
 	})
+
+	t.Run("identical non-ASCII strings", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, 0, levenshtein.Distance("café", "café"))
+	})
+
+	t.Run("two non-ASCII runes with different byte lengths", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, 1, levenshtein.Distance("é", "€"))
+	})
+
+	t.Run("32-byte ASCII target equal", func(t *testing.T) {
+		t.Parallel()
+
+		target := strings.Repeat("a", 32)
+
+		assert.Equal(t, 0, levenshtein.Distance(target, target))
+	})
+
+	t.Run("32-byte ASCII target one edit", func(t *testing.T) {
+		t.Parallel()
+
+		target := strings.Repeat("a", 32)
+		source := strings.Repeat("a", 31) + "b"
+
+		assert.Equal(t, 1, levenshtein.Distance(source, target))
+	})
+
+	t.Run("33-byte ASCII target equal", func(t *testing.T) {
+		t.Parallel()
+
+		target := strings.Repeat("a", 33)
+
+		assert.Equal(t, 0, levenshtein.Distance(target, target))
+	})
+
+	t.Run("33-byte ASCII target one edit", func(t *testing.T) {
+		t.Parallel()
+
+		target := strings.Repeat("a", 33)
+		source := strings.Repeat("a", 32) + "b"
+
+		assert.Equal(t, 1, levenshtein.Distance(source, target))
+	})
+}
+
+//nolint:paralleltest // testing.AllocsPerRun cannot run concurrently with other tests.
+func TestDistance_StackBufferDoesNotAllocate(t *testing.T) {
+	target := strings.Repeat("a", 32)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		_ = levenshtein.Distance(target, target)
+	})
+
+	assert.Equal(t, float64(0), allocs)
+}
+
+func TestQuotedHint(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty suggestion", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", levenshtein.QuotedHint(""))
+	})
+
+	t.Run("non-empty suggestion", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, `did you mean "--port"?`, levenshtein.QuotedHint("--port"))
+	})
 }
 
 func TestSuggestFor_Threshold(t *testing.T) {
@@ -131,5 +204,13 @@ func TestSuggestFor(t *testing.T) {
 		match := levenshtein.SuggestFor("branchname", []string{"BranchName", "main"})
 
 		assert.Equal(t, "BranchName", match)
+	})
+
+	t.Run("closer candidate after near match wins", func(t *testing.T) {
+		t.Parallel()
+
+		match := levenshtein.SuggestFor("port", []string{"pork", "port"})
+
+		assert.Equal(t, "port", match)
 	})
 }

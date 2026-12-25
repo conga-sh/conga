@@ -11,7 +11,7 @@ import (
 )
 
 // App is a leaf command implementing conga.Runner.
-type App struct { // want `built-in --help and --version both claim short flag -h`
+type App struct { // want `^built-in --help and --version both claim short flag -h$`
 	Verbose conga.OptionalFlag[bool] `name:"verbose" help:"Verbose output"`
 }
 

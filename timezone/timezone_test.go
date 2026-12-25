@@ -99,6 +99,9 @@ func TestTimezones_ExcludesNonZoneFiles(t *testing.T) {
 		"factory",
 		"iso3166.tab",
 		"leap-seconds.list",
+		"custom.tab",
+		"custom.list",
+		"custom.zi",
 	}
 	for _, f := range nonZoneFiles {
 		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, f), []byte("dummy"), 0o644))
@@ -173,6 +176,85 @@ func TestTimezones_ZoneinfoFileFallsBack(t *testing.T) {
 	assert.SliceContains(t, values, "UTC")
 	assert.SliceContains(t, values, "America/New_York")
 	assert.NotSliceContains(t, values, ".")
+}
+
+func TestTimezones_EmptyZone1970TabFallsThroughToZoneTab(t *testing.T) {
+	dir := t.TempDir()
+	assert.NoError(t, os.WriteFile(filepath.Join(dir, "zone1970.tab"), nil, 0o600))
+	assert.NoError(t, os.WriteFile(filepath.Join(dir, "zone.tab"), fixtureZone1970, 0o600))
+	t.Setenv("ZONEINFO", dir)
+
+	result := timezone.Timezones().Invoke(predict.Context{})
+
+	assert.Equal(t, []string{
+		"UTC",
+		"America/New_York",
+		"America/Chicago",
+		"America/Los_Angeles",
+		"Europe/London",
+		"Europe/Paris",
+		"Asia/Tokyo",
+		"Australia/Sydney",
+		"Antarctica/Vostok",
+	}, itemValues(result.Items))
+}
+
+func TestTimezones_SymlinkToFileIncluded(t *testing.T) {
+	dir := t.TempDir()
+	region := filepath.Join(dir, "CustomRegion")
+	alias := filepath.Join(dir, "CustomAlias")
+
+	assert.NoError(t, os.MkdirAll(region, 0o755))
+	assert.NoError(t, os.MkdirAll(alias, 0o755))
+
+	target := filepath.Join(region, "CustomCity")
+	assert.NoError(t, os.WriteFile(target, []byte("dummy tzdata"), 0o644))
+	assert.NoError(t, os.Symlink(target, filepath.Join(alias, "AliasCity")))
+	t.Setenv("ZONEINFO", dir)
+
+	result := timezone.Timezones().Invoke(predict.Context{})
+
+	assert.Equal(t, []string{"UTC", "CustomAlias/AliasCity", "CustomRegion/CustomCity"}, itemValues(result.Items))
+}
+
+func TestTimezones_SymlinkToDirExcluded(t *testing.T) {
+	dir := t.TempDir()
+	region := filepath.Join(dir, "CustomRegion")
+	assert.NoError(t, os.MkdirAll(region, 0o755))
+	assert.NoError(t, os.WriteFile(filepath.Join(region, "CustomCity"), []byte("dummy tzdata"), 0o644))
+	assert.NoError(t, os.Symlink(region, filepath.Join(dir, "CustomAlias")))
+	t.Setenv("ZONEINFO", dir)
+
+	result := timezone.Timezones().Invoke(predict.Context{})
+
+	assert.Equal(t, []string{"UTC", "CustomRegion/CustomCity"}, itemValues(result.Items))
+	assert.NotSliceContains(t, itemValues(result.Items), "CustomAlias")
+}
+
+func TestTimezones_UnreadableZoneSubdirFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	goodDir := filepath.Join(dir, "A_Region")
+	assert.NoError(t, os.MkdirAll(goodDir, 0o755))
+	assert.NoError(t, os.WriteFile(filepath.Join(goodDir, "GoodCity"), []byte("dummy tzdata"), 0o644))
+
+	blockedDir := filepath.Join(dir, "B_Blocked")
+	assert.NoError(t, os.MkdirAll(blockedDir, 0o755))
+	assert.NoError(t, os.Chmod(blockedDir, 0o000))
+
+	t.Cleanup(func() { _ = os.Chmod(blockedDir, 0o700) })
+
+	if _, err := os.ReadDir(blockedDir); err == nil {
+		t.Skip("file permissions are bypassed in this environment")
+	}
+
+	t.Setenv("ZONEINFO", dir)
+
+	result := timezone.Timezones().Invoke(predict.Context{})
+
+	values := itemValues(result.Items)
+	assert.NotSliceContains(t, values, "A_Region/GoodCity")
+	assert.SliceContains(t, values, "America/New_York")
+	assert.SliceContains(t, values, "UTC")
 }
 
 func populateZoneDir(t *testing.T, dir string) {

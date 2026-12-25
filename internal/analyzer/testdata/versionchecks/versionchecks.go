@@ -11,7 +11,7 @@ import (
 // versionShadowApp declares the VersionCommand field before the colliding
 // root flag, so the diagnostic must not depend on field order.
 type versionShadowApp struct {
-	Version conga.VersionCommand // want `struct versionShadowApp field Version: duplicate flag --json`
+	Version conga.VersionCommand // want `^struct versionShadowApp field Version: duplicate flag --json$`
 
 	JSON conga.OptionalFlag[bool] `help:"Output JSON"`
 }
@@ -25,7 +25,7 @@ var _ = conga.New[versionShadowApp]()
 // namedVersionShadowApp checks that the diagnostic names the built-in command
 // by its declared name.
 type namedVersionShadowApp struct {
-	Version conga.VersionCommand `name:"v"` // want `struct namedVersionShadowApp field Version: duplicate flag --json`
+	Version conga.VersionCommand `name:"v"` // want `^struct namedVersionShadowApp field Version: duplicate flag --json$`
 
 	JSON conga.OptionalFlag[bool] `help:"Output JSON"`
 }

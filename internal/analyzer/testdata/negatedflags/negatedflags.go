@@ -16,7 +16,7 @@ type negatedFeatures struct {
 // NegatableFirstApp declares the negatable flag before its literal negation.
 type NegatableFirstApp struct {
 	Color   conga.OptionalFlag[bool] `name:"color"    negatable:"true"`
-	NoColor conga.OptionalFlag[bool] `name:"no-color"` // want `struct NegatableFirstApp field NoColor: duplicate flag --no-color`
+	NoColor conga.OptionalFlag[bool] `name:"no-color"` // want `^struct NegatableFirstApp field NoColor: duplicate flag --no-color$`
 }
 
 // Run executes the app.
@@ -27,7 +27,7 @@ var _ = conga.New[NegatableFirstApp]()
 // LiteralFirstApp declares the literal negation before the negatable flag.
 type LiteralFirstApp struct {
 	NoColor conga.OptionalFlag[bool] `name:"no-color"`
-	Color   conga.OptionalFlag[bool] `name:"color"    negatable:"true"` // want `struct LiteralFirstApp field Color: duplicate flag --no-color`
+	Color   conga.OptionalFlag[bool] `name:"color"    negatable:"true"` // want `^struct LiteralFirstApp field Color: duplicate flag --no-color$`
 }
 
 // Run executes the app.
@@ -43,7 +43,7 @@ type AncestorNegatableApp struct {
 
 // AncestorNegChild spells the ancestor reservation literally.
 type AncestorNegChild struct {
-	NoColor conga.OptionalFlag[bool] `name:"no-color"` // want `struct AncestorNegChild field NoColor: duplicate flag --no-color`
+	NoColor conga.OptionalFlag[bool] `name:"no-color"` // want `^struct AncestorNegChild field NoColor: duplicate flag --no-color$`
 }
 
 // Run executes the child.
@@ -59,7 +59,7 @@ type AncestorLiteralApp struct {
 
 // AncestorLitChild declares the negatable flag.
 type AncestorLitChild struct {
-	Color conga.OptionalFlag[bool] `name:"color" negatable:"true"` // want `struct AncestorLitChild field Color: duplicate flag --no-color`
+	Color conga.OptionalFlag[bool] `name:"color" negatable:"true"` // want `^struct AncestorLitChild field Color: duplicate flag --no-color$`
 }
 
 // Run executes the child.
@@ -70,7 +70,7 @@ var _ = conga.New[AncestorLiteralApp]()
 // FeaturesCollisionApp names its synthesized flag with a reserved negation.
 type FeaturesCollisionApp struct {
 	Color    conga.OptionalFlag[bool]        `name:"color" negatable:"true"`
-	Features conga.Features[negatedFeatures] `flag:"no-color"` // want `struct FeaturesCollisionApp field Features: duplicate flag --no-color`
+	Features conga.Features[negatedFeatures] `flag:"no-color"` // want `^struct FeaturesCollisionApp field Features: duplicate flag --no-color$`
 }
 
 // Run executes the app.
