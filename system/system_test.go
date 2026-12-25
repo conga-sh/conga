@@ -21,6 +21,35 @@ import (
 	"github.com/conga-sh/conga/system"
 )
 
+func TestEnvVars_FallsBackToProcessEnvironment(t *testing.T) {
+	t.Parallel()
+
+	result := system.EnvVars().Invoke(predict.Context{})
+
+	assert.SliceContains(t, itemValues(result.Items), "PATH")
+}
+
+func TestEnvVars_WindowsDriveEntrySkipped(t *testing.T) {
+	t.Parallel()
+
+	result := system.EnvVars().Invoke(predict.Context{
+		Env: map[string]string{
+			"=C:":      `C:\dir`,
+			"CONGA_OK": "yes",
+		},
+	})
+
+	assert.Equal(t, []predict.Item{
+		{
+			Value:       "CONGA_OK",
+			Display:     "CONGA_OK",
+			Description: "yes",
+			Style:       "yellow",
+			Tag:         "environment variables",
+		},
+	}, result.Items)
+}
+
 func TestEnvVars_ContextEnv(t *testing.T) {
 	t.Parallel()
 
@@ -190,6 +219,29 @@ func TestSignals_FullAndShortNames(t *testing.T) {
 	assert.SliceContains(t, values, "2")
 }
 
+func TestSignals_TypedWord(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		toComplete string
+		want       []string
+	}{
+		{toComplete: "SIGTE", want: []string{"SIGTERM"}},
+		{toComplete: "sigte", want: []string{"SIGTERM"}},
+		{toComplete: "TER", want: []string{"TERM"}},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.toComplete, func(t *testing.T) {
+			t.Parallel()
+
+			result := system.Signals().Invoke(predict.Context{ToComplete: testCase.toComplete})
+
+			assert.Equal(t, testCase.want, itemValues(result.Items))
+		})
+	}
+}
+
 func TestSignals_SeverityStyles(t *testing.T) {
 	t.Parallel()
 
@@ -294,8 +346,8 @@ func TestLocale_POSIXSyntax(t *testing.T) {
 
 	valid := []string{
 		"C", "POSIX", "C.UTF-8", "POSIX.UTF-8", "POSIX@latin", "C@mod",
-		"en", "fil", "en_US", "es_419", "de_DE.UTF-8", "en_US.ISO-8859-1",
-		"sr_RS@latin", "ca_ES.UTF-8@valencia",
+		"en", "fil", "en_US", "az_AZ", "es_419", "de_DE.UTF-8", "en_US.ISO-8859-1",
+		"en_US.ISO-8859-10", "sr_RS@latin", "ca_ES.UTF-8@valencia",
 	}
 
 	for _, value := range valid {
@@ -309,7 +361,8 @@ func TestLocale_POSIXSyntax(t *testing.T) {
 
 	invalidValues := []string{
 		"5", "true", "e", "english", "en-US", "c", "posix", "C_US", "C.", "POSIX.",
-		"en_USA", "en_U1", "en_1A3", "en_US.", "en_US@", "en US",
+		"en_USA", "en_U1", "en_1A3", "es_41", "es_4190", "en_US.", "en_US@", "en US",
+		"en_US.UTF 8",
 	}
 
 	for _, value := range invalidValues {

@@ -4,3 +4,4 @@
 192.168.1.100  devbox.local devbox
 10.0.0.50      db-master.prod
 10.0.0.51      db-replica.prod db-slave
+10.0.0.52      *.wild.example

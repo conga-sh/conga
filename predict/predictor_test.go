@@ -122,6 +122,15 @@ func TestKeyValue(t *testing.T) {
 	})
 	assertx.Len(t, resMultiFlagKeys.Items, 1)
 	assert.Equal(t, "tier=", resMultiFlagKeys.Items[0].Value)
+
+	// Nested inside MultiParts(",") deduplicates earlier comma-separated pairs.
+	nestedResult := predict.MultiParts(",", func(predict.Context) predict.Predictor {
+		return predict.KeyValue(valuesByKey)
+	}).Invoke(predict.Context{
+		ToComplete: "team=core,",
+	})
+	assert.Equal(t, []string{"team=core,owner=", "team=core,tier="}, itemValues(nestedResult.Items))
+	assert.NotSliceContains(t, itemValues(nestedResult.Items), "team=core,team=")
 }
 
 func TestExclude(t *testing.T) {
@@ -361,6 +370,20 @@ func TestMultiParts(t *testing.T) {
 		assert.Equal(t, "port=3000", result.Items[2].Value)
 		assert.False(t, result.Directive.Has(predict.DirectiveNoSpace))
 	})
+
+	t.Run("leading delimiter is preserved", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.MultiParts("/", func(predict.Context) predict.Predictor {
+			return predict.Values("etc", "var")
+		})
+
+		result := pred.Invoke(predict.Context{
+			ToComplete: "/et",
+		})
+
+		assert.Equal(t, []string{"/etc"}, itemValues(result.Items))
+	})
 }
 
 func TestMultiParts_PartialCandidatesGetNoSpace(t *testing.T) {
@@ -464,6 +487,32 @@ func TestBatch(t *testing.T) {
 		assert.True(t, result.Directive.Has(predict.DirectiveNoFileCompletion))
 		assert.True(t, result.Directive.Has(predict.DirectiveNoSpace))
 	})
+
+	t.Run("first member usage hint wins", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Batch(
+			predict.Values("a").Usage("first hint"),
+			predict.Values("b").Usage("second hint"),
+		)
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, "first hint", result.Usage)
+	})
+
+	t.Run("NoSpace on first member survives second", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Batch(
+			predict.Values("a").NoSpace(),
+			predict.Values("b"),
+		)
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, result.Directive)
+	})
 }
 
 func TestCombinators(t *testing.T) {
@@ -492,6 +541,16 @@ func TestCombinators(t *testing.T) {
 		assert.Equal(t, "usr/", result.Items[0].Value)
 		assert.Equal(t, "etc/", result.Items[1].Value)
 		assert.Equal(t, "var/", result.Items[2].Value)
+	})
+
+	t.Run("repeated suffix appends in order", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Values("x").Suffix("a").Suffix("b")
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"xab"}, itemValues(result.Items))
 	})
 
 	t.Run("usage message", func(t *testing.T) {
@@ -544,6 +603,15 @@ func TestCombinators(t *testing.T) {
 
 		assert.True(t, result.Directive.Has(predict.DirectiveNoSpace))
 		assert.True(t, result.Directive.Has(predict.DirectiveKeepOrder))
+		assert.True(t, result.Directive.Has(predict.DirectiveNoFileCompletion))
+	})
+
+	t.Run("NoSpace keeps DirectiveNoFileCompletion", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Values("a", "b").NoSpace().Invoke(predict.Context{})
+
+		assert.Equal(t, predict.DirectiveNoFileCompletion|predict.DirectiveNoSpace, result.Directive)
 	})
 
 	t.Run("filter matching smart case", func(t *testing.T) {
@@ -687,6 +755,41 @@ func TestTimeout(t *testing.T) {
 
 		assertx.PanicsWithValue(t, "predict: Timeout accepts at most 1 alternative predictor", func() {
 			pred.Timeout(50*time.Millisecond, predict.Values("alt1"), predict.Values("alt2"))
+		})
+	})
+
+	t.Run("slow batch falls back to alternative", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Batch(blockingCallback(t)).Timeout(time.Millisecond, predict.Values("fallback"))
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"fallback"}, itemValues(result.Items))
+	})
+
+	t.Run("slow MultiParts falls back to alternative", func(t *testing.T) {
+		t.Parallel()
+
+		slow := blockingCallback(t)
+		pred := predict.MultiParts(",", func(predict.Context) predict.Predictor {
+			return slow
+		}).Timeout(time.Millisecond, predict.Values("fallback"))
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"fallback"}, itemValues(result.Items))
+	})
+
+	t.Run("panicking callback re-panics with same value", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Callback(func(predict.Context) predict.Predictor {
+			panic("callback boom")
+		})
+
+		assertx.PanicsWithValue(t, "callback boom", func() {
+			pred.Invoke(predict.Context{})
 		})
 	})
 }

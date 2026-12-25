@@ -12,7 +12,14 @@ import (
 // di and ln stay unset so the bold blue and cyan defaults hold.
 const lsColorsFixture = "*.exe=00:ex=04;32:or=41"
 
+const envLSColorsChild = "CONGA_PREDICT_LS_COLORS"
+
 func TestMain(m *testing.M) {
-	os.Setenv("LS_COLORS", lsColorsFixture)
+	if value, ok := os.LookupEnv(envLSColorsChild); ok {
+		os.Setenv("LS_COLORS", value)
+	} else {
+		os.Setenv("LS_COLORS", lsColorsFixture)
+	}
+
 	os.Exit(m.Run())
 }
