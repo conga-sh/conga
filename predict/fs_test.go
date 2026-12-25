@@ -2,6 +2,7 @@ package predict_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,13 +74,26 @@ func TestFiles_NoExtensions(t *testing.T) {
 	writeFile(t, filepath.Join(tmpDir, "readme.md"), []byte("# Readme"))
 	assert.NoError(t, os.Mkdir(filepath.Join(tmpDir, "build"), 0755))
 
-	result := predict.Files().Invoke(predict.Context{Dir: tmpDir})
+	for _, testCase := range []struct {
+		name string
+		pred predict.Predictor
+	}{
+		{name: "no arguments", pred: predict.Files()},
+		{name: "star", pred: predict.Files("*")},
+		{name: "star dot star", pred: predict.Files("*.*")},
+		{name: "empty string", pred: predict.Files("")},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	values := itemValues(result.Items)
+			result := testCase.pred.Invoke(predict.Context{Dir: tmpDir})
+			values := itemValues(result.Items)
 
-	assert.SliceContains(t, values, "app.yaml")
-	assert.SliceContains(t, values, "readme.md")
-	assert.SliceContains(t, values, "build/")
+			assert.SliceContains(t, values, "app.yaml")
+			assert.SliceContains(t, values, "readme.md")
+			assert.SliceContains(t, values, "build/")
+		})
+	}
 }
 
 func TestFiles_MultiDotExtension(t *testing.T) {
@@ -192,6 +206,10 @@ func TestDirs(t *testing.T) {
 	assert.NotSliceContains(t, values, "app.go")
 	assert.True(t, result.Directive.Has(predict.DirectiveNoSpace))
 	assert.True(t, result.Directive.Has(predict.DirectiveNoFileCompletion))
+
+	for _, item := range result.Items {
+		assert.Equal(t, item.Value, item.Display)
+	}
 }
 
 func TestDirsFiltered(t *testing.T) {
@@ -743,12 +761,74 @@ func TestFiles_ExecutableFileTakesExecutableStyle(t *testing.T) {
 	writeExecutableFile(t, filepath.Join(tmpDir, "run.exe"), []byte("#!/bin/sh\necho hi"))
 	writeFile(t, filepath.Join(tmpDir, "notes.yaml"), []byte("a: 1"))
 
-	result := predict.Files().Invoke(predict.Context{Dir: tmpDir})
+	t.Run("empty query", func(t *testing.T) {
+		t.Parallel()
 
+		result := predict.Files().Invoke(predict.Context{Dir: tmpDir})
+		styles := itemStyles(result.Items)
+
+		assert.Equal(t, "underlined green", styles["run.exe"], "the ex entry must outrank the *.exe entry")
+		assert.Equal(t, "yellow", styles["notes.yaml"])
+	})
+
+	t.Run("matching prefix keeps executable style", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Files().Invoke(predict.Context{Dir: tmpDir, ToComplete: "ru"})
+		styles := itemStyles(result.Items)
+
+		assert.Equal(t, map[string]string{"run.exe": "underlined green"}, styles)
+	})
+}
+
+func TestFiles_LinkStyledAsTarget(t *testing.T) {
+	t.Parallel()
+
+	const targetLSColors = "ln=target:ex=04;32"
+
+	if os.Getenv(envLSColorsChild) != targetLSColors {
+		executable, err := os.Executable()
+		assert.NoError(t, err)
+
+		cmd := exec.CommandContext(t.Context(), executable, "-test.v", "-test.run=^TestFiles_LinkStyledAsTarget$")
+
+		cmd.Env = append(os.Environ(), envLSColorsChild+"="+targetLSColors)
+
+		output, err := cmd.CombinedOutput()
+
+		assert.NoError(t, err, "%s", output)
+
+		if strings.Contains(string(output), "--- SKIP: TestFiles_LinkStyledAsTarget") {
+			t.Skip("symlinks not supported on this platform")
+		}
+
+		assert.Contains(t, string(output), "--- PASS: TestFiles_LinkStyledAsTarget")
+
+		return
+	}
+
+	tmpDir := t.TempDir()
+	realDir := filepath.Join(tmpDir, "realdir")
+	realExec := filepath.Join(tmpDir, "run.exe")
+	realNotes := filepath.Join(tmpDir, "notes.yaml")
+
+	assert.NoError(t, os.Mkdir(realDir, 0o755))
+	writeExecutableFile(t, realExec, []byte("#!/bin/sh\necho hi"))
+	writeFile(t, realNotes, []byte("a: 1"))
+
+	if err := os.Symlink(realDir, filepath.Join(tmpDir, "ldir")); err != nil {
+		t.Skip("symlinks not supported on this platform")
+	}
+
+	assert.NoError(t, os.Symlink(realExec, filepath.Join(tmpDir, "lrun")))
+	assert.NoError(t, os.Symlink(realNotes, filepath.Join(tmpDir, "lnotes")))
+
+	result := predict.Files().Invoke(predict.Context{Dir: tmpDir})
 	styles := itemStyles(result.Items)
 
-	assert.Equal(t, "underlined green", styles["run.exe"], "the ex entry must outrank the *.exe entry")
-	assert.Equal(t, "yellow", styles["notes.yaml"])
+	assert.Equal(t, "bold blue", styles["ldir/"])
+	assert.Equal(t, "underlined green", styles["lrun"])
+	assert.Equal(t, "yellow", styles["lnotes"])
 }
 
 func TestFiles_SymlinkStyles(t *testing.T) {
@@ -776,18 +856,35 @@ func TestFiles_SymlinkStyles(t *testing.T) {
 func TestFileLines(t *testing.T) {
 	t.Parallel()
 
-	shellsFile := filepath.Join(t.TempDir(), "shells")
-	writeFile(t, shellsFile, fixtureShells)
+	t.Run("absolute path", func(t *testing.T) {
+		t.Parallel()
 
-	result := predict.FileLines(shellsFile).Invoke(predict.Context{})
+		shellsFile := filepath.Join(t.TempDir(), "shells")
+		writeFile(t, shellsFile, fixtureShells)
 
-	values := itemValues(result.Items)
+		result := predict.FileLines(shellsFile).Invoke(predict.Context{})
+		values := itemValues(result.Items)
 
-	assertx.Len(t, values, 3)
-	assert.SliceContains(t, values, "/bin/bash")
-	assert.SliceContains(t, values, "/usr/bin/zsh")
-	assert.SliceContains(t, values, "/bin/sh")
-	assert.NotSliceContains(t, values, "# Valid shells")
+		assertx.Len(t, values, 3)
+		assert.SliceContains(t, values, "/bin/bash")
+		assert.SliceContains(t, values, "/usr/bin/zsh")
+		assert.SliceContains(t, values, "/bin/sh")
+		assert.NotSliceContains(t, values, "# Valid shells")
+	})
+
+	t.Run("tilde path from context env", func(t *testing.T) {
+		t.Parallel()
+
+		homeDir := t.TempDir()
+		writeFile(t, filepath.Join(homeDir, "shells"), fixtureShells)
+
+		result := predict.FileLines("~/shells").Invoke(predict.Context{
+			Env: map[string]string{"HOME": homeDir},
+		})
+		values := itemValues(result.Items)
+
+		assert.Equal(t, []string{"/bin/bash", "/usr/bin/zsh", "/bin/sh"}, values)
+	})
 }
 
 func TestFileContents(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -35,14 +36,40 @@ var (
 func TestNetInterfaces_Execution(t *testing.T) {
 	t.Parallel()
 
+	interfaces, err := net.Interfaces()
+	assert.NoError(t, err)
+
+	byName := make(map[string]net.Interface, len(interfaces))
+	for _, iface := range interfaces {
+		byName[iface.Name] = iface
+	}
+
 	result := network.NetInterfaces().Invoke(predict.Context{})
 
 	assert.NotZero(t, result.Items, "expected at least one network interface")
+
+	sawHardwareAddr := false
 
 	for _, item := range result.Items {
 		assert.Equal(t, "network interfaces", item.Tag)
 		assert.True(t, item.Style == "green" || item.Style == "blue" || item.Style == "yellow")
 		assert.Equal(t, item.Value, item.Display)
+		assert.True(
+			t,
+			strings.HasPrefix(item.Description, "up") || strings.HasPrefix(item.Description, "down"),
+			"unexpected description %q",
+			item.Description,
+		)
+
+		if iface, ok := byName[item.Value]; ok && len(iface.HardwareAddr) > 0 {
+			sawHardwareAddr = true
+
+			assert.HasSuffix(t, item.Description, " ["+iface.HardwareAddr.String()+"]")
+		}
+	}
+
+	if !sawHardwareAddr {
+		t.Log("no network interface with a hardware address available; hardware address suffix not exercised")
 	}
 }
 

@@ -270,14 +270,44 @@ func TestContext_GetenvMissingKeyFallback(t *testing.T) {
 func TestContext_WithFlagValues(t *testing.T) {
 	t.Parallel()
 
-	ctx := predict.Context{}.WithFlagValues(map[string][]string{
-		"env":  {"dev", "prod"},
-		"tier": {"web"},
+	t.Run("populates Flags when nil", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := predict.Context{}.WithFlagValues(map[string][]string{
+			"env":  {"dev", "prod"},
+			"tier": {"web"},
+		})
+
+		assert.Equal(t, []string{"dev", "prod"}, ctx.FlagValues("env"))
+		assert.Equal(t, "prod", ctx.FlagValue("env", ""))
+		assert.Equal(t, "web", ctx.FlagValue("tier", ""))
+		assert.Equal(t, "prod", ctx.Flags["env"])
+		assert.Equal(t, "web", ctx.Flags["tier"])
 	})
 
-	assert.Equal(t, []string{"dev", "prod"}, ctx.FlagValues("env"))
-	assert.Equal(t, "prod", ctx.FlagValue("env", ""))
-	assert.Equal(t, "web", ctx.FlagValue("tier", ""))
-	assert.Equal(t, "prod", ctx.Flags["env"])
-	assert.Equal(t, "web", ctx.Flags["tier"])
+	t.Run("preserves existing Flags", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := predict.Context{
+			Flags: map[string]string{
+				"existing": "keep",
+			},
+		}.WithFlagValues(map[string][]string{
+			"env": {"prod"},
+		})
+
+		assert.Equal(t, map[string]string{"existing": "keep"}, ctx.Flags)
+		assert.Equal(t, []string{"prod"}, ctx.FlagValues("env"))
+	})
+
+	t.Run("omits flag with no values without panicking", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := predict.Context{}.WithFlagValues(map[string][]string{
+			"empty": {},
+			"env":   {"prod"},
+		})
+
+		assert.Equal(t, map[string]string{"env": "prod"}, ctx.Flags)
+	})
 }

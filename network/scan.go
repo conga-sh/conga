@@ -160,18 +160,20 @@ func parseSSHKnownHostsReader(r io.Reader) []predict.Item {
 	return items
 }
 
-func scanEtcHosts(ctx predict.Context) []predict.Item {
-	hostsPath := "/etc/hosts"
-
+func hostsFilePath(ctx predict.Context) string {
 	if runtime.GOOS == "windows" {
 		if sysRoot := ctx.Getenv("SystemRoot"); sysRoot != "" {
-			hostsPath = filepath.Join(sysRoot, "System32", "drivers", "etc", "hosts")
-		} else {
-			hostsPath = `C:\Windows\System32\drivers\etc\hosts`
+			return filepath.Join(sysRoot, "System32", "drivers", "etc", "hosts")
 		}
+
+		return `C:\Windows\System32\drivers\etc\hosts`
 	}
 
-	hostsFile, err := os.Open(hostsPath)
+	return "/etc/hosts"
+}
+
+func scanHostsFile(path string) []predict.Item {
+	hostsFile, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -181,7 +183,7 @@ func scanEtcHosts(ctx predict.Context) []predict.Item {
 }
 
 func scanHosts(ctx predict.Context) []predict.Item {
-	items := append(scanEtcHosts(ctx), scanSSHHosts(ctx)...)
+	items := append(scanHostsFile(hostsFilePath(ctx)), scanSSHHosts(ctx)...)
 
 	return slicex.UniqueBy(items, func(item predict.Item) string { return item.Value })
 }

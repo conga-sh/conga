@@ -180,6 +180,12 @@ func TestUnmarshalText_RejectionsAreRootErrors(t *testing.T) {
 			text:    "no-such-service",
 			message: `invalid port: unknown service name "no-such-service"`,
 		},
+		{
+			name:    "port bare minus sign",
+			target:  new(network.Port),
+			text:    "-",
+			message: `invalid port: unknown service name "-"`,
+		},
 	}
 
 	for _, testCase := range testCases {

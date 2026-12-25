@@ -13,3 +13,5 @@ Host web#1 # hash inside name
 
 Host # comment only
     User nobody
+
+Host solo

@@ -589,6 +589,20 @@ func TestSignal_IntegerSyntax(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 	})
 
+	t.Run("bare minus sign is not treated as numeric", func(t *testing.T) {
+		t.Parallel()
+
+		var sig system.Signal
+
+		err := sig.UnmarshalText([]byte("-"))
+
+		assert.Error(t, err)
+		assert.Equal(t, `unknown or invalid signal "-"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NoErrorCause(t, err)
+	})
+
 	t.Run("in range numbers bind", func(t *testing.T) {
 		t.Parallel()
 
