@@ -882,6 +882,69 @@ func TestContextAwareTextUnmarshalerTagsAndStreams(t *testing.T) {
 	})
 }
 
+// upstreamHost is a host that takes its URL scheme from the field's tag. Its
+// TagSpecs has a value receiver.
+type upstreamHost string
+
+func (upstreamHost) TagSpecs() []conga.TagSpec {
+	return []conga.TagSpec{{Name: "scheme", Kind: conga.TagKindString}}
+}
+
+func (h *upstreamHost) UnmarshalTextWithContext(text []byte, decodeContext conga.DecodeContext) error {
+	*h = upstreamHost(decodeContext.Tags.String("scheme") + "://" + string(text))
+
+	return nil
+}
+
+type upstreamFlagCLI struct {
+	noopRunner
+
+	Upstream conga.OptionalFlag[*upstreamHost] `scheme:"https"`
+}
+
+type upstreamPlainFieldCLI struct {
+	Fallback *upstreamHost
+}
+
+func (c *upstreamPlainFieldCLI) Run(_ context.Context, session *conga.Session) error {
+	if c.Fallback == nil {
+		_, err := io.WriteString(session.Stdout(), "no fallback upstream\n")
+
+		return err
+	}
+
+	return nil
+}
+
+func TestTagSpecs_ValueReceiverOnPointerField(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flag receives the declared tag", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(upstreamFlagCLI)
+		app := conga.New(cli).Args([]string{"--upstream", "api.internal"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, upstreamHost("https://api.internal"), *cli.Upstream.Get())
+	})
+
+	t.Run("command with an untagged plain field runs", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[upstreamPlainFieldCLI]().Stdout(&buffer).Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "no fallback upstream\n", buffer.String())
+	})
+}
+
 func writeFileForTest(t *testing.T, name string) string {
 	t.Helper()
 

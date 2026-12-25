@@ -406,11 +406,11 @@ func inferMapPredictorSpec(mapType reflect.Type, tags FieldTags, opts *Options) 
 	return &mapValue
 }
 
-// inferImplements asserts the filterable/predictable interface T on elemType
-// (first in value form, then in pointer form) and records build as the spec's
-// builder, so the predictor is built only when completion resolves candidates
-// for the field. It is the shared skeleton of the
-// predictor-inference helpers.
+// inferImplements asserts the filterable/predictable interface T on a new zero
+// value of elemType, or of the type it points to (see assertValueOrPointer),
+// and records build as the spec's builder, so the predictor is built only when
+// completion resolves candidates for the field. It is the shared skeleton of
+// the predictor-inference helpers.
 func inferImplements[T any](elemType reflect.Type, build func(T) predict.Predictor) *PredictorSpec {
 	if target, ok := assertValueOrPointer[T](elemType); ok {
 		return &PredictorSpec{
