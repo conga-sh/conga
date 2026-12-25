@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -54,8 +55,16 @@ type docClaimsEnvPrefixCLI struct {
 func TestDocClaims_DeprecatedAppWarnsOnlyWhenLifecycleRuns(t *testing.T) {
 	t.Parallel()
 
-	for _, arg := range []string{"--help", "--version"} {
-		t.Run(arg+" prints no warning", func(t *testing.T) {
+	cases := []struct {
+		arg  string
+		want string
+	}{
+		{arg: "--help", want: goldenLifecycleDocclaimsDeprecatedAppHelp},
+		{arg: "--version", want: "testapp has version dev built with " + runtime.Version() + "\n"},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.arg+" prints no warning", func(t *testing.T) {
 			t.Parallel()
 
 			var stdoutBuffer, stderrBuffer bytes.Buffer
@@ -65,10 +74,10 @@ func TestDocClaims_DeprecatedAppWarnsOnlyWhenLifecycleRuns(t *testing.T) {
 				Deprecated("use the new CLI").
 				Stdout(&stdoutBuffer).
 				Stderr(&stderrBuffer).
-				Args([]string{arg})
+				Args([]string{testCase.arg})
 
 			assert.NoError(t, app.Run())
-			assert.NotEqual(t, "", stdoutBuffer.String())
+			assert.Equal(t, testCase.want, stdoutBuffer.String())
 			assert.Equal(t, "", stderrBuffer.String())
 		})
 	}

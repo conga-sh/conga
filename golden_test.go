@@ -16,6 +16,19 @@ import (
 )
 
 var (
+	// Golden deprecation warnings, and the help and --why screens of a deprecated command.
+	//go:embed testdata/deprecation/builtin_help.golden
+	goldenDeprecationBuiltinHelp string
+
+	//go:embed testdata/deprecation/builtin_why.golden
+	goldenDeprecationBuiltinWhy string
+
+	//go:embed testdata/deprecation/config_key_path.golden
+	goldenDeprecationConfigKeyPath string
+
+	//go:embed testdata/deprecation/order.golden
+	goldenDeprecationOrder string
+
 	// Golden help screens covering alias routing, alias shadowing and example formatting.
 	//go:embed testdata/help/alias_help_shadow.golden
 	goldenHelpAliasHelpShadow string

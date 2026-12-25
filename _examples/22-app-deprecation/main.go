@@ -8,8 +8,8 @@ import (
 	"github.com/conga-sh/conga/_examples/internal/inspector"
 )
 
-// CLI demonstrates whole-command deprecation: app.Deprecated emits a warning
-// banner on every invocation of the binary, including its subcommands.
+// CLI demonstrates whole-command deprecation: app.Deprecated prints a warning
+// when the root or a subcommand runs, and a banner above every help screen.
 type CLI struct {
 	Deploy conga.Command[DeployCmd] `summary:"Deploy the application"`
 }

@@ -1,0 +1,7 @@
+WARNING: tool is deprecated: use the new unified CLI
+WARNING: command 'tool release' is deprecated: use ship instead
+WARNING: command 'tool release publish' is deprecated: use upload instead
+WARNING: flag '--zone' is deprecated: use --region instead
+WARNING: flag '--account' is deprecated: use --profile instead
+WARNING: flag '--tag' is deprecated: use --version-tag instead
+published v1

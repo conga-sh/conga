@@ -145,4 +145,97 @@ func TestSessionGetters_NilSession(t *testing.T) {
 
 		assert.Equal(t, "", nilSession.Version())
 	})
+
+	t.Run("Why", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", nilSession.Why())
+	})
+
+	t.Run("WhyJSON", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", nilSession.WhyJSON())
+	})
+}
+
+func TestSessionGetters_ZeroSession(t *testing.T) {
+	t.Parallel()
+
+	zeroSession := &conga.Session{}
+
+	t.Run("CandidateConfigFiles", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string(nil), zeroSession.CandidateConfigFiles())
+	})
+
+	t.Run("LoadedConfigFiles", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string(nil), zeroSession.LoadedConfigFiles())
+	})
+
+	t.Run("Root", func(t *testing.T) {
+		t.Parallel()
+
+		assertx.Nil(t, zeroSession.Root[contextTestCLI]())
+	})
+
+	t.Run("Path", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.Path())
+	})
+
+	t.Run("Name", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.Name())
+	})
+
+	t.Run("Stdout", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, io.Discard, zeroSession.Stdout())
+	})
+
+	t.Run("Stderr", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, io.Discard, zeroSession.Stderr())
+	})
+
+	t.Run("Stdin", func(t *testing.T) {
+		t.Parallel()
+
+		read, err := zeroSession.Stdin().Read(make([]byte, 8))
+
+		assert.Zero(t, read)
+		assertx.Same(t, io.EOF, err)
+	})
+
+	t.Run("Help", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.Help())
+	})
+
+	t.Run("Synopsis", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.Synopsis())
+	})
+
+	t.Run("Why", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.Why())
+	})
+
+	t.Run("WhyJSON", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", zeroSession.WhyJSON())
+	})
 }

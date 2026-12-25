@@ -58,6 +58,14 @@ func (c *originBootstrapCLI) Bootstrap(_ context.Context, b *conga.Bootstrap) er
 	return b.Dotenv(".env")
 }
 
+// originNoConfigFlagCLI has no ConfigFile field, so the app's prefix alone
+// names its configuration file variable.
+type originNoConfigFlagCLI struct {
+	noopRunner
+
+	Port conga.OptionalFlag[int] `name:"port"`
+}
+
 func originApp(path string) *conga.App[originCLI] {
 	app := conga.New[originCLI]().Name("app").RegisterDecoder(".json", json.Decode)
 
@@ -155,6 +163,24 @@ func TestErrorOrigins_ConfigFileMatrix(t *testing.T) {
 }
 
 func TestErrorOrigins_ConfigFileMatrix_Sequential(t *testing.T) {
+	t.Run("the variable of a prefix written without its underscore", func(t *testing.T) {
+		path := writeConfigFile(t, `{"port": "abc"}`)
+
+		t.Setenv("TOOL_CONFIG", path)
+
+		app := conga.New[originNoConfigFlagCLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			EnvPrefix("TOOL").
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
+	})
+
 	t.Run("the config file environment variable", func(t *testing.T) {
 		path := writeConfigFile(t, `{"port": "abc"}`)
 

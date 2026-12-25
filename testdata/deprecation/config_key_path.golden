@@ -1,0 +1,3 @@
+WARNING: command 'tool app' is deprecated: use service instead
+WARNING: command 'tool app push' is deprecated: use publish instead
+WARNING: config key 'app.push.count' is deprecated: use --total instead
