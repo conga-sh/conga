@@ -124,6 +124,18 @@ Run 'feature-toggles --help' for more information.
 
 To require several conditions, separate them with commas. All of them must hold. `feature:"http3,!strict-tls"` gates a member on `http3` being on *and* `strict-tls` being off. The [expression table](/reference/struct-tags/#feature-expressions) lists the forms.
 
+:::caution
+Two flags behind opposite features cannot share a config key or nest one key inside the other. An app that reads config files fails at startup with such a pair (here `Old` carries `config:"mode" feature:"!strict-tls"` and `New` carries `config:"mode" feature:"strict-tls"`):
+
+```text no-copy error={1}
+feature-toggles: error: command "feature-toggles": flag --new collides with flag --old: both read config key "mode"
+  note: ambiguous in config files
+  hint: use another config tag, or config:"-" to keep it out of config files
+```
+
+Give each flag its own config key, or keep one flag without a `feature` tag and choose its behavior in `Run`. [Issue #341](https://github.com/conga-sh/conga/issues/341) tracks revisiting this limitation.
+:::
+
 ## Turn features on
 
 Each source changes only the features it names, and the rest keep their values from lower sources.
