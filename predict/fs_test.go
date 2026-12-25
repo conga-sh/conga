@@ -793,31 +793,62 @@ func TestFileLines(t *testing.T) {
 func TestFileContents(t *testing.T) {
 	t.Parallel()
 
-	tmpDir := t.TempDir()
-	writeFile(t, filepath.Join(tmpDir, "pairs.txt"), fixturePairs)
+	t.Run("parses existing file", func(t *testing.T) {
+		t.Parallel()
 
-	pred := predict.FileContents("pairs.txt", func(content []byte) []predict.Item {
-		var items []predict.Item
+		tmpDir := t.TempDir()
+		writeFile(t, filepath.Join(tmpDir, "pairs.txt"), fixturePairs)
 
-		for line := range strings.SplitSeq(string(content), "\n") {
-			line = strings.TrimSpace(line)
-			if key, value, found := strings.Cut(line, ":"); found {
-				items = append(items, predict.Item{
-					Value:       key,
-					Description: value,
-				})
+		pred := predict.FileContents("pairs.txt", func(content []byte) []predict.Item {
+			var items []predict.Item
+
+			for line := range strings.SplitSeq(string(content), "\n") {
+				line = strings.TrimSpace(line)
+				if key, value, found := strings.Cut(line, ":"); found {
+					items = append(items, predict.Item{
+						Value:       key,
+						Description: value,
+					})
+				}
 			}
-		}
 
-		return items
+			return items
+		})
+
+		result := pred.Invoke(predict.Context{Dir: tmpDir})
+
+		values := itemValues(result.Items)
+		assert.SliceContains(t, values, "alpha")
+		assert.SliceContains(t, values, "beta")
 	})
 
-	result := pred.Invoke(predict.Context{Dir: tmpDir})
+	t.Run("missing file offers nothing", func(t *testing.T) {
+		t.Parallel()
 
-	values := itemValues(result.Items)
+		tmpDir := t.TempDir()
+		pred := predict.FileContents("missing.txt", func(_ []byte) []predict.Item {
+			return []predict.Item{predict.NewItem("should-not-appear", "")}
+		})
 
-	assert.SliceContains(t, values, "alpha")
-	assert.SliceContains(t, values, "beta")
+		result := pred.Invoke(predict.Context{Dir: tmpDir})
+
+		assert.Zero(t, result.Items)
+		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
+	})
+
+	t.Run("nil parser offers nothing", func(t *testing.T) {
+		t.Parallel()
+
+		tmpDir := t.TempDir()
+		writeFile(t, filepath.Join(tmpDir, "pairs.txt"), fixturePairs)
+
+		pred := predict.FileContents("pairs.txt", nil)
+
+		result := pred.Invoke(predict.Context{Dir: tmpDir})
+
+		assert.Zero(t, result.Items)
+		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
+	})
 }
 
 func itemStyles(items []predict.Item) map[string]string {

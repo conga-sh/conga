@@ -10,7 +10,7 @@ import (
 )
 
 type BootstrapFeature struct {
-	Dir conga.OptionalFlag[string] `bootstrap:"true" feature:"strict"` // want `tag "bootstrap" cannot be combined with tag "feature"`
+	Dir conga.OptionalFlag[string] `bootstrap:"true" feature:"strict"` // want `^struct BootstrapFeature field Dir: tag "bootstrap" cannot be combined with tag "feature"$`
 }
 
 func (c *BootstrapFeature) Bootstrap(ctx context.Context, b *conga.Bootstrap) error { return nil }

@@ -35,6 +35,12 @@ func TestLsColorsStyle(t *testing.T) {
 		{name: "unsupported codes only render plain", sgr: "08", want: "fg-default"},
 		{name: "concealed and crossed out dropped", sgr: "8;9;31", want: "red"},
 		{name: "out-of-range index dropped", sgr: "38;5;256;32", want: "green"},
+		{name: "non-numeric index dropped", sgr: "38;5;x;32", want: "green"},
+		{name: "out-of-range truecolor red dropped", sgr: "38;2;256;2;3;32", want: "green"},
+		{name: "out-of-range truecolor green dropped", sgr: "38;2;1;256;3;32", want: "green"},
+		{name: "out-of-range truecolor blue dropped", sgr: "38;2;1;2;256;32", want: "green"},
+		{name: "unsupported bright foreground boundary dropped", sgr: "98", want: "fg-default"},
+		{name: "unsupported bright background boundary dropped", sgr: "108", want: "fg-default"},
 		{name: "truncated extended color dropped", sgr: "1;38;5", want: "bold"},
 		{name: "unknown extended form drops the rest", sgr: "1;38;7;33", want: "bold"},
 		{name: "malformed extended form drops the rest", sgr: "1;38;x;31", want: "bold"},
@@ -157,6 +163,18 @@ func TestParseLsColorsBareStarIgnored(t *testing.T) {
 	_, ok := colors.suffixStyle("anything")
 
 	assert.False(t, ok)
+}
+
+func TestParseLsColorsMalformedEntryWithoutEqualsIgnored(t *testing.T) {
+	t.Parallel()
+
+	colors := parseLsColors("di:ex:ln:or")
+
+	assert.Equal(t, "bold blue", colors.directoryStyle())
+	assert.Equal(t, Green, colors.executableStyle())
+	assert.Equal(t, Cyan, colors.symlinkStyle())
+	assert.Equal(t, Cyan, colors.orphanSymlinkStyle())
+	assert.False(t, colors.symlinkAsTarget)
 }
 
 func TestLsColorsKindDefaults(t *testing.T) {

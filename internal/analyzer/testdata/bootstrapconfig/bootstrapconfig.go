@@ -10,7 +10,7 @@ import (
 )
 
 type BootstrapConfig struct {
-	Dir conga.OptionalFlag[string] `bootstrap:"true" config:"dir"` // want `tag "bootstrap" cannot be combined with tag "config"`
+	Dir conga.OptionalFlag[string] `bootstrap:"true" config:"dir"` // want `^struct BootstrapConfig field Dir: tag "bootstrap" cannot be combined with tag "config"$`
 }
 
 func (c *BootstrapConfig) Bootstrap(ctx context.Context, b *conga.Bootstrap) error { return nil }

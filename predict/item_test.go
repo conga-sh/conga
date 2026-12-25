@@ -64,4 +64,15 @@ func TestItem(t *testing.T) {
 		assert.True(t, modified.Alias)
 		assert.False(t, item.Alias)
 	})
+
+	t.Run("with display modifier", func(t *testing.T) {
+		t.Parallel()
+
+		item := predict.NewItem("json", "JavaScript Object Notation")
+
+		modified := item.WithDisplay("JSON")
+
+		assert.Equal(t, "JSON", modified.Display)
+		assert.Equal(t, "json", item.Display)
+	})
 }

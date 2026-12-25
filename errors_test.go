@@ -2909,13 +2909,6 @@ func TestErrorCommandAndDiagnostics(t *testing.T) {
 		assert.Equal(t, "level", conga.FriendlyTypeName(reflect.TypeFor[level](), true))
 		assert.Equal(t, "pixel size", conga.FriendlyTypeName(reflect.TypeFor[pixelSize](), false))
 	})
-
-	t.Run("TruncateForDisplay", func(t *testing.T) {
-		t.Parallel()
-
-		assert.Equal(t, "short", conga.TruncateForDisplay("short"))
-		assert.Equal(t, strings.Repeat("a", 50)+"…", conga.TruncateForDisplay(strings.Repeat("a", 60)))
-	})
 }
 
 func TestErrFileSizeLimitExceeded(t *testing.T) {

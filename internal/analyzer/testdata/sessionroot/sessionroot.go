@@ -16,8 +16,8 @@ func (w *WrongCLI) Run(ctx context.Context, session *conga.Session) error {
 type ChildCLI struct{}
 
 func (c *ChildCLI) Run(ctx context.Context, session *conga.Session) error {
-	_ = session.Root[WrongCLI]() // want `Session\.Root\[T\] type WrongCLI does not match application root command RootCLI`
-	_ = session.Root[*RootCLI]() // want `Session\.Root\[T\] type \*RootCLI does not match application root command RootCLI`
+	_ = session.Root[WrongCLI]() // want `^Session\.Root\[T\] type WrongCLI does not match application root command RootCLI$`
+	_ = session.Root[*RootCLI]() // want `^Session\.Root\[T\] type \*RootCLI does not match application root command RootCLI$`
 	_ = session.Root[RootCLI]()
 
 	return nil

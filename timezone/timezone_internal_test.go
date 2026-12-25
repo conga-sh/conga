@@ -59,3 +59,13 @@ func TestParseZoneTabReader_ErrorReturnsNil(t *testing.T) {
 
 	assert.Zero(t, parseZoneTabReader(io.MultiReader(strings.NewReader(partialInput), errorReader)))
 }
+
+func TestParseZoneTabReader_SingleWordComment(t *testing.T) {
+	t.Parallel()
+
+	items := parseZoneTabReader(strings.NewReader("US\t+4042-07400\tAmerica/New_York\tEastern\n"))
+
+	assertx.Len(t, items, 1)
+	assert.Equal(t, "America/New_York", items[0].Value)
+	assert.Equal(t, "Eastern", items[0].Description)
+}

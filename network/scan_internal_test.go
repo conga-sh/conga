@@ -13,11 +13,16 @@ import (
 	"github.com/conga-sh/conga/predict"
 )
 
-//go:embed testdata/fixtures/hosts
-var fixtureHosts []byte
+var (
+	//go:embed testdata/fixtures/hosts
+	fixtureHosts []byte
 
-//go:embed testdata/fixtures/ssh_config_comments
-var fixtureSSHConfigComments []byte
+	//go:embed testdata/fixtures/known_hosts_entries
+	fixtureKnownHostsEntries []byte
+
+	//go:embed testdata/fixtures/ssh_config_comments
+	fixtureSSHConfigComments []byte
+)
 
 func TestParseHostsReader(t *testing.T) {
 	t.Parallel()
@@ -67,5 +72,26 @@ func TestParseSSHConfigReader(t *testing.T) {
 		wantHost("api-2"),
 		wantHost("db-1"),
 		wantHost("web#1"),
+	}, items)
+}
+
+func TestParseSSHKnownHostsReader_EdgeEntries(t *testing.T) {
+	t.Parallel()
+
+	items := parseSSHKnownHostsReader(bytes.NewReader(fixtureKnownHostsEntries))
+
+	wantHost := func(name string) predict.Item {
+		return predict.Item{
+			Value:       name,
+			Display:     name,
+			Description: "SSH known host",
+			Style:       style.Default,
+			Tag:         "hosts",
+		}
+	}
+
+	assert.Equal(t, []predict.Item{
+		wantHost("ca.example.com"),
+		wantHost("::1"),
 	}, items)
 }

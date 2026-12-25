@@ -2926,6 +2926,7 @@ func TestBinder_QuotesTypedInputAndSuggestions(t *testing.T) {
 		{name: "command with suggestion", args: []string{"maen"}, message: `unknown command "maen"`, hint: `did you mean "mean"?`},
 		{name: "command typo", args: []string{"deplyo"}, message: `unknown command "deplyo"`, hint: `did you mean "deploy"?`},
 		{name: "command with space", args: []string{"dep loy"}, message: `unknown command "dep loy"`, hint: `did you mean "deploy"?`},
+		{name: "command at the truncation limit", args: []string{fifty}, message: `unknown command "` + fifty + `"`},
 		{name: "command truncated", args: []string{long}, message: `unknown command "` + fifty + `…"`},
 		{name: "command escape sequence", args: []string{"deplo\x1b[31m"}, message: `unknown command "deplo\x1b[31m"`},
 		{name: "counter long value", args: []string{"--verbose=2"}, message: `flag --verbose does not take a value`},

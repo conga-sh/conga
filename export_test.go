@@ -199,11 +199,6 @@ func FriendlyTypeName(targetType reflect.Type, registered bool) string {
 	return spec.FriendlyTypeName(targetType, registered)
 }
 
-// TruncateForDisplay exposes unexported truncateForDisplay for testing.
-func TruncateForDisplay(s string) string {
-	return truncateForDisplay(s)
-}
-
 // CompleteForShell exposes unexported completeForShell for black-box unit tests in package conga_test.
 func (a *App[T]) CompleteForShell(targetShell string, args []string) (predict.Result, string) {
 	a.ensureRoot()

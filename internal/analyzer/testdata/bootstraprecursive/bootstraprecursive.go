@@ -11,7 +11,7 @@ import (
 type RecursiveSlice []RecursiveSlice
 
 type BootstrapRecursive struct {
-	Input conga.OptionalFlag[RecursiveSlice] `bootstrap:"true"` // want `bootstrap fields must be scalars`
+	Input conga.OptionalFlag[RecursiveSlice] `bootstrap:"true"` // want `^struct BootstrapRecursive field Input: bootstrap fields must be scalars, slices of scalars, or maps of scalars$`
 }
 
 func (c *BootstrapRecursive) Bootstrap(ctx context.Context, b *conga.Bootstrap) error { return nil }

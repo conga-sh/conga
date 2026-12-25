@@ -9,4 +9,4 @@ import (
 	"congalint.test/fixtures/shadowlib"
 )
 
-var _ = conga.New[shadowlib.Root]() // want `struct Child field Verbose: duplicate flag --verbose`
+var _ = conga.New[shadowlib.Root]() // want `^struct Child field Verbose: duplicate flag --verbose$`

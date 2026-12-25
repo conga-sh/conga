@@ -22,14 +22,14 @@ type Redeclared struct {
 	leaf
 	CloudFlags
 
-	Region conga.OptionalFlag[string] // want `struct Redeclared field Region: duplicate flag --region`
+	Region conga.OptionalFlag[string] // want `^struct Redeclared field Region: duplicate flag --region$`
 }
 
 var _ = conga.New[Redeclared]()
 
 type AncestorLeaf struct {
 	leaf
-	CloudFlags // want `struct AncestorLeaf field CloudFlags.Region: duplicate flag --region`
+	CloudFlags // want `^struct AncestorLeaf field CloudFlags\.Region: duplicate flag --region$`
 }
 
 type AncestorRoot struct {
@@ -42,7 +42,7 @@ var _ = conga.New[AncestorRoot]()
 
 type Twice struct {
 	Region conga.OptionalFlag[string]
-	Other  conga.OptionalFlag[string] `name:"region"` // want `struct TwiceApp field Twice.Other: duplicate flag --region`
+	Other  conga.OptionalFlag[string] `name:"region"` // want `^struct TwiceApp field Twice\.Other: duplicate flag --region$`
 }
 
 type TwiceApp struct {
@@ -63,7 +63,7 @@ type Right struct{ Base }
 type Diamond struct {
 	leaf
 	Left
-	Right // want `struct Diamond field Right.Base.Region: duplicate flag --region`
+	Right // want `^struct Diamond field Right\.Base\.Region: duplicate flag --region$`
 }
 
 var _ = conga.New[Diamond]()
@@ -71,7 +71,7 @@ var _ = conga.New[Diamond]()
 type DeployCmd struct {
 	leaf
 
-	Zone conga.OptionalFlag[string] // want `struct DeployCmd field Zone: duplicate flag --zone`
+	Zone conga.OptionalFlag[string] // want `^struct DeployCmd field Zone: duplicate flag --zone$`
 }
 
 type Reused struct {
@@ -89,7 +89,7 @@ type ImplicitCommands struct {
 type TwoImplicit struct {
 	ImplicitCommands
 
-	Second conga.Command[leaf] `implicit:"true"` // want `struct TwoImplicit field Second: only one implicit command is allowed per command`
+	Second conga.Command[leaf] `implicit:"true"` // want `^struct TwoImplicit field Second: only one implicit command is allowed per command$`
 }
 
 var _ = conga.New[TwoImplicit]()
@@ -101,13 +101,13 @@ type Positionals struct {
 type BranchConflict struct {
 	Positionals
 
-	Deploy conga.Command[leaf] // want `struct BranchConflict field Deploy: positional argument Positionals.Source cannot be combined with subcommand Deploy`
+	Deploy conga.Command[leaf] // want `^struct BranchConflict field Deploy: positional argument Positionals\.Source cannot be combined with subcommand Deploy$`
 }
 
 var _ = conga.New[BranchConflict]()
 
 type Raw struct {
-	Rest conga.RawArgs // want `struct TrailingConflict field Raw.Rest: raw args cannot be combined with command field Commands.Help`
+	Rest conga.RawArgs // want `^struct TrailingConflict field Raw\.Rest: raw args cannot be combined with command field Commands\.Help$`
 }
 
 type Commands struct {
@@ -125,8 +125,8 @@ var _ = conga.New[TrailingConflict]()
 type Named struct {
 	leaf
 
-	Cloud CloudFlags // want `struct Named field Cloud: containers inside a named struct field are not supported`
-	cloud CloudFlags // want `struct Named field cloud: containers inside a named struct field are not supported`
+	Cloud CloudFlags // want `^struct Named field Cloud: containers inside a named struct field are not supported$`
+	cloud CloudFlags // want `^struct Named field cloud: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[Named]()
@@ -134,7 +134,7 @@ var _ = conga.New[Named]()
 type NoContainer struct {
 	leaf
 
-	Deploy DeployCmd // want `struct NoContainer field Deploy: containers inside a named struct field are not supported`
+	Deploy DeployCmd // want `^struct NoContainer field Deploy: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[NoContainer]()
@@ -150,7 +150,7 @@ type Shared struct{ Extra }
 type NamedExtra struct {
 	leaf
 
-	Extra Extra // want `struct NamedExtra field Extra: containers inside a named struct field are not supported`
+	Extra Extra // want `^struct NamedExtra field Extra: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[NamedExtra]()
@@ -158,13 +158,13 @@ var _ = conga.New[NamedExtra]()
 type NamedShared struct {
 	leaf
 
-	Opts Shared // want `struct NamedShared field Opts: containers inside a named struct field are not supported`
+	Opts Shared // want `^struct NamedShared field Opts: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[NamedShared]()
 
 type NamedInside struct {
-	Cloud CloudFlags // want `struct NamedInsideApp field NamedInside.Cloud: containers inside a named struct field are not supported`
+	Cloud CloudFlags // want `^struct NamedInsideApp field NamedInside\.Cloud: containers inside a named struct field are not supported$`
 }
 
 type NamedInsideApp struct {
@@ -176,7 +176,7 @@ var _ = conga.New[NamedInsideApp]()
 
 type EmbeddedPointer struct {
 	leaf
-	*CloudFlags // want `struct EmbeddedPointer field CloudFlags: struct with containers must be embedded by value`
+	*CloudFlags // want `^struct EmbeddedPointer field CloudFlags: struct with containers must be embedded by value$`
 }
 
 var _ = conga.New[EmbeddedPointer]()
@@ -189,7 +189,7 @@ type Parent struct {
 
 type EmbeddedParent struct {
 	leaf
-	*Parent // want `struct EmbeddedParent field Parent: struct with containers must be embedded by value`
+	*Parent // want `^struct EmbeddedParent field Parent: struct with containers must be embedded by value$`
 }
 
 var _ = conga.New[EmbeddedParent]()
@@ -197,15 +197,15 @@ var _ = conga.New[EmbeddedParent]()
 type Unexported struct {
 	leaf
 
-	region conga.RequiredFlag[string] // want `struct Unexported field region: container field must be exported`
-	_      conga.RequiredFlag[string] // want `struct Unexported field _: container field must be exported`
+	region conga.RequiredFlag[string] // want `^struct Unexported field region: container field must be exported$`
+	_      conga.RequiredFlag[string] // want `^struct Unexported field _: container field must be exported$`
 }
 
 var _ = conga.New[Unexported]()
 
 type hiddenFlags struct {
-	region conga.OptionalFlag[string] // want `struct UnexportedInside field hiddenFlags.region: container field must be exported`
-	_      conga.OptionalFlag[string] // want `struct UnexportedInside field hiddenFlags._: container field must be exported`
+	region conga.OptionalFlag[string] // want `^struct UnexportedInside field hiddenFlags\.region: container field must be exported$`
+	_      conga.OptionalFlag[string] // want `^struct UnexportedInside field hiddenFlags\._: container field must be exported$`
 }
 
 type UnexportedInside struct {
@@ -222,9 +222,9 @@ type Zone struct {
 type Pointers struct {
 	leaf
 
-	Region                      *conga.RequiredFlag[string] // want `struct Pointers field Region: container field must not be a pointer`
-	*conga.OptionalFlag[string]                             // want `struct Pointers field OptionalFlag: container field must not be a pointer`
-	Zone                        *Zone                       // want `struct Pointers field Zone: container field must not be a pointer`
+	Region                      *conga.RequiredFlag[string] // want `^struct Pointers field Region: container field must not be a pointer$`
+	*conga.OptionalFlag[string]                             // want `^struct Pointers field OptionalFlag: container field must not be a pointer$`
+	Zone                        *Zone                       // want `^struct Pointers field Zone: container field must not be a pointer$`
 }
 
 var _ = conga.New[Pointers]()
@@ -235,15 +235,15 @@ type cloudFlags struct {
 
 type TaggedEmbeds struct {
 	leaf
-	cloudFlags `hidden:"true"`   // want `struct TaggedEmbeds field cloudFlags: tag "hidden" is not valid on a plain field`
-	CloudFlags `section:"Cloud"` // want `struct TaggedEmbeds field CloudFlags: tag "section" is not valid on a plain field`
+	cloudFlags `hidden:"true"`   // want `^struct TaggedEmbeds field cloudFlags: tag "hidden" is not valid on a plain field$`
+	CloudFlags `section:"Cloud"` // want `^struct TaggedEmbeds field CloudFlags: tag "section" is not valid on a plain field$`
 }
 
 var _ = conga.New[TaggedEmbeds]()
 
 type ForeignHidden struct {
 	leaf
-	embeddedlib.Hidden // want `struct ForeignHidden field Hidden.secret: container field must be exported`
+	embeddedlib.Hidden // want `^struct ForeignHidden field Hidden\.secret: container field must be exported$`
 }
 
 var _ = conga.New[ForeignHidden]()
@@ -252,7 +252,7 @@ type ForeignTwice struct {
 	leaf
 	embeddedlib.Flags
 
-	Output conga.OptionalFlag[string] // want `struct ForeignTwice field Output: duplicate flag --output`
+	Output conga.OptionalFlag[string] // want `^struct ForeignTwice field Output: duplicate flag --output$`
 }
 
 var _ = conga.New[ForeignTwice]()
@@ -262,14 +262,14 @@ type Verbosity struct{ conga.Counter }
 type LoggingFlags struct{ Verbosity }
 
 type LoggingOverride struct {
-	*conga.Counter // want `struct EmbeddedOverride field LoggingOverride.Counter: container field must not be a pointer`
+	*conga.Counter // want `^struct EmbeddedOverride field LoggingOverride\.Counter: container field must not be a pointer$`
 	LoggingFlags
 }
 
 type NamedOverride struct {
 	leaf
 
-	Logging LoggingOverride // want `struct NamedOverride field Logging: containers inside a named struct field are not supported`
+	Logging LoggingOverride // want `^struct NamedOverride field Logging: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[NamedOverride]()
@@ -290,13 +290,13 @@ type RegionWithParent struct {
 type NamedRegionWithParent struct {
 	leaf
 
-	Deploy RegionWithParent // want `struct NamedRegionWithParent field Deploy: containers inside a named struct field are not supported`
+	Deploy RegionWithParent // want `^struct NamedRegionWithParent field Deploy: containers inside a named struct field are not supported$`
 }
 
 var _ = conga.New[NamedRegionWithParent]()
 
 type PointerRegion struct {
-	Region *conga.OptionalFlag[string] // want `struct PointerInEmbed field PointerRegion.Region: container field must not be a pointer`
+	Region *conga.OptionalFlag[string] // want `^struct PointerInEmbed field PointerRegion\.Region: container field must not be a pointer$`
 }
 
 type PointerInEmbed struct {
@@ -307,7 +307,7 @@ type PointerInEmbed struct {
 var _ = conga.New[PointerInEmbed]()
 
 type PointerCloud struct {
-	*CloudFlags // want `struct PointerTwoLevels field CloudProfile.PointerCloud.CloudFlags: struct with containers must be embedded by value`
+	*CloudFlags // want `^struct PointerTwoLevels field CloudProfile\.PointerCloud\.CloudFlags: struct with containers must be embedded by value$`
 }
 
 type CloudProfile struct{ PointerCloud }
@@ -325,4 +325,4 @@ type LocalSettings embeddedlib.Hidden
 
 func (l *LocalSettings) Run(ctx context.Context, session *conga.Session) error { return nil }
 
-var _ = conga.New[LocalSettings]() // want `struct LocalSettings field secret: container field must be exported`
+var _ = conga.New[LocalSettings]() // want `^struct LocalSettings field secret: container field must be exported$`
