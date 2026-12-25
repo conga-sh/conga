@@ -2425,3 +2425,75 @@ func TestConfigDocument_CascadeEmptyString(t *testing.T) {
 		assert.Equal(t, conga.SourceCLI, cli.Port.Source())
 	})
 }
+
+type documentTagMixupScalarCLI struct {
+	noopRunner
+
+	Host   conga.OptionalFlag[string] `config:"server"`
+	Server conga.OptionalFlag[string] `config:"upstream"`
+}
+
+func (c *documentTagMixupScalarCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").String("upstream", "b")
+	handle.SetConfig(document)
+
+	return nil
+}
+
+type documentTagMixupMapCLI struct {
+	noopRunner
+
+	Labels conga.OptionalFlag[map[string]string] `config:"tags"`
+	Tags   conga.OptionalFlag[map[string]string] `config:"marks"`
+}
+
+func (c *documentTagMixupMapCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	document := &conga.ConfigDocument{}
+	document.From("embedded").
+		Map("tags", map[string]string{"y": "2"}).
+		Map("marks", map[string]string{"x": "1"})
+	handle.SetConfig(document)
+
+	return nil
+}
+
+func TestConfigDocument_TagNamedAfterAnotherFlag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("A1 scalar via ConfigBuilder.String", func(t *testing.T) {
+		t.Parallel()
+
+		var cli documentTagMixupScalarCLI
+
+		app := conga.New(&cli).Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Equal(t, "b", cli.Server.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Server.Source())
+		assert.Equal(t, "embedded", cli.Server.SourceDetail())
+	})
+
+	t.Run("M map via ConfigBuilder.Map", func(t *testing.T) {
+		t.Parallel()
+
+		var cli documentTagMixupMapCLI
+
+		app := conga.New(&cli).Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"y": "2"}, cli.Labels.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Labels.Source())
+		assert.Equal(t, "embedded", cli.Labels.SourceDetail())
+		assert.Equal(t, map[string]string{"x": "1"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+		assert.Equal(t, "embedded", cli.Tags.SourceDetail())
+	})
+}

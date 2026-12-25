@@ -209,7 +209,7 @@ A command that declares `Command[T]` fields is a branch. It routes to its subcom
 
 Subcommands without an `envprefix` tag inherit their parent's prefix. Set the root command's prefix with `app.EnvPrefix(...)`.
 
-A subcommand's flags read config keys from a section named after the subcommand, nested one level per command. `--concurrency` on `deploy worker` reads `deploy` → `worker` → `concurrency`, which is a `[deploy.worker]` table in TOML. A dotted key such as `deploy.worker.concurrency: 4` in YAML is an unknown key (exit 1). [Nest subcommand settings](/how-to/manage-config-files/#nest-subcommand-settings) shows the layout.
+A subcommand's flags read config keys from a section named after the subcommand, nested one level per command. `--concurrency` on `deploy worker` reads `deploy` → `worker` → `concurrency`, which is a `[deploy.worker]` table in TOML. A dotted key such as `deploy.worker.concurrency: 4` in YAML is an unknown key (exit 1). A subcommand's flag never reads a top-level key, even when its `config` tag matches a root flag's key. [Nest subcommand settings](/how-to/manage-config-files/#nest-subcommand-settings) shows the layout.
 
 ### Command tree rules
 

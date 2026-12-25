@@ -102,8 +102,9 @@ func (v Value) KeyOriginText(keyPath string) string {
 }
 
 // Data holds the validated configuration tier of one invocation: scalar values
-// and per-key map layers, keyed by bindable config key. Later scalar stores
-// overwrite earlier ones; each map store appends a layer in load order.
+// and per-key map layers, each keyed by its flag's config key path. Later
+// scalar stores overwrite earlier ones; each map store appends a layer in load
+// order.
 type Data struct {
 	scalars map[string]Value
 	maps    map[string][]map[string]Value
@@ -148,28 +149,12 @@ func (data *Data) SetScalarValue(key string, value Value) {
 	data.scalars[key] = value
 }
 
-// AddMap appends a new shared per-key map layer for the given alias keys of a
-// map flag, binding the updated slice across all alias keys. Calling AddMap
-// always appends a layer, and calling it with an empty map section still
-// records the keys as present for HasKey checks.
-func (data *Data) AddMap(keys []string) map[string]Value {
+// AddMap appends a new per-key map layer for key. Calling AddMap always
+// appends a layer, and calling it with an empty map section still records the
+// key as present for HasKey checks.
+func (data *Data) AddMap(key string) map[string]Value {
 	entries := make(map[string]Value)
-
-	var layers []map[string]Value
-
-	for _, key := range keys {
-		if existing, ok := data.maps[key]; ok {
-			layers = existing
-
-			break
-		}
-	}
-
-	layers = append(layers, entries)
-
-	for _, key := range keys {
-		data.maps[key] = layers
-	}
+	data.maps[key] = append(data.maps[key], entries)
 
 	return entries
 }

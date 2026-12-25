@@ -2026,3 +2026,1141 @@ func TestConfig_OverlappingKeysRejected(t *testing.T) {
 		assert.Equal(t, `use another config tag, or config:"-" to keep it out of config files`, errlines.Hint(err))
 	})
 }
+
+func TestConfig_TagNamedAfterAnotherFlag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("scalar", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Host   conga.OptionalFlag[string] `config:"server"`
+			Server conga.OptionalFlag[string] `config:"upstream"`
+		}
+
+		cases := []struct {
+			name             string
+			content          string
+			wantHost         string
+			wantHostSource   conga.ValueSource
+			wantServer       string
+			wantServerSource conga.ValueSource
+		}{
+			{
+				name:             "A1 upstream only",
+				content:          `{"upstream":"b"}`,
+				wantHostSource:   conga.SourceNone,
+				wantServer:       "b",
+				wantServerSource: conga.SourceConfig,
+			},
+			{
+				name:             "A2 server only",
+				content:          `{"server":"a"}`,
+				wantHost:         "a",
+				wantHostSource:   conga.SourceConfig,
+				wantServerSource: conga.SourceNone,
+			},
+			{
+				name:             "A3 server then upstream",
+				content:          `{"server":"a","upstream":"b"}`,
+				wantHost:         "a",
+				wantHostSource:   conga.SourceConfig,
+				wantServer:       "b",
+				wantServerSource: conga.SourceConfig,
+			},
+			{
+				name:             "A4 upstream then server",
+				content:          `{"upstream":"b","server":"a"}`,
+				wantHost:         "a",
+				wantHostSource:   conga.SourceConfig,
+				wantServer:       "b",
+				wantServerSource: conga.SourceConfig,
+			},
+		}
+
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				path := filepath.Join(t.TempDir(), "config.json")
+				assert.NoError(t, os.WriteFile(path, []byte(testCase.content), 0o600))
+
+				var cli CLI
+
+				app := conga.New(&cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					Args([]string{"--config-file", path})
+
+				err := app.RunContext(t.Context())
+
+				assert.NoError(t, err)
+				assert.Equal(t, testCase.wantHost, cli.Host.Get())
+				assert.Equal(t, testCase.wantHostSource, cli.Host.Source())
+
+				if testCase.wantHostSource == conga.SourceConfig {
+					assert.Equal(t, path, cli.Host.SourceDetail())
+				} else {
+					assert.Equal(t, "", cli.Host.SourceDetail())
+				}
+
+				assert.Equal(t, testCase.wantServer, cli.Server.Get())
+				assert.Equal(t, testCase.wantServerSource, cli.Server.Source())
+
+				if testCase.wantServerSource == conga.SourceConfig {
+					assert.Equal(t, path, cli.Server.SourceDetail())
+				} else {
+					assert.Equal(t, "", cli.Server.SourceDetail())
+				}
+			})
+		}
+	})
+
+	t.Run("slice A1 upstream only", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Host   conga.OptionalFlag[[]string] `config:"server"`
+			Server conga.OptionalFlag[[]string] `config:"upstream"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"upstream":["b"]}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Zero(t, cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Equal(t, []string{"b"}, cli.Server.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Server.Source())
+		assert.Equal(t, path, cli.Server.SourceDetail())
+	})
+
+	t.Run("counter A1 upstream only", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Host   conga.Counter `config:"server"`
+			Server conga.Counter `config:"upstream"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"upstream":2}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 0, cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Equal(t, 2, cli.Server.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Server.Source())
+		assert.Equal(t, path, cli.Server.SourceDetail())
+	})
+
+	t.Run("snake case tag matches sibling kebab name", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config  conga.ConfigFile
+			Max     conga.OptionalFlag[string] `config:"max-wait"`
+			MaxWait conga.OptionalFlag[string]
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"max_wait":"2","max-wait":"1"}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			ConfigOptions(conga.ConfigKeyCase(conga.SnakeCase)).
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "1", cli.Max.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Max.Source())
+		assert.Equal(t, path, cli.Max.SourceDetail())
+		assert.Equal(t, "2", cli.MaxWait.Get())
+		assert.Equal(t, conga.SourceConfig, cli.MaxWait.Source())
+		assert.Equal(t, path, cli.MaxWait.SourceDetail())
+	})
+}
+
+func TestConfig_MapTagNamedAfterAnotherFlag(t *testing.T) {
+	t.Parallel()
+
+	type mapCLI struct {
+		noopRunner
+
+		Config conga.ConfigFile
+		Labels conga.OptionalFlag[map[string]string] `config:"tags"`
+		Tags   conga.OptionalFlag[map[string]string] `config:"marks"`
+	}
+
+	cases := []struct {
+		name             string
+		content          string
+		wantLabels       map[string]string
+		wantLabelsSource conga.ValueSource
+		wantTags         map[string]string
+		wantTagsSource   conga.ValueSource
+	}{
+		{
+			name:             "M both keys",
+			content:          `{"tags":{"y":"2"},"marks":{"x":"1"}}`,
+			wantLabels:       map[string]string{"y": "2"},
+			wantLabelsSource: conga.SourceConfig,
+			wantTags:         map[string]string{"x": "1"},
+			wantTagsSource:   conga.SourceConfig,
+		},
+		{
+			name:             "tags only",
+			content:          `{"tags":{"y":"2"}}`,
+			wantLabels:       map[string]string{"y": "2"},
+			wantLabelsSource: conga.SourceConfig,
+			wantTagsSource:   conga.SourceNone,
+		},
+		{
+			name:             "marks only",
+			content:          `{"marks":{"x":"1"}}`,
+			wantLabelsSource: conga.SourceNone,
+			wantTags:         map[string]string{"x": "1"},
+			wantTagsSource:   conga.SourceConfig,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "config.json")
+			assert.NoError(t, os.WriteFile(path, []byte(testCase.content), 0o600))
+
+			var cli mapCLI
+
+			app := conga.New(&cli).
+				Name("app").
+				RegisterDecoder(".json", json.Decode).
+				Args([]string{"--config-file", path})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.wantLabels, cli.Labels.Get())
+			assert.Equal(t, testCase.wantLabelsSource, cli.Labels.Source())
+
+			if testCase.wantLabelsSource == conga.SourceConfig {
+				assert.Equal(t, path, cli.Labels.SourceDetail())
+			} else {
+				assert.Equal(t, "", cli.Labels.SourceDetail())
+			}
+
+			assert.Equal(t, testCase.wantTags, cli.Tags.Get())
+			assert.Equal(t, testCase.wantTagsSource, cli.Tags.Source())
+
+			if testCase.wantTagsSource == conga.SourceConfig {
+				assert.Equal(t, path, cli.Tags.SourceDetail())
+			} else {
+				assert.Equal(t, "", cli.Tags.SourceDetail())
+			}
+		})
+	}
+
+	t.Run("cascading near and far files", func(t *testing.T) {
+		t.Parallel()
+
+		type cascadeMapCLI struct {
+			noopRunner
+
+			Config conga.ConfigFile                      `multi:"true"`
+			Labels conga.OptionalFlag[map[string]string] `config:"tags"`
+			Tags   conga.OptionalFlag[map[string]string] `config:"marks"`
+		}
+
+		dir := t.TempDir()
+		farPath := filepath.Join(dir, "far.json")
+		nearPath := filepath.Join(dir, "near.json")
+
+		assert.NoError(t, os.WriteFile(farPath, []byte(`{"tags":{"a":"far","shared":"far"},"marks":{"m":"far"}}`), 0o600))
+		assert.NoError(t, os.WriteFile(nearPath, []byte(`{"tags":{"shared":"near"},"marks":{"n":"near"}}`), 0o600))
+
+		var cli cascadeMapCLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(nearPath, farPath), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "far", "shared": "near"}, cli.Labels.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Labels.Source())
+		assert.Equal(t, farPath+", "+nearPath, cli.Labels.SourceDetail())
+		assert.Equal(t, map[string]string{"m": "far", "n": "near"}, cli.Tags.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Tags.Source())
+		assert.Equal(t, farPath+", "+nearPath, cli.Tags.SourceDetail())
+	})
+}
+
+func TestConfig_RequiredFlagIgnoresAnotherFlagsKey(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Config conga.ConfigFile
+		Host   conga.RequiredFlag[string] `config:"server"`
+		Server conga.OptionalFlag[string] `config:"upstream"`
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	assert.NoError(t, os.WriteFile(path, []byte(`{"upstream":"b"}`), 0o600))
+
+	app := conga.New[CLI]().
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		Args([]string{"--config-file", path})
+
+	err := app.RunContext(t.Context())
+
+	assert.Error(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, "flag --host is required", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+}
+
+func TestConfig_SubcommandFlagIgnoresRootKeys(t *testing.T) {
+	t.Parallel()
+
+	t.Run("B root Listen, deploy Port tag listen", func(t *testing.T) {
+		t.Parallel()
+
+		type deployCmd struct {
+			noopRunner
+
+			Port conga.OptionalFlag[string] `config:"listen"`
+		}
+
+		type CLI struct {
+			Config conga.ConfigFile
+			Listen conga.OptionalFlag[string]
+			Deploy conga.Command[deployCmd]
+		}
+
+		cases := []struct {
+			name           string
+			content        string
+			wantPort       string
+			wantPortSource conga.ValueSource
+		}{
+			{
+				name:           "root key only",
+				content:        `{"listen":"root"}`,
+				wantPortSource: conga.SourceNone,
+			},
+			{
+				name:           "root key and own section",
+				content:        `{"listen":"root","deploy":{"listen":"sub"}}`,
+				wantPort:       "sub",
+				wantPortSource: conga.SourceConfig,
+			},
+		}
+
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				path := filepath.Join(t.TempDir(), "config.json")
+				assert.NoError(t, os.WriteFile(path, []byte(testCase.content), 0o600))
+
+				var cli CLI
+
+				app := conga.New(&cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					Args([]string{"--config-file", path, "deploy"})
+
+				err := app.RunContext(t.Context())
+
+				assert.NoError(t, err)
+				assert.Equal(t, "root", cli.Listen.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Listen.Source())
+				assert.Equal(t, path, cli.Listen.SourceDetail())
+
+				port := cli.Deploy.Get().Port
+				assert.Equal(t, testCase.wantPort, port.Get())
+				assert.Equal(t, testCase.wantPortSource, port.Source())
+
+				if testCase.wantPortSource == conga.SourceConfig {
+					assert.Equal(t, path, port.SourceDetail())
+				} else {
+					assert.Equal(t, "", port.SourceDetail())
+				}
+			})
+		}
+	})
+
+	t.Run("C root Zone tag region, deploy Region untagged", func(t *testing.T) {
+		t.Parallel()
+
+		type deployCmd struct {
+			noopRunner
+
+			Region conga.OptionalFlag[string]
+		}
+
+		type CLI struct {
+			Config conga.ConfigFile
+			Zone   conga.OptionalFlag[string] `config:"region"`
+			Deploy conga.Command[deployCmd]
+		}
+
+		cases := []struct {
+			name             string
+			content          string
+			wantRegion       string
+			wantRegionSource conga.ValueSource
+		}{
+			{
+				name:             "root key only",
+				content:          `{"region":"root"}`,
+				wantRegionSource: conga.SourceNone,
+			},
+			{
+				name:             "root key and own section",
+				content:          `{"region":"root","deploy":{"region":"eu"}}`,
+				wantRegion:       "eu",
+				wantRegionSource: conga.SourceConfig,
+			},
+		}
+
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				path := filepath.Join(t.TempDir(), "config.json")
+				assert.NoError(t, os.WriteFile(path, []byte(testCase.content), 0o600))
+
+				var cli CLI
+
+				app := conga.New(&cli).
+					Name("app").
+					RegisterDecoder(".json", json.Decode).
+					Args([]string{"--config-file", path, "deploy"})
+
+				err := app.RunContext(t.Context())
+
+				assert.NoError(t, err)
+				assert.Equal(t, "root", cli.Zone.Get())
+				assert.Equal(t, conga.SourceConfig, cli.Zone.Source())
+				assert.Equal(t, path, cli.Zone.SourceDetail())
+
+				region := cli.Deploy.Get().Region
+				assert.Equal(t, testCase.wantRegion, region.Get())
+				assert.Equal(t, testCase.wantRegionSource, region.Source())
+
+				if testCase.wantRegionSource == conga.SourceConfig {
+					assert.Equal(t, path, region.SourceDetail())
+				} else {
+					assert.Equal(t, "", region.SourceDetail())
+				}
+			})
+		}
+	})
+}
+
+func TestConfig_ExcludedSubcommandFlagIgnoresRootKey(t *testing.T) {
+	t.Parallel()
+
+	type deployCmd struct {
+		noopRunner
+
+		Token conga.OptionalFlag[string] `config:"-"`
+	}
+
+	type CLI struct {
+		Config conga.ConfigFile
+		Bearer conga.OptionalFlag[string] `config:"token"`
+		Deploy conga.Command[deployCmd]
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	assert.NoError(t, os.WriteFile(path, []byte(`{"token":"t"}`), 0o600))
+
+	var cli CLI
+
+	app := conga.New(&cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		Args([]string{"--config-file", path, "deploy"})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "t", cli.Bearer.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+	assert.Equal(t, path, cli.Bearer.SourceDetail())
+	assert.Equal(t, "", cli.Deploy.Get().Token.Get())
+	assert.Equal(t, conga.SourceNone, cli.Deploy.Get().Token.Source())
+	assert.Equal(t, "", cli.Deploy.Get().Token.SourceDetail())
+}
+
+type excludedBootstrapSiblingCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile
+	Token  conga.OptionalFlag[string] `bootstrap:"true"`
+	Bearer conga.OptionalFlag[string] `config:"token"`
+}
+
+func (c *excludedBootstrapSiblingCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
+}
+
+type excludedBootstrapNamespaceCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile
+	DB     conga.OptionalFlag[map[string]string] `bootstrap:"true"`
+	Host   conga.OptionalFlag[string]            `config:"db.host"`
+}
+
+func (c *excludedBootstrapNamespaceCLI) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
+}
+
+func TestConfig_ExcludedFlagIgnoresSiblingKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("scalar Bearer before Token", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Bearer conga.OptionalFlag[string] `config:"token"`
+			Token  conga.OptionalFlag[string] `config:"-"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"token":"t"}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "t", cli.Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+		assert.Equal(t, path, cli.Bearer.SourceDetail())
+		assert.Equal(t, "", cli.Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, "", cli.Token.SourceDetail())
+	})
+
+	t.Run("map Bearer before Token", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Bearer conga.OptionalFlag[map[string]string] `config:"token"`
+			Token  conga.OptionalFlag[map[string]string] `config:"-"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"token":{"a":"t"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "t"}, cli.Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+		assert.Equal(t, path, cli.Bearer.SourceDetail())
+		assert.Zero(t, cli.Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, "", cli.Token.SourceDetail())
+	})
+
+	t.Run("scalar Token before Bearer", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Token  conga.OptionalFlag[string] `config:"-"`
+			Bearer conga.OptionalFlag[string] `config:"token"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"token":"t"}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "t", cli.Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+		assert.Equal(t, path, cli.Bearer.SourceDetail())
+		assert.Equal(t, "", cli.Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, "", cli.Token.SourceDetail())
+	})
+
+	t.Run("map Token before Bearer", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Token  conga.OptionalFlag[map[string]string] `config:"-"`
+			Bearer conga.OptionalFlag[map[string]string] `config:"token"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"token":{"a":"t"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "t"}, cli.Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+		assert.Equal(t, path, cli.Bearer.SourceDetail())
+		assert.Zero(t, cli.Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, "", cli.Token.SourceDetail())
+	})
+
+	t.Run("subcommand Token before Bearer", func(t *testing.T) {
+		t.Parallel()
+
+		type deployCmd struct {
+			noopRunner
+
+			Token  conga.OptionalFlag[string] `config:"-"`
+			Bearer conga.OptionalFlag[string] `config:"token"`
+		}
+
+		type CLI struct {
+			Config conga.ConfigFile
+			Deploy conga.Command[deployCmd]
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"deploy":{"token":"t"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path, "deploy"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "t", cli.Deploy.Get().Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Bearer.Source())
+		assert.Equal(t, path, cli.Deploy.Get().Bearer.SourceDetail())
+		assert.Equal(t, "", cli.Deploy.Get().Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Deploy.Get().Token.Source())
+		assert.Equal(t, "", cli.Deploy.Get().Token.SourceDetail())
+	})
+
+	t.Run("section under excluded map binds dotted sibling", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+			Host   conga.OptionalFlag[string]            `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":{"host":"x"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "x", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, path, cli.Host.SourceDetail())
+		assert.Zero(t, cli.DB.Get())
+		assert.Equal(t, conga.SourceNone, cli.DB.Source())
+		assert.Equal(t, "", cli.DB.SourceDetail())
+	})
+
+	t.Run("unknown key in section under excluded map", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+			Host   conga.OptionalFlag[string]            `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":{"other":"x"}}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `unknown key "other" in namespace "db"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 8", path)}, errlines.Origins(err))
+	})
+
+	t.Run("excluded map alone keeps excluded error", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":{"host":"x"}}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `key "db" is excluded from config files in command "t"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", path)}, errlines.Origins(err))
+	})
+
+	t.Run("bootstrap Token before Bearer", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"token":"t"}`), 0o600))
+
+		var cli excludedBootstrapSiblingCLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "t", cli.Bearer.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Bearer.Source())
+		assert.Equal(t, path, cli.Bearer.SourceDetail())
+		assert.Equal(t, "", cli.Token.Get())
+		assert.Equal(t, conga.SourceNone, cli.Token.Source())
+		assert.Equal(t, "", cli.Token.SourceDetail())
+	})
+
+	t.Run("null under excluded map beside namespace is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+			Host   conga.OptionalFlag[string]            `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":null}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Zero(t, cli.DB.Get())
+		assert.Equal(t, conga.SourceNone, cli.DB.Source())
+		assert.Equal(t, "", cli.DB.SourceDetail())
+	})
+
+	t.Run("empty YAML section under excluded map beside namespace is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+			Host   conga.OptionalFlag[string]            `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		assert.NoError(t, os.WriteFile(path, []byte("db:\n"), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".yaml", yaml.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Zero(t, cli.DB.Get())
+		assert.Equal(t, conga.SourceNone, cli.DB.Source())
+		assert.Equal(t, "", cli.DB.SourceDetail())
+	})
+
+	t.Run("scalar under excluded map beside namespace reports namespace shape error", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			DB     conga.OptionalFlag[map[string]string] `config:"-"`
+			Host   conga.OptionalFlag[string]            `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":"scalar"}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `namespace "db" takes a section, but got a single value`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "db" in config file %q, line 1, column 7`, path)}, errlines.Origins(err))
+	})
+
+	t.Run("null under excluded flag beside subcommand is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config     conga.ConfigFile
+			DeployFlag conga.OptionalFlag[string] `config:"-" name:"deploy"`
+			Deploy     conga.Command[noopRunner]
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"deploy":null}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.DeployFlag.Get())
+		assert.Equal(t, conga.SourceNone, cli.DeployFlag.Source())
+		assert.Equal(t, "", cli.DeployFlag.SourceDetail())
+	})
+
+	t.Run("scalar under excluded flag beside subcommand reports subcommand shape error", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config     conga.ConfigFile
+			DeployFlag conga.OptionalFlag[string] `config:"-" name:"deploy"`
+			Deploy     conga.Command[noopRunner]
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"deploy":"x"}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `subcommand "deploy" takes a section, but got a single value`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy" in config file %q, line 1, column 11`, path)}, errlines.Origins(err))
+	})
+
+	t.Run("null under bootstrap map beside namespace is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":null}`), 0o600))
+
+		var cli excludedBootstrapNamespaceCLI
+
+		app := conga.New(&cli).
+			Name("t").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Host.Get())
+		assert.Equal(t, conga.SourceNone, cli.Host.Source())
+		assert.Equal(t, "", cli.Host.SourceDetail())
+		assert.Zero(t, cli.DB.Get())
+		assert.Equal(t, conga.SourceNone, cli.DB.Source())
+		assert.Equal(t, "", cli.DB.SourceDetail())
+	})
+}
+
+func TestConfig_RootFlagIgnoresSubcommandSection(t *testing.T) {
+	t.Parallel()
+
+	type deployCmd struct {
+		noopRunner
+
+		Target conga.OptionalFlag[string] `config:"host"`
+	}
+
+	type CLI struct {
+		Config conga.ConfigFile
+		Host   conga.OptionalFlag[string]
+		Deploy conga.Command[deployCmd]
+	}
+
+	cases := []struct {
+		name           string
+		content        string
+		wantHost       string
+		wantHostSource conga.ValueSource
+	}{
+		{
+			name:           "D root and subcommand section",
+			content:        `{"host":"root","deploy":{"host":"sub"}}`,
+			wantHost:       "root",
+			wantHostSource: conga.SourceConfig,
+		},
+		{
+			name:           "subcommand section only",
+			content:        `{"deploy":{"host":"sub"}}`,
+			wantHostSource: conga.SourceNone,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "config.json")
+			assert.NoError(t, os.WriteFile(path, []byte(testCase.content), 0o600))
+
+			var cli CLI
+
+			app := conga.New(&cli).
+				Name("app").
+				RegisterDecoder(".json", json.Decode).
+				Args([]string{"--config-file", path, "deploy"})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.wantHost, cli.Host.Get())
+			assert.Equal(t, testCase.wantHostSource, cli.Host.Source())
+
+			if testCase.wantHostSource == conga.SourceConfig {
+				assert.Equal(t, path, cli.Host.SourceDetail())
+			} else {
+				assert.Equal(t, "", cli.Host.SourceDetail())
+			}
+
+			assert.Equal(t, "sub", cli.Deploy.Get().Target.Get())
+			assert.Equal(t, conga.SourceConfig, cli.Deploy.Get().Target.Source())
+			assert.Equal(t, path, cli.Deploy.Get().Target.SourceDetail())
+		})
+	}
+}
+
+func TestConfig_NestedCommandIgnoresSameNamedCommandSection(t *testing.T) {
+	t.Parallel()
+
+	type nodeCmd struct {
+		noopRunner
+
+		Wait conga.OptionalFlag[string]
+	}
+
+	type clusterCmd struct {
+		Node conga.Command[nodeCmd]
+	}
+
+	type CLI struct {
+		Config  conga.ConfigFile
+		Node    conga.Command[nodeCmd]
+		Cluster conga.Command[clusterCmd]
+	}
+
+	t.Run("E cluster node ignores node section", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"node":{"wait":"5"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path, "cluster", "node"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "", cli.Cluster.Get().Node.Get().Wait.Get())
+		assert.Equal(t, conga.SourceNone, cli.Cluster.Get().Node.Get().Wait.Source())
+		assert.Equal(t, "", cli.Cluster.Get().Node.Get().Wait.SourceDetail())
+	})
+
+	t.Run("cluster node reads its own section", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"node":{"wait":"5"},"cluster":{"node":{"wait":"10"}}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path, "cluster", "node"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "10", cli.Cluster.Get().Node.Get().Wait.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Cluster.Get().Node.Get().Wait.Source())
+		assert.Equal(t, path, cli.Cluster.Get().Node.Get().Wait.SourceDetail())
+	})
+
+	t.Run("node still reads node.wait", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"node":{"wait":"5"}}`), 0o600))
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path, "node"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "5", cli.Node.Get().Wait.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Node.Get().Wait.Source())
+		assert.Equal(t, path, cli.Node.Get().Wait.SourceDetail())
+	})
+}
