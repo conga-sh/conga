@@ -9,4 +9,4 @@ Config decoders: .json
 
 Config paths:
   first    invalid: first/config.json
-  second   skipped (an earlier location loaded)
+  second   skipped (an earlier location has a config file)

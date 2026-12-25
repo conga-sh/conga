@@ -117,7 +117,7 @@ func (r Resolver) SkippedTargets(flagTargets []string, cmd *spec.Command) []stri
 // as is. For a configuration-file failure it returns whatever paths and data
 // resolution produced before the failure with their resolved source, and the
 // failure record is available via [FailureOf].
-func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *configdata.Data, container.Source, error) {
+func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]configdata.File, *configdata.Data, container.Source, error) {
 	envTargets, envKey, err := r.EnvTargets(cmd)
 	if len(flagTargets) == 0 && err != nil {
 		return nil, nil, container.SourceNone, err
@@ -143,10 +143,14 @@ func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *c
 	values := configdata.New()
 
 	for index, file := range files {
-		if err := r.loadAndValidateFile(file, cmd, values); err != nil {
-			// Partial values and the paths decoded before the failure are
+		if err := r.loadAndValidateFile(file.Path, cmd, values); err != nil {
+			// Partial values and the files decoded before the failure are
 			// returned so provenance reporting can still describe them. The
 			// files after the failing one travel as unread on the failure.
+			if failure, ok := errors.AsType[*configError](err); ok && failure.searchPath == "" {
+				failure.searchPath = file.SearchPath
+			}
+
 			attachFailure(err, branch, envKey, files[index+1:])
 
 			return files[:index], values, source, err
@@ -161,25 +165,23 @@ func (r Resolver) Resolve(flagTargets []string, cmd *spec.Command) ([]string, *c
 }
 
 // ProbedFiles lists the concrete configuration file locations resolution
-// probes for one search-path tier: an existing directory probes the generic
-// "config" stem and the application name stem (when resolvable) inside the
-// directory, a missing path is probed as a stem sibling of the tier, and both
-// are extended by every registered decoder extension. An existing file is
-// resolved as a whole path and yields no probed locations. All locations are
-// reported as full paths.
+// probes for one already-expanded search-path tier: an existing directory
+// probes the generic "config" stem and the application name stem (when
+// resolvable) inside the directory, a missing path is probed as a stem sibling
+// of the tier, and both are extended by every registered decoder extension. An
+// existing file is resolved as a whole path and yields no probed locations. All
+// locations are reported as full paths.
 func (r Resolver) ProbedFiles(candidate string, extensions []string) []string {
-	clean := pathx.Expand(candidate)
-
-	fileInfo, err := os.Stat(clean)
+	fileInfo, err := os.Stat(candidate)
 	if err != nil {
-		return stemProbes(clean, extensions)
+		return stemProbes(candidate, extensions)
 	}
 
 	if !fileInfo.IsDir() {
 		return nil
 	}
 
-	return directoryProbes(clean, r.AppName, extensions)
+	return directoryProbes(candidate, r.AppName, extensions)
 }
 
 // ConfigExamples suggests example configuration file locations the user can
@@ -387,7 +389,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 
 // attachFailure records the resolution branch, naming environment variable,
 // and unread files on a configError so FailureOf can report them.
-func attachFailure(err error, branch FailureBranch, envKey string, unread []string) {
+func attachFailure(err error, branch FailureBranch, envKey string, unread []configdata.File) {
 	failure, ok := errors.AsType[*configError](err)
 	if !ok {
 		return
@@ -421,7 +423,7 @@ func failureKindForPathError(err error) FailureKind {
 // wins, or (in cascading mode) every existing file is collected in
 // precedence order (lowest to highest) for merging. Returns an empty set and
 // SourceNone when nothing resolves.
-func findConfigFiles(targets configTargets) ([]string, []string, container.Source, FailureBranch, error) {
+func findConfigFiles(targets configTargets) ([]configdata.File, []configdata.File, container.Source, FailureBranch, error) {
 	switch {
 	case len(targets.flag) > 0:
 		files, unread, source, err := resolveNamedConfigFiles(targets.flag, container.SourceCLI)
@@ -438,23 +440,24 @@ func findConfigFiles(targets configTargets) ([]string, []string, container.Sourc
 	}
 
 	var (
-		files []string
-		err   error
+		files  []configdata.File
+		unread []configdata.File
+		err    error
 	)
 
 	if targets.cascading {
-		files, err = collectTierConfigFiles(targets.tier, targets.appName, targets.decoders)
+		files, unread, err = collectTierConfigFiles(targets.tier, targets.appName, targets.decoders)
 	} else {
-		var file string
+		var file configdata.File
 
 		file, err = findFirstTierConfigFile(targets.tier, targets.appName, targets.decoders)
-		if file != "" {
-			files = []string{file}
+		if file.Path != "" {
+			files = []configdata.File{file}
 		}
 	}
 
 	if err != nil {
-		return nil, nil, container.SourceConfig, FailureBranchTier, err
+		return nil, unread, container.SourceConfig, FailureBranchTier, err
 	}
 
 	if len(files) == 0 {
@@ -469,21 +472,30 @@ func findConfigFiles(targets configTargets) ([]string, []string, container.Sourc
 // failure the paths verified before it and the targets never reached (expanded,
 // never statted) travel back as unread so provenance reporting can list every
 // sibling as skipped instead of guessing from the filesystem.
-func resolveNamedConfigFiles(targets []string, source container.Source) ([]string, []string, container.Source, error) {
-	resolved := make([]string, 0, len(targets))
+func resolveNamedConfigFiles(targets []string, source container.Source) ([]configdata.File, []configdata.File, container.Source, error) {
+	resolved := make([]configdata.File, 0, len(targets))
 
 	for index, target := range targets {
 		clean, err := resolveExplicitConfigFile(target)
 		if err != nil {
-			unread := slices.Concat(resolved, slicex.Map(targets[index+1:], pathx.Expand))
+			unread := slices.Concat(resolved, slicex.Map(targets[index+1:], func(next string) configdata.File {
+				return namedFile(pathx.Expand(next))
+			}))
 
 			return nil, unread, source, err
 		}
 
-		resolved = append(resolved, clean)
+		resolved = append(resolved, namedFile(clean))
 	}
 
 	return resolved, nil, source, nil
+}
+
+func namedFile(path string) configdata.File {
+	return configdata.File{
+		Path:       path,
+		SearchPath: path,
+	}
 }
 
 // resolveExplicitConfigFile expands and verifies a single explicit config file
@@ -494,10 +506,11 @@ func resolveExplicitConfigFile(target string) (string, error) {
 		described := filex.DescribePathError("config file", target, err)
 
 		return "", &configError{
-			path:  target,
-			msg:   described.Error(),
-			cause: described,
-			kind:  failureKindForPathError(err),
+			path:       clean,
+			searchPath: clean,
+			msg:        described.Error(),
+			cause:      described,
+			kind:       failureKindForPathError(err),
 		}
 	}
 
@@ -505,51 +518,90 @@ func resolveExplicitConfigFile(target string) (string, error) {
 }
 
 // findFirstTierConfigFile probes the search tier in precedence order and
-// returns the first existing configuration file, or "" when none resolves.
-func findFirstTierConfigFile(tier []string, appName string, decoders []string) (string, error) {
+// returns the first existing configuration file paired with its expanded
+// search path, or a zero File when none resolves.
+func findFirstTierConfigFile(tier []string, appName string, decoders []string) (configdata.File, error) {
 	for _, path := range tier {
 		file, err := resolveTierConfigFile(path, appName, decoders)
 		if err != nil {
-			return "", err
+			return configdata.File{}, err
 		}
 
-		if file != "" {
+		if file.Path != "" {
 			return file, nil
 		}
 	}
 
-	return "", nil
+	return configdata.File{}, nil
 }
 
 // collectTierConfigFiles probes every search path tier and returns all existing
 // config files ordered from lowest precedence to highest precedence
-// (system -> user -> local).
-func collectTierConfigFiles(searchPaths []string, appName string, decoders []string) ([]string, error) {
-	var tierFiles []string
+// (system -> user -> local). When a location fails with a conflict, probing
+// continues so the other locations' files travel back as unread and any later
+// conflicting search paths are recorded on the first error.
+func collectTierConfigFiles(searchPaths []string, appName string, decoders []string) ([]configdata.File, []configdata.File, error) {
+	var (
+		tierFiles []configdata.File
+		firstErr  *configError
+	)
 
 	for _, path := range searchPaths {
 		file, err := resolveTierConfigFile(path, appName, decoders)
 		if err != nil {
-			return nil, err
+			var stopErr error
+
+			firstErr, stopErr = recordTierError(err, firstErr)
+			if stopErr != nil {
+				return nil, nil, stopErr
+			}
+
+			continue
 		}
 
-		if file != "" {
+		if file.Path != "" {
 			tierFiles = append(tierFiles, file)
 		}
 	}
 
+	if firstErr != nil {
+		return nil, tierFiles, firstErr
+	}
+
 	slices.Reverse(tierFiles)
 
-	return tierFiles, nil
+	return tierFiles, nil, nil
 }
 
-func resolveTierConfigFile(tierPath string, appName string, decoders []string) (string, error) {
+// recordTierError classifies a tier lookup error in cascading mode: a
+// non-conflict error stops probing when no conflict preceded it and is ignored
+// after one; a conflict error starts firstErr or appends its search path.
+func recordTierError(err error, firstErr *configError) (*configError, error) {
+	conflictErr, isConflict := errors.AsType[*configError](err)
+	if !isConflict || conflictErr.kind != FailureConflict {
+		if firstErr == nil {
+			return nil, err
+		}
+
+		return firstErr, nil
+	}
+
+	if firstErr == nil {
+		return conflictErr, nil
+	}
+
+	firstErr.conflicts = append(firstErr.conflicts, conflictErr.searchPath)
+
+	return firstErr, nil
+}
+
+func resolveTierConfigFile(tierPath string, appName string, decoders []string) (configdata.File, error) {
 	clean := pathx.Expand(tierPath)
 
 	fileInfo, err := os.Stat(clean)
 	if err == nil {
 		if !fileInfo.IsDir() {
-			return clean, nil
+			return namedFile(clean), nil
 		}
 
 		return probeDirectoryConfigFile(clean, appName, decoders)
@@ -558,10 +610,10 @@ func resolveTierConfigFile(tierPath string, appName string, decoders []string) (
 	return probeStemConfigFile(clean, decoders)
 }
 
-func probeDirectoryConfigFile(dirPath string, appName string, decoders []string) (string, error) {
+func probeDirectoryConfigFile(dirPath string, appName string, decoders []string) (configdata.File, error) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return "", fmt.Errorf("read dir %q: %w", dirPath, err)
+		return configdata.File{}, fmt.Errorf("read dir %q: %w", dirPath, err)
 	}
 
 	var matched []string
@@ -587,7 +639,7 @@ func probeDirectoryConfigFile(dirPath string, appName string, decoders []string)
 	return resolveMatchedConfigCandidates(matched, dirPath, fmt.Sprintf("in directory %q", dirPath))
 }
 
-func probeStemConfigFile(stemPath string, decoders []string) (string, error) {
+func probeStemConfigFile(stemPath string, decoders []string) (configdata.File, error) {
 	var matched []string
 
 	for _, extension := range decoders {
@@ -601,26 +653,32 @@ func probeStemConfigFile(stemPath string, decoders []string) (string, error) {
 }
 
 // resolveMatchedConfigCandidates reduces a set of matched config file
-// candidates to a single path, or returns a conflict configError when multiple
-// candidates exist.
-func resolveMatchedConfigCandidates(matched []string, path, location string) (string, error) {
+// candidates to a single file paired with searchPath, or returns a conflict
+// configError when multiple candidates exist.
+func resolveMatchedConfigCandidates(matched []string, searchPath, location string) (configdata.File, error) {
 	if len(matched) == 0 {
-		return "", nil
+		return configdata.File{}, nil
 	}
 
 	if len(matched) == 1 {
-		return matched[0], nil
+		return configdata.File{
+			Path:       matched[0],
+			SearchPath: searchPath,
+		}, nil
 	}
 
 	slices.Sort(matched)
 
 	baseNames := slicex.Map(matched, filepath.Base)
 
-	return "", &configError{
-		path: path,
-		msg:  fmt.Sprintf("multiple conflicting config files found %s: %s", location, strings.Join(baseNames, ", ")),
-		kind: FailureConflict,
+	conflictErr := &configError{
+		path:       searchPath,
+		searchPath: searchPath,
+		msg:        fmt.Sprintf("multiple conflicting config files found %s: %s", location, strings.Join(baseNames, ", ")),
+		kind:       FailureConflict,
 	}
+
+	return configdata.File{}, conflictErr
 }
 
 // isConfigCandidate reports whether a file stem inside a directory search tier

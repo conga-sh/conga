@@ -13,6 +13,13 @@ import (
 // provenance.
 const ScopeSeparator = " › "
 
+// File is a resolved configuration file and the expanded location that named or
+// found it. For a named target, Path and SearchPath hold the same value.
+type File struct {
+	Path       string
+	SearchPath string
+}
+
 // Value is a resolved configuration value and the origin that supplied it.
 type Value struct {
 	// Raw is the stringified value of a scalar. It is empty for a list.

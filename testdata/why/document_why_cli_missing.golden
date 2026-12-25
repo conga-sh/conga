@@ -1,0 +1,11 @@
+Value provenance for "app":
+
+  FLAG            VALUE          SOURCE   ENV   CONFIG PATH
+  --config-file   missing.json   cli      -     -
+  --labels                       unset    -     labels
+
+Config decoders: .json
+
+Config paths:
+  pipeline.yaml   loaded
+  missing.json    does not exist (named by --config-file)

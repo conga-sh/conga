@@ -4362,3 +4362,327 @@ func normalizeWhyLines(output, configPath string) []string {
 
 	return lines
 }
+
+func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
+	t.Run("file then its directory first hit", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("conf.json", []byte(`{"region": "file"}`), 0o600))
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{"region": "dir"}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("conf.json", ".")).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsFileThenDirFirstHit, stdoutBuffer.String())
+	})
+
+	t.Run("directory then a file in it cascading", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("conf.json", []byte(`{"region": "file"}`), 0o600))
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{"region": "dir"}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "conf.json"), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsDirThenFileCascading, stdoutBuffer.String())
+	})
+
+	t.Run("file then its directory first hit where file does not parse", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("bad.json", []byte(`{bad`), 0o600))
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{"region": "dir"}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("bad.json", ".")).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "bad.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsFileThenDirMalformedFirstHit, stdoutBuffer.String())
+	})
+
+	t.Run("directory with two config files then its parent", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("both", 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "config.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "whyapp.json"), []byte(`{}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("both", ".")).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found in directory "both": config.json, whyapp.json`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsConflictThenParent, stdoutBuffer.String())
+	})
+
+	t.Run("conflict cascading with good location before", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("both", 0o700))
+		assert.NoError(t, os.MkdirAll("far", 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "config.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "whyapp.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("far", "whyapp.json"), []byte(`{}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("./far/", "both"), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found in directory "both": config.json, whyapp.json`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsConflictCascadingGoodBefore, stdoutBuffer.String())
+	})
+
+	t.Run("conflict cascading with good location after", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("both", 0o700))
+		assert.NoError(t, os.MkdirAll("far", 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "config.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "whyapp.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("far", "whyapp.json"), []byte(`{}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("both", "./far/"), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found in directory "both": config.json, whyapp.json`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsConflictCascadingGoodAfter, stdoutBuffer.String())
+	})
+
+	t.Run("file and its directory cascading same file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{"region": "same"}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("whyapp.json", "."), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsFileAndDirSameFileCascading, stdoutBuffer.String())
+	})
+
+	t.Run("file and its directory first hit same file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{"region": "same"}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("whyapp.json", ".")).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsFileAndDirSameFileFirstHit, stdoutBuffer.String())
+	})
+
+	t.Run("cli flag with dollar in expanded value malformed", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("SUB", "a$b")
+		assert.NoError(t, os.MkdirAll("a$b", 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join("a$b", "bad.json"), []byte(`{bad`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--config-file", "$SUB/bad.json", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "a$b/bad.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsCLIDollarMalformed, stdoutBuffer.String())
+	})
+
+	t.Run("malformed file reached by file then dir cascading", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{bad`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("whyapp.json", "."), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "whyapp.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsMalformedSameFileCascadingFileFirst, stdoutBuffer.String())
+	})
+
+	t.Run("malformed file reached by dir then file cascading", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("whyapp.json", []byte(`{bad`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "whyapp.json"), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "whyapp.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsMalformedSameFileCascadingDirFirst, stdoutBuffer.String())
+	})
+
+	t.Run("two conflicting directories with good location between cascading", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("both", 0o700))
+		assert.NoError(t, os.MkdirAll("far", 0o700))
+		assert.NoError(t, os.MkdirAll("both2", 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "config.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both", "whyapp.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("far", "whyapp.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both2", "config.json"), []byte(`{}`), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join("both2", "whyapp.json"), []byte(`{}`), 0o600))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("both", "./far/", "both2"), conga.ConfigCascading()).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found in directory "both": config.json, whyapp.json`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyConfigPathsTwoConflictsCascading, stdoutBuffer.String())
+	})
+
+	t.Run("search path with dollar in expanded value empty dir", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("SUB", "a$b")
+		assert.NoError(t, os.MkdirAll("a$b", 0o700))
+
+		var stdoutBuffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("$SUB")).
+			Stdout(&stdoutBuffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsDollarEmptyDir, stdoutBuffer.String())
+	})
+}

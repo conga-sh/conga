@@ -1,0 +1,17 @@
+Value provenance for "app":
+
+  FLAG            VALUE       SOURCE   ENV   CONFIG PATH
+  --config-file   (2 files)   config   -     -
+                  ├─ far/app.json
+                  └─ app.json
+  --labels        (3 keys)             -     labels
+                  ├─ doc=1     config (pipeline.yaml)
+                  ├─ far=1     config (far/app.json)
+                  └─ local=1   config (app.json)
+
+Config decoders: .json
+
+Config paths:
+  pipeline.yaml   loaded
+  .               loaded: app.json
+  far             loaded: far/app.json

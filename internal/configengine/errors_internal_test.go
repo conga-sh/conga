@@ -7,6 +7,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
@@ -205,22 +206,26 @@ func TestFailureOf(t *testing.T) {
 		t.Parallel()
 
 		err := &configError{
-			path:   "app.toml",
-			kind:   FailureMissing,
-			branch: FailureBranchEnv,
-			envKey: "APP_CONFIG",
-			unread: []string{"next.toml"},
+			path:       "app.toml",
+			searchPath: "app.toml",
+			kind:       FailureMissing,
+			branch:     FailureBranchEnv,
+			envKey:     "APP_CONFIG",
+			unread:     []configdata.File{{Path: "next.toml", SearchPath: "next.toml"}},
+			conflicts:  []string{"both2"},
 		}
 
 		got, ok := FailureOf(err)
 
 		assert.True(t, ok)
 		assert.Equal(t, Failure{
-			Path:   "app.toml",
-			Kind:   FailureMissing,
-			Branch: FailureBranchEnv,
-			EnvKey: "APP_CONFIG",
-			Unread: []string{"next.toml"},
+			Path:       "app.toml",
+			SearchPath: "app.toml",
+			Kind:       FailureMissing,
+			Branch:     FailureBranchEnv,
+			EnvKey:     "APP_CONFIG",
+			Unread:     []configdata.File{{Path: "next.toml", SearchPath: "next.toml"}},
+			Conflicts:  []string{"both2"},
 		}, got)
 	})
 }

@@ -3,6 +3,7 @@ package conga
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/conga-sh/conga/internal/help"
 	"github.com/conga-sh/conga/internal/spec"
@@ -23,14 +24,15 @@ type Session struct {
 	candidateFiles []string
 	// stdinClaim records the first flag or argument value of the run that
 	// reads standard input, shared by flag binding and positional binding.
-	stdinClaim    stdinClaim
-	skippedFiles  []string
-	loadedFiles   []string
-	appName       string
-	appVersion    string
-	helpOptions   help.Options
-	whyRenderer   func(s *Session, format string) string
-	mapProvenance map[*spec.Flag]mapFlagProvenance
+	stdinClaim      stdinClaim
+	skippedFiles    []string
+	loadedFiles     []string
+	documentOrigins []string
+	appName         string
+	appVersion      string
+	helpOptions     help.Options
+	whyRenderer     func(s *Session, format string) string
+	mapProvenance   map[*spec.Flag]mapFlagProvenance
 	// flagOrigins records where each flag's value came from, so a
 	// SelfValidator failure that surfaces after binding, or an error built with
 	// [Session.Error], names the file or .env file behind it.
@@ -141,26 +143,29 @@ func (s *Session) Name() string {
 	return s.cmdChain[len(s.cmdChain)-1].Name
 }
 
-// CandidateConfigFiles returns a copy of all candidate configuration file paths
-// evaluated during configuration resolution, including search-tier paths that were
-// absent on disk.
+// CandidateConfigFiles returns a copy of all candidate configuration sources
+// evaluated during configuration resolution, in reported precedence order
+// (highest to lowest): any programmatic document origins first, followed by
+// candidate configuration file paths (including search-tier paths that were
+// absent on disk).
 func (s *Session) CandidateConfigFiles() []string {
-	if s == nil {
+	if s == nil || (len(s.documentOrigins) == 0 && len(s.candidateFiles) == 0) {
 		return nil
 	}
 
-	return append([]string(nil), s.candidateFiles...)
+	return slices.Concat(s.documentOrigins, s.candidateFiles)
 }
 
-// LoadedConfigFiles returns a copy of all configuration file paths that were
-// successfully loaded and merged for this session, ordered from lowest to highest
-// precedence.
+// LoadedConfigFiles returns a copy of all configuration sources that were
+// successfully loaded and merged for this session, ordered from lowest to
+// highest precedence: loaded configuration file paths first, followed by any
+// programmatic document origins.
 func (s *Session) LoadedConfigFiles() []string {
-	if s == nil {
+	if s == nil || (len(s.loadedFiles) == 0 && len(s.documentOrigins) == 0) {
 		return nil
 	}
 
-	return append([]string(nil), s.loadedFiles...)
+	return slices.Concat(s.loadedFiles, s.documentOrigins)
 }
 
 // Why returns the formatted value-provenance report for the active command,

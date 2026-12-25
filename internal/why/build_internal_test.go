@@ -33,7 +33,12 @@ func TestBuildConfigPaths_FirstHitSkipsLaterTiers(t *testing.T) {
 		systemDir: {filepath.Join(systemDir, "config.json")},
 	}
 
-	paths := BuildConfigPaths([]string{localDir, userDir, systemDir}, nil, []string{loadedFile}, configProbed, true, nil)
+	paths := BuildConfigPaths(ConfigPathsInput{
+		Candidates: []string{localDir, userDir, systemDir},
+		Loaded:     map[string]string{localDir: loadedFile},
+		Probed:     configProbed,
+		FirstHit:   true,
+	})
 
 	assert.Equal(t, []ConfigPath{
 		{Path: localDir, Status: statusLoaded, Loaded: loadedFile},
@@ -51,7 +56,11 @@ func TestBuildConfigPaths_CascadingReportsAbsentTiers(t *testing.T) {
 	userProbes := []string{filepath.Join(userDir, "config.json")}
 	configProbed := map[string][]string{localDir: nil, userDir: userProbes}
 
-	paths := BuildConfigPaths([]string{localDir, userDir}, nil, []string{loadedFile}, configProbed, false, nil)
+	paths := BuildConfigPaths(ConfigPathsInput{
+		Candidates: []string{localDir, userDir},
+		Loaded:     map[string]string{localDir: loadedFile},
+		Probed:     configProbed,
+	})
 
 	assert.Equal(t, []ConfigPath{
 		{Path: localDir, Status: statusLoaded, Loaded: loadedFile},
@@ -62,15 +71,19 @@ func TestBuildConfigPaths_CascadingReportsAbsentTiers(t *testing.T) {
 func TestBuildConfigPaths_BootstrapOriginDoesNotSkipTiers(t *testing.T) {
 	t.Parallel()
 
-	localDir := t.TempDir()
-	localProbes := []string{filepath.Join(localDir, "config.json")}
-	configProbed := map[string][]string{localDir: localProbes}
+	localProbes := []string{"config.json"}
+	configProbed := map[string][]string{".": localProbes}
 
-	paths := BuildConfigPaths([]string{"bootstrap document", localDir}, nil, []string{"bootstrap document"}, configProbed, true, nil)
+	paths := BuildConfigPaths(ConfigPathsInput{
+		DocumentOrigins: []string{"bootstrap document"},
+		Candidates:      []string{"."},
+		Probed:          configProbed,
+		FirstHit:        true,
+	})
 
 	assert.Equal(t, []ConfigPath{
 		{Path: "bootstrap document", Status: statusLoaded},
-		{Path: localDir, Status: statusNoConfigFile, ProbedFiles: localProbes},
+		{Path: ".", Status: statusNoConfigFile, ProbedFiles: localProbes},
 	}, paths)
 }
 
@@ -85,7 +98,12 @@ func TestNormalizeStatusEnum_Skipped(t *testing.T) {
 func TestBuildConfigPaths_SkippedNamedTargetsFollowCandidates(t *testing.T) {
 	t.Parallel()
 
-	paths := BuildConfigPaths([]string{"/work/ci.json"}, []string{"/work/team.json", "/etc/app.json"}, []string{"/work/ci.json"}, nil, true, nil)
+	paths := BuildConfigPaths(ConfigPathsInput{
+		Candidates: []string{"/work/ci.json"},
+		Skipped:    []string{"/work/team.json", "/etc/app.json"},
+		Loaded:     map[string]string{"/work/ci.json": "/work/ci.json"},
+		FirstHit:   true,
+	})
 
 	assert.Equal(t, []ConfigPath{
 		{Path: "/work/ci.json", Status: statusLoaded},
@@ -97,7 +115,12 @@ func TestBuildConfigPaths_SkippedNamedTargetsFollowCandidates(t *testing.T) {
 func TestBuildConfigPaths_SkippedTargetAlsoLoadedListedOnce(t *testing.T) {
 	t.Parallel()
 
-	paths := BuildConfigPaths([]string{"/etc/app.json"}, []string{"/etc/app.json"}, []string{"/etc/app.json"}, nil, true, nil)
+	paths := BuildConfigPaths(ConfigPathsInput{
+		Candidates: []string{"/etc/app.json"},
+		Skipped:    []string{"/etc/app.json"},
+		Loaded:     map[string]string{"/etc/app.json": "/etc/app.json"},
+		FirstHit:   true,
+	})
 
 	assert.Equal(t, []ConfigPath{
 		{Path: "/etc/app.json", Status: statusLoaded},
@@ -116,39 +139,31 @@ func TestBuildConfigPaths_FailureRows(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		candidates   []string
-		skipped      []string
-		loaded       []string
-		configProbed map[string][]string
-		firstHit     bool
-		failure      *Failure
-		want         []ConfigPath
+		name  string
+		input ConfigPathsInput
+		want  []ConfigPath
 	}{
 		{
-			name:         "failing tier counts as the first hit",
-			candidates:   []string{"/first", "/second"},
-			configProbed: map[string][]string{"/first": nil, "/second": nil},
-			firstHit:     true,
-			failure:      &Failure{File: "/first/config.json", Loaded: "/first/config.json", Kind: FailureInvalid},
+			name: "failing tier counts as the first hit",
+			input: ConfigPathsInput{
+				Candidates: []string{"/first", "/second"},
+				Probed:     map[string][]string{"/first": nil, "/second": nil},
+				FirstHit:   true,
+				Failure:    &Failure{SearchPath: "/first", Loaded: "/first/config.json", Kind: FailureInvalid},
+			},
 			want: []ConfigPath{
 				{Path: "/first", Status: statusInvalid, Loaded: "/first/config.json"},
 				{Path: "/second", Status: statusSkipped},
 			},
 		},
 		{
-			name:    "failure with no matching candidate is appended",
-			failure: &Failure{File: "/etc/app.json", Loaded: "/etc/app.json", Kind: FailureMissing, NamedBy: "--config-file"},
-			want: []ConfigPath{
-				{Path: "/etc/app.json", Status: statusDoesNotExist, Loaded: "/etc/app.json", NamedBy: "--config-file"},
+			name: "unread named file under a failure reads skipped",
+			input: ConfigPathsInput{
+				Candidates: []string{"/work/a.json", "/work/b.json", "/work/c.json"},
+				Loaded:     map[string]string{"/work/a.json": "/work/a.json"},
+				Unread:     map[string]string{"/work/c.json": "/work/c.json"},
+				Failure:    &Failure{SearchPath: "/work/b.json", Loaded: "/work/b.json", Kind: FailureUnreadable, NamedBy: "APP_CONFIG"},
 			},
-		},
-		{
-			name:       "unread named file under a failure reads skipped",
-			candidates: []string{"/work/a.json", "/work/b.json", "/work/c.json"},
-			skipped:    []string{"/work/c.json"},
-			loaded:     []string{"/work/a.json"},
-			failure:    &Failure{File: "/work/b.json", Loaded: "/work/b.json", Kind: FailureUnreadable, NamedBy: "APP_CONFIG"},
 			want: []ConfigPath{
 				{Path: "/work/a.json", Status: statusLoaded},
 				{Path: "/work/b.json", Status: statusCannotBeRead, Loaded: "/work/b.json", NamedBy: "APP_CONFIG"},
@@ -156,13 +171,56 @@ func TestBuildConfigPaths_FailureRows(t *testing.T) {
 			},
 		},
 		{
-			name:         "conflict carries no loaded file",
-			candidates:   []string{"/tier"},
-			configProbed: map[string][]string{"/tier": nil},
-			firstHit:     true,
-			failure:      &Failure{File: "/tier", Kind: FailureInvalid},
+			name: "conflict carries no loaded file",
+			input: ConfigPathsInput{
+				Candidates: []string{"/tier"},
+				Probed:     map[string][]string{"/tier": nil},
+				FirstHit:   true,
+				Failure:    &Failure{SearchPath: "/tier", Kind: FailureInvalid},
+			},
 			want: []ConfigPath{
 				{Path: "/tier", Status: statusInvalid},
+			},
+		},
+		{
+			name: "additional conflict search paths render invalid",
+			input: ConfigPathsInput{
+				Candidates: []string{"/both", "/far", "/both2"},
+				Unread:     map[string]string{"/far": "/far/app.json"},
+				Conflicts:  []string{"/both2"},
+				Probed:     map[string][]string{"/both": nil, "/far": nil, "/both2": nil},
+				Failure:    &Failure{SearchPath: "/both", Kind: FailureInvalid},
+			},
+			want: []ConfigPath{
+				{Path: "/both", Status: statusInvalid},
+				{Path: "/far", Status: statusSkippedNamed, Loaded: "/far/app.json"},
+				{Path: "/both2", Status: statusInvalid},
+			},
+		},
+		{
+			name: "additional conflict marks later tier skipped in first-hit mode",
+			input: ConfigPathsInput{
+				Candidates: []string{"/both2", "/third"},
+				Conflicts:  []string{"/both2"},
+				Probed:     map[string][]string{"/both2": nil, "/third": nil},
+				FirstHit:   true,
+				Failure:    &Failure{SearchPath: "/cli.json", Kind: FailureInvalid},
+			},
+			want: []ConfigPath{
+				{Path: "/both2", Status: statusInvalid},
+				{Path: "/third", Status: statusSkipped},
+			},
+		},
+		{
+			name: "absent tier under cascading failure reports directory does not exist",
+			input: ConfigPathsInput{
+				Candidates: []string{"/both", "/empty"},
+				Probed:     map[string][]string{"/both": nil, "/empty": {"/empty/config.json"}},
+				Failure:    &Failure{SearchPath: "/both", Kind: FailureInvalid},
+			},
+			want: []ConfigPath{
+				{Path: "/both", Status: statusInvalid},
+				{Path: "/empty", Status: statusDirectoryMissing, ProbedFiles: []string{"/empty/config.json"}},
 			},
 		},
 	}
@@ -171,7 +229,7 @@ func TestBuildConfigPaths_FailureRows(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			paths := BuildConfigPaths(test.candidates, test.skipped, test.loaded, test.configProbed, test.firstHit, test.failure)
+			paths := BuildConfigPaths(test.input)
 
 			assert.Equal(t, test.want, paths)
 		})

@@ -2497,3 +2497,899 @@ func TestConfigDocument_TagNamedAfterAnotherFlag(t *testing.T) {
 		assert.Equal(t, "embedded", cli.Tags.SourceDetail())
 	})
 }
+
+type documentOriginOrderCLI struct {
+	document *conga.ConfigDocument
+
+	Config     conga.ConfigFile                      `multi:"true" short:"c"`
+	Labels     conga.OptionalFlag[map[string]string] `safe:"true"`
+	loaded     []string
+	candidates []string
+}
+
+func (c *documentOriginOrderCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func (c *documentOriginOrderCLI) Run(_ context.Context, session *conga.Session) error {
+	c.loaded = session.LoadedConfigFiles()
+	c.candidates = session.CandidateConfigFiles()
+
+	return nil
+}
+
+type documentOriginOrderSingleCLI struct {
+	document *conga.ConfigDocument
+
+	Config     conga.ConfigFile                      `short:"c"`
+	Labels     conga.OptionalFlag[map[string]string] `safe:"true"`
+	loaded     []string
+	candidates []string
+}
+
+func (c *documentOriginOrderSingleCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func (c *documentOriginOrderSingleCLI) Run(_ context.Context, session *conga.Session) error {
+	c.loaded = session.LoadedConfigFiles()
+	c.candidates = session.CandidateConfigFiles()
+
+	return nil
+}
+
+type documentOriginOrderNoFlagCLI struct {
+	document *conga.ConfigDocument
+
+	Labels     conga.OptionalFlag[map[string]string] `safe:"true"`
+	loaded     []string
+	candidates []string
+}
+
+func (c *documentOriginOrderNoFlagCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func (c *documentOriginOrderNoFlagCLI) Run(_ context.Context, session *conga.Session) error {
+	c.loaded = session.LoadedConfigFiles()
+	c.candidates = session.CandidateConfigFiles()
+
+	return nil
+}
+
+type documentOriginOrderFeatures struct {
+	Alpha bool
+	Beta  bool
+	Zeta  bool
+}
+
+type documentOriginOrderFeaturesCLI struct {
+	document *conga.ConfigDocument
+
+	Config     conga.ConfigFile                            `multi:"true"      short:"c"`
+	Features   conga.Features[documentOriginOrderFeatures] `config:"features" env:"-"`
+	loaded     []string
+	candidates []string
+}
+
+func (c *documentOriginOrderFeaturesCLI) Bootstrap(_ context.Context, handle *conga.Bootstrap) error {
+	if c.document != nil {
+		handle.SetConfig(c.document)
+	}
+
+	return nil
+}
+
+func (c *documentOriginOrderFeaturesCLI) Run(_ context.Context, session *conga.Session) error {
+	c.loaded = session.LoadedConfigFiles()
+	c.candidates = session.CandidateConfigFiles()
+
+	return nil
+}
+
+type wantConfigFile struct {
+	isSet        bool
+	changed      bool
+	source       conga.ValueSource
+	sourceDetail string
+	path         string
+	paths        []string
+	text         string
+}
+
+func assertConfigFileState(t *testing.T, configFile *conga.ConfigFile, want wantConfigFile) {
+	t.Helper()
+
+	assert.Equal(t, want.isSet, configFile.IsSet())
+	assert.Equal(t, want.changed, configFile.Changed())
+	assert.Equal(t, want.source, configFile.Source())
+	assert.Equal(t, want.sourceDetail, configFile.SourceDetail())
+	assert.Equal(t, want.path, configFile.Path())
+	assert.Equal(t, want.paths, configFile.Paths())
+	assert.Equal(t, want.text, configFile.String())
+}
+
+func writeJSONFixture(t *testing.T, dir, name, content string) string {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
+func TestConfigDocument_OriginOrder(t *testing.T) {
+	t.Parallel()
+
+	t.Run("search path first hit", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		appPath := writeJSONFixture(t, dir, "app.json", `{"labels": {"from_file": "1", "shared": "file"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"from_doc": "1", "shared": "doc"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(dir)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", dir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: appPath,
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"from_file": "1", "from_doc": "1", "shared": "doc"}, cli.Labels.Get())
+		assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("two cascading files", func(t *testing.T) {
+		t.Parallel()
+
+		lowDir := t.TempDir()
+		highDir := t.TempDir()
+		lowPath := writeJSONFixture(t, lowDir, "app.json", `{"labels": {"low": "1", "shared": "low"}}`)
+		highPath := writeJSONFixture(t, highDir, "app.json", `{"labels": {"high": "1", "shared": "high"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1", "shared": "doc"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highDir, lowDir), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{lowPath, highPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", highDir, lowDir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: lowPath + ", " + highPath,
+			path:         highPath,
+			paths:        []string{lowPath, highPath},
+			text:         lowPath + ", " + highPath,
+		})
+		assert.Equal(t, map[string]string{"low": "1", "high": "1", "doc": "1", "shared": "doc"}, cli.Labels.Get())
+		assert.Equal(t, lowPath+", "+highPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("two cascading files and document writing zeta then beta", func(t *testing.T) {
+		t.Parallel()
+
+		lowDir := t.TempDir()
+		highDir := t.TempDir()
+		lowPath := writeJSONFixture(t, lowDir, "app.json", `{"labels": {"low": "1"}}`)
+		highPath := writeJSONFixture(t, highDir, "app.json", `{"labels": {"high": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("zeta").Section("labels").String("z", "1")
+		document.From("beta").Section("labels").String("b", "2")
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(highDir, lowDir), conga.ConfigCascading()).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{lowPath, highPath, "zeta", "beta"}, cli.loaded)
+		assert.Equal(t, []string{"zeta", "beta", highDir, lowDir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: lowPath + ", " + highPath,
+			path:         highPath,
+			paths:        []string{lowPath, highPath},
+			text:         lowPath + ", " + highPath,
+		})
+		assert.Equal(t, map[string]string{"low": "1", "high": "1", "z": "1", "b": "2"}, cli.Labels.Get())
+		assert.Equal(t, lowPath+", "+highPath+", zeta, beta", cli.Labels.SourceDetail())
+	})
+
+	t.Run("ConfigExplicit", func(t *testing.T) {
+		t.Parallel()
+
+		appPath := writeJSONFixture(t, t.TempDir(), "app.json", `{"labels": {"file": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(appPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", appPath}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: appPath,
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("one config-file flag keeps SourceCLI", func(t *testing.T) {
+		t.Parallel()
+
+		appPath := writeJSONFixture(t, t.TempDir(), "app.json", `{"labels": {"file": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", appPath})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", appPath}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceCLI,
+			sourceDetail: "--config-file",
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("two config-file flags keep SourceCLI", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		firstPath := writeJSONFixture(t, dir, "first.json", `{"labels": {"first": "1"}}`)
+		secondPath := writeJSONFixture(t, dir, "second.json", `{"labels": {"second": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", firstPath, "--config-file", secondPath})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{firstPath, secondPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", firstPath, secondPath}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceCLI,
+			sourceDetail: "--config-file",
+			path:         secondPath,
+			paths:        []string{firstPath, secondPath},
+			text:         firstPath + ", " + secondPath,
+		})
+		assert.Equal(t, map[string]string{"first": "1", "second": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, firstPath+", "+secondPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("no file found leaves ConfigFile unset", func(t *testing.T) {
+		t.Parallel()
+
+		emptyDir := t.TempDir()
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(emptyDir)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", emptyDir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{})
+		assert.Equal(t, map[string]string{"doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, "embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("no file found preserves document origin order", func(t *testing.T) {
+		t.Parallel()
+
+		emptyDir := t.TempDir()
+
+		document := &conga.ConfigDocument{}
+		document.From("zeta").Section("labels").String("z", "1")
+		document.From("beta").Section("labels").String("b", "2")
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(emptyDir)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"zeta", "beta"}, cli.loaded)
+		assert.Equal(t, []string{"zeta", "beta", emptyDir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{})
+		assert.Equal(t, map[string]string{"z": "1", "b": "2"}, cli.Labels.Get())
+		assert.Equal(t, "zeta, beta", cli.Labels.SourceDetail())
+	})
+
+	t.Run("no decoder registered leaves ConfigFile unset", func(t *testing.T) {
+		t.Parallel()
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded"}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{})
+		assert.Equal(t, map[string]string{"doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, "embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("empty label lists only the file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		appPath := writeJSONFixture(t, dir, "app.json", `{"labels": {"file": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(dir)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath}, cli.loaded)
+		assert.Equal(t, []string{dir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: appPath,
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, appPath, cli.Labels.SourceDetail())
+	})
+}
+
+func TestConfigDocument_OriginOrderFeatures(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	appPath := writeJSONFixture(t, dir, "app.json", `{"features": {"alpha": true}}`)
+
+	document := &conga.ConfigDocument{}
+	document.From("zeta").Section("features").Bool("zeta", true)
+	document.From("beta").Section("features").Bool("beta", true)
+
+	cli := &documentOriginOrderFeaturesCLI{document: document}
+	app := conga.New(cli).
+		Name("app").
+		EnableFeatures().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(dir)).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{appPath, "zeta", "beta"}, cli.loaded)
+	assert.Equal(t, []string{"zeta", "beta", dir}, cli.candidates)
+	assertConfigFileState(t, &cli.Config, wantConfigFile{
+		isSet:        true,
+		changed:      true,
+		source:       conga.SourceConfig,
+		sourceDetail: appPath,
+		path:         appPath,
+		paths:        []string{appPath},
+		text:         appPath,
+	})
+	assert.Equal(t, documentOriginOrderFeatures{Alpha: true, Beta: true, Zeta: true}, *cli.Features.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Features.Source())
+	assert.Equal(t, appPath+", zeta, beta", cli.Features.SourceDetail())
+}
+
+func TestConfigDocument_OriginOrder_Sequential(t *testing.T) {
+	t.Run("PREFIX_CONFIG keeps SourceEnv", func(t *testing.T) {
+		appPath := writeJSONFixture(t, t.TempDir(), "app.json", `{"labels": {"file": "1"}}`)
+		t.Setenv("DOCORDER_CONFIG", appPath)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("app").
+			EnvPrefix("DOCORDER").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", appPath}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceEnv,
+			sourceDetail: "DOCORDER_CONFIG",
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+	})
+
+	t.Run("default XDG_CONFIG_HOME location", func(t *testing.T) {
+		xdgHome := filepath.Join(t.TempDir(), "xdg")
+		appDir := filepath.Join(xdgHome, "docorder")
+		assert.NoError(t, os.MkdirAll(appDir, 0o700))
+
+		appPath := writeJSONFixture(t, appDir, "docorder.json", `{"labels": {"file": "1"}}`)
+		t.Setenv("XDG_CONFIG_HOME", xdgHome)
+
+		document := &conga.ConfigDocument{}
+		document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+		cli := &documentOriginOrderCLI{document: document}
+		app := conga.New(cli).
+			Name("docorder").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+		assert.Equal(t, []string{"embedded", appDir}, cli.candidates)
+		assertConfigFileState(t, &cli.Config, wantConfigFile{
+			isSet:        true,
+			changed:      true,
+			source:       conga.SourceConfig,
+			sourceDetail: appPath,
+			path:         appPath,
+			paths:        []string{appPath},
+			text:         appPath,
+		})
+		assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+		assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+	})
+}
+
+func TestConfigDocument_OriginOrderSingleFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	appPath := writeJSONFixture(t, dir, "app.json", `{"labels": {"file": "1"}}`)
+
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+	cli := &documentOriginOrderSingleCLI{document: document}
+	app := conga.New(cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(dir)).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+	assert.Equal(t, []string{"embedded", dir}, cli.candidates)
+	assertConfigFileState(t, &cli.Config, wantConfigFile{
+		isSet:        true,
+		changed:      true,
+		source:       conga.SourceConfig,
+		sourceDetail: appPath,
+		path:         appPath,
+		paths:        []string{appPath},
+		text:         appPath,
+	})
+	assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+	assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+}
+
+func TestConfigDocument_OriginOrderNoConfigFlag(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	appPath := writeJSONFixture(t, dir, "app.json", `{"labels": {"file": "1"}}`)
+
+	document := &conga.ConfigDocument{}
+	document.From("embedded").Map("labels", map[string]string{"doc": "1"})
+
+	cli := &documentOriginOrderNoFlagCLI{document: document}
+	app := conga.New(cli).
+		Name("app").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(dir)).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{appPath, "embedded"}, cli.loaded)
+	assert.Equal(t, []string{"embedded", dir}, cli.candidates)
+	assert.Equal(t, map[string]string{"file": "1", "doc": "1"}, cli.Labels.Get())
+	assert.Equal(t, appPath+", embedded", cli.Labels.SourceDetail())
+}
+
+func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
+	checks := map[string]func(value string) error{
+		"<TIMESTAMP>": func(value string) error {
+			_, err := time.Parse(time.RFC3339, value)
+
+			return err
+		},
+		"<WORKDIR>": func(value string) error {
+			assert.True(t, filepath.IsAbs(value))
+
+			return nil
+		},
+	}
+
+	t.Run("no file anywhere", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "far")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentNoFile, stdoutBuffer.String())
+	})
+
+	t.Run("no file anywhere json", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "far")).
+			EnableWhy(conga.WhyOptionJSON()).
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why=json"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assertx.EqualJSON(t, goldenWhyDocumentNoFileJSON, stdoutBuffer.String(), checks)
+	})
+
+	t.Run("file and document on single config-file struct", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		writeJSONFixture(t, ".", "app.json", `{"labels": {"file": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderSingleCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentFileSingle, stdoutBuffer.String())
+	})
+
+	t.Run("file only in second search path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("far", 0o700))
+		writeJSONFixture(t, "far", "app.json", `{"labels": {"file": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "./far/")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentFileInSecondTier, stdoutBuffer.String())
+	})
+
+	t.Run("cascading files in both paths", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("far", 0o700))
+		writeJSONFixture(t, ".", "app.json", `{"labels": {"local": "1"}}`)
+		writeJSONFixture(t, "far", "app.json", `{"labels": {"far": "1"}}`)
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths(".", "./far/"), conga.ConfigCascading()).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentCascading, stdoutBuffer.String())
+	})
+
+	t.Run("label inside a search path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("nofile", 0o700))
+
+		document := &conga.ConfigDocument{}
+		document.From("nofile/p.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("nofile")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentLabelInsideTier, stdoutBuffer.String())
+	})
+
+	t.Run("label extends a search path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("nofile", 0o700))
+
+		document := &conga.ConfigDocument{}
+		document.From("nofile.local").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("nofile")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentLabelExtendsTier, stdoutBuffer.String())
+	})
+
+	t.Run("label equals a search path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.MkdirAll("nofile", 0o700))
+
+		document := &conga.ConfigDocument{}
+		document.From("nofile").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("nofile")).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyDocumentLabelEqualsTier, stdoutBuffer.String())
+	})
+
+	t.Run("config-file names a missing file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--config-file", "missing.json", "--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "missing.json" does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyDocumentCLIMissing, stdoutBuffer.String())
+	})
+
+	t.Run("config-file names a malformed file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		writeJSONFixture(t, ".", "bad.json", `{bad`)
+
+		document := &conga.ConfigDocument{}
+		document.From("pipeline.yaml").Map("labels", map[string]string{"doc": "1"})
+
+		var stdoutBuffer bytes.Buffer
+
+		cli := &documentOriginOrderCLI{}
+		cli.document = document
+
+		app := conga.New(cli).
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			EnableWhy().
+			Stdout(&stdoutBuffer).
+			Args([]string{"--config-file", "bad.json", "--why"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "bad.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, goldenWhyDocumentCLIMalformed, stdoutBuffer.String())
+	})
+}

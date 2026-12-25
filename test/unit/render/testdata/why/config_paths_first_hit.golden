@@ -7,6 +7,6 @@ Config decoders: .json
 
 Config paths:
   local   loaded: local/config.json
-  user    skipped (an earlier location loaded)
+  user    skipped (an earlier location has a config file)
 
 values shown as ██████ are hidden by the application

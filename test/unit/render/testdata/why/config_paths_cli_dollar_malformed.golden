@@ -1,0 +1,11 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE           SOURCE    ENV   CONFIG PATH
+  --config-file   $SUB/bad.json   cli       -     -
+  --port          8080            default   -     port
+  --region                        unset     -     region
+
+Config decoders: .json
+
+Config paths:
+  a$b/bad.json   invalid (named by --config-file)
