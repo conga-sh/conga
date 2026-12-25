@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"encoding"
 	"fmt"
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1468,10 +1469,13 @@ func appendKindValueJSON(buffer []byte, value reflect.Value) []byte {
 		return strconv.AppendInt(buffer, value.Int(), 10)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return strconv.AppendUint(buffer, value.Uint(), 10)
-	case reflect.Float32:
-		return strconv.AppendFloat(buffer, value.Float(), 'f', -1, 32)
-	case reflect.Float64:
-		return strconv.AppendFloat(buffer, value.Float(), 'f', -1, 64)
+	case reflect.Float32, reflect.Float64:
+		number := value.Float()
+		if math.IsInf(number, 0) || math.IsNaN(number) {
+			return append(buffer, "null"...) // JSON has no number for these values.
+		}
+
+		return strconv.AppendFloat(buffer, number, 'f', -1, value.Type().Bits())
 	case reflect.String:
 		return jsonwire.AppendString(buffer, value.String())
 	case reflect.Slice:

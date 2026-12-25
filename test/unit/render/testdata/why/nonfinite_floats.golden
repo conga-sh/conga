@@ -1,0 +1,11 @@
+Value provenance for "train":
+
+  FLAG           VALUE        SOURCE    ENV   CONFIG PATH
+  --max-loss     +Inf         default   -     max-loss
+  --decay        -Inf         cli       -     decay
+  --thresholds   (2 values)   cli       -     thresholds
+                 ├─ 0.5
+                 └─ NaN
+  --limits       (2 keys)               -     limits
+                 ├─ cpu=0.9    cli
+                 └─ mem=+Inf   cli
