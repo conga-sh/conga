@@ -2641,6 +2641,67 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 	assertx.EqualJSON(t, goldenWhyScalarAndDomainTypesJSON, buffer.String(), whyJSONChecks())
 }
 
+type whyNonFiniteFloatsCLI struct {
+	noopRunner
+
+	MaxLoss    conga.OptionalFlag[float64]            `default:"inf"           help:"Stop above this loss"`
+	Decay      conga.OptionalFlag[float32]            `help:"Weight decay"     safe:"true"`
+	Thresholds conga.OptionalFlag[[]float64]          `help:"Alert thresholds" safe:"true"`
+	Limits     conga.OptionalFlag[map[string]float64] `help:"Resource limits"  safe:"true"`
+}
+
+// TestBuiltinWhy_NonFiniteFloats reads infinite and NaN values from the command
+// line and a default. These stand for the other sources, because the report reads
+// the resolved value. A pointer prints as text, and positionals never appear in
+// the report.
+func TestBuiltinWhy_NonFiniteFloats(t *testing.T) {
+	t.Parallel()
+
+	t.Run("JSON report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyNonFiniteFloatsCLI]().
+			Name("train").
+			EnableWhy(conga.WhyOptionJSON()).
+			Stdout(&buffer).
+			Args([]string{
+				"--decay=-inf",
+				"--thresholds", "0.5,nan",
+				"--limits", "cpu=0.9,mem=inf",
+				"--why=json",
+			})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assertx.EqualJSON(t, goldenWhyNonfiniteFloatsJSON, buffer.String(), whyJSONChecks())
+	})
+
+	t.Run("text report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyNonFiniteFloatsCLI]().
+			Name("train").
+			EnableWhy().
+			Stdout(&buffer).
+			Args([]string{
+				"--decay=-inf",
+				"--thresholds", "0.5,nan",
+				"--limits", "cpu=0.9,mem=inf",
+				"--why",
+			})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyNonfiniteFloats, buffer.String())
+	})
+}
+
 type whyVersionMetaCLI struct {
 	Port    conga.OptionalFlag[int] `default:"8080" help:"Listen port" safe:"true"`
 	Version conga.VersionCommand

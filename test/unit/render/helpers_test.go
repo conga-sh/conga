@@ -258,6 +258,12 @@ var (
 	//go:embed testdata/why/no_positional_args.golden
 	goldenWhyNoPositionalArgs string
 
+	//go:embed testdata/why/nonfinite_floats.golden
+	goldenWhyNonfiniteFloats string
+
+	//go:embed testdata/why/nonfinite_floats_json.golden
+	goldenWhyNonfiniteFloatsJSON string
+
 	//go:embed testdata/why/pointer_text_marshaler_json.golden
 	goldenWhyPointerTextMarshalerJSON string
 
