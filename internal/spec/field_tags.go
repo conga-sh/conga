@@ -242,10 +242,11 @@ func tagSpecByName(tagSpecs []TagSpec, name string) TagSpec {
 
 // fieldTagSpecsForField resolves the field-tag specs of a schema field's value
 // type: a flag or positional argument's element type, or a plain field's own
-// type. Types implementing TagSpecProvider contribute their registered specs
-// (value receiver first, then pointer receiver, mirroring how predictor
-// inference resolves Predictable domain types). Slice and map containers
-// resolve to their element type so repeated File values receive the same tags.
+// type. Types implementing TagSpecProvider with a value or pointer receiver
+// contribute their registered specs, resolved through assertValueOrPointer as
+// predictor inference does for Predictable domain types. Slice and map
+// containers resolve to their element type so repeated File values receive the
+// same tags.
 func fieldTagSpecsForField(containerType reflect.Type) []TagSpec {
 	if containerType == nil {
 		return nil
@@ -262,14 +263,16 @@ func fieldTagSpecsForField(containerType reflect.Type) []TagSpec {
 	return nil
 }
 
-// assertValueOrPointer returns a value of targetType, or failing that a
-// pointer to a new one, as the interface I. Use it when the caller needs the
+// assertValueOrPointer removes one pointer from targetType and returns a
+// pointer to a new zero value of the result as the interface I. The method set
+// of *T includes the methods of T, so this finds value and pointer receivers,
+// and a *T field never yields a nil pointer. Use it when the caller needs the
 // asserted value; a yes/no check uses implementsValueOrPointer, because every
-// interface type I instantiates its own reflect.TypeAssert and the pointer
-// form allocates.
+// interface type I instantiates its own reflect.TypeAssert and reflect.New
+// allocates.
 func assertValueOrPointer[I any](targetType reflect.Type) (I, bool) {
-	if target, ok := reflect.TypeAssert[I](reflect.Zero(targetType)); ok {
-		return target, true
+	if targetType.Kind() == reflect.Pointer {
+		targetType = targetType.Elem()
 	}
 
 	return reflect.TypeAssert[I](reflect.New(targetType))

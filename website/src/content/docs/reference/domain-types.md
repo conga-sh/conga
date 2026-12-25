@@ -226,6 +226,8 @@ An explicit `help:"..."` tag replaces the type-derived description. Without one,
 
 Implement exactly one form of each tag-aware pair. Filesystem-derived types can additionally participate in shell-side filtering through `FileFilterable`, `DirFilterable`, and `PathFilterable`.
 
+CONGA calls `Predict`, `Help`, `TagSpecs` and the filter methods on a zero value of the type. For a type that implements these interfaces, a field of type `*T` gets the same candidates, help and tags as a field of type `T`.
+
 ### Decoding order
 
 CONGA decodes a scalar flag, argument, environment, or config value into type `U`, and each element of a slice and each key and value of a map, with the first of these that applies:

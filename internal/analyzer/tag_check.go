@@ -64,9 +64,9 @@ func (w *walker) fieldTagsError(node *commandNode, tag reflect.StructTag, role s
 // and one pointer layer is unwrapped. Only named types declared by the conga
 // package resolve through the built-in dispatch: foreign types that happen to
 // share a builtin name are not honored statically, mirroring the runtime's
-// TagSpecProvider interface assertion (which a nil *conga.File satisfies) and
-// keeping the analyzer conservative (it may miss diagnostics, never invent
-// them).
+// TagSpecProvider interface assertion (which also removes one pointer, so a
+// *conga.File satisfies it) and keeping the analyzer conservative (it may miss
+// diagnostics, never invent them).
 func (w *walker) congaFieldTagSpecs(targetType types.Type) []spec.TagSpec {
 	if targetType == nil {
 		return nil
