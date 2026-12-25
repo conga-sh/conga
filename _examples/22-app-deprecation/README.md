@@ -1,7 +1,7 @@
 # 22 — App deprecation
 
-Whole-command deprecation: `app.Deprecated("...")` emits a warning banner on
-every invocation of the binary — root, subcommands, and `--help` — while the
+Whole-command deprecation: `app.Deprecated("...")` prints a warning when the
+root or a subcommand runs, and a banner above every help screen, while the
 commands keep working normally.
 
 ## Run it
@@ -14,7 +14,7 @@ go run ./_examples/22-app-deprecation --help
 
 ## What to look for
 
-- The banner names the replacement guidance on every invocation.
+- The warning and the banner name the replacement guidance.
 - Deprecation does not change exit codes or command behavior.
 
 ## Test

@@ -294,7 +294,7 @@ func (c *MapLenArgCLI) Run(_ context.Context, _ *conga.Session) error { return n
 
 // TestRegression_MapSchemaRejectsScalarConstraints reproduces Finding 2 from REVIEW2.md:
 // Scalar constraint tags (enum, range, len) on map flags and arguments are inherently ambiguous
-// and must be rejected at schema construction time with a descriptive panic.
+// and must be rejected at schema construction time with a returned schema error.
 func TestRegression_MapSchemaRejectsScalarConstraints(t *testing.T) {
 	t.Parallel()
 
@@ -472,6 +472,19 @@ func TestRegression_SelfValidatingMapEntryValues(t *testing.T) {
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `port 99999 is out of range 1..65535 for flag --ports entry "bad"`, err.Error())
+	})
+
+	t.Run("reports the first bad entry in key order", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[SelfValidatingMapEntryCLI]().
+			Args([]string{"--ports", "web=0,db=0,api=0"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `port 0 is out of range 1..65535 for flag --ports entry "api"`, err.Error())
 	})
 }
 

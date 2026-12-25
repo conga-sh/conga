@@ -22,6 +22,10 @@ import (
 )
 
 var (
+	// What App.Exit prints for a session.UsageError returned by a lifecycle hook.
+	//go:embed testdata/errors/hook_usage_error.golden
+	goldenErrorsHookUsageError string
+
 	// What App.Exit prints for a session.UsageError in each UsageOnErrorMode,
 	// with a message and with an empty one.
 	//go:embed testdata/errors/session_usage_default.golden
@@ -366,6 +370,20 @@ func (c *codedToolCLI) Run(ctx context.Context, _ *conga.Session) error {
 	return &exitCodeError{code: 9, message: c.Message.Get(), cause: err}
 }
 
+// strictToolCLI treats a child's clean exit as a failure.
+type strictToolCLI struct {
+	Script conga.RequiredFlag[string] `name:"script"`
+}
+
+func (c *strictToolCLI) Run(ctx context.Context, _ *conga.Session) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", c.Script.Get())
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+
+	return &exec.ExitError{ProcessState: cmd.ProcessState}
+}
+
 func TestApp_Exit_ChildProcess(t *testing.T) {
 	t.Parallel()
 
@@ -399,6 +417,20 @@ func TestApp_Exit_ChildProcess(t *testing.T) {
 		assert.Equal(t, "app: error: run tool: exit status 7\n", result.output)
 		assert.Equal(t, 7, result.exitCode)
 		assert.Equal(t, 7, app.ExitCode(result.err))
+	})
+
+	t.Run("child that succeeded still exits 1", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[strictToolCLI]().Args([]string{"--script", "exit 0"})
+
+		result := runClassification(t, app)
+
+		assert.Error(t, result.err)
+		assert.Equal(t, "exit status 0", result.err.Error())
+		assert.Equal(t, "app: error: exit status 0\n", result.output)
+		assert.Equal(t, 1, result.exitCode)
+		assert.Equal(t, 1, app.ExitCode(result.err))
 	})
 
 	t.Run("author wrapper keeps its own code", func(t *testing.T) {
@@ -1342,5 +1374,96 @@ func TestApp_UsageBlock_HelpFlagDisabled(t *testing.T) {
 			assert.Equal(t, test.wantBlock, app.UsageBlock(err))
 			assert.Equal(t, test.wantStderr, stderrBuffer.String())
 		})
+	}
+}
+
+// hookExitCLI fails in the hook --hook names with the kind of error --kind names.
+type hookExitCLI struct {
+	Hook conga.RequiredFlag[string] `enum:"PreRun,Run,PostRun,Finally" name:"hook"`
+	Kind conga.RequiredFlag[string] `enum:"plain,coder,usage"          name:"kind"`
+}
+
+func (c *hookExitCLI) PreRun(_ context.Context, session *conga.Session) error {
+	return c.fail(session, "PreRun")
+}
+
+func (c *hookExitCLI) Run(_ context.Context, session *conga.Session) error {
+	return c.fail(session, "Run")
+}
+
+func (c *hookExitCLI) PostRun(_ context.Context, session *conga.Session) error {
+	return c.fail(session, "PostRun")
+}
+
+func (c *hookExitCLI) Finally(_ context.Context, session *conga.Session, _ error) error {
+	return c.fail(session, "Finally")
+}
+
+func (c *hookExitCLI) fail(session *conga.Session, hook string) error {
+	if c.Hook.Get() != hook {
+		return nil
+	}
+
+	switch c.Kind.Get() {
+	case "coder":
+		return &exitCodeError{code: 7, message: "upload refused"}
+	case "usage":
+		return session.UsageError("upload refused")
+	default:
+		return errors.New("upload refused")
+	}
+}
+
+func TestHookErrors_ExitCode(t *testing.T) {
+	t.Parallel()
+
+	const line = "app: error: upload refused\n"
+
+	kinds := []struct {
+		name   string
+		stderr string
+		code   int
+		usage  bool
+		coder  bool
+	}{
+		{name: "plain", stderr: line, code: 1},
+		{name: "coder", stderr: line, code: 7, coder: true},
+		{name: "usage", stderr: goldenErrorsHookUsageError, code: 2, usage: true},
+	}
+
+	for _, hook := range []string{"PreRun", "Run", "PostRun", "Finally"} {
+		for _, kind := range kinds {
+			t.Run(hook+" "+kind.name, func(t *testing.T) {
+				t.Parallel()
+
+				var (
+					stderrBuffer bytes.Buffer
+					exitCode     = -1
+				)
+
+				app := conga.New[hookExitCLI]().
+					Name("app").
+					Stderr(&stderrBuffer).
+					ExitFunc(func(code int) { exitCode = code }).
+					Args([]string{
+						"--hook", hook,
+						"--kind", kind.name,
+					})
+
+				err := app.RunContext(t.Context())
+				assert.Error(t, err)
+
+				app.Exit(err)
+
+				_, isUsage := errors.AsType[*conga.UsageError](err)
+				_, isCoder := errors.AsType[*exitCodeError](err)
+
+				assert.Equal(t, "upload refused", err.Error())
+				assert.Equal(t, kind.usage, isUsage)
+				assert.Equal(t, kind.coder, isCoder)
+				assert.Equal(t, kind.stderr, stderrBuffer.String())
+				assert.Equal(t, kind.code, exitCode)
+			})
+		}
 	}
 }

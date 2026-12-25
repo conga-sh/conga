@@ -483,7 +483,7 @@ Uses: `{{range}}`, `{{enum}}`, `{{items}}`, `{{default}}`, `{{env}}`
 
 [Source](https://github.com/conga-sh/conga/tree/main/_examples/22-app-deprecation) · Guide: [How to deprecate flags and commands](/how-to/deprecate-flags-and-commands/)
 
-A retired tool that still works but prints a deprecation warning on every run, `--help` included.
+A retired tool that still works but prints a deprecation warning when a command runs and above every help screen.
 
 ```sh
 $ go run ./_examples/22-app-deprecation deploy -f

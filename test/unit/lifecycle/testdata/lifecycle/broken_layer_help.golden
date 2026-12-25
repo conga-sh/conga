@@ -1,0 +1,13 @@
+Usage:
+  tool [flags]
+
+Flags:
+  -c, --config-file=PATH,...         Path to config file(s) [decoders: .json]
+      --feature-gates=KEY=VALUE,...  Enable or disable features (name=value)
+      --trace                        Trace requests
+      --why                          Show resolved values and where they came from
+      --help                         Show help
+      --version                      Show version
+
+Features:
+  preview

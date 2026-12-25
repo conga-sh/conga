@@ -5,7 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,11 +18,20 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
 )
 
 var (
+	// Golden help screen for a config file that enables a feature before a later file fails to parse.
+	//go:embed testdata/lifecycle/broken_layer_help.golden
+	goldenLifecycleBrokenLayerHelp string
+
+	// Golden help screen of a deprecated app.
+	//go:embed testdata/lifecycle/docclaims_deprecated_app_help.golden
+	goldenLifecycleDocclaimsDeprecatedAppHelp string
+
 	// Golden help screens for implicit-command routing scenarios.
 	//go:embed testdata/lifecycle/docclaims_env_prefix_help.golden
 	goldenLifecycleDocclaimsEnvPrefixHelp string
@@ -41,7 +54,7 @@ var (
 	//go:embed testdata/lifecycle/implicit_short_cluster_parent_help.golden
 	goldenLifecycleImplicitShortClusterParentHelp string
 
-	// Golden Exit output for suppressed Finally error scenarios.
+	// Golden Exit output for suppressed Finally errors and an unknown flag.
 	//go:embed testdata/lifecycle/joined_primary_and_suppressed.golden
 	goldenLifecycleJoinedPrimaryAndSuppressed string
 
@@ -50,6 +63,9 @@ var (
 
 	//go:embed testdata/lifecycle/no_dedupe_suppressed.golden
 	goldenLifecycleNoDedupeSuppressed string
+
+	//go:embed testdata/lifecycle/stdio_exit_unknown_flag.golden
+	goldenLifecycleStdioExitUnknownFlag string
 
 	//go:embed testdata/lifecycle/suppressed_coder_and_usage.golden
 	goldenLifecycleSuppressedCoderAndUsage string
@@ -1786,4 +1802,435 @@ func capturePanicStack(t *testing.T, expected any, action func()) string {
 	}()
 
 	return stack
+}
+
+// hookLevel rejects the value "reject", so a run that validates its values
+// fails on it.
+type hookLevel string
+
+func (l hookLevel) Validate(_ context.Context) error {
+	if l == "reject" {
+		return errors.New("level is rejected")
+	}
+
+	return nil
+}
+
+type builtinHooksRoot struct {
+	Level conga.OptionalFlag[hookLevel] `name:"level"`
+
+	Work    conga.Command[builtinHooksWorkCmd] `summary:"Work"`
+	Help    conga.HelpCommand                  `summary:"Show help for a command"`
+	Version conga.VersionCommand               `summary:"Show version information"`
+
+	calls []string
+}
+
+func (r *builtinHooksRoot) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	r.calls = append(r.calls, "root.Bootstrap")
+
+	return nil
+}
+
+func (r *builtinHooksRoot) Validate(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.Validate")
+
+	return nil
+}
+
+func (r *builtinHooksRoot) PreRun(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.PreRun")
+
+	return nil
+}
+
+func (r *builtinHooksRoot) PostRun(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.PostRun")
+
+	return nil
+}
+
+func (r *builtinHooksRoot) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	r.calls = append(r.calls, "root.Finally")
+
+	return nil
+}
+
+type builtinHooksWorkCmd struct {
+	calls *[]string
+}
+
+func (c *builtinHooksWorkCmd) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.record("work.Bootstrap")
+
+	return nil
+}
+
+func (c *builtinHooksWorkCmd) Validate(_ context.Context, _ *conga.Session) error {
+	c.record("work.Validate")
+
+	return nil
+}
+
+func (c *builtinHooksWorkCmd) PreRun(_ context.Context, _ *conga.Session) error {
+	c.record("work.PreRun")
+
+	return nil
+}
+
+func (c *builtinHooksWorkCmd) Run(_ context.Context, session *conga.Session) error {
+	c.record("work.Run")
+
+	_, err := fmt.Fprintln(session.Stdout(), "worked")
+
+	return err
+}
+
+func (c *builtinHooksWorkCmd) PostRun(_ context.Context, _ *conga.Session) error {
+	c.record("work.PostRun")
+
+	return nil
+}
+
+func (c *builtinHooksWorkCmd) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	c.record("work.Finally")
+
+	return nil
+}
+
+func (c *builtinHooksWorkCmd) record(call string) {
+	*c.calls = append(*c.calls, call)
+}
+
+type builtinHooksCLI struct {
+	builtinHooksRoot
+}
+
+type builtinHooksGates struct {
+	Preview bool `name:"preview"`
+}
+
+type builtinHooksFeaturesCLI struct {
+	builtinHooksRoot
+
+	Features conga.Features[builtinHooksGates] `flag:"feature-gates"`
+}
+
+type builtinHooksCase struct {
+	name          string
+	args          []string
+	firstLine     string
+	calls         []string
+	featuresCalls []string
+}
+
+func assertBuiltinHooks[T any](t *testing.T, app *conga.App[T], root *builtinHooksRoot, firstLine string, calls []string) {
+	t.Helper()
+
+	var stdoutBuffer bytes.Buffer
+
+	root.Work.Get().calls = &root.calls
+
+	err := app.Name("tool").
+		Version("1.2.3").
+		EnableWhy(conga.WhyOptionJSON()).
+		Stdout(&stdoutBuffer).
+		Run()
+
+	assert.NoError(t, err)
+
+	// The text up to the first newline or comma tells which request answered.
+	line, _, _ := strings.Cut(stdoutBuffer.String(), "\n")
+	line, _, _ = strings.Cut(line, ",")
+	assert.Equal(t, firstLine, line)
+	assert.Equal(t, calls, root.calls)
+}
+
+// TestLifecycle_BuiltinRequestsSkipHooks covers each request with and without
+// a conga.Features field on the root.
+func TestLifecycle_BuiltinRequestsSkipHooks(t *testing.T) {
+	t.Parallel()
+
+	lifecycle := []string{
+		"root.Bootstrap", "work.Bootstrap",
+		"root.Validate", "work.Validate",
+		"root.PreRun", "work.PreRun",
+		"work.Run",
+		"work.PostRun", "root.PostRun",
+		"work.Finally", "root.Finally",
+	}
+	both := []string{"root.Bootstrap", "work.Bootstrap"}
+	rootOnly := []string{"root.Bootstrap"}
+	versionLine := "tool has version 1.2.3 built with " + runtime.Version()
+
+	cases := []builtinHooksCase{
+		{name: "run", args: []string{"work"}, firstLine: "worked", calls: lifecycle, featuresCalls: lifecycle},
+		{name: "help flag", args: []string{"--help", "--level=reject"}, firstLine: "Usage:", featuresCalls: rootOnly},
+		{name: "help command", args: []string{"help", "work", "--level=reject"}, firstLine: "Work", featuresCalls: rootOnly},
+		{name: "subcommand help flag", args: []string{"work", "--help", "--level=reject"}, firstLine: "Work", featuresCalls: both},
+		{name: "version flag", args: []string{"--version", "--level=reject"}, firstLine: versionLine},
+		{name: "version command", args: []string{"version", "--level=reject"}, firstLine: "tool:"},
+		{name: "why", args: []string{"work", "--why", "--level=reject"}, firstLine: `Value provenance for "tool work":`, calls: both, featuresCalls: both},
+		{name: "why json", args: []string{"work", "--why=json", "--level=reject"}, firstLine: `{"$schema":"https://conga.sh/schemas/why/v1.json"`, calls: both, featuresCalls: both},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := new(builtinHooksCLI)
+			app := conga.New(cli).Args(testCase.args)
+
+			assertBuiltinHooks(t, app, &cli.builtinHooksRoot, testCase.firstLine, testCase.calls)
+		})
+
+		t.Run(testCase.name+" with features", func(t *testing.T) {
+			t.Parallel()
+
+			cli := new(builtinHooksFeaturesCLI)
+			app := conga.New(cli).EnableFeatures().Args(testCase.args)
+
+			assertBuiltinHooks(t, app, &cli.builtinHooksRoot, testCase.firstLine, testCase.featuresCalls)
+		})
+	}
+
+	t.Run("rejected value stops a run", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(builtinHooksCLI)
+		cli.Work.Get().calls = &cli.calls
+		app := conga.New(cli).Args([]string{"work", "--level", "reject"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `level is rejected for flag --level`, err.Error())
+		assert.Equal(t, both, cli.calls)
+	})
+}
+
+type brokenLayerGates struct {
+	Preview bool `name:"preview"`
+}
+
+type brokenLayerCLI struct {
+	Config   conga.ConfigFile                 `multi:"true"      short:"c"`
+	Features conga.Features[brokenLayerGates] `config:"features" flag:"feature-gates"`
+	Trace    conga.OptionalFlag[bool]         `feature:"preview" help:"Trace requests" name:"trace"`
+}
+
+func (c *brokenLayerCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+// TestLifecycle_HelpWithWhyKeepsLoadedConfig guards that --help beside --why
+// renders the help screen --help alone renders: a feature that a loaded config
+// file enables stays enabled when a later file fails to parse.
+func TestLifecycle_HelpWithWhyKeepsLoadedConfig(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	basePath := filepath.Join(dir, "base.json")
+	brokenPath := filepath.Join(dir, "broken.json")
+
+	assert.NoError(t, os.WriteFile(basePath, []byte(`{"features": {"preview": true}}`), 0o600))
+	assert.NoError(t, os.WriteFile(brokenPath, []byte(`{`), 0o600))
+
+	for _, request := range [][]string{{"--help"}, {"--help", "--why"}} {
+		t.Run(strings.Join(request, " "), func(t *testing.T) {
+			t.Parallel()
+
+			var stdoutBuffer bytes.Buffer
+
+			args := append([]string{
+				"-c", basePath,
+				"-c", brokenPath,
+			}, request...)
+			app := conga.New[brokenLayerCLI]().
+				Name("tool").
+				EnableFeatures().
+				EnableWhy().
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&stdoutBuffer).
+				Args(args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, goldenLifecycleBrokenLayerHelp, stdoutBuffer.String())
+		})
+	}
+}
+
+type cancelledRunCLI struct {
+	Work conga.Command[cancelledRunWorkCmd] `summary:"Work"`
+
+	calls []string
+}
+
+func (r *cancelledRunCLI) Validate(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.Validate")
+
+	return nil
+}
+
+func (r *cancelledRunCLI) PreRun(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.PreRun")
+
+	return nil
+}
+
+func (r *cancelledRunCLI) PostRun(_ context.Context, _ *conga.Session) error {
+	r.calls = append(r.calls, "root.PostRun")
+
+	return nil
+}
+
+func (r *cancelledRunCLI) Finally(ctx context.Context, _ *conga.Session, err error) error {
+	r.calls = append(r.calls, fmt.Sprintf("root.Finally(err=%v, ctx=%v)", err, ctx.Err()))
+
+	return nil
+}
+
+// cancelledRunWorkCmd waits for cancellation in the stage --wait-in names.
+type cancelledRunWorkCmd struct {
+	WaitIn       conga.RequiredFlag[string] `enum:"Validate,PreRun,Run,PostRun" name:"wait-in"`
+	IgnoreCancel conga.OptionalFlag[bool]   `name:"ignore-cancel"`
+}
+
+func (c *cancelledRunWorkCmd) Validate(ctx context.Context, session *conga.Session) error {
+	return c.reach(ctx, session, "Validate")
+}
+
+func (c *cancelledRunWorkCmd) PreRun(ctx context.Context, session *conga.Session) error {
+	return c.reach(ctx, session, "PreRun")
+}
+
+func (c *cancelledRunWorkCmd) Run(ctx context.Context, session *conga.Session) error {
+	return c.reach(ctx, session, "Run")
+}
+
+func (c *cancelledRunWorkCmd) PostRun(ctx context.Context, session *conga.Session) error {
+	return c.reach(ctx, session, "PostRun")
+}
+
+func (c *cancelledRunWorkCmd) Finally(ctx context.Context, session *conga.Session, err error) error {
+	root := session.Root[cancelledRunCLI]()
+	root.calls = append(root.calls, fmt.Sprintf("work.Finally(err=%v, ctx=%v)", err, ctx.Err()))
+
+	return nil
+}
+
+func (c *cancelledRunWorkCmd) reach(ctx context.Context, session *conga.Session, stage string) error {
+	root := session.Root[cancelledRunCLI]()
+	root.calls = append(root.calls, "work."+stage)
+
+	if c.WaitIn.Get() != stage {
+		return nil
+	}
+
+	if _, err := fmt.Fprintln(session.Stdout(), "waiting"); err != nil {
+		return err
+	}
+
+	<-ctx.Done()
+
+	if c.IgnoreCancel.Get() {
+		return nil
+	}
+
+	return ctx.Err()
+}
+
+// cancelOnWaiting cancels the run when the command reports that it is waiting.
+type cancelOnWaiting struct {
+	cancel context.CancelFunc
+}
+
+func (w cancelOnWaiting) Write(data []byte) (int, error) {
+	if string(data) == "waiting\n" {
+		w.cancel()
+	}
+
+	return len(data), nil
+}
+
+func TestLifecycle_CancellationReachesFinally(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rootFinally = "root.Finally(err=context canceled, ctx=context canceled)"
+		workFinally = "work.Finally(err=context canceled, ctx=context canceled)"
+	)
+
+	cases := []struct {
+		stage string
+		calls []string
+	}{
+		{stage: "Validate", calls: []string{"root.Validate", "work.Validate"}},
+		{stage: "PreRun", calls: []string{"root.Validate", "work.Validate", "root.PreRun", "work.PreRun", rootFinally}},
+		{stage: "Run", calls: []string{"root.Validate", "work.Validate", "root.PreRun", "work.PreRun", "work.Run", workFinally, rootFinally}},
+		{stage: "PostRun", calls: []string{"root.Validate", "work.Validate", "root.PreRun", "work.PreRun", "work.Run", "work.PostRun", workFinally, rootFinally}},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.stage, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			cli := new(cancelledRunCLI)
+			app := conga.New(cli).
+				Stdout(cancelOnWaiting{cancel: cancel}).
+				Args([]string{
+					"work",
+					"--wait-in", testCase.stage,
+				})
+
+			err := app.RunContext(ctx)
+
+			assert.Error(t, err)
+			assert.IsError(t, err, context.Canceled)
+			assert.Equal(t, "context canceled", err.Error())
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.calls, cli.calls)
+		})
+	}
+}
+
+func TestLifecycle_IgnoredCancellationContinues(t *testing.T) {
+	t.Parallel()
+
+	for _, stage := range []string{"Validate", "PreRun", "Run", "PostRun"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			cli := new(cancelledRunCLI)
+			app := conga.New(cli).
+				Stdout(cancelOnWaiting{cancel: cancel}).
+				Args([]string{
+					"work",
+					"--wait-in", stage,
+					"--ignore-cancel",
+				})
+
+			err := app.RunContext(ctx)
+
+			assert.NoError(t, err)
+			assert.Equal(t, 0, app.ExitCode(err))
+			assert.IsError(t, ctx.Err(), context.Canceled)
+			assert.Equal(t, []string{
+				"root.Validate", "work.Validate",
+				"root.PreRun", "work.PreRun",
+				"work.Run",
+				"work.PostRun", "root.PostRun",
+				"work.Finally(err=<nil>, ctx=context canceled)",
+				"root.Finally(err=<nil>, ctx=context canceled)",
+			}, cli.calls)
+		})
+	}
 }

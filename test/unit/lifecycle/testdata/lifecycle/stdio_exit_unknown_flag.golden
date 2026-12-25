@@ -1,0 +1,6 @@
+app: error: unknown flag "--nope"
+
+Usage:
+  app [flags]
+
+Run 'app --help' for more information.

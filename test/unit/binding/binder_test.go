@@ -2978,6 +2978,19 @@ type suggestionHiddenCLI struct {
 	Secret conga.OptionalFlag[bool] `hidden:"true" name:"secret" negatable:"true"`
 }
 
+type suggestionHiddenCloserCLI struct {
+	noopRunner
+
+	Secret conga.OptionalFlag[bool] `hidden:"true" name:"secret"`
+	Secure conga.OptionalFlag[bool] `name:"secure"`
+}
+
+type suggestionNowCLI struct {
+	noopRunner
+
+	Now conga.OptionalFlag[bool] `name:"now"`
+}
+
 type suggestionNoPrefixedCLI struct {
 	noopRunner
 
@@ -3048,6 +3061,12 @@ func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
 	runSuggestions[suggestionHiddenCLI](t, []suggestionCase{
 		{name: "hidden plain", args: []string{"--secrt"}, message: `unknown flag "--secrt"`},
 		{name: "hidden negated", args: []string{"--no-secrt"}, message: `unknown flag "--no-secrt"`},
+	})
+	runSuggestions[suggestionHiddenCloserCLI](t, []suggestionCase{
+		{name: "hidden flag closer than a visible one", args: []string{"--secrt"}, message: `unknown flag "--secrt"`, hint: `did you mean "--secure"?`},
+	})
+	runSuggestions[suggestionNowCLI](t, []suggestionCase{
+		{name: "bare no- prefix", args: []string{"--no-"}, message: `unknown flag "--no-"`},
 	})
 	runSuggestions[suggestionNoPrefixedCLI](t, []suggestionCase{
 		{name: "negated literal no- flag", args: []string{"--no-colr"}, message: `unknown flag "--no-colr"`, hint: `did you mean "--no-color"?`},

@@ -1,0 +1,6 @@
+Value provenance for "tool app push":
+
+  FLAG      VALUE    SOURCE   ENV   CONFIG PATH
+  --count   ██████   cli      -     app.push.count
+
+values shown as ██████ are hidden by the application

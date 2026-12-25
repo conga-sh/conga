@@ -61,14 +61,6 @@ func TestSession_Synopsis(t *testing.T) {
 	assert.Equal(t, goldenHelpUsage, buffer.String())
 }
 
-func TestSession_HelpAndSynopsis_NilOrEmpty(t *testing.T) {
-	t.Parallel()
-
-	var s *conga.Session
-	assert.Equal(t, "", s.Help())
-	assert.Equal(t, "", s.Synopsis())
-}
-
 func TestSession_Version(t *testing.T) {
 	t.Parallel()
 

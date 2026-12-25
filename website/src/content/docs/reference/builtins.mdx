@@ -375,12 +375,14 @@ Because zsh's `_files` helper is not invoked, zsh-specific file-completion setti
 
 ## Deprecation
 
-Whole-application deprecation prints a warning banner on every invocation (root, subcommands, and help):
+Whole-application deprecation prints a warning when the root or a subcommand runs, and a banner above every help screen:
 
 ```go
 app := conga.New[Legacy]().
 	Deprecated("migrated to newctl — see https://example.com/migration")
 ```
+
+The built-in `version` and `completion` commands, `--version`, `--completion`, `--why` and a run whose input is rejected print no warning.
 
 Member-level deprecation uses tags and emits a warning when the flag or subcommand is used:
 

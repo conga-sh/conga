@@ -833,6 +833,34 @@ func TestSessionError_SourceClassificationAndOrigins(t *testing.T) {
 		assert.Equal(t, []string{"--format: default value"}, conga.DiagnosticOf(err).Origins())
 	})
 
+	t.Run("bare terminator with no trailing arguments classifies as CLI", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[errorBuilderDashSetCLI]().Name("convert").Args([]string{"--"})
+
+		err := app.RunContext(t.Context())
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "cannot pass trailing args with default format", err.Error())
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, []string{"--format: default value"}, conga.DiagnosticOf(err).Origins())
+	})
+
+	t.Run("nil inputs are ignored without a session", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			session *conga.Session
+			missing *conga.OptionalFlag[string]
+		)
+
+		err := session.Error().For(nil, missing).New("bad cli")
+
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, "bad cli", err.Error())
+		assert.Zero(t, conga.DiagnosticOf(err).Origins())
+	})
+
 	t.Run("DashArgs unset counts as unset", func(t *testing.T) {
 		t.Parallel()
 

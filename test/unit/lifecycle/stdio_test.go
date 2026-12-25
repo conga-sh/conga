@@ -341,7 +341,7 @@ func TestStdio_ExitUsesCurrentStderr(t *testing.T) {
 
 	app.Exit(err)
 
-	assert.NotEqual(t, "", updatedBuffer.String())
+	assert.Equal(t, goldenLifecycleStdioExitUnknownFlag, updatedBuffer.String())
 	assert.Equal(t, "", initialBuffer.String())
 }
 

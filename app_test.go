@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +53,18 @@ type ZeroAppCLI struct {
 
 func (c *ZeroAppCLI) Run(ctx context.Context, session *conga.Session) error {
 	fmt.Fprintln(session.Stdout(), "CacheEnabled:", c.CacheEnabled.Get(), "Port:", c.Port.Get(), "TagList:", c.TagList.Get())
+
+	return nil
+}
+
+type deployRegion string
+
+type regionDeployCLI struct {
+	Region conga.RequiredFlag[deployRegion] `name:"region"`
+}
+
+func (c *regionDeployCLI) Run(_ context.Context, session *conga.Session) error {
+	fmt.Fprintln(session.Stdout(), "Region:", c.Region.Get())
 
 	return nil
 }
@@ -337,6 +351,106 @@ func TestApp_Run_DoubleExecutionPanics(t *testing.T) {
 	})
 }
 
+type secondRunCLI struct {
+	Deploy conga.Command[secondRunDeployCmd] `summary:"Deploy"`
+}
+
+type secondRunDeployCmd struct{}
+
+func (c *secondRunDeployCmd) Run(_ context.Context, _ *conga.Session) error { return nil }
+
+func newSecondRunApp(args ...string) *conga.App[secondRunCLI] {
+	return conga.New[secondRunCLI]().
+		Name("tool").
+		Version("1.2.3").
+		EnableWhy().
+		Stdout(io.Discard).
+		Args(args)
+}
+
+func assertSecondRunPanics[T any](t *testing.T, app *conga.App[T]) {
+	t.Helper()
+
+	assertx.PanicsWithValue(t, "conga: App already executed", func() {
+		_ = app.Run()
+	})
+}
+
+func TestApp_SecondRunPanics(t *testing.T) {
+	t.Parallel()
+
+	builtins := []struct {
+		name string
+		args []string
+	}{
+		{name: "help", args: []string{"--help"}},
+		{name: "version", args: []string{"--version"}},
+		{name: "why", args: []string{"deploy", "--why"}},
+	}
+
+	for _, testCase := range builtins {
+		t.Run("after "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newSecondRunApp(testCase.args...)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assertSecondRunPanics(t, app)
+		})
+	}
+
+	failures := []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{name: "unknown flag", args: []string{"--nope"}, message: `unknown flag "--nope"`},
+		{name: "missing subcommand", message: `command "tool" requires a subcommand`},
+	}
+
+	for _, testCase := range failures {
+		t.Run("after "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newSecondRunApp(testCase.args...)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assert.Equal(t, testCase.message, err.Error())
+			assertSecondRunPanics(t, app)
+		})
+	}
+
+	t.Run("after schema error", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[deprecatedReqFlagCLI]().Args([]string{})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `struct deprecatedReqFlagCLI field Token: tag "deprecated" cannot be used on required flags`, err.Error())
+		assertSecondRunPanics(t, app)
+	})
+
+	t.Run("after missing env file", func(t *testing.T) {
+		t.Parallel()
+
+		envPath := filepath.Join(t.TempDir(), "missing.env")
+		app := newSecondRunApp("deploy").Dotenv(envPath)
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.IsError(t, err, fs.ErrNotExist)
+		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", envPath), err.Error())
+		assertSecondRunPanics(t, app)
+	})
+}
+
 func TestApp_ZeroValue(t *testing.T) {
 	t.Parallel()
 
@@ -370,6 +484,26 @@ func TestApp_ZeroValue(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, stdoutBuffer.String(), "CacheEnabled: true Port: 7777 TagList: []\n")
+	})
+
+	t.Run("keeps a type registered before the run", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			app          conga.App[regionDeployCLI]
+			stdoutBuffer bytes.Buffer
+		)
+
+		app.RegisterType(func(raw string) (deployRegion, error) {
+			return deployRegion(strings.ToLower(raw)), nil
+		})
+		app.Args([]string{"--region", "EU-West"}).
+			Stdout(&stdoutBuffer)
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "Region: eu-west\n", stdoutBuffer.String())
 	})
 
 	t.Run("with cli", func(t *testing.T) {

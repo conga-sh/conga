@@ -3,7 +3,7 @@ title: How to deprecate flags and commands
 description: Rename a flag or a subcommand while the old name keeps working with a warning, reject the old and new flags together, and deprecate a whole application.
 ---
 
-A `deprecated` tag marks a flag or a subcommand for removal. The old name keeps working, help marks it with the reason, every run that uses it prints a warning to stderr, and shell completion stops offering it. This guide renames a flag and a subcommand of a `cloudctl` program, then deprecates the whole application.
+A `deprecated` tag marks a flag or a subcommand for removal. The old name keeps working, help marks it with the reason, a run that uses it prints a warning to stderr once its input is accepted, and shell completion stops offering it. This guide renames a flag and a subcommand of a `cloudctl` program, then deprecates the whole application.
 
 The program starts with one `deploy` subcommand, whose `--count` flag sets the number of replicas:
 
@@ -207,7 +207,7 @@ func main() {
 }
 ```
 
-Every command prints the warning to stderr first:
+`deploy` and `push` print the warning to stderr before they run:
 
 ```sh
 $ cloudctl deploy app.yaml

@@ -1,0 +1,6 @@
+app: error: upload refused
+
+Usage:
+  app --hook=STRING --kind=STRING
+
+Run 'app --help' for more information.

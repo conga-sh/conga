@@ -1,0 +1,15 @@
+WARNING: tool is deprecated: use the new unified CLI
+
+WARNING: command 'tool app' is deprecated: use service instead
+
+WARNING: command 'tool app push' is deprecated: use publish instead
+
+Push an app
+
+Usage:
+  tool app push [flags]
+
+Flags:
+      --count=INT  [deprecated: use --total instead]
+      --why        Show resolved values and where they came from
+      --help       Show help
