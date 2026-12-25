@@ -3245,56 +3245,47 @@ func lookupEnv(flagSpec *spec.Flag) (string, string, bool) {
 }
 
 func lookupConfig(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (configdata.Value, string, bool) {
-	if state == nil || state.ConfigData == nil || flagSpec.ConfigKey == "-" {
+	if state == nil {
 		return configdata.Value{}, "", false
 	}
 
 	return lookupConfigValue(flagSpec, cmd, cmdChain, state.ConfigData)
 }
 
-// lookupConfigValue resolves a scalar config value through the candidate key
-// precedence shared by binding and provenance reporting. The returned key is
-// the flag's config key as a file spells it (spec.ConfigKeyPath), for
-// messages and provenance; storage keys stay internal.
+// lookupConfigValue resolves a scalar config value stored under the flag's
+// config key path (spec.ConfigKeyPath), shared by binding and provenance
+// reporting.
 func lookupConfigValue(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, data *configdata.Data) (configdata.Value, string, bool) {
 	if data == nil || flagSpec.ConfigKey == "-" {
 		return configdata.Value{}, "", false
 	}
 
-	ownerChain := flagOwnerChain(cmdChain, cmd)
-
-	for _, key := range candidateConfigKeys(flagSpec, cmd, cmdChain) {
-		if value, exists := data.ScalarValue(key); exists {
-			return value, spec.ConfigKeyPath(flagSpec, ownerChain), true
-		}
+	key := spec.ConfigKeyPath(flagSpec, flagOwnerChain(cmdChain, cmd))
+	if value, exists := data.ScalarValue(key); exists {
+		return value, key, true
 	}
 
 	return configdata.Value{}, "", false
 }
 
 // lookupConfigMap resolves a map flag's config-tier entries and per-file or
-// per-call layers through the same key precedence lookupConfig uses for
-// scalars.
+// per-call layers stored under the flag's config key path (spec.ConfigKeyPath).
 func lookupConfigMap(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (map[string]configdata.Value, []map[string]configdata.Value, string, bool) {
 	if state == nil || state.ConfigData == nil || flagSpec.ConfigKey == "-" {
 		return nil, nil, "", false
 	}
 
-	ownerChain := flagOwnerChain(cmdChain, cmd)
-
-	for _, key := range candidateConfigKeys(flagSpec, cmd, cmdChain) {
-		if entries := state.ConfigData.Map(key); len(entries) > 0 {
-			return entries, state.ConfigData.MapLayers(key), spec.ConfigKeyPath(flagSpec, ownerChain), true
-		}
+	key := spec.ConfigKeyPath(flagSpec, flagOwnerChain(cmdChain, cmd))
+	if entries := state.ConfigData.Map(key); len(entries) > 0 {
+		return entries, state.ConfigData.MapLayers(key), key, true
 	}
 
 	return nil, nil, "", false
 }
 
 // flagOwnerChain truncates cmdChain at the command that declares the flag, as
-// spec.ConfigKeyPath expects. Candidate lookup still uses the full chain so a
-// root flag can be read from a subcommand-scoped fallback key, while the
-// message names the key path of the declaring command.
+// spec.ConfigKeyPath expects, so lookup reads only the key owned by that
+// command.
 func flagOwnerChain(cmdChain []*spec.Command, cmd *spec.Command) []*spec.Command {
 	if cmd == nil {
 		return cmdChain
@@ -3305,48 +3296,6 @@ func flagOwnerChain(cmdChain []*spec.Command, cmd *spec.Command) []*spec.Command
 	}
 
 	return cmdChain
-}
-
-// candidateConfigKeys returns the candidate configuration keys for a flag in
-// priority order: explicit config tag (namespaced under the command path for
-// subcommands), hierarchical path, command-local path, and direct flag name.
-func candidateConfigKeys(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command) []string {
-	var keys []string
-
-	if flagSpec.ConfigKey != "" {
-		if len(cmdChain) > 1 {
-			names := slicex.Map(cmdChain[1:], func(c *spec.Command) string { return c.Name })
-
-			cmdPrefix := strings.Join(names, ".")
-			if !strings.HasPrefix(flagSpec.ConfigKey, cmdPrefix+".") {
-				keys = append(keys, cmdPrefix+"."+flagSpec.ConfigKey)
-			}
-		}
-
-		keys = append(keys, flagSpec.ConfigKey)
-	}
-
-	if len(cmdChain) > 1 {
-		var chainNames []string
-
-		for _, c := range cmdChain[1:] {
-			if c.Name != "" {
-				chainNames = append(chainNames, c.Name)
-			}
-		}
-
-		if len(chainNames) > 0 {
-			keys = append(keys, strings.Join(chainNames, ".")+"."+flagSpec.Name)
-		}
-	}
-
-	if cmd != nil && len(cmdChain) > 0 && cmd != cmdChain[0] {
-		keys = append(keys, cmd.Name+"."+flagSpec.Name)
-	}
-
-	keys = append(keys, flagSpec.Name)
-
-	return keys
 }
 
 func validateXorGroups(xorGroups orderedFlagGroups, naming flagGroupNaming) error {

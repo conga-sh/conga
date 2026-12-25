@@ -115,7 +115,7 @@ func TestValidateCommandConfig_MapMergesAcrossFiles(t *testing.T) {
 	assert.Equal(t, configdata.Value{Raw: "2", Origin: "local.toml"}, entries["b"])
 }
 
-func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
+func TestValidateCommandConfig_MapStoredUnderConfigKey(t *testing.T) {
 	t.Parallel()
 
 	cmd := &spec.Command{
@@ -143,14 +143,12 @@ func TestValidateCommandConfig_MapSharedAcrossAllAliasKeys(t *testing.T) {
 	}, cmd, dest, "high.toml")
 	assert.NoError(t, err)
 
-	for _, aliasKey := range []string{"remote.pairs", "pairs"} {
-		entries := dest.Map(aliasKey)
-
-		assertx.Len(t, entries, 3, aliasKey)
-		assert.Equal(t, configdata.Value{Raw: "1", Origin: "low.toml"}, entries["onlyLow"], aliasKey)
-		assert.Equal(t, configdata.Value{Raw: "high", Origin: "high.toml"}, entries["shared"], aliasKey)
-		assert.Equal(t, configdata.Value{Raw: "2", Origin: "high.toml"}, entries["onlyHigh"], aliasKey)
-	}
+	entries := dest.Map("remote.pairs")
+	assertx.Len(t, entries, 3)
+	assert.Equal(t, configdata.Value{Raw: "1", Origin: "low.toml"}, entries["onlyLow"])
+	assert.Equal(t, configdata.Value{Raw: "high", Origin: "high.toml"}, entries["shared"])
+	assert.Equal(t, configdata.Value{Raw: "2", Origin: "high.toml"}, entries["onlyHigh"])
+	assert.Zero(t, dest.Map("pairs"))
 
 	tags := dest.Map("tags")
 
@@ -928,13 +926,29 @@ func TestValidateCommandConfig_FeatureKeyExactNameBinds(t *testing.T) {
 func TestValidateCommandConfig_KeyCaseSpellsDerivedKeys(t *testing.T) {
 	t.Parallel()
 
-	cases := map[spec.KeyCase]map[string]any{
-		spec.KeyCaseKebab: {"dry-run": "true", "deploy-app": map[string]any{"max-retries": "3"}},
-		spec.KeyCaseSnake: {"dry_run": "true", "deploy_app": map[string]any{"max_retries": "3"}},
-		spec.KeyCaseCamel: {"dryRun": "true", "deployApp": map[string]any{"maxRetries": "3"}},
+	cases := map[spec.KeyCase]struct {
+		document map[string]any
+		flagKey  string
+		subKey   string
+	}{
+		spec.KeyCaseKebab: {
+			document: map[string]any{"dry-run": "true", "deploy-app": map[string]any{"max-retries": "3"}},
+			flagKey:  "dry-run",
+			subKey:   "deploy-app.max-retries",
+		},
+		spec.KeyCaseSnake: {
+			document: map[string]any{"dry_run": "true", "deploy_app": map[string]any{"max_retries": "3"}},
+			flagKey:  "dry_run",
+			subKey:   "deploy_app.max_retries",
+		},
+		spec.KeyCaseCamel: {
+			document: map[string]any{"dryRun": "true", "deployApp": map[string]any{"maxRetries": "3"}},
+			flagKey:  "dryRun",
+			subKey:   "deployApp.maxRetries",
+		},
 	}
 
-	for keyCase, document := range cases {
+	for keyCase, testCase := range cases {
 		t.Run(keyCase.Apply("key-case"), func(t *testing.T) {
 			t.Parallel()
 
@@ -949,12 +963,12 @@ func TestValidateCommandConfig_KeyCaseSpellsDerivedKeys(t *testing.T) {
 			}
 
 			dest := configdata.New()
-			err := validateMap(document, cmd, dest, "config.yaml")
+			err := validateMap(testCase.document, cmd, dest, "config.yaml")
 
 			assert.NoError(t, err)
 
-			dryRun, dryRunExists := dest.ScalarValue("dry-run")
-			retries, retriesExists := dest.ScalarValue("deploy-app.max-retries")
+			dryRun, dryRunExists := dest.ScalarValue(testCase.flagKey)
+			retries, retriesExists := dest.ScalarValue(testCase.subKey)
 
 			assert.True(t, dryRunExists)
 			assert.Equal(t, configdata.Value{Raw: "true", Origin: "config.yaml"}, dryRun)
@@ -2070,13 +2084,6 @@ func TestValidate_MutationGuards(t *testing.T) {
 
 		assert.Equal(t, []string{"host"}, relativeConfigPath("db", &spec.Flag{Name: "host", ConfigKey: "db.host"}))
 		assert.Equal(t, []string{"host"}, relativeConfigPath("", &spec.Flag{Name: "host", ConfigKey: "host"}))
-	})
-
-	t.Run("flagConfigKeys omits empty and excluded config tags", func(t *testing.T) {
-		t.Parallel()
-
-		assert.Equal(t, []string{"port"}, flagConfigKeys("", &spec.Flag{Name: "port"}))
-		assert.Equal(t, []string{"secret"}, flagConfigKeys("", &spec.Flag{Name: "secret", ConfigKey: "-"}))
 	})
 
 	t.Run("findClosestSuggestion skips excluded and config-file flags and matches namespace keys", func(t *testing.T) {

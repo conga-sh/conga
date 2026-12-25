@@ -4093,3 +4093,211 @@ func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
 		})
 	}
 }
+
+func TestWhy_ConfigKeyMixupsReportUnset(t *testing.T) {
+	t.Parallel()
+
+	t.Run("A1 tag named after another flag", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Config conga.ConfigFile
+			Host   conga.OptionalFlag[string] `config:"server"   safe:"true"`
+			Server conga.OptionalFlag[string] `config:"upstream" safe:"true"`
+		}
+
+		configPath := writeConfigFile(t, `{"upstream":"b"}`)
+
+		t.Run("text", func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[CLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&buffer).
+				EnableWhy().
+				Args([]string{"--config-file", configPath, "--why"})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.Equal(t, []string{
+				`Value provenance for "whyapp":`,
+				"",
+				"FLAG VALUE SOURCE ENV CONFIG PATH",
+				"--config-file <config> cli - -",
+				"--host unset - server",
+				"--server b config (config.json) - upstream",
+				"",
+				"Config decoders: .json",
+				"",
+				"Config paths:",
+				"<config> loaded",
+			}, normalizeWhyLines(buffer.String(), configPath))
+		})
+
+		t.Run("json", func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[CLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&buffer).
+				EnableWhy(conga.WhyOptionJSON()).
+				Args([]string{"--config-file", configPath, "--why=json"})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+
+			var report struct {
+				Flags []struct {
+					Name       string `json:"name"`
+					Source     string `json:"source"`
+					Detail     string `json:"detail"`
+					ConfigPath string `json:"configPath"`
+				} `json:"flags"`
+			}
+
+			assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &report))
+
+			foundHost := false
+			foundServer := false
+
+			for _, flag := range report.Flags {
+				switch flag.Name {
+				case "host":
+					foundHost = true
+
+					assert.Equal(t, "unset", flag.Source)
+					assert.Equal(t, "", flag.Detail)
+					assert.Equal(t, "server", flag.ConfigPath)
+				case "server":
+					foundServer = true
+
+					assert.Equal(t, "config", flag.Source)
+					assert.Equal(t, configPath, flag.Detail)
+					assert.Equal(t, "upstream", flag.ConfigPath)
+				}
+			}
+
+			assert.True(t, foundHost)
+			assert.True(t, foundServer)
+		})
+	})
+
+	t.Run("E nested command ignores same-named command section", func(t *testing.T) {
+		t.Parallel()
+
+		type nodeCmd struct {
+			noopRunner
+
+			Wait conga.OptionalFlag[string] `safe:"true"`
+		}
+
+		type clusterCmd struct {
+			Node conga.Command[nodeCmd]
+		}
+
+		type CLI struct {
+			Config  conga.ConfigFile
+			Node    conga.Command[nodeCmd]
+			Cluster conga.Command[clusterCmd]
+		}
+
+		configPath := writeConfigFile(t, `{"node":{"wait":"5"}}`)
+
+		t.Run("text", func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[CLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&buffer).
+				EnableWhy().
+				Args([]string{"--config-file", configPath, "cluster", "node", "--why"})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+			assert.Equal(t, []string{
+				`Value provenance for "whyapp cluster node":`,
+				"",
+				"FLAG VALUE SOURCE ENV CONFIG PATH",
+				"--wait unset - cluster.node.wait",
+				"",
+				"Global Flags:",
+				"",
+				"FLAG VALUE SOURCE ENV CONFIG PATH",
+				"--config-file <config> cli - -",
+				"",
+				"Config decoders: .json",
+				"",
+				"Config paths:",
+				"<config> loaded",
+			}, normalizeWhyLines(buffer.String(), configPath))
+		})
+
+		t.Run("json", func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[CLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				Stdout(&buffer).
+				EnableWhy(conga.WhyOptionJSON()).
+				Args([]string{"--config-file", configPath, "cluster", "node", "--why=json"})
+
+			err := app.RunContext(t.Context())
+
+			assert.NoError(t, err)
+
+			var report struct {
+				Flags []struct {
+					Name       string `json:"name"`
+					Source     string `json:"source"`
+					Detail     string `json:"detail"`
+					ConfigPath string `json:"configPath"`
+				} `json:"flags"`
+			}
+
+			assert.NoError(t, stdjson.Unmarshal(buffer.Bytes(), &report))
+
+			foundWait := false
+
+			for _, flag := range report.Flags {
+				if flag.Name == "wait" {
+					foundWait = true
+
+					assert.Equal(t, "unset", flag.Source)
+					assert.Equal(t, "", flag.Detail)
+					assert.Equal(t, "cluster.node.wait", flag.ConfigPath)
+				}
+			}
+
+			assert.True(t, foundWait)
+		})
+	})
+}
+
+func normalizeWhyLines(output, configPath string) []string {
+	rawLines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	lines := make([]string, len(rawLines))
+
+	for i, line := range rawLines {
+		replaced := strings.ReplaceAll(line, configPath, "<config>")
+		lines[i] = strings.Join(strings.Fields(replaced), " ")
+	}
+
+	return lines
+}

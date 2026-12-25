@@ -5756,6 +5756,255 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
+
+	t.Run("P gated sibling does not claim active sibling's config key", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Host   conga.OptionalFlag[string] `config:"server"`
+			Server conga.OptionalFlag[string] `config:"upstream" feature:"gentle-force"`
+		}
+
+		configPath := writeConfigFile(t, `{"server":"v"}`)
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "v", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, configPath, cli.Host.SourceDetail())
+		assert.Equal(t, "", cli.Server.Get())
+		assert.Equal(t, conga.SourceNone, cli.Server.Source())
+	})
+
+	t.Run("gated nested command does not claim same-named sibling section", func(t *testing.T) {
+		t.Parallel()
+
+		type nodeCmd struct {
+			noopRunner
+
+			Wait conga.OptionalFlag[string]
+		}
+
+		type clusterCmd struct {
+			Node conga.Command[nodeCmd] `feature:"packages"`
+		}
+
+		type CLI struct {
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Node    conga.Command[nodeCmd]
+			Cluster conga.Command[clusterCmd]
+		}
+
+		configPath := writeConfigFile(t, `{"node":{"wait":"5"}}`)
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{"node"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "5", cli.Node.Get().Wait.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Node.Get().Wait.Source())
+		assert.Equal(t, configPath, cli.Node.Get().Wait.SourceDetail())
+	})
+
+	t.Run("snake case gated subcommand rejects key spelled in snake case", func(t *testing.T) {
+		t.Parallel()
+
+		type dryRunCmd struct {
+			noopRunner
+
+			MaxWait conga.OptionalFlag[string]
+		}
+
+		type CLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			DryRun conga.Command[dryRunCmd] `feature:"packages"`
+		}
+
+		configPath := writeConfigFile(t, `{"dry_run":{"max_wait":"5"}}`)
+
+		app := conga.New[CLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath), conga.ConfigKeyCase(conga.SnakeCase)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `flag --max-wait requires feature "packages"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 13", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("excluded gated sibling declared before active sibling does not shadow key", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Server conga.OptionalFlag[string] `config:"-"      feature:"gentle-force"`
+			Host   conga.OptionalFlag[string] `config:"server"`
+		}
+
+		configPath := writeConfigFile(t, `{"server":"v"}`)
+
+		var cli CLI
+
+		app := conga.New(&cli).
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "v", cli.Host.Get())
+		assert.Equal(t, conga.SourceConfig, cli.Host.Source())
+		assert.Equal(t, configPath, cli.Host.SourceDetail())
+		assert.Equal(t, "", cli.Server.Get())
+		assert.Equal(t, conga.SourceNone, cli.Server.Source())
+	})
+
+	t.Run("nested subcommand flag with config key rejects scoped key", func(t *testing.T) {
+		t.Parallel()
+
+		type nodeCmd struct {
+			noopRunner
+
+			Wait conga.OptionalFlag[string] `config:"wait-key"`
+		}
+
+		type clusterCmd struct {
+			Node conga.Command[nodeCmd]
+		}
+
+		type CLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Cluster conga.Command[clusterCmd] `feature:"packages"`
+		}
+
+		configPath := writeConfigFile(t, `{"cluster":{"node":{"wait-key":"5"}}}`)
+
+		app := conga.New[CLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `flag --wait requires feature "packages"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 21", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("subcommand flag excluded from config fails as excluded key", func(t *testing.T) {
+		t.Parallel()
+
+		type adminCmd struct {
+			noopRunner
+
+			Beta conga.OptionalFlag[string] `config:"-" feature:"packages"`
+		}
+
+		type CLI struct {
+			noopRunner
+
+			Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+			Admin conga.Command[adminCmd]
+		}
+
+		configPath := writeConfigFile(t, `{"admin":{"beta":"x"}}`)
+
+		app := conga.New[CLI]().
+			Name("task").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `key "beta" is excluded from config files in command "admin"`, err.Error())
+		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 11", configPath)}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+}
+
+func TestFeature_ConfigFile_SectionUnderExcludedFeatures(t *testing.T) {
+	t.Parallel()
+
+	type CLI struct {
+		noopRunner
+
+		Features conga.Features[featureExperiments] `flag:"features"`
+		Dir      conga.OptionalFlag[string]         `config:"features.dir"`
+	}
+
+	configPath := writeConfigFile(t, `{"features":{"dir":"x"}}`)
+
+	var cli CLI
+
+	app := conga.New(&cli).
+		Name("t").
+		EnableFeatures().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		Args([]string{})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "x", cli.Dir.Get())
+	assert.Equal(t, conga.SourceConfig, cli.Dir.Source())
+	assert.Equal(t, configPath, cli.Dir.SourceDetail())
 }
 
 type featureGatedConfigFileCLI struct {

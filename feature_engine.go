@@ -18,60 +18,15 @@ import (
 	"github.com/conga-sh/conga/internal/spec"
 )
 
-// prunedFlag is a flag removed from the schema by feature pruning, carrying the
-// owning command's dotted path (empty for root flags), the feature expression
-// whose inactivity removed it, and the features whose state made that
-// expression false.
+// prunedFlag is a flag removed from the schema by feature pruning, carrying its
+// config key path as a config file spells it (spec.ConfigKeyPath), the feature
+// expression whose inactivity removed it, and the features whose state made
+// that expression false.
 type prunedFlag struct {
 	flag         *spec.Flag
-	prefix       string
+	configKey    string
 	featureExpr  string
 	failingTerms []string
-}
-
-// configKeys lists the configuration document keys that could supply the pruned
-// flag, mirroring lookupConfig's read tiers. Only command-scoped keys are
-// claimed for subcommand-owned flags: the bare flag name and the bare explicit
-// config key are shared fallback tiers that any flag, root or subcommand, may
-// read, so a pruned subcommand flag must not claim them or a valid top-level
-// entry an active flag legitimately consumes would be rejected.
-//
-//	root-owned:  Name, ConfigKey
-//	subcommand:  prefix.ConfigKey (or ConfigKey when already qualified),
-//	             prefix.Name, leafName.Name
-func (p prunedFlag) configKeys() []string {
-	if p.flag.ConfigKey == "-" {
-		return nil
-	}
-
-	if p.prefix == "" {
-		keys := []string{p.flag.Name}
-
-		if p.flag.ConfigKey != "" {
-			keys = append(keys, p.flag.ConfigKey)
-		}
-
-		return keys
-	}
-
-	var keys []string
-
-	if p.flag.ConfigKey != "" {
-		if strings.HasPrefix(p.flag.ConfigKey, p.prefix+".") {
-			keys = append(keys, p.flag.ConfigKey)
-		} else {
-			keys = append(keys, p.prefix+"."+p.flag.ConfigKey)
-		}
-	}
-
-	keys = append(keys, p.prefix+"."+p.flag.Name)
-
-	if lastDot := strings.LastIndex(p.prefix, "."); lastDot != -1 {
-		leafName := p.prefix[lastDot+1:]
-		keys = append(keys, leafName+"."+p.flag.Name)
-	}
-
-	return keys
 }
 
 // featureDefaults seeds the canonical feature value map from the declared field
@@ -376,7 +331,7 @@ func completionProvidedMap(cmd *spec.Command, flagValues map[*spec.Flag][]string
 // pruneFeaturesForCompletion prunes inactive features for a completion
 // invocation so suggestions never leak gated commands or flags.
 func pruneFeaturesForCompletion(cmd *spec.Command, flagValues map[*spec.Flag][]string, state *bindingState) {
-	pruneInactiveFeatures(cmd, "", completionFeatureGates(cmd, flagValues, state))
+	pruneInactiveFeatures(cmd, []*spec.Command{cmd}, completionFeatureGates(cmd, flagValues, state))
 }
 
 // resolveFeatureGates binds the feature map flag, materializes the typed
@@ -391,14 +346,14 @@ func resolveFeatureGates(binding featureState, target any, cmd *spec.Command, cm
 	}
 
 	if state.GatesIncomplete {
-		return pruneInactiveFeatures(cmd, "", gates), nil
+		return pruneInactiveFeatures(cmd, []*spec.Command{cmd}, gates), nil
 	}
 
 	if err := validateSubcommandFeatures(cmdChain, gates); err != nil {
 		return nil, err
 	}
 
-	pruned := pruneInactiveFeatures(cmd, "", gates)
+	pruned := pruneInactiveFeatures(cmd, []*spec.Command{cmd}, gates)
 
 	if err := checkFeatureFlagCLIRestrictions(flagValues, gates, cmdChain); err != nil {
 		return nil, err
@@ -539,17 +494,7 @@ func materializeFeatureValues(target any, fields []*spec.FeatureField, values ma
 	}
 }
 
-// joinSubcommandPrefix extends a dotted command prefix with a subcommand name,
-// returning the bare name for root-level commands.
-func joinSubcommandPrefix(prefix string, name string) string {
-	if prefix == "" {
-		return name
-	}
-
-	return prefix + "." + name
-}
-
-func pruneInactiveFeatures(cmd *spec.Command, prefix string, activeFeatures map[string]bool) []prunedFlag {
+func pruneInactiveFeatures(cmd *spec.Command, chain []*spec.Command, activeFeatures map[string]bool) []prunedFlag {
 	var pruned []prunedFlag
 
 	if cmd.ConfigFileFlag != nil && cmd.ConfigFileFlag.Feature != "" && !spec.MatchFeature(cmd.ConfigFileFlag.Feature, activeFeatures) {
@@ -562,7 +507,7 @@ func pruneInactiveFeatures(cmd *spec.Command, prefix string, activeFeatures map[
 		if flagSpec.Feature != "" && !spec.MatchFeature(flagSpec.Feature, activeFeatures) {
 			pruned = append(pruned, prunedFlag{
 				flag:         flagSpec,
-				prefix:       prefix,
+				configKey:    spec.ConfigKeyPath(flagSpec, chain),
 				featureExpr:  flagSpec.Feature,
 				failingTerms: spec.FailingFeatureTerms(flagSpec.Feature, activeFeatures),
 			})
@@ -574,16 +519,16 @@ func pruneInactiveFeatures(cmd *spec.Command, prefix string, activeFeatures map[
 	})
 
 	cmd.Subcommands = slicex.Filter(cmd.Subcommands, func(subcommand *spec.Command) bool {
-		subcommandPrefix := joinSubcommandPrefix(prefix, subcommand.Name)
+		subcommandChain := append(slices.Clone(chain), subcommand)
 
 		if subcommand.Feature != "" && !spec.MatchFeature(subcommand.Feature, activeFeatures) {
 			failingTerms := spec.FailingFeatureTerms(subcommand.Feature, activeFeatures)
-			pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandPrefix, subcommand.Feature, failingTerms)...)
+			pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandChain, subcommand.Feature, failingTerms)...)
 
 			return false
 		}
 
-		pruned = append(pruned, pruneInactiveFeatures(subcommand, subcommandPrefix, activeFeatures)...)
+		pruned = append(pruned, pruneInactiveFeatures(subcommand, subcommandChain, activeFeatures)...)
 
 		return true
 	})
@@ -596,22 +541,22 @@ func pruneInactiveFeatures(cmd *spec.Command, prefix string, activeFeatures map[
 // rather than silently ignored. Every flag is attributed to the subtree's
 // gating expression: that gate is off, which is why nothing in the subtree can
 // be reached.
-func collectPrunedSubtree(cmd *spec.Command, prefix string, featureExpr string, failingTerms []string) []prunedFlag {
+func collectPrunedSubtree(cmd *spec.Command, chain []*spec.Command, featureExpr string, failingTerms []string) []prunedFlag {
 	pruned := make([]prunedFlag, 0, len(cmd.Flags))
 
 	for _, flagSpec := range cmd.Flags {
 		pruned = append(pruned, prunedFlag{
 			flag:         flagSpec,
-			prefix:       prefix,
+			configKey:    spec.ConfigKeyPath(flagSpec, chain),
 			featureExpr:  featureExpr,
 			failingTerms: failingTerms,
 		})
 	}
 
 	for _, subcommand := range cmd.Subcommands {
-		subcommandPrefix := joinSubcommandPrefix(prefix, subcommand.Name)
+		subcommandChain := append(slices.Clone(chain), subcommand)
 
-		pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandPrefix, featureExpr, failingTerms)...)
+		pruned = append(pruned, collectPrunedSubtree(subcommand, subcommandChain, featureExpr, failingTerms)...)
 	}
 
 	return pruned
@@ -668,18 +613,16 @@ func checkFeatureConfigRestrictions(pruned []prunedFlag, configData *configdata.
 			continue
 		}
 
-		for _, key := range prunedMember.configKeys() {
-			if !configData.HasKey(key) {
-				continue
-			}
+		if prunedMember.flag.ConfigKey == "-" || !configData.HasKey(prunedMember.configKey) {
+			continue
+		}
 
-			keyOrigin := configKeyOrigin(configData, key)
+		keyOrigin := configKeyOrigin(configData, prunedMember.configKey)
 
-			return &inputError{
-				origin:  valueOrigin{source: SourceConfig},
-				origins: configFileOrigins(keyOrigin),
-				msg:     featureGateFlagMessage(prunedMember.flag.Name, prunedMember.featureExpr),
-			}
+		return &inputError{
+			origin:  valueOrigin{source: SourceConfig},
+			origins: configFileOrigins(keyOrigin),
+			msg:     featureGateFlagMessage(prunedMember.flag.Name, prunedMember.featureExpr),
 		}
 	}
 

@@ -209,20 +209,14 @@ func (v *documentValidator) commandEntry(prefix string, entry decoder.Entry, cmd
 		return v.nestedSection(prefix, entry, cmd)
 	}
 
-	if flag := findFlag(cmd, prefix, []string{key}, v.keyCase); flag != nil {
-		if flag.Bootstrap {
-			return v.bootstrapKeyError(entry, flag)
-		}
-
-		if flag.ConfigKey == "-" {
-			return v.excludedKeyError(entry, cmd.Name)
-		}
-
-		return v.store(prefix, cmd, flag, entry)
+	flag := findFlag(cmd, prefix, []string{key}, v.keyCase)
+	if flag != nil && !flag.Bootstrap && flag.ConfigKey != "-" {
+		return v.store(cmd, flag, entry)
 	}
 
 	// An empty or null subcommand or namespace section binds nothing and is
-	// accepted; any other null falls through to the unknown key below.
+	// accepted; any other null falls through to the bootstrap, excluded, or
+	// unknown key below.
 	if entry.Value.Kind() == decoder.KindNull {
 		if findSubcommand(cmd, key, v.keyCase) != nil || hasFlagUnder(cmd, prefix, []string{key}) {
 			return nil
@@ -235,6 +229,14 @@ func (v *documentValidator) commandEntry(prefix string, entry decoder.Entry, cmd
 		if section := []string{key}; hasFlagUnder(cmd, prefix, section) {
 			return v.namespaceShapeError(prefix, section, entry)
 		}
+	}
+
+	if flag != nil {
+		if flag.Bootstrap {
+			return v.bootstrapKeyError(entry, flag)
+		}
+
+		return v.excludedKeyError(entry, cmd.Name)
 	}
 
 	return v.keyErrorf(entry.KeyPos, "unknown key %q in command %q", key, cmd.Name).
@@ -255,7 +257,7 @@ func (v *documentValidator) nestedSection(prefix string, entry decoder.Entry, cm
 	flag := findFlag(cmd, prefix, []string{key}, v.keyCase)
 	section := []string{key}
 
-	if flag != nil && (flag.IsMap || !hasFlagUnder(cmd, prefix, section)) {
+	if flag != nil && ((flag.IsMap && flag.ConfigKey != "-") || !hasFlagUnder(cmd, prefix, section)) {
 		if flag.Bootstrap {
 			return v.bootstrapKeyError(entry, flag)
 		}
@@ -264,7 +266,7 @@ func (v *documentValidator) nestedSection(prefix string, entry decoder.Entry, cm
 			return v.excludedKeyError(entry, cmd.Name)
 		}
 
-		return v.store(prefix, cmd, flag, entry)
+		return v.store(cmd, flag, entry)
 	}
 
 	if hasFlagUnder(cmd, prefix, section) {
@@ -296,7 +298,7 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, object
 		// nestedSection's checks.
 		if entry.Value.Kind() == decoder.KindObject {
 			if flag != nil && flag.IsMap {
-				if err := v.store(cmdPrefix, cmd, flag, entry); err != nil {
+				if err := v.store(cmd, flag, entry); err != nil {
 					return err
 				}
 
@@ -311,7 +313,7 @@ func (v *documentValidator) namespace(cmdPrefix string, section []string, object
 		}
 
 		if flag != nil {
-			if err := v.store(cmdPrefix, cmd, flag, entry); err != nil {
+			if err := v.store(cmd, flag, entry); err != nil {
 				return err
 			}
 
@@ -346,18 +348,19 @@ func (v *documentValidator) namespaceShapeError(cmdPrefix string, path []string,
 	return v.sectionShapeError(keyPath, "namespace", name, entry)
 }
 
-// store records one config value for a flag under every bindable config key.
-// A scalar is stored as its text. A list is stored as its items, each as
-// written. Both replace whatever an earlier file stored. Map flags contribute
-// structured per-key entries so cascading files merge key by key at load time.
-// A null, an empty map or list for a map flag, a list or object for a single
-// value, an object for a list, a null item, and a typed scalar a text field
-// rejects (see textValueNoun) fail. cmd is the command declaring flag.
-func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.Flag, entry decoder.Entry) error {
-	storageKeys := flagConfigKeys(prefix, flag)
+// store records one config value for a flag under its config key path
+// (spec.ConfigKeyPath). A scalar is stored as its text. A list is stored as
+// its items, each as written. Both replace whatever an earlier file stored.
+// Map flags contribute structured per-key entries so cascading files merge key
+// by key at load time. A null, an empty map or list for a map flag, a list or
+// object for a single value, an object for a list, a null item, and a typed
+// scalar a text field rejects (see textValueNoun) fail. cmd is the command
+// declaring flag.
+func (v *documentValidator) store(cmd *spec.Command, flag *spec.Flag, entry decoder.Entry) error {
+	storageKey := spec.ConfigKeyPath(flag, v.chain)
 
 	if flag.IsMap {
-		entries := v.dest.AddMap(storageKeys)
+		entries := v.dest.AddMap(storageKey)
 
 		return v.storeMapEntries(cmd, flag, entry, entries)
 	}
@@ -367,9 +370,7 @@ func (v *documentValidator) store(prefix string, cmd *spec.Command, flag *spec.F
 		return err
 	}
 
-	for _, storageKey := range storageKeys {
-		v.dest.SetScalarValue(storageKey, stored)
-	}
+	v.dest.SetScalarValue(storageKey, stored)
 
 	return nil
 }
@@ -667,7 +668,7 @@ func (v *documentValidator) namespaceSection(cmdPrefix string, section []string,
 	}
 
 	if flag != nil {
-		return v.store(cmdPrefix, cmd, flag, entry)
+		return v.store(cmd, flag, entry)
 	}
 
 	return v.keyErrorf(entry.KeyPos, "unknown section %q in namespace %q", entry.Key, displayNamespace).
@@ -839,7 +840,7 @@ func validateCommandConfig(object *decoder.Object, cmd *spec.Command, dest *conf
 // relativeConfigPath returns a flag's config tag, relative to the command's
 // section path cmdPrefix, split into its section segments; nil when the flag
 // has no tag or is excluded. A tag that already starts with the command path
-// names it absolutely, matching the binder's storage keys in flagConfigKeys.
+// names it absolutely, matching spec.ConfigKeyPath.
 func relativeConfigPath(cmdPrefix string, flag *spec.Flag) []string {
 	if flag.ConfigKey == "" || flag.ConfigKey == "-" {
 		return nil
@@ -867,8 +868,11 @@ func hasFlagUnder(cmd *spec.Command, cmdPrefix string, section []string) bool {
 // level, or a section path plus key inside a namespace) to the flag it sets.
 // A flag with a config tag matches only that tag; a flag without one matches
 // only its name in the key case, at the command level. Excluded flags
-// (`config:"-"`) match their name so the caller can report the exclusion.
+// (`config:"-"`) match their name only when no other flag claims the key, so
+// the caller can report the exclusion without shadowing a sibling's config tag.
 func findFlag(cmd *spec.Command, cmdPrefix string, path []string, keyCase spec.KeyCase) *spec.Flag {
+	var excluded *spec.Flag
+
 	for _, flag := range cmd.Flags {
 		if flag.IsConfigFile {
 			continue
@@ -883,11 +887,17 @@ func findFlag(cmd *spec.Command, cmdPrefix string, path []string, keyCase spec.K
 		}
 
 		if len(path) == 1 && path[0] == keyCase.Apply(flag.Name) {
+			if flag.ConfigKey == "-" {
+				excluded = flag
+
+				continue
+			}
+
 			return flag
 		}
 	}
 
-	return nil
+	return excluded
 }
 
 func findSubcommand(cmd *spec.Command, key string, keyCase spec.KeyCase) *spec.Command {
@@ -902,36 +912,6 @@ func findSubcommand(cmd *spec.Command, key string, keyCase spec.KeyCase) *spec.C
 
 func joinConfigPath(prefix, key string) string {
 	return cond.If(prefix != "", prefix+"."+key, key)
-}
-
-// flagConfigKeys returns the bindable config keys a flag's stored value is
-// written to: the explicit config tag (namespaced under the command path for
-// subcommand flags so it cannot collide with an ancestor flag sharing the
-// same config key), the flag's canonical dotted path, and the bare flag name
-// for root-owned flags. Keys are deduplicated so a value or contribution is
-// stored once per distinct key.
-func flagConfigKeys(prefix string, flag *spec.Flag) []string {
-	var keys []string
-
-	addKey := func(key string) {
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
-		}
-	}
-
-	if flag.ConfigKey != "" && flag.ConfigKey != "-" {
-		configKey := flag.ConfigKey
-		if prefix != "" && !strings.HasPrefix(flag.ConfigKey, prefix+".") {
-			configKey = prefix + "." + flag.ConfigKey
-		}
-
-		addKey(configKey)
-	}
-
-	canonicalKey := cond.If(prefix != "", prefix+"."+flag.Name, flag.Name)
-	addKey(canonicalKey)
-
-	return keys
 }
 
 // shapeOf names the shape of a value that is not a scalar: "list", "map", or ""

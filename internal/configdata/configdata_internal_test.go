@@ -48,44 +48,16 @@ func TestSetScalar_LaterStoreReplacesEarlierValue(t *testing.T) {
 	assert.Equal(t, Value{Raw: "9500", Origin: "high.yaml"}, scalarVal)
 }
 
-func TestAddMap_SharedAcrossAliasKeys(t *testing.T) {
-	t.Parallel()
-
-	data := New()
-
-	aliases := []string{"remote.pairs", "pairs"}
-	entries := data.AddMap(aliases)
-	entries["a"] = Value{Raw: "1", Origin: "sys.toml"}
-
-	remote := data.Map("remote.pairs")
-	bare := data.Map("pairs")
-
-	assertx.Len(t, remote, 1)
-	assertx.Len(t, bare, 1)
-	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, remote["a"])
-	assert.Equal(t, Value{Raw: "1", Origin: "sys.toml"}, bare["a"])
-
-	// A second AddMap call appends a layer seen under every alias key.
-	entries2 := data.AddMap(aliases)
-	entries2["b"] = Value{Raw: "2", Origin: "local.toml"}
-
-	assertx.Len(t, data.Map("remote.pairs"), 2)
-	assertx.Len(t, data.Map("pairs"), 2)
-	assertx.Len(t, data.MapLayers("remote.pairs"), 2)
-	assertx.Len(t, data.MapLayers("pairs"), 2)
-}
-
 func TestAddMap_LaterKeysOverwriteEarlierInPlace(t *testing.T) {
 	t.Parallel()
 
 	data := New()
 
-	aliases := []string{"tags"}
-	first := data.AddMap(aliases)
+	first := data.AddMap("tags")
 	first["shared"] = Value{Raw: "sys", Origin: "sys.toml"}
 	first["onlyLow"] = Value{Raw: "1", Origin: "sys.toml"}
 
-	second := data.AddMap(aliases)
+	second := data.AddMap("tags")
 	second["shared"] = Value{Raw: "local", Origin: "local.toml"}
 	second["onlyHigh"] = Value{Raw: "2", Origin: "local.toml"}
 
@@ -102,11 +74,11 @@ func TestAddMap_TwoCallsKeepLayersInLoadOrder(t *testing.T) {
 
 	data := New()
 
-	first := data.AddMap([]string{"tags"})
+	first := data.AddMap("tags")
 	first["CPU"] = Value{Raw: "2", Origin: "far.json"}
 	first["onlyFar"] = Value{Raw: "3", Origin: "far.json"}
 
-	second := data.AddMap([]string{"tags"})
+	second := data.AddMap("tags")
 	second["cpu"] = Value{Raw: "1", Origin: "near.json"}
 
 	layers := data.MapLayers("tags")
@@ -131,7 +103,7 @@ func TestAddMap_EmptyMapSectionSetsHasKeyTrue(t *testing.T) {
 
 	data := New()
 
-	data.AddMap([]string{"tags"})
+	data.AddMap("tags")
 
 	assert.True(t, data.HasKey("tags"))
 	assert.Zero(t, data.Map("tags"))
