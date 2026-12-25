@@ -242,7 +242,7 @@ cascading-searchpaths: error: config file "nope.yaml" does not exist
 
 A key is the flag's name, written exactly, so `--api-endpoint` reads `api-endpoint:` (to use snake_case or camelCase keys, see [Choose the key casing](#choose-the-key-casing)). Other spellings and letter cases, such as `api_endpoint:` or `API-Endpoint:`, are unknown keys, and so are the flag's aliases. The `CONFIG PATH` column of `--why` shows each flag's key.
 
-To read a different key, set `config:"<key>"`. The flag then reads that key and no longer reads its name. To keep a field out of config files, set `config:"-"`. This variation adds a token that users pass on the command line or in the environment only:
+To read a different key, set `config:"<key>"`. The flag then reads that key and no longer reads its name. Schema build fails in an app that reads config files if a key equals another flag's key or a subcommand's section, or if a `config` tag's key lies inside either (see [the `config` tag](/reference/struct-tags/#flags-optionalflagt-requiredflagt-counter)). To keep a field out of config files, set `config:"-"`. This variation adds a token that users pass on the command line or in the environment only:
 
 ```go title="main.go"
 Token conga.OptionalFlag[string] `config:"-" help:"API token (command line or environment only)"`

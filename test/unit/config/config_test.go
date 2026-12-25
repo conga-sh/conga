@@ -1963,3 +1963,66 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 		assert.Equal(t, "is a directory", errlines.Note(err))
 	})
 }
+
+func TestConfig_OverlappingKeysRejected(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nested key under map flag", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			noopRunner
+
+			ConfigFile conga.ConfigFile
+			DB         conga.OptionalFlag[map[string]string]
+			Host       conga.OptionalFlag[string] `config:"db.host"`
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"db":{"host":"x"}}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Args([]string{"--config-file", path})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "ambiguous in config files", errlines.Note(err))
+		assert.Equal(t, `use another config tag, or config:"-" to keep it out of config files`, errlines.Hint(err))
+	})
+
+	t.Run("flag inside implicit completion section", func(t *testing.T) {
+		t.Parallel()
+
+		type CLI struct {
+			ConfigFile conga.ConfigFile
+			Model      conga.OptionalFlag[string] `config:"completion.model"`
+			Deploy     conga.Command[noopRunner]
+		}
+
+		path := filepath.Join(t.TempDir(), "config.json")
+		assert.NoError(t, os.WriteFile(path, []byte(`{"completion":{"model":"x"}}`), 0o600))
+
+		app := conga.New[CLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			EnableCompletion().
+			Args([]string{"--config-file", path, "deploy"})
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, `command "app": flag --model (config key "completion.model") collides with subcommand "completion"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "ambiguous in config files", errlines.Note(err))
+		assert.Equal(t, `use another config tag, or config:"-" to keep it out of config files`, errlines.Hint(err))
+	})
+}

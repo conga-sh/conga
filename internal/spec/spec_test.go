@@ -2855,6 +2855,12 @@ func TestFeatureTag_RequiredFlagRejection(t *testing.T) {
 	assert.Equal(t, "", errlines.Hint(err))
 }
 
+type collisionSub struct{}
+
+type overlapFeatureSet struct {
+	Fast bool
+}
+
 type flagSubcommandCollisionCLI struct {
 	Build mockFlag[bool]        `name:"build"`
 	Sub   mockCmd[collisionSub] `name:"build"`
@@ -2870,25 +2876,309 @@ type flagSubcommandExcludedCLI struct {
 	Sub   mockCmd[collisionSub] `name:"build"`
 }
 
-type collisionSub struct{}
+type overlapNestedMapCLI struct {
+	DB   mockFlag[map[string]string]
+	Host mockFlag[string] `config:"db.host"`
+}
 
-func TestBuild_FlagSubcommandCollision(t *testing.T) {
+type overlapNestedSingleCLI struct {
+	DB   mockFlag[string]
+	Host mockFlag[string] `config:"db.host"`
+}
+
+type overlapNestedMapReversedCLI struct {
+	Host mockFlag[string] `config:"db.host"`
+	DB   mockFlag[map[string]string]
+}
+
+type overlapIdenticalTagsCLI struct {
+	A mockFlag[string] `config:"k"`
+	B mockFlag[string] `config:"k"`
+}
+
+type overlapTagMatchesNameCLI struct {
+	Host  mockFlag[string]
+	Other mockFlag[string] `config:"host"`
+}
+
+type overlapTagMatchesNameReversedCLI struct {
+	Other mockFlag[string] `config:"host"`
+	Host  mockFlag[string]
+}
+
+type overlapSectionWithFlagCLI struct {
+	Reg    mockFlag[string] `config:"deploy.region"`
+	Deploy mockCmd[struct {
+		Region mockFlag[string]
+	}]
+}
+
+type overlapSectionWithoutFlagCLI struct {
+	Zone   mockFlag[string] `config:"deploy.zone"`
+	Deploy mockCmd[collisionSub]
+}
+
+type overlapDeepNestedFlagsCLI struct {
+	Deploy mockCmd[struct {
+		Worker mockCmd[struct {
+			Pool mockFlag[string]
+			Size mockFlag[string] `config:"pool.size"`
+		}]
+	}]
+}
+
+type overlapNestedCommandSectionCLI struct {
+	Deploy mockCmd[struct {
+		Zone   mockFlag[string] `config:"worker.zone"`
+		Worker mockCmd[collisionSub]
+	}]
+}
+
+type overlapSubcommandSameKeyCLI struct {
+	Deploy mockCmd[struct {
+		A mockFlag[string] `config:"deploy.a"`
+		B mockFlag[string] `config:"a"`
+	}]
+}
+
+type overlapOppositeFeaturesIdenticalCLI struct {
+	Features mockFeatures[overlapFeatureSet]
+	Old      mockFlag[string] `config:"mode" feature:"!fast"`
+	New      mockFlag[string] `config:"mode" feature:"fast"`
+}
+
+type overlapOppositeFeaturesNestedCLI struct {
+	Features mockFeatures[overlapFeatureSet]
+	DB       mockFlag[string] `feature:"!fast"`
+	Host     mockFlag[string] `config:"db.host" feature:"fast"`
+}
+
+type overlapSnakeCaseSectionCLI struct {
+	Dry    mockFlag[string] `config:"dry_run"`
+	DryRun mockCmd[collisionSub]
+}
+
+type overlapFeaturesNoFlagCLI struct {
+	Features mockFeatures[overlapFeatureSet] `config:"features"`
+	Dir      mockFlag[string]                `config:"features.dir"`
+}
+
+type overlapFeaturesWithFlagCLI struct {
+	Features mockFeatures[overlapFeatureSet] `config:"features"     flag:"gates"`
+	Dir      mockFlag[string]                `config:"features.dir"`
+}
+
+type overlapFeaturesInSectionCLI struct {
+	Features mockFeatures[overlapFeatureSet] `config:"deploy.features"`
+	Deploy   mockCmd[collisionSub]
+}
+
+type overlapFeaturesAfterFlagCLI struct {
+	Dir      mockFlag[string]                `config:"features.dir"`
+	Features mockFeatures[overlapFeatureSet] `config:"features"`
+}
+
+type overlapUntaggedDottedAncestorCLI struct {
+	Zone   mockFlag[string] `name:"deploy.zone"`
+	Deploy mockCmd[struct {
+		Zone mockFlag[string]
+	}]
+}
+
+type overlapUntaggedDottedDeepCLI struct {
+	Pool   mockFlag[string] `name:"deploy.worker.pool"`
+	Deploy mockCmd[struct {
+		Worker mockCmd[struct {
+			Pool mockFlag[string]
+		}]
+	}]
+}
+
+type overlapCompletionSectionCLI struct {
+	Model  mockFlag[string] `config:"completion.model"`
+	Deploy mockCmd[collisionSub]
+}
+
+type overlapCompletionExactCLI struct {
+	Completion mockFlag[string]
+	Deploy     mockCmd[collisionSub]
+}
+
+type overlapFeaturesDashFlagSameKeyCLI struct {
+	Features mockFeatures[overlapFeatureSet] `config:"features" flag:"-"`
+	Other    mockFlag[string]                `config:"features"`
+}
+
+type overlapUntaggedAncestorTaggedChildCLI struct {
+	DB     mockFlag[string] `name:"deploy.db"`
+	Deploy mockCmd[struct {
+		Host mockFlag[string] `config:"db.host"`
+	}]
+}
+
+type overlapKeyCaseCLI struct {
+	Max     mockFlag[string] `config:"maxWait"`
+	MaxWait mockFlag[string]
+}
+
+func TestBuild_ConfigKeyOverlap(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name   string
 		target any
+		opts   spec.Options
 		want   string
 	}{
 		{
-			name:   "flag collides with a subcommand name",
-			target: new(flagSubcommandCollisionCLI),
-			want:   `command "app": flag --build collides with subcommand "build"`,
+			name:   "nested under a map flag",
+			target: new(overlapNestedMapCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
 		},
 		{
-			name:   "flag collides with a subcommand alias",
-			target: new(flagSubcommandAliasCollisionCLI),
-			want:   `command "app": flag --ship collides with subcommand alias "ship"`,
+			name:   "nested under a single-value flag",
+			target: new(overlapNestedSingleCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
+		},
+		{
+			name:   "identical config tags",
+			target: new(overlapIdenticalTagsCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --b collides with flag --a: both read config key "k"`,
+		},
+		{
+			name:   "config tag matches another flag name",
+			target: new(overlapTagMatchesNameCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --other collides with flag --host: both read config key "host"`,
+		},
+		{
+			name:   "nested under a map flag reversed order",
+			target: new(overlapNestedMapReversedCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --db (config key "db") collides with flag --host (config key "db.host")`,
+		},
+		{
+			name:   "config tag matches another flag name reversed order",
+			target: new(overlapTagMatchesNameReversedCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --host collides with flag --other: both read config key "host"`,
+		},
+		{
+			name:   "inside a subcommand section that declares the flag",
+			target: new(overlapSectionWithFlagCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --reg (config key "deploy.region") collides with subcommand "deploy"`,
+		},
+		{
+			name:   "inside a subcommand section without the flag",
+			target: new(overlapSectionWithoutFlagCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --zone (config key "deploy.zone") collides with subcommand "deploy"`,
+		},
+		{
+			name:   "nested flags two levels down",
+			target: new(overlapDeepNestedFlagsCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "worker": flag --size (config key "deploy.worker.pool.size") collides with flag --pool (config key "deploy.worker.pool")`,
+		},
+		{
+			name:   "inside a nested subcommand section",
+			target: new(overlapNestedCommandSectionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "deploy": flag --zone (config key "deploy.worker.zone") collides with subcommand "worker"`,
+		},
+		{
+			name:   "subcommand tag with and without command prefix",
+			target: new(overlapSubcommandSameKeyCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "deploy": flag --b collides with flag --a: both read config key "deploy.a"`,
+		},
+		{
+			name:   "identical keys behind opposite features",
+			target: new(overlapOppositeFeaturesIdenticalCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --new collides with flag --old: both read config key "mode"`,
+		},
+		{
+			name:   "nested keys behind opposite features",
+			target: new(overlapOppositeFeaturesNestedCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
+		},
+		{
+			name:   "section tag in snake case",
+			target: new(overlapSnakeCaseSectionCLI),
+			opts:   spec.Options{ConfigCapable: true, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
+			want:   `command "app": flag --dry (config key "dry_run") collides with subcommand "dry-run"`,
+		},
+		{
+			name:   "Features container without flag tag beside nested flag",
+			target: new(overlapFeaturesNoFlagCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --dir (config key "features.dir") collides with the Features container (config key "features")`,
+		},
+		{
+			name:   "Features container with flag tag beside nested flag",
+			target: new(overlapFeaturesWithFlagCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --dir (config key "features.dir") collides with flag --gates (config key "features")`,
+		},
+		{
+			name:   "Features container without flag tag inside subcommand section",
+			target: new(overlapFeaturesInSectionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": the Features container (config key "deploy.features") collides with subcommand "deploy"`,
+		},
+		{
+			name:   "Features container without flag tag declared after nested flag",
+			target: new(overlapFeaturesAfterFlagCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": the Features container (config key "features") collides with flag --dir (config key "features.dir")`,
+		},
+		{
+			name:   "untagged dotted root flag matching subcommand flag",
+			target: new(overlapUntaggedDottedAncestorCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "deploy": flag --zone collides with flag --deploy.zone: both read config key "deploy.zone"`,
+		},
+		{
+			name:   "untagged dotted root flag matching nested subcommand flag",
+			target: new(overlapUntaggedDottedDeepCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "worker": flag --pool collides with flag --deploy.worker.pool: both read config key "deploy.worker.pool"`,
+		},
+		{
+			name:   "inside implicit completion section beside user subcommand",
+			target: new(overlapCompletionSectionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --model (config key "completion.model") collides with subcommand "completion"`,
+		},
+		{
+			name:   "equals implicit completion section beside user subcommand",
+			target: new(overlapCompletionExactCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --completion (config key "completion") collides with subcommand "completion"`,
+		},
+		{
+			name:   "Features container with flag dash sharing config key",
+			target: new(overlapFeaturesDashFlagSameKeyCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --other collides with the Features container: both read config key "features"`,
+		},
+		{
+			name:   "untagged dotted root flag beside nested tagged subcommand flag",
+			target: new(overlapUntaggedAncestorTaggedChildCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "deploy": flag --host (config key "deploy.db.host") collides with flag --deploy.db (config key "deploy.db")`,
+		},
+		{
+			name:   "flag collides with a subcommand name",
+			target: new(flagSubcommandCollisionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+			want:   `command "app": flag --build (config key "build") collides with subcommand "build"`,
 		},
 	}
 
@@ -2896,22 +3186,242 @@ func TestBuild_FlagSubcommandCollision(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildSchema(test.target, "app", spec.Options{ConfigCapable: true})
+			_, err := buildSchema(test.target, "app", test.opts)
 
 			assert.Error(t, err)
 			assert.True(t, spec.IsSchemaError(err))
 			assert.Equal(t, test.want, err.Error())
 			assert.Equal(t, "ambiguous in config files", errlines.Note(err))
-			assert.Equal(t, `use config:"-" to exclude the flag from config files`, errlines.Hint(err))
+			assert.Equal(t, `use another config tag, or config:"-" to keep it out of config files`, errlines.Hint(err))
 		})
 	}
+}
 
-	t.Run("config dash excludes the flag from the check", func(t *testing.T) {
+func TestBuild_ConfigKeyOverlapAccepted(t *testing.T) {
+	t.Parallel()
+
+	type siblingKeysCLI struct {
+		Host mockFlag[string] `config:"db.host"`
+		Port mockFlag[int]    `config:"db.port"`
+	}
+
+	type prefixNotSegmentCLI struct {
+		DB  mockFlag[string]
+		DBX mockFlag[string]
+	}
+
+	type untaggedDottedBothCLI struct {
+		Retention mockFlag[string] `name:"storage.retention"`
+		Time      mockFlag[string] `name:"storage.retention.time"`
+	}
+
+	type untaggedDottedBothReversedCLI struct {
+		Time      mockFlag[string] `name:"storage.retention.time"`
+		Retention mockFlag[string] `name:"storage.retention"`
+	}
+
+	type siblingCommandsCLI struct {
+		Alpha mockCmd[struct {
+			Port mockFlag[int]
+		}]
+		Beta mockCmd[struct {
+			Port mockFlag[int]
+		}]
+	}
+
+	type excludedDBCLI struct {
+		DB   mockFlag[map[string]string] `config:"-"`
+		Host mockFlag[string]            `config:"db.host"`
+	}
+
+	type excludedHostCLI struct {
+		DB   mockFlag[map[string]string]
+		Host mockFlag[string] `config:"-"`
+	}
+
+	type completionWithoutSubcommandsCLI struct {
+		Model mockFlag[string] `config:"completion.model"`
+	}
+
+	type subcommandCompletionSectionCLI struct {
+		Deploy mockCmd[struct {
+			Model  mockFlag[string] `config:"completion.model"`
+			Worker mockCmd[collisionSub]
+		}]
+	}
+
+	type renamedCompletionCmdCLI struct {
+		Comp   mockCompletionCmd `name:"comp"`
+		Model  mockFlag[string]  `config:"completion.model"`
+		Deploy mockCmd[collisionSub]
+	}
+
+	type untaggedDottedInSectionCLI struct {
+		Listen mockFlag[string] `name:"web.listen-address"`
+		Web    mockCmd[collisionSub]
+	}
+
+	type taggedOuterUntaggedInnerCLI struct {
+		DB   mockFlag[string] `config:"db"`
+		Host mockFlag[string] `name:"db.host"`
+	}
+
+	type flagAliasMatchesSubcommandCLI struct {
+		Run    mockFlag[bool] `aliases:"deploy"`
+		Deploy mockCmd[collisionSub]
+	}
+
+	type snakeCaseKebabTagCLI struct {
+		Dry    mockFlag[string] `config:"dry-run"`
+		DryRun mockCmd[collisionSub]
+	}
+
+	tests := []struct {
+		name   string
+		target any
+		opts   spec.Options
+	}{
+		{
+			name:   "sibling keys under same prefix",
+			target: new(siblingKeysCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "prefix without segment boundary",
+			target: new(prefixNotSegmentCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "untagged dotted names in forward order",
+			target: new(untaggedDottedBothCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "untagged dotted names in reverse order",
+			target: new(untaggedDottedBothReversedCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "same flag name in sibling commands",
+			target: new(siblingCommandsCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "outer flag excluded with config dash",
+			target: new(excludedDBCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "inner flag excluded with config dash",
+			target: new(excludedHostCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "overlapping flags in app without config support",
+			target: new(overlapNestedMapCLI),
+			opts:   spec.Options{},
+		},
+		{
+			name:   "completion.model with completion disabled",
+			target: new(overlapCompletionSectionCLI),
+			opts:   spec.Options{ConfigCapable: true, DisableCompletion: true},
+		},
+		{
+			name:   "completion.model without user subcommands",
+			target: new(completionWithoutSubcommandsCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "non-root subcommand flag inside completion section beside its own subcommand",
+			target: new(subcommandCompletionSectionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "completion.model with renamed CompletionCommand",
+			target: new(renamedCompletionCmdCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "untagged dotted flag inside subcommand section without matching flag",
+			target: new(untaggedDottedInSectionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "tagged outer beside untagged dotted inner",
+			target: new(taggedOuterUntaggedInnerCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "flag alias matches subcommand name",
+			target: new(flagAliasMatchesSubcommandCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "kebab config tag beside kebab subcommand under SnakeCase",
+			target: new(snakeCaseKebabTagCLI),
+			opts:   spec.Options{ConfigCapable: true, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
+		},
+		{
+			name:   "flag named like a subcommand alias",
+			target: new(flagSubcommandAliasCollisionCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+		{
+			name:   "config dash excludes flag named like a subcommand",
+			target: new(flagSubcommandExcludedCLI),
+			opts:   spec.Options{ConfigCapable: true},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := buildSchema(test.target, "app", test.opts)
+
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestBuild_ConfigKeyOverlapKeyCase(t *testing.T) {
+	t.Parallel()
+
+	t.Run("kebab case accepted", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := buildSchema(new(flagSubcommandExcludedCLI), "app", spec.Options{ConfigCapable: true})
+		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
+			ConfigCapable:  true,
+			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseKebab},
+		})
 
 		assert.NoError(t, err)
+	})
+
+	t.Run("snake case accepted", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
+			ConfigCapable:  true,
+			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake},
+		})
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("camel case rejected", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
+			ConfigCapable:  true,
+			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseCamel},
+		})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `command "app": flag --max-wait collides with flag --max: both read config key "maxWait"`, err.Error())
+		assert.Equal(t, "ambiguous in config files", errlines.Note(err))
+		assert.Equal(t, `use another config tag, or config:"-" to keep it out of config files`, errlines.Hint(err))
 	})
 }
 

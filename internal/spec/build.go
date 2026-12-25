@@ -95,7 +95,7 @@ func Build(target any, defaultName string, opts Options) (*Command, error) {
 	}
 
 	if opts.ConfigCapable || cmd.ConfigFileFlag != nil || len(opts.ConfigFilePatterns) > 0 {
-		if err := validateFlagSubcommandCollisions(cmd); err != nil {
+		if err := validateConfigKeyOverlaps(cmd, []*Command{cmd}, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -1538,6 +1538,21 @@ func (s descendantScope) checkLong(descendant FlagOwner, declaration FlagDeclara
 	return nil
 }
 
+// configKeyClaim records one flag's config key claim in declaration order so
+// nested and duplicate checks can compare a command's flags against its
+// ancestors' claims without sharing state between siblings.
+type configKeyClaim struct {
+	subject string
+	key     string
+	tagged  bool
+}
+
+// configKeySection records a subcommand's config section key and display name.
+type configKeySection struct {
+	name string
+	key  string
+}
+
 // validateConfigSettings enforces the app-level configuration settings against
 // the built schema: cascading merge mode loads multiple configuration files,
 // so a declared root config-file flag must accept multiple values
@@ -1683,47 +1698,100 @@ func flagOwnerOf(flagSpec *Flag) FlagOwner {
 	return FlagOwner{Struct: flagSpec.StructName, Field: flagSpec.FieldName}
 }
 
-func validateFlagSubcommandCollisions(command *Command) error {
-	collision := func(format string, args ...any) error {
-		return schemaErrorf(format, args...).
-			withNote("ambiguous in config files").
-			withHint(`use config:"-" to exclude the flag from config files`)
-	}
+func validateConfigKeyOverlaps(command *Command, chain []*Command, ancestors []configKeyClaim) error {
+	sections := commandConfigSections(command, chain)
+	seen := make([]configKeyClaim, len(ancestors), len(ancestors)+len(command.Flags))
+	copy(seen, ancestors)
 
 	for _, flagSpec := range command.Flags {
 		if flagSpec.ConfigKey == "-" {
 			continue
 		}
 
-		var keysToCheck []string
-		if flagSpec.ConfigKey != "" {
-			keysToCheck = []string{flagSpec.ConfigKey}
-		} else {
-			keysToCheck = append([]string{flagSpec.Name}, flagSpec.Aliases...)
+		claim := configKeyClaim{
+			subject: configKeySubject(flagSpec, command.FeatureFlag),
+			key:     ConfigKeyPath(flagSpec, chain),
+			tagged:  flagSpec.ConfigKey != "",
 		}
 
-		for _, subcommand := range command.Subcommands {
-			for _, key := range keysToCheck {
-				if key == subcommand.Name {
-					return collision("command %q: flag --%s collides with subcommand %q", command.Name, flagSpec.Name, subcommand.Name)
-				}
-
-				for _, alias := range subcommand.Aliases {
-					if key == alias {
-						return collision("command %q: flag --%s collides with subcommand alias %q", command.Name, flagSpec.Name, alias)
-					}
-				}
+		for _, section := range sections {
+			if claim.key == section.key || configKeyNested(claim, section.key) {
+				return configKeyOverlapError("command %q: %s (config key %q) collides with subcommand %q", command.Name, claim.subject, claim.key, section.name)
 			}
 		}
+
+		for _, prior := range seen {
+			if claim.key == prior.key {
+				return configKeyOverlapError("command %q: %s collides with %s: both read config key %q", command.Name, claim.subject, prior.subject, claim.key)
+			}
+
+			if configKeyNested(claim, prior.key) || configKeyNested(prior, claim.key) {
+				return configKeyOverlapError("command %q: %s (config key %q) collides with %s (config key %q)", command.Name, claim.subject, claim.key, prior.subject, prior.key)
+			}
+		}
+
+		seen = append(seen, claim)
 	}
 
 	for _, subcommand := range command.Subcommands {
-		if err := validateFlagSubcommandCollisions(subcommand); err != nil {
+		subChain := append(slices.Clip(chain), subcommand)
+		if err := validateConfigKeyOverlaps(subcommand, subChain, seen); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func commandConfigSections(command *Command, chain []*Command) []configKeySection {
+	keyCase := chain[0].ConfigSettings.KeyCase
+
+	var prefix string
+
+	if len(chain) > 1 {
+		parts := make([]string, 0, len(chain)-1)
+		for _, ancestor := range chain[1:] {
+			parts = append(parts, keyCase.Apply(ancestor.Name))
+		}
+
+		prefix = strings.Join(parts, ".") + "."
+	}
+
+	sections := make([]configKeySection, 0, len(command.Subcommands)+1)
+	for _, subcommand := range command.Subcommands {
+		sections = append(sections, configKeySection{
+			name: subcommand.Name,
+			key:  prefix + keyCase.Apply(subcommand.Name),
+		})
+	}
+
+	// mountCompletionSubcommand mounts "completion" after spec.Build returns.
+	if len(chain) == 1 && !command.DisableCompletion && command.HasUserSubcommands() && !command.HasCompletionCommand() {
+		sections = append(sections, configKeySection{
+			name: "completion",
+			key:  "completion",
+		})
+	}
+
+	return sections
+}
+
+func configKeyNested(inner configKeyClaim, outerKey string) bool {
+	return inner.tagged && strings.HasPrefix(inner.key, outerKey+".")
+}
+
+func configKeySubject(flagSpec *Flag, featureFlag *Flag) string {
+	if flagSpec == featureFlag && flagSpec.NoCLI {
+		return "the Features container"
+	}
+
+	return "flag --" + flagSpec.Name
+}
+
+func configKeyOverlapError(format string, args ...any) error {
+	return schemaErrorf(format, args...).
+		withNote("ambiguous in config files").
+		withHint(`use another config tag, or config:"-" to keep it out of config files`)
 }
 
 func extractConfigFileHelp(tag reflect.StructTag, isMulti bool) string {
