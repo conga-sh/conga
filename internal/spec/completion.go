@@ -1295,12 +1295,18 @@ func (w *astCompletionWalker) isFlagEligible(flagSpec *Flag) bool {
 
 	owner := w.flagOwner(flagSpec)
 
-	if flagSpec.XorGroup != "" && w.xorGroupsSet[completionGroupKey{owner: owner, name: flagSpec.XorGroup}] != nil {
-		return false
+	if flagSpec.XorGroup != "" {
+		given := w.xorGroupsSet[completionGroupKey{owner: owner, name: flagSpec.XorGroup}]
+		if given != nil && given != flagSpec {
+			return false
+		}
 	}
 
-	if flagSpec.OneOfGroup != "" && w.oneOfGroupsSet[completionGroupKey{owner: owner, name: flagSpec.OneOfGroup}] != nil {
-		return false
+	if flagSpec.OneOfGroup != "" {
+		given := w.oneOfGroupsSet[completionGroupKey{owner: owner, name: flagSpec.OneOfGroup}]
+		if given != nil && given != flagSpec {
+			return false
+		}
 	}
 
 	return !w.nonRepeatableSet[flagSpec]
