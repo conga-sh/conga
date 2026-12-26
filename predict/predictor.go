@@ -361,13 +361,11 @@ func (p Predictor) resolve(ctx Context, filterWord bool) (Result, bool) {
 
 // cutPrefix returns the part of word after the predictor's prefix and whether
 // word matches the prefix, with smart case judged on the whole word. A word
-// that is part of the prefix leaves "", as does a word of only quote characters
-// under a non-empty prefix, and a word that can't match is returned unchanged.
+// that is part of the prefix leaves "", and a word that can't match is
+// returned unchanged.
 func (p Predictor) cutPrefix(word string) (string, bool) {
 	lowerWord := strings.ToLower(word)
-	// A shell may pass the opening quote of an unterminated word through.
-	bareQuote := p.prefix != "" && strings.Trim(word, `'"`) == ""
-	if bareQuote || matchesSmartCase(p.prefix, word, lowerWord) {
+	if matchesSmartCase(p.prefix, word, lowerWord) {
 		return "", true
 	}
 
@@ -583,15 +581,10 @@ func (p Predictor) filterItems(items []Item, ctx Context, skipWordFilter bool) [
 		return items
 	}
 
-	cleanTerm := strings.Trim(filterTerm, "'\"")
-	if cleanTerm == "" {
-		return items
-	}
-
-	lowerTerm := strings.ToLower(cleanTerm)
+	lowerTerm := strings.ToLower(filterTerm)
 
 	return slicex.Filter(items, func(item Item) bool {
-		return matchesSmartCase(item.Value, cleanTerm, lowerTerm)
+		return matchesSmartCase(item.Value, filterTerm, lowerTerm)
 	})
 }
 

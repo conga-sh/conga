@@ -723,15 +723,15 @@ func TestPtyZshOrder(t *testing.T) {
 	})
 }
 
-// TestPtyWordHandling pins the bash and zsh buffers for values containing a
-// space: a shared prefix inserts an escaped space and typing on reaches the
-// directory, an open quote is continued and closed without doubling, a
-// quoted directory keeps its path when completing inside it, and a non-ASCII
-// word before the cursor in a UTF-8 locale does not shift the cursor offset.
-// It also pins that bash keeps the '@' of a typed value. A backslash typed
-// inside a double quote reaches zsh's PREFIX already backslash-quoted, which
-// the zsh harness does not model, and a '!' inside double quotes keeps its
-// backslash only while banghist is on.
+// TestPtyWordHandling pins the bash, zsh, and nushell buffers for values
+// containing a space: a shared prefix inserts an escaped space and typing on
+// reaches the directory, an open quote is continued and closed without
+// doubling, a quoted directory keeps its path when completing inside it, and a
+// non-ASCII word before the cursor in a UTF-8 locale does not shift the cursor
+// offset. It also pins that bash keeps the '@' of a typed value. A backslash
+// typed inside a double quote reaches zsh's PREFIX already backslash-quoted,
+// which the zsh harness does not model, and a '!' inside double quotes keeps
+// its backslash only while banghist is on.
 func TestPtyWordHandling(t *testing.T) {
 	t.Parallel()
 
@@ -754,6 +754,7 @@ func TestPtyWordHandling(t *testing.T) {
 		"zsh open quote keeps a backslash":      {"zsh", false, "", []string{`wordtool --kubeconfig "back\s`}, `wordtool --kubeconfig "back\\slash.yaml"`},
 		"zsh open quote escapes a history bang": {"zsh", false, "", []string{`wordtool --env "a`}, `wordtool --env "a\!b"`},
 		"zsh open quote bang under nobanghist":  {"zsh", false, "setopt nobanghist", []string{`wordtool --env "a`}, `wordtool --env "a!b"`},
+		"nushell inside quoted directory":       {"nushell", false, "", []string{`wordtool --kubeconfig "My Dir/i`}, `wordtool --kubeconfig "My Dir/inner.yaml"`},
 	}
 
 	for name, testCase := range testCases {
@@ -772,7 +773,7 @@ func TestPtyWordHandling(t *testing.T) {
 				setup += " && " + testCase.options
 			}
 
-			session.Type(setup + " && clear")
+			session.Type(setup + "; clear")
 			session.PressEnter()
 			session.Capture()
 

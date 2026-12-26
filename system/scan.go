@@ -110,13 +110,10 @@ func actionProcessNames(_ predict.Context) predict.Predictor {
 	return predict.Items(items...)
 }
 
-func actionSignals(ctx predict.Context) predict.Predictor {
+func actionSignals(_ predict.Context) predict.Predictor {
 	knownSignals := signals.Known()
 	items := make([]predict.Item, 0, len(knownSignals)*3)
 	seen := make(map[string]bool)
-
-	toComplete := ctx.ToComplete
-	upperToComplete := strings.ToUpper(toComplete)
 
 	for _, sig := range knownSignals {
 		candidates := []struct {
@@ -130,10 +127,6 @@ func actionSignals(ctx predict.Context) predict.Predictor {
 
 		for _, cand := range candidates {
 			if seen[cand.value] {
-				continue
-			}
-
-			if toComplete != "" && !strings.HasPrefix(strings.ToUpper(cand.value), upperToComplete) {
 				continue
 			}
 

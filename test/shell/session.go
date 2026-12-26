@@ -470,7 +470,14 @@ func (ws *Workspace) RunNushellCompletion(t *testing.T, binaryName, cmdLine stri
 
 	// Nushell passes the spans raw, command name first, word being completed
 	// last (docs/completion-wire-protocol.md §3).
-	words := lex.WordsUpTo(cmdLine, len(cmdLine))
+	tokens := lex.Parse(cmdLine).Tokens
+	words := make([]string, 0, len(tokens))
+
+	for _, token := range tokens {
+		if token.Kind == lex.Word {
+			words = append(words, token.Raw)
+		}
+	}
 
 	quotedSpans := make([]string, 0, len(words))
 	for _, word := range words {

@@ -361,7 +361,7 @@ func TestPatchNativeNushell(t *testing.T) {
 	patched, err := completion.NewSession("nushell", "").Patch([]string{`"double quoted"`, `'single quoted'`, "`backtick`", "plain", "", `"partial"word`, `"unclosed`})
 
 	assert.NoError(t, err)
-	assert.Equal(t, []string{"double quoted", "single quoted", "backtick", "plain", "", "partialword", `"unclosed`}, patched)
+	assert.Equal(t, []string{"double quoted", "single quoted", "backtick", "plain", "", "partialword", "unclosed"}, patched)
 }
 
 func TestSnippetNativeNushell(t *testing.T) {

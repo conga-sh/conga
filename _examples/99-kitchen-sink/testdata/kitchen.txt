@@ -199,7 +199,7 @@ exec kitchen-sink --help
 
 exec kitchen-sink __complete export --
 ! stdout '"value":"--http3-port"'
-exec kitchen-sink __complete export ""
+exec kitchen-sink __complete export ''
 ! stdout '"value":"experimental"'
 
 exit-status 2 kitchen-sink --http3-port 9000

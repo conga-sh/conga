@@ -12,12 +12,12 @@ stdout '"value":"--listen"'
 stdout '"value":"--cache"'
 ! stdout '"value":"--quic"'
 ! stdout '"value":"--allow-insecure"'
-exec feature-toggles __complete export ""
+exec feature-toggles __complete export ''
 ! stdout '"value":"admin"'
 
 # 2. Enabling the features reveals them in completion.
 env API_FEATURES=http3=true,admin-api=true
 exec feature-toggles __complete export --
 stdout '"value":"--quic"'
-exec feature-toggles __complete export ""
+exec feature-toggles __complete export ''
 stdout '"value":"admin"'

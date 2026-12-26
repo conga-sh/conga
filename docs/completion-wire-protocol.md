@@ -30,7 +30,7 @@ The engine (`internal/spec/completion.go`, `internal/tokenizer`, `predict/*`) is
 
 ## 3. Word semantics per shell
 
-The words passed after `<shell>` must satisfy: **all words except the last are fully resolved tokens** (quotes already removed). The **last word** is unquoted where the snippet can do so (zsh, fish); otherwise it is passed as-is and may still carry quote characters because the user is mid-quote.
+Every word reaches the engine with its quotes removed, the last one included, by the snippet or by the driver's `Patch`. The table names the exceptions.
 
 | Shell | Word source | Quote handling |
 |---|---|---|
@@ -39,7 +39,7 @@ The words passed after `<shell>` must satisfy: **all words except the last are f
 | fish | `commandline -opc` (minus the command) plus the current token from `commandline -ct` | Earlier words arrive unquoted. `commandline -ct` returns the current token raw, so the snippet passes it through `string unescape` (`My\ D`, `'My D`, and `"My D` become `My D`) inside a quoted substitution, which keeps it one argument even when it unescapes to a newline. A token `string unescape` rejects (a trailing `\`, an incomplete `\x` or `\u`) is passed raw; an empty token stays one empty argument |
 | powershell | `$wordToComplete` plus the invocation words collected by the snippet | String elements arrive with their quoting resolved by PowerShell's parser (outer quotes, doubled ASCII and Unicode quotes, backtick escapes); the element under the cursor is re-parsed from the text before the cursor. Other elements (parameters such as `-f`, expandable strings, array literals) lose one leading and one trailing ASCII quote character. An empty element, and the empty word appended for a bare-space Tab, are passed as `''` under `Standard` or `Windows` argument passing and as `'""'` otherwise, since Windows PowerShell 5.1, PowerShell 7.0–7.2 without the feature, and `Legacy` mode drop a bare `''` (§7.5) |
 | elvish | `@args` of the `edit:completion:arg-completer` invocation, minus the command name | Elvish has already tokenized; words arrive unquoted |
-| nushell | `$spans` of the external completer, minus the command name (`$spans.0`) | Nushell passes spans raw: completed positions may still carry quote characters, so the driver's `Patch` seam dequotes them (double/single-quoted spans re-lexed to their first token, backticks trimmed); the last word is passed raw |
+| nushell | `$spans` of the external completer, minus the command name (`$spans.0`) | Nushell passes spans raw, so the driver's `Patch` seam removes their quotes. `'`, `"`, and `` ` `` open a quote anywhere in a word, and quotes may stay open at the end. Text inside single quotes or backticks is literal. Inside double quotes, `\"`, `\\`, and `\$` lose their backslash. Outside quotes, a backslash is literal |
 | export | Caller-defined (test tooling) | Caller-defined |
 
 The engine receives these words verbatim as `spec.Complete` arguments; the last word becomes `Context.ToComplete`.

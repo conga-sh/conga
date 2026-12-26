@@ -9,13 +9,13 @@ import (
 )
 
 // TestWordHandlingSymmetry pins completion of a value containing a space or
-// a history '!' in bash, zsh, fish, and PowerShell: an escaped space, an
-// open quote, and a shared prefix that ends in a space. It also pins that bash
-// keeps the '@' of a typed word. The bash harness buffer is simulated from a
-// naive word split, so bash asserts the inserted text (COMPREPLY), except for
+// a history '!' in bash, zsh, fish, PowerShell, and nushell: an escaped space,
+// an open quote, and a shared prefix that ends in a space. It also pins that
+// bash keeps the '@' of a typed word. The bash harness buffer is simulated from
+// a naive word split, so bash asserts the inserted text (COMPREPLY), except for
 // the '@' case, which asserts the simulated buffer because only the buffer
-// shows a lost '@'. The PTY tests check the bash and zsh buffers on screen.
-// PowerShell's escape character is the backtick, so `My\ D` is not a
+// shows a lost '@'. The PTY tests check the bash, zsh, and nushell buffers on
+// screen. PowerShell's escape character is the backtick, so `My\ D` is not a
 // PowerShell spelling and only the quoted forms run there.
 func TestWordHandlingSymmetry(t *testing.T) {
 	t.Parallel()
@@ -212,5 +212,35 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		assert.Equal(t, "wordtool --env 'my env' ", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
+	})
+
+	t.Run("nushell open double quote completes inside quoted directory", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig "My Dir/i`)
+
+		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, `wordtool --kubeconfig "My Dir/inner.yaml" `, result.BufferTab1)
+		assert.Equal(t, "", result.Stderr)
+	})
+
+	t.Run("nushell open single quote completes inside quoted directory", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig 'My Dir/i`)
+
+		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, `wordtool --kubeconfig "My Dir/inner.yaml" `, result.BufferTab1)
+		assert.Equal(t, "", result.Stderr)
+	})
+
+	t.Run("nushell attached open double quote completes inside quoted directory", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig="My Dir/i`)
+
+		assert.Equal(t, []string{`"--kubeconfig=My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, `wordtool "--kubeconfig=My Dir/inner.yaml" `, result.BufferTab1)
+		assert.Equal(t, "", result.Stderr)
 	})
 }
