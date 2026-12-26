@@ -1,0 +1,5 @@
+Usage:
+  app <count>
+
+Arguments:
+  <count>  Count [1..5]

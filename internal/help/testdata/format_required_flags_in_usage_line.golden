@@ -1,0 +1,16 @@
+Deploy subcommand
+
+Usage:
+  deploy --target=STRING --profile=STRING [flags] <name>
+
+Arguments:
+  <name>  Deployment name
+
+Flags:
+      --target=STRING     Deploy target
+      --profile=STRING    Build profile
+      --replicas=VALUE    Replica count [default: 1]
+      --why               Show resolved values and where they came from
+      --completion=SHELL  Generate shell completion script
+      --help              Show help
+      --version           Show version

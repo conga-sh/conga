@@ -239,7 +239,7 @@ A map flag's row shows `(N keys)` and, when it has entries, no source, detail, o
 
 The text report has these parts, in this order, and leaves out any part with nothing to show:
 
-1. The flag table shows each flag of the active command, with its value (`██████` for a flag without `safe:"true"`), source, environment variable, and config key.
+1. The flag table shows each flag of the active command with its value (`██████` for a flag without `safe:"true"`), source, environment variable, and config key. It leaves out the flags of built-in commands, such as `version --json`.
 2. The global flags table repeats that layout for flags declared on parent commands.
 3. The features table lists every declared feature toggle, its value, and its source. When any feature has environment variables (from per-feature `env` tags, `envprefix`, or a mix with `env:"-"`), the table gains an `ENV` column, showing `-` for a feature with none. A `Set with ...` footer line after the table names the declared surfaces in flag, environment, then config order, omitting absent ones.
 4. The config decoders line lists the registered config file extensions.
@@ -277,7 +277,7 @@ Bare `--why` renders the report as formatted human-readable tables. Pass `conga.
 | `timestamp` | `string` | RFC 3339 timestamp of the invocation; omitted when empty |
 | `workingDirectory` | `string` | Current working directory; omitted when empty |
 | `redacted` | `bool` | True if one or more values were masked |
-| `flags` | `[]object` | Resolved flags for the active command: `name` (without `--`), `type`, `value`, `source`, and, when present, `detail`, `env`, `configPath`, `redacted: true`, `hidden: true`, and `entries` (for maps). The synthesized `--feature-gates` flag is not listed here. A map row with entries omits `source` and `detail`. Its `entries` keep theirs. A redacted value is `null`. |
+| `flags` | `[]object` | Resolved flags for the active command: `name` (without `--`), `type`, `value`, `source`, and, when present, `detail`, `env`, `configPath`, `redacted: true`, `hidden: true`, and `entries` (for maps). The flags of built-in commands, such as `version --json`, and the synthesized `--feature-gates` flag are left out. A map row with entries omits `source` and `detail`. Its `entries` keep theirs. A redacted value is `null`. |
 | `globalFlags` | `[]object` | Resolved flags from ancestor commands, in the same form; omitted when empty |
 | `features` | `[]object` | Feature toggles: `name`, `value`, `source`, `detail` when present, and `env` (the feature's environment variables joined with `", "`) when it has any, as the last key after `detail`; omitted when empty |
 | `featureSurface` | `object` | The declared feature surfaces, after `features` and before `config`: `flag` (the `--feature-gates` flag name, without `--`), `env` (the combined-map environment variable names joined with `", "`), and `configSection`. Each field is omitted when absent, and the whole object is omitted when no field is present |

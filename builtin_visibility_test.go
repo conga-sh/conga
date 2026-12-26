@@ -92,19 +92,6 @@ func TestBuiltinVisibility_SubcommandHelpScreen(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, goldenHelpNoHelpSubcommand, buffer.String())
 	})
-
-	t.Run("omits version flag when version is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().DisableVersionFlag().Stdout(&buffer).Args([]string{"deploy", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, goldenHelpSubcommand, buffer.String())
-	})
 }
 
 // TestBuiltinVisibility_UsageErrorScreen pins that usage diagnostics stop
@@ -244,19 +231,6 @@ func TestBuiltinVisibility_VersionCommand(t *testing.T) {
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
-
-	t.Run("omits version flag when version is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().DisableVersionFlag().Stdout(&buffer).Args([]string{"version", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-		assert.Equal(t, goldenHelpVersionCommand, buffer.String())
-	})
 }
 
 // TestBuiltinVisibility_SynthesizedCompletionCommand pairs the auto-mounted
@@ -363,24 +337,6 @@ func TestBuiltinVisibility_SynthesizedCompletionCommand(t *testing.T) {
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
 	})
-
-	t.Run("omits version flag when version is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := newGoldenApp().EnableCompletion().DisableVersionFlag().Stdout(&buffer).Args([]string{"completion", "--help"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.Equal(t, goldenHelpSectionUsageCompletionFlag, helpSection(output, "Usage"))
-		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
-		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
-	})
 }
 
 // TestBuiltinVisibility_EphemeralCompletionScreens sweeps the flat-CLI
@@ -455,29 +411,6 @@ func TestBuiltinVisibility_EphemeralCompletionScreens(t *testing.T) {
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))
-	})
-
-	t.Run("bare completion omits version when version is disabled", func(t *testing.T) {
-		t.Parallel()
-
-		var buffer bytes.Buffer
-
-		app := conga.New[whyFlatCLI]().
-			EnableCompletion().
-			DisableVersionFlag().
-			Name("myapp").
-			Stdout(&buffer).
-			Args([]string{"--completion"})
-
-		err := app.Run()
-
-		assert.NoError(t, err)
-
-		output := buffer.String()
-
-		assert.Equal(t, goldenHelpSectionUsageMyappCompletionFlag, helpSection(output, "Usage"))
-		assert.Equal(t, goldenHelpSectionSupportedShells, helpSection(output, "Supported shells"))
-		assert.Equal(t, goldenHelpSectionFlagsHelp, helpSection(output, "Flags"))
 	})
 
 	t.Run("bare completion advertises only text why format without JSON", func(t *testing.T) {

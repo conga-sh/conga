@@ -135,6 +135,12 @@ var (
 	//go:embed testdata/help/footer_sub.golden
 	goldenHelpFooterSub string
 
+	//go:embed testdata/help/hidden_subcommand.golden
+	goldenHelpHiddenSubcommand string
+
+	//go:embed testdata/help/negatable_flags.golden
+	goldenHelpNegatableFlags string
+
 	//go:embed testdata/help/nested_route_parent.golden
 	goldenHelpNestedRouteParent string
 
@@ -146,6 +152,9 @@ var (
 
 	//go:embed testdata/help/no_version_root.golden
 	goldenHelpNoVersionRoot string
+
+	//go:embed testdata/help/positional_bounds.golden
+	goldenHelpPositionalBounds string
 
 	//go:embed testdata/help/precedence_cluster.golden
 	goldenHelpPrecedenceCluster string
@@ -255,6 +264,9 @@ var (
 	goldenHelpWrap string
 
 	// Golden stderr screens for built-in visibility and usage-on-error scenarios, and each usage-on-error mode and parse failure.
+	//go:embed testdata/errors/example_full.golden
+	goldenErrorsExampleFull string
+
 	//go:embed testdata/errors/example_omitted.golden
 	goldenErrorsExampleOmitted string
 

@@ -70,6 +70,9 @@ var (
 	goldenHelpSectionUsageMyappCompletionFlag string
 
 	// Golden root help screens showing the version flag with Version set and unset.
+	//go:embed testdata/help/version_flag_help_wins.golden
+	goldenHelpVersionFlagHelpWins string
+
 	//go:embed testdata/help/version_flag_set.golden
 	goldenHelpVersionFlagSet string
 
@@ -88,6 +91,9 @@ var (
 
 	//go:embed testdata/help/why_priority_help.golden
 	goldenHelpWhyPriorityHelp string
+
+	//go:embed testdata/help/why_priority_help_command.golden
+	goldenHelpWhyPriorityHelpCommand string
 
 	//go:embed testdata/help/why_root_help.golden
 	goldenHelpWhyRootHelp string
@@ -246,6 +252,12 @@ var (
 	//go:embed testdata/why/defaults.golden
 	goldenWhyDefaults string
 
+	//go:embed testdata/why/empty_list_json.golden
+	goldenWhyEmptyListJSON string
+
+	//go:embed testdata/why/examples_json.golden
+	goldenWhyExamplesJSON string
+
 	//go:embed testdata/why/feature_env_tags.golden
 	goldenWhyFeatureEnvTags string
 
@@ -320,6 +332,18 @@ var (
 
 	//go:embed testdata/why/probed_files_loaded.golden
 	goldenWhyProbedFilesLoaded string
+
+	//go:embed testdata/why/redacted_global_flag_only.golden
+	goldenWhyRedactedGlobalFlagOnly string
+
+	//go:embed testdata/why/redacted_global_flag_only_json.golden
+	goldenWhyRedactedGlobalFlagOnlyJSON string
+
+	//go:embed testdata/why/redacted_slice.golden
+	goldenWhyRedactedSlice string
+
+	//go:embed testdata/why/redacted_slice_json.golden
+	goldenWhyRedactedSliceJSON string
 
 	//go:embed testdata/why/redaction_badges.golden
 	goldenWhyRedactionBadges string

@@ -1,0 +1,10 @@
+Usage:
+  app <count> [<items...>]
+
+Arguments:
+  <count>       Count [1..5]
+  [<items...>]  [len: >= 2] [items: 1..3]
+
+Flags:
+      --help     Show help
+      --version  Show version

@@ -1,0 +1,6 @@
+Value provenance for "whyapp":
+
+  FLAG       VALUE    SOURCE   ENV   CONFIG PATH
+  --tokens   ██████   cli      -     tokens
+
+values shown as ██████ are hidden by the application

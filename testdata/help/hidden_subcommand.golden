@@ -1,0 +1,9 @@
+Usage:
+  app <command>
+
+Commands:
+  deploy  Deploy service
+
+Flags:
+      --help     Show help
+      --version  Show version

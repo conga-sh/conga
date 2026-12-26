@@ -25,6 +25,7 @@ import (
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/spec"
 )
 
 func TestBuiltinHoist_HelpWithEnvSourcedMissingConfigPath(t *testing.T) {
@@ -1036,8 +1037,9 @@ func TestWhy_SliceValuesRenderedVertically(t *testing.T) {
 	type sliceCLI struct {
 		noopRunner
 
-		Tags  conga.OptionalFlag[[]string] `help:"Tags"  safe:"true"`
-		Flags conga.OptionalFlag[[]bool]   `help:"Flags" safe:"true"`
+		Single conga.OptionalFlag[[]string] `help:"Single" safe:"true"`
+		Tags   conga.OptionalFlag[[]string] `help:"Tags"   safe:"true"`
+		Flags  conga.OptionalFlag[[]bool]   `help:"Flags"  safe:"true"`
 	}
 
 	var buffer bytes.Buffer
@@ -1046,12 +1048,177 @@ func TestWhy_SliceValuesRenderedVertically(t *testing.T) {
 		Name("whyapp").
 		Stdout(&buffer).
 		EnableWhy().
-		Args([]string{"--tags", "go,cli,conga", "--flags", "true,false", "--why"})
+		Args([]string{
+			"--single", "only",
+			"--tags", "go,cli,conga",
+			"--flags", "true,false",
+			"--why",
+		})
 
 	err := app.Run()
 
 	assert.NoError(t, err)
 	assert.Equal(t, goldenWhySliceValues, buffer.String())
+}
+
+func TestWhy_RedactedSlice(t *testing.T) {
+	t.Parallel()
+
+	type redactedSliceCLI struct {
+		noopRunner
+
+		Tokens conga.OptionalFlag[[]string] `help:"API tokens"`
+	}
+
+	t.Run("text report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[redactedSliceCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--tokens", "alpha,beta", "--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyRedactedSlice, buffer.String())
+	})
+
+	t.Run("JSON report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[redactedSliceCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy(conga.WhyOptionJSON()).
+			Args([]string{"--tokens", "alpha,beta", "--why=json"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assertx.EqualJSON(t, goldenWhyRedactedSliceJSON, buffer.String(), whyJSONChecks())
+	})
+}
+
+func TestWhy_RedactedGlobalFlagOnly(t *testing.T) {
+	t.Parallel()
+
+	type subCmd struct {
+		noopRunner
+
+		Mode conga.OptionalFlag[string] `help:"Mode" safe:"true"`
+	}
+
+	type rootCLI struct {
+		Token  conga.OptionalFlag[string] `help:"API token"`
+		Deploy conga.Command[subCmd]      `summary:"Deploy"`
+	}
+
+	t.Run("text report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[rootCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--token", "secret", "deploy", "--mode", "fast", "--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyRedactedGlobalFlagOnly, buffer.String())
+	})
+
+	t.Run("JSON report", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[rootCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy(conga.WhyOptionJSON()).
+			Args([]string{"--token", "secret", "deploy", "--mode", "fast", "--why=json"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assertx.EqualJSON(t, goldenWhyRedactedGlobalFlagOnlyJSON, buffer.String(), whyJSONChecks())
+	})
+}
+
+func TestWhy_Color(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CONGA_COLOR", "1")
+	t.Setenv("CONGA_TEST_WHY_COLOR_ENV", "from-env")
+
+	const configPath = "loaded.json"
+
+	assert.NoError(t, os.WriteFile(configPath, []byte(`{"cfg": "from-file"}`), 0o600))
+
+	type colorCLI struct {
+		noopRunner
+
+		Token   conga.OptionalFlag[string]            `help:"API token"`
+		EnvVal  conga.OptionalFlag[string]            `env:"CONGA_TEST_WHY_COLOR_ENV" help:"Env value"     safe:"true"`
+		Cfg     conga.OptionalFlag[string]            `help:"Config value"            safe:"true"`
+		Def     conga.OptionalFlag[string]            `default:"fallback"             help:"Default value"`
+		Unset   conga.OptionalFlag[string]            `help:"Unset value"`
+		Tags    conga.OptionalFlag[[]string]          `help:"Tags"                    safe:"true"`
+		Secrets conga.OptionalFlag[map[string]string] `help:"Secret map"`
+	}
+
+	var buffer bytes.Buffer
+
+	app := conga.New[colorCLI]().
+		Name("whyapp").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigPaths(configPath, "missing"), conga.ConfigCascading()).
+		Stdout(&buffer).
+		EnableWhy().
+		Args([]string{
+			"--token", "s3cr3t",
+			"--tags", "one,two",
+			"--secrets", "api=xyz",
+			"--why",
+		})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+
+	expected := "" +
+		"Value provenance for \"whyapp\":\n" +
+		"\n" +
+		"  \x1b[1mFLAG\x1b[0m        \x1b[1mVALUE\x1b[0m        \x1b[1mSOURCE\x1b[0m                   \x1b[1mENV\x1b[0m                        \x1b[1mCONFIG PATH\x1b[0m\n" +
+		"  \x1b[1m--token\x1b[0m     \x1b[90m██████\x1b[0m       \x1b[36m●\x1b[0m \x1b[36mcli\x1b[0m                    -                          token\n" +
+		"  \x1b[1m--env-val\x1b[0m   from-env     \x1b[33m●\x1b[0m \x1b[33menv\x1b[0m                    CONGA_TEST_WHY_COLOR_ENV   env-val\n" +
+		"  \x1b[1m--cfg\x1b[0m       from-file    \x1b[32m●\x1b[0m \x1b[32mconfig\x1b[0m \x1b[2m(loaded.json)\x1b[0m   -                          cfg\n" +
+		"  \x1b[1m--def\x1b[0m       fallback     \x1b[90m○\x1b[0m \x1b[90mdefault\x1b[0m                -                          def\n" +
+		"  \x1b[1m--unset\x1b[0m                  \x1b[2munset\x1b[0m                    -                          unset\n" +
+		"  \x1b[1m--tags\x1b[0m      (2 values)   \x1b[36m●\x1b[0m \x1b[36mcli\x1b[0m                    -                          tags\n" +
+		"              \x1b[2m├─ \x1b[0mone\n" +
+		"              \x1b[2m└─ \x1b[0mtwo\n" +
+		"  \x1b[1m--secrets\x1b[0m   (1 key)                               -                          secrets\n" +
+		"              \x1b[2m└─ \x1b[0mapi=\x1b[90m██████\x1b[0m   \x1b[36m●\x1b[0m \x1b[36mcli\x1b[0m\n" +
+		"\n" +
+		"Config decoders: .json\n" +
+		"\n" +
+		"\x1b[1mConfig paths:\x1b[0m\n" +
+		"  \x1b[32m●\x1b[0m loaded.json   \x1b[32mloaded\x1b[0m\n" +
+		"  \x1b[90m○\x1b[0m missing       \x1b[90mdirectory does not exist\x1b[0m\n" +
+		"    looked for: missing.json\n" +
+		"\n" +
+		"\x1b[2mvalues shown as ██████ are hidden by the application\x1b[0m\n"
+
+	assert.Equal(t, expected, buffer.String())
 }
 
 // The pointer fields cover scalar, slice and map shapes of a named string, and a
@@ -1282,6 +1449,28 @@ func TestWhy_ConfigPathsChecked_OmittedWithoutConfigResolution(t *testing.T) {
 func TestWhy_BuiltinPriority(t *testing.T) {
 	t.Parallel()
 
+	t.Run("help --why renders help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhyCLI struct {
+			Port conga.OptionalFlag[int] `help:"Listen port"`
+			Help conga.HelpCommand       `summary:"Show help"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhyCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"help", "--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpCommand, buffer.String())
+	})
+
 	t.Run("--why --help renders help", func(t *testing.T) {
 		t.Parallel()
 
@@ -1395,7 +1584,11 @@ func TestWhy_Collision(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "struct collidingCLI field Why: duplicate flag --why", err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, "already declared by the built-in --why flag, enabled by app.EnableWhy()", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestWhy_Collision_SubcommandUserFlag(t *testing.T) {
@@ -1407,7 +1600,11 @@ func TestWhy_Collision_SubcommandUserFlag(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "struct whySubCollisionRunner field Why: duplicate flag --why", err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, "already declared by the built-in --why flag, enabled by app.EnableWhy()", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestWhy_UserFlagWithoutOptIn(t *testing.T) {
@@ -2606,12 +2803,16 @@ func TestSessionWhy_Disabled(t *testing.T) {
 }
 
 type whyJSONTypesCLI struct {
-	Int32    conga.OptionalFlag[int32]          `help:"Int32 value"    safe:"true"`
-	Uint16   conga.OptionalFlag[uint16]         `help:"Uint16 value"   safe:"true"`
-	Float32  conga.OptionalFlag[float32]        `help:"Float32 value"  safe:"true"`
-	Duration conga.OptionalFlag[time.Duration]  `help:"Duration value" safe:"true"`
-	Size     conga.OptionalFlag[conga.ByteSize] `help:"Size value"     safe:"true"`
-	Flags    conga.OptionalFlag[[]bool]         `help:"Bool slice"     safe:"true"`
+	Int32     conga.OptionalFlag[int32]           `help:"Int32 value"    safe:"true"`
+	Uint16    conga.OptionalFlag[uint16]          `help:"Uint16 value"   safe:"true"`
+	Float32   conga.OptionalFlag[float32]         `help:"Float32 value"  safe:"true"`
+	Duration  conga.OptionalFlag[time.Duration]   `help:"Duration value" safe:"true"`
+	Size      conga.OptionalFlag[conga.ByteSize]  `help:"Size value"     safe:"true"`
+	Flags     conga.OptionalFlag[[]bool]          `help:"Bool slice"     safe:"true"`
+	Verbose   conga.Counter                       `help:"Verbosity"`
+	Durations conga.OptionalFlag[[]time.Duration] `help:"Duration slice" safe:"true"`
+	Counts    conga.OptionalFlag[map[string]int]  `help:"Count map"      safe:"true"`
+	Toggles   conga.OptionalFlag[map[string]bool] `help:"Toggle map"     safe:"true"`
 }
 
 func (c *whyJSONTypesCLI) Run(_ context.Context, _ *conga.Session) error { return nil }
@@ -2632,6 +2833,10 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 			"--duration", "5s",
 			"--size", "1KiB",
 			"--flags", "true,false",
+			"--verbose", "--verbose",
+			"--durations", "1s,2m",
+			"--counts", "a=1,b=2",
+			"--toggles", "on=true,off=false",
 			"--why=json",
 		})
 
@@ -2639,6 +2844,58 @@ func TestBuiltinWhy_JSONSerializesScalarAndDomainTypes(t *testing.T) {
 
 	assert.NoError(t, err)
 	assertx.EqualJSON(t, goldenWhyScalarAndDomainTypesJSON, buffer.String(), whyJSONChecks())
+}
+
+func TestBuiltinWhy_JSONEmptyList(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	const configPath = "empty-list.json"
+
+	assert.NoError(t, os.WriteFile(configPath, []byte(`{"tags": []}`), 0o600))
+
+	type emptyListCLI struct {
+		noopRunner
+
+		Tags conga.OptionalFlag[[]string] `help:"Tags" safe:"true"`
+	}
+
+	var buffer bytes.Buffer
+
+	app := conga.New[emptyListCLI]().
+		Name("cloudctl").
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit(configPath)).
+		EnableWhy(conga.WhyOptionJSON()).
+		Stdout(&buffer).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assertx.EqualJSON(t, goldenWhyEmptyListJSON, buffer.String(), whyJSONChecks())
+}
+
+func TestBuiltinWhy_JSONExamples(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	firstTier := filepath.Join("conf", "cloudctl")
+	secondTier := filepath.Join("etc", "cloudctl")
+
+	var buffer bytes.Buffer
+
+	app := conga.New[whySearchPathCLI]().
+		Name("cloudctl").
+		RegisterDecoder(".json", json.Decode).
+		RegisterDecoder(".yaml", yaml.Decode).
+		ConfigOptions(conga.ConfigPaths(firstTier, secondTier), conga.ConfigCascading()).
+		EnableWhy(conga.WhyOptionJSON()).
+		Stdout(&buffer).
+		Args([]string{"--why=json"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assertx.EqualJSON(t, goldenWhyExamplesJSON, buffer.String(), whyJSONChecks())
 }
 
 type whyNonFiniteFloatsCLI struct {

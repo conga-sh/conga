@@ -1,0 +1,9 @@
+Usage:
+  app [flags]
+
+Flags:
+      --env="dev"             Environment
+      --port=8080             Port
+      --mode=raw              Mode
+      --stage=STAGE           Stage [default: prod]
+      --labels=KEY=VALUE,...  Labels

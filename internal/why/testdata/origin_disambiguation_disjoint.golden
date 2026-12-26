@@ -1,0 +1,5 @@
+Value provenance for "app":
+
+  FLAG     VALUE   SOURCE                     ENV   CONFIG PATH
+  --host   a       config (a/x/config.yaml)   -     host
+  --port   1       config (b/x/config.yaml)   -     port
