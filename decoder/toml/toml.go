@@ -27,7 +27,7 @@
 // # Typed values
 //
 // TOML values keep their types. A boolean for a field whose type has its own
-// parser (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// parser (UnmarshalText or a registered type) reaches that parser as
 // written (method = true). A number or a date-time for such a field is an
 // error with the note "but this setting takes a string". TOML hands CONGA only
 // the value's type, so name = 1.10 and name = 1.1 both arrive as the float 1.1.

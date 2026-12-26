@@ -939,7 +939,7 @@ Features:
                [env: KITCHEN_SINK_FEATURE_COMPRESSION]
 ```
 
-Uses: `ConfigFile`, `Features[T]`, `RequiredFlag[T]`, `DashArgs`, `executable`, `App.AllowTags`, `App.Dotenv`, `App.RegisterDecoder`
+Uses: `ConfigFile`, `Features[T]`, `RequiredFlag[T]`, `DashArgs`, `executable`, `App.AllowTags`, `App.Dotenv`, `App.RegisterDecoder`, `App.Use`, `uri.RegisterURL`
 
 ## Find an example by API
 
@@ -969,7 +969,7 @@ Uses: `ConfigFile`, `Features[T]`, `RequiredFlag[T]`, `DashArgs`, `executable`, 
 | `App.Stdin` | [26](#26-library-embedding) |
 | `App.Stdout` | [26](#26-library-embedding) |
 | `App.UsageOnError` | [06](#06-flag-constraints) |
-| `App.Use` | [21](#21-pluggable-types) |
+| `App.Use` | [21](#21-pluggable-types), [99](#99-kitchen-sink) |
 | `App.VersionShortFlag` | [10](#10-builtins-help-version) |
 | `bootstrap` | [30](#30-bootstrapper) |
 | `Bootstrapper` | [30](#30-bootstrapper) |
@@ -1062,6 +1062,7 @@ Uses: `ConfigFile`, `Features[T]`, `RequiredFlag[T]`, `DashArgs`, `executable`, 
 | `system.RegisterSignal` | [21](#21-pluggable-types) |
 | `system.Signal` | [20](#20-modular-predictors) |
 | `timezone.RegisterLocation` | [21](#21-pluggable-types) |
+| `uri.RegisterURL` | [99](#99-kitchen-sink) |
 | `UsageError` | [26](#26-library-embedding) |
 | `Validator` | [07](#07-dynamic-validation) |
 | `VersionCommand` | [10](#10-builtins-help-version) |

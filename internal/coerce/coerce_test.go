@@ -5,7 +5,6 @@ import (
 	"math"
 	"net"
 	"net/netip"
-	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -305,61 +304,8 @@ func TestCoerce_SignedIntegersAndFloats(t *testing.T) {
 	})
 }
 
-func TestCoerce_NetworkingAndURL(t *testing.T) {
+func TestCoerce_Networking(t *testing.T) {
 	t.Parallel()
-
-	t.Run("url pointer valid", func(t *testing.T) {
-		t.Parallel()
-
-		parsed, err := coerce.Value[*url.URL]("https://example.com:8443/api?key=val#section")
-
-		assert.NoError(t, err)
-		assert.Equal(t, "https", parsed.Scheme)
-		assert.Equal(t, "example.com:8443", parsed.Host)
-		assert.Equal(t, "/api", parsed.Path)
-		assert.Equal(t, "key=val", parsed.RawQuery)
-		assert.Equal(t, "section", parsed.Fragment)
-	})
-
-	t.Run("url pointer missing scheme", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := coerce.Value[*url.URL]("example.com/path")
-
-		assert.Error(t, err)
-		assert.Equal(t, `invalid URL "example.com/path"`, err.Error())
-		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(err))
-	})
-
-	t.Run("url pointer parse error", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := coerce.Value[*url.URL]("://bad")
-
-		assert.Error(t, err)
-		assert.Equal(t, `invalid URL "://bad"`, err.Error())
-		assert.Equal(t, "", errlines.Note(err))
-	})
-
-	t.Run("url value valid", func(t *testing.T) {
-		t.Parallel()
-
-		parsed, err := coerce.Value[url.URL]("http://localhost:3000")
-
-		assert.NoError(t, err)
-		assert.Equal(t, "http", parsed.Scheme)
-		assert.Equal(t, "localhost:3000", parsed.Host)
-	})
-
-	t.Run("url value missing scheme", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := coerce.Value[url.URL]("localhost/path")
-
-		assert.Error(t, err)
-		assert.Equal(t, `invalid URL "localhost/path"`, err.Error())
-		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(err))
-	})
 
 	t.Run("net.IP valid and invalid", func(t *testing.T) {
 		t.Parallel()
@@ -631,54 +577,8 @@ func TestCoerceMap(t *testing.T) {
 	})
 }
 
-func TestCoerceURLAndNumericEdgeCases(t *testing.T) {
+func TestCoerceNumericEdgeCases(t *testing.T) {
 	t.Parallel()
-
-	t.Run("url pointer valid", func(t *testing.T) {
-		t.Parallel()
-
-		value, err := coerce.Scalar("https://example.com/path", reflect.TypeFor[*url.URL]())
-
-		assert.NoError(t, err)
-
-		parsed := assertx.TypeAs[*url.URL](t, value)
-		assert.Equal(t, "https://example.com/path", parsed.String())
-	})
-
-	t.Run("url value valid", func(t *testing.T) {
-		t.Parallel()
-
-		value, err := coerce.Scalar("https://example.com/val", reflect.TypeFor[url.URL]())
-
-		assert.NoError(t, err)
-
-		parsed := assertx.TypeAs[url.URL](t, value)
-		assert.Equal(t, "https://example.com/val", parsed.String())
-	})
-
-	t.Run("url missing scheme rejected", func(t *testing.T) {
-		t.Parallel()
-
-		_, errPtr := coerce.Scalar("just-a-host", reflect.TypeFor[*url.URL]())
-		_, errValue := coerce.Scalar("just-a-host", reflect.TypeFor[url.URL]())
-
-		assert.Error(t, errPtr)
-		assert.Equal(t, `invalid URL "just-a-host"`, errPtr.Error())
-		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(errPtr))
-		assert.Error(t, errValue)
-		assert.Equal(t, `invalid URL "just-a-host"`, errValue.Error())
-		assert.Equal(t, "missing scheme, e.g. https://", errlines.Note(errValue))
-	})
-
-	t.Run("url invalid syntax rejected", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := coerce.Scalar("http://[fe80::1%en0]:invalid-port", reflect.TypeFor[*url.URL]())
-
-		assert.Error(t, err)
-		assert.Equal(t, `invalid URL "http://[fe80::1%en0]:invalid-port"`, err.Error())
-		assert.Equal(t, "", errlines.Note(err))
-	})
 
 	t.Run("float bit-sizes and boundaries", func(t *testing.T) {
 		t.Parallel()

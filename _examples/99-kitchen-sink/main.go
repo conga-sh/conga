@@ -6,6 +6,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/decoder/toml"
 	"github.com/conga-sh/conga/decoder/yaml"
+	"github.com/conga-sh/conga/uri"
 )
 
 func main() {
@@ -23,7 +24,8 @@ func main() {
 		RegisterDecoder(".yaml", yaml.Decode).
 		RegisterDecoder(".yml", yaml.Decode).
 		RegisterDecoder(".hcl", hcl.Decode).
-		AllowTags("kong")
+		AllowTags("kong").
+		Use(uri.RegisterURL)
 
 	if err := app.Run(); err != nil {
 		app.Exit(err)

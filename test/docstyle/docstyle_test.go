@@ -28,6 +28,7 @@ var publicPackages = []string{
 	"predict",
 	"system",
 	"timezone",
+	"uri",
 }
 
 func TestPublicPackages_HaveNoBackticksInComments(t *testing.T) {

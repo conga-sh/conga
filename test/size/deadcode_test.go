@@ -48,6 +48,22 @@ func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 	}
 }
 
+// url.URL support is opt-in through uri.RegisterURL, so the minimal example
+// links none of net/url, net/netip and unique.
+func TestMinimalHello_URLEliminated(t *testing.T) {
+	t.Parallel()
+
+	symbols := buildAndListSymbols(t, minimalExamplePath)
+
+	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
+
+	for symbol := range symbols {
+		for _, prefix := range []string{"net/url.", "net/netip.", "unique."} {
+			assertx.NotHasPrefix(t, symbol, prefix, "linker must drop URL support: %s", symbol)
+		}
+	}
+}
+
 // The decoder package has no package-level initializers and the registry stores
 // decoders as any, so the minimal example links none of its symbols.
 func TestMinimalHello_DecoderPackageEliminated(t *testing.T) {

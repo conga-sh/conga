@@ -21,6 +21,7 @@ import (
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
+	"github.com/conga-sh/conga/uri"
 )
 
 // checkEmptyError asserts an error row's exact message, origins, note, hint,
@@ -237,14 +238,14 @@ func TestRequiredEmptyValue_ParserMessageKept(t *testing.T) {
 			X conga.RequiredFlag[url.URL] `name:"x"`
 		}
 
-		app := conga.New[cli]().Args([]string{"--x="})
+		app := conga.New[cli]().Use(uri.RegisterURL).Args([]string{"--x="})
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid URL "" for flag --x`, err.Error())
 		diagnostic := conga.DiagnosticOf(err)
 		assert.Equal(t, []string(nil), diagnostic.Origins())
-		assert.Equal(t, `missing scheme, e.g. https://`, diagnostic.Note())
+		assert.Equal(t, "", diagnostic.Note())
 		assert.Equal(t, "", diagnostic.Hint())
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 2, app.ExitCode(err))

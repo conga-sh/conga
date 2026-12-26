@@ -78,7 +78,7 @@ For some field types, CONGA parses the listed values at startup, so that a value
 | `bool`, integer, or float with no `UnmarshalText` or `UnmarshalTextWithContext` method | Yes |
 | `time.Duration` | Yes |
 | Type with an `UnmarshalText` method and either a numeric kind or a `Bytes() int64` method, such as `conga.ByteSize` or `network.Port` | Yes |
-| Any other type, such as `netip.Addr`, `url.URL`, `system.Signal`, or your own struct or `string` type with `UnmarshalText` | No |
+| Any other type, such as `netip.Addr`, `system.Signal`, or your own struct or `string` type with `UnmarshalText` | No |
 | Any type with a parser registered through `app.RegisterType`, or through a kit function such as `system.RegisterSignal`, whichever row above it matches | No |
 
 A pointer to a type in the third row, such as `*conga.ByteSize`, is checked the same way. A `string` field with no parser accepts any text, so none of its listed values can fail.

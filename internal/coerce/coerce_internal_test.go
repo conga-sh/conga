@@ -60,36 +60,6 @@ func TestTimeError_Detail(t *testing.T) {
 	assertx.NoErrorCause(t, err)
 }
 
-func TestURLError(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name     string
-		kind     urlErrorKind
-		expected string
-		note     string
-	}{
-		{name: "malformed", kind: urlErrorMalformed, expected: `invalid URL "ht tp://x"`},
-		{name: "missing scheme", kind: urlErrorMissingScheme, expected: `invalid URL "example.com/x"`, note: "missing scheme, e.g. https://"},
-		{name: "unknown kind", kind: urlErrorKind(255), expected: `invalid URL "example.com/x"`},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := &urlError{raw: "example.com/x", kind: testCase.kind}
-			if testCase.kind == urlErrorMalformed {
-				err = &urlError{raw: "ht tp://x", kind: testCase.kind}
-			}
-
-			assert.Equal(t, testCase.expected, err.Error())
-			assert.Equal(t, testCase.note, err.Note())
-			assertx.NoErrorCause(t, err)
-		})
-	}
-}
-
 func TestNumError(t *testing.T) {
 	t.Parallel()
 

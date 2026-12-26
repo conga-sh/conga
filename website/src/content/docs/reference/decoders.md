@@ -56,7 +56,7 @@ The zero value of `Object` is an empty object ready to use. `Entries`, `Len`, an
 
 A nested `Object` is a section, which names a subcommand, a namespace such as `db`, or a map flag. `Object.Section(name)` returns the section under `name`, creating it on first use. A scalar becomes the text CONGA parses with the flag's type. `KindNumber` keeps the literal text it was given, `Int`, `Uint` and `Float` format their argument (`Float` uses the shortest representation at the value's own precision, so `float32(0.1)` becomes `"0.1"`), and `KindBool` is `true` or `false`.
 
-CONGA rejects `KindNull` wherever it expects a value. For a plain string field it rejects `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. For another field that takes one text value and has its own parser (`UnmarshalText`, `App.RegisterType`, or `url.URL`), `KindNumber` and `KindBool` reach that parser as the text they carry, and CONGA rejects `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. JSON preserves a number's literal text and tags it `KindNumber`, so its numbers reach the parser as written. TOML and HCL hand CONGA only the value's type, so their numbers, and TOML's datetimes, are the interpreted kinds.
+CONGA rejects `KindNull` wherever it expects a value. For a plain string field it rejects `KindBool`, `KindNumber`, `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. For another field that takes one text value and has its own parser (`UnmarshalText` or `App.RegisterType`), `KindNumber` and `KindBool` reach that parser as the text they carry, and CONGA rejects `KindInt`, `KindUint`, `KindFloat`, and `KindTime`. JSON preserves a number's literal text and tags it `KindNumber`, so its numbers reach the parser as written. TOML and HCL hand CONGA only the value's type, so their numbers, and TOML's datetimes, are the interpreted kinds.
 
 ### Building an `Object`
 
@@ -114,7 +114,7 @@ YAML passes every scalar as text, so a number for a string flag binds as written
 
 Quote such values in every typed format. A `KindNull` for a subcommand or namespace key is the empty section, which CONGA accepts and binds nothing.
 
-A non-numeric field whose type has its own parser (a type that implements `encoding.TextUnmarshaler`, a type registered with `App.RegisterType`, or `url.URL`) leaves that decision to the type. A value whose spelling CONGA keeps reaches the parser as written, and the parser, the field's tags and its `Validate` method decide whether it is valid. Those values are a JSON number (`KindNumber`) and a boolean in JSON, TOML and HCL (`KindBool`). JSON `{"signal": 15}` binds `system.Signal` `15`, `{"big": 5}` binds a `*big.Int` field, and `method = true` for a `network.HTTPMethod` field fails with the type's own message at bind time:
+A non-numeric field whose type has its own parser (a type that implements `encoding.TextUnmarshaler` or a type registered with `App.RegisterType`) leaves that decision to the type. A value whose spelling CONGA keeps reaches the parser as written, and the parser, the field's tags and its `Validate` method decide whether it is valid. Those values are a JSON number (`KindNumber`) and a boolean in JSON, TOML and HCL (`KindBool`). JSON `{"signal": 15}` binds `system.Signal` `15`, `{"big": 5}` binds a `*big.Int` field, and `method = true` for a `network.HTTPMethod` field fails with the type's own message at bind time:
 
 ```text no-copy
 unrecognized HTTP method "true" for flag --method

@@ -151,17 +151,25 @@ linters:
             - "$all"
             - "!**/network/**"
             - "!**/system/**"
+            - "!**/uri/**"
             - "!**/_examples/**"
             - "!**/*_test.go"
             - "!**/test/shell/**"
             - "!**/tools/**"
-          allow:
-            - "net/url"
           deny:
             - pkg: "net"
               desc: "net is modular and must only be imported in the network kit"
+            - pkg: "net/url"
+              desc: "net/url must only be imported in the uri kit"
             - pkg: "os/user"
               desc: "os/user is modular and must only be imported in the system kit"
+        uri_without_net:
+          list-mode: lax
+          files:
+            - "**/uri/**"
+          deny:
+            - pkg: "net$"
+              desc: "uri must not import net, which links cgo and makes apps dynamic"
         modular_decoders:
           list-mode: lax
           files:

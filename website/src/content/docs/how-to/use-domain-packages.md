@@ -212,10 +212,10 @@ $ restart --host api.internal --zone Mars/Base
 restart: error: unknown time zone "Mars/Base" for flag --zone
 ```
 
-Standard library types carry no help text of their own, so give these flags a `help` tag. `system.RegisterGroup`, `system.RegisterSignal`, and `network.RegisterInterface` bind `*user.Group`, `syscall.Signal`, and `*net.Interface` the same way.
+Standard library types carry no help text of their own, so give these flags a `help` tag. `system.RegisterGroup`, `system.RegisterSignal`, `network.RegisterInterface`, and `uri.RegisterURL` bind `*user.Group`, `syscall.Signal`, `*net.Interface`, and `*url.URL` the same way.
 
-:::caution[Register every standard library type]
-A flag of a standard library type with no registered parser stops the program at startup, on every run, exit 1. The message names the binding to add:
+:::caution[Register these standard library types]
+A flag of `*user.User`, `*user.Group`, `*net.Interface`, `*time.Location` or `*url.URL` with no registered parser stops the program at startup, on every run, exit 1. The message names the binding to add:
 
 ```text no-copy error={1}
 restart: error: struct Restart field As: unsupported type *user.User
@@ -239,6 +239,6 @@ The same checks apply to non-empty values (including whitespace-only ones) from 
 
 ## Where to go next
 
-- [Topical domain packages](/reference/domain-types/#topical-domain-packages): every type, binding, and predictor in the three packages.
+- [Topical domain packages](/reference/domain-types/#topical-domain-packages): every type, binding, and predictor in the domain packages.
 - [About domain packages](/explanation/domain-packages/): why the packages are separate, and what they add to a binary.
 - [How to add custom flag types](/how-to/add-custom-flag-types/): register a parser of your own with `RegisterType`.
