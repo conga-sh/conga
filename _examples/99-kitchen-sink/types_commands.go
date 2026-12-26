@@ -61,7 +61,8 @@ func (c *FilesystemCmd) Run(ctx context.Context, session *conga.Session) error {
 	return nil
 }
 
-// ValueCmd demonstrates the remaining built-in value types.
+// ValueCmd demonstrates the remaining value types. Endpoint is a url.URL,
+// which binds because main registers uri.RegisterURL.
 type ValueCmd struct {
 	Timeout  conga.OptionalFlag[time.Duration]     `default:"30s"                         safe:"true"`
 	Endpoint conga.OptionalFlag[url.URL]           `default:"https://example.com"         help:"API endpoint"          safe:"true"`

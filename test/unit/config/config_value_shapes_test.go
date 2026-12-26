@@ -26,6 +26,7 @@ import (
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
 	"github.com/conga-sh/conga/timezone"
+	"github.com/conga-sh/conga/uri"
 )
 
 type valueShapeDeployCmd struct {
@@ -780,6 +781,7 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 				Use(timezone.RegisterLocation).
 				Use(network.RegisterInterface).
 				Use(system.RegisterUser).
+				Use(uri.RegisterURL).
 				RegisterDecoder(".yaml", yaml.Decode).
 				ConfigOptions(conga.ConfigExplicit(cfgPath)).
 				Args([]string{})
@@ -1283,6 +1285,7 @@ func runTextKind(t *testing.T, name, content string) (*conga.App[textKindCLI], *
 	cli := new(textKindCLI)
 	app := conga.New(cli).
 		Name("shop").
+		Use(uri.RegisterURL).
 		RegisterDecoder(".json", json.Decode).
 		RegisterDecoder(".yaml", yaml.Decode).
 		RegisterDecoder(".hcl", hcl.Decode).
@@ -1628,6 +1631,7 @@ func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
 		cli := new(textKindCLI)
 		app := conga.New(cli).
 			Name("shop").
+			Use(uri.RegisterURL).
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(cfgPath)).
 			Args([]string{"--mime=text/plain"})
@@ -1692,6 +1696,7 @@ func TestConfigValueShapes_CustomDecoderNumberReachesTheTypesParser(t *testing.T
 		cli := new(textKindCLI)
 		app := conga.New(cli).
 			Name("shop").
+			Use(uri.RegisterURL).
 			RegisterDecoder(".conf", customDecode(func() *decoder.Object {
 				object := decoder.NewObject()
 				object.Set("host-name").Value(value)

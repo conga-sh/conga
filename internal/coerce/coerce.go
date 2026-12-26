@@ -7,7 +7,6 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
-	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -20,11 +19,6 @@ import (
 // IntervalFormat is the phrase of a range violation, completed by the
 // interval's two limits. It follows the value, as in "value 300 " + the phrase.
 const IntervalFormat = "is out of range [%s..%s]"
-
-const (
-	urlErrorMalformed     urlErrorKind = iota // url.Parse rejected the value
-	urlErrorMissingScheme                     // parsed, but Scheme == ""
-)
 
 const (
 	numErrorInvalid    numErrorKind = iota // syntax failure
@@ -135,10 +129,6 @@ func Supports(targetType reflect.Type, reg Registry) bool {
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
 		return true
-	case reflect.Pointer:
-		return targetType == reflect.TypeFor[*url.URL]()
-	case reflect.Struct:
-		return targetType == reflect.TypeFor[url.URL]()
 	default:
 		return false
 	}
@@ -395,28 +385,6 @@ func (e *timeError) Note() string {
 	return "expected RFC 3339, e.g. 2006-01-02T15:04:05Z"
 }
 
-// urlErrorKind identifies the URL expectation violated by a raw value.
-type urlErrorKind uint8
-
-type urlError struct {
-	raw  string
-	kind urlErrorKind
-}
-
-func (e *urlError) Error() string {
-	return fmt.Sprintf("invalid URL %q", e.raw)
-}
-
-// Note says what is missing from a URL without a scheme, and is empty for a
-// malformed one.
-func (e *urlError) Note() string {
-	if e.kind == urlErrorMissingScheme {
-		return "missing scheme, e.g. https://"
-	}
-
-	return ""
-}
-
 // numErrorKind identifies the numeric parse failure mode.
 type numErrorKind uint8
 
@@ -555,25 +523,6 @@ func scalar(raw string, targetType reflect.Type, decodeContext DecodeContext) (a
 	case reflect.Float32, reflect.Float64:
 		return coerceFloat(raw, targetType)
 
-	case reflect.Pointer:
-		if targetType == reflect.TypeFor[*url.URL]() {
-			return coerceURL(raw)
-		}
-
-		return nil, &unsupportedTypeError{targetType: targetType}
-
-	case reflect.Struct:
-		if targetType == reflect.TypeFor[url.URL]() {
-			parsedURL, err := coerceURL(raw)
-			if err != nil {
-				return nil, err
-			}
-
-			return *parsedURL, nil
-		}
-
-		return nil, &unsupportedTypeError{targetType: targetType}
-
 	default:
 		return nil, &unsupportedTypeError{targetType: targetType}
 	}
@@ -638,19 +587,6 @@ func unmarshalTextInto(target reflect.Value, raw string, decodeContext DecodeCon
 	}
 
 	return false, nil
-}
-
-func coerceURL(raw string) (*url.URL, error) {
-	parsedURL, err := url.Parse(raw)
-	if err != nil {
-		return nil, &urlError{raw: raw, kind: urlErrorMalformed}
-	}
-
-	if parsedURL.Scheme == "" {
-		return nil, &urlError{raw: raw, kind: urlErrorMissingScheme}
-	}
-
-	return parsedURL, nil
 }
 
 // coerceBool parses a boolean. It accepts every strconv.ParseBool spelling

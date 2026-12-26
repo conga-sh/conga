@@ -13,6 +13,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
+	"github.com/conga-sh/conga/uri"
 )
 
 // lineOneCLI declares one flag per built-in parser whose failure carries
@@ -232,7 +233,7 @@ func runLineOneCasesSequential[T any](t *testing.T, cases []lineOneCase) {
 				t.Setenv(name, value)
 			}
 
-			app := conga.New[T]().Args(testCase.args)
+			app := conga.New[T]().Use(uri.RegisterURL).Args(testCase.args)
 
 			err := app.RunContext(t.Context())
 

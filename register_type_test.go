@@ -108,6 +108,102 @@ func TestRegisterType_PositionalArg(t *testing.T) {
 	assert.Equal(t, conga.SourceCLI, cli.ArgID.Source())
 }
 
+func TestRegisterType_PositionalArgDefault(t *testing.T) {
+	t.Parallel()
+
+	t.Run("parser accepts the default", func(t *testing.T) {
+		t.Parallel()
+
+		cli := new(registeredDefaultArgCLI)
+		app := conga.New(cli).Args([]string{})
+
+		app.RegisterType(parseCustomUUID)
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, "uuid-local", cli.Cluster.Get().raw)
+		assert.Equal(t, conga.SourceDefault, cli.Cluster.Source())
+	})
+
+	t.Run("parser rejects the default", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[registeredDefaultArgCLI]().Args([]string{})
+
+		app.RegisterType(func(value string) (customUUID, error) {
+			return customUUID{}, errors.New("unknown cluster")
+		})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, "unknown cluster for argument <cluster>", err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, []string{"default value"}, errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+}
+
+func TestRegisterType_SubcommandFlag(t *testing.T) {
+	t.Parallel()
+
+	accepted := []struct {
+		name string
+		args []string
+	}{
+		{name: "named subcommand", args: []string{"deploy", "--target", "uuid-prod"}},
+		{name: "implicit subcommand", args: []string{"--target", "uuid-prod"}},
+	}
+
+	for _, scenario := range accepted {
+		t.Run("parser accepts the value on the "+scenario.name, func(t *testing.T) {
+			t.Parallel()
+
+			cli := new(registeredSubcommandCLI)
+			app := conga.New(cli).Args(scenario.args)
+
+			app.RegisterType(parseCustomUUID)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, "uuid-prod", cli.Deploy.Get().Target.Get().raw)
+			assert.Equal(t, conga.SourceCLI, cli.Deploy.Get().Target.Source())
+		})
+	}
+
+	rejected := []struct {
+		name string
+		args []string
+	}{
+		{name: "named subcommand", args: []string{"deploy", "--target", "prod"}},
+		{name: "implicit subcommand", args: []string{"--target", "prod"}},
+	}
+
+	for _, scenario := range rejected {
+		t.Run("parser rejects the value on the "+scenario.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := conga.New[registeredSubcommandCLI]().Args(scenario.args)
+
+			app.RegisterType(parseCustomUUID)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assert.Equal(t, "must start with uuid- prefix for flag --target", err.Error())
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Zero(t, errlines.Origins(err))
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+		})
+	}
+}
+
 func TestRegisterType_CoercionError_InvalidScalar(t *testing.T) {
 	t.Parallel()
 
@@ -243,6 +339,26 @@ type registeredTypeCLI struct {
 }
 
 func (c *registeredTypeCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+type registeredDefaultArgCLI struct {
+	Cluster conga.OptionalArg[customUUID] `default:"uuid-local" help:"Cluster to connect to"`
+}
+
+func (c *registeredDefaultArgCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+type registeredSubcommandCLI struct {
+	Deploy conga.Command[registeredDeployCmd] `implicit:"true" name:"deploy" summary:"Deploy a release"`
+}
+
+type registeredDeployCmd struct {
+	Target conga.OptionalFlag[customUUID] `help:"Target environment ID"`
+}
+
+func (c *registeredDeployCmd) Run(_ context.Context, _ *conga.Session) error {
 	return nil
 }
 

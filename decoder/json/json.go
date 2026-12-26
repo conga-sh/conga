@@ -49,7 +49,7 @@
 // bool value.
 //
 // A number or a boolean for a text field whose type has its own parser
-// (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// (UnmarshalText or a registered type) reaches that parser as
 // written, as on the command line ({"signal": 15}, {"x": 1.10}). A plain string
 // field rejects a number or a boolean instead of using its text, so quote the
 // value, {"name": "1.10"}. CONGA rejects a null wherever a value is expected,

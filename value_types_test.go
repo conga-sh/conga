@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os/user"
 	"strings"
 	"syscall"
@@ -308,6 +309,48 @@ type gatedGroupCLI struct {
 	Group    conga.OptionalFlag[*user.Group]    `feature:"admin"      help:"Group"`
 }
 
+type urlValueCLI struct {
+	noopRunner
+
+	Endpoint conga.OptionalFlag[url.URL] `help:"Endpoint"`
+}
+
+type urlPointerCLI struct {
+	noopRunner
+
+	Endpoint conga.OptionalFlag[*url.URL] `help:"Endpoint"`
+}
+
+type urlTriplePointerCLI struct {
+	noopRunner
+
+	Endpoint conga.OptionalFlag[***url.URL] `help:"Endpoint"`
+}
+
+type locationValueCLI struct {
+	noopRunner
+
+	Zone conga.OptionalFlag[time.Location] `help:"Zone"`
+}
+
+type userValueCLI struct {
+	noopRunner
+
+	As conga.OptionalFlag[user.User] `help:"User"`
+}
+
+type groupValueCLI struct {
+	noopRunner
+
+	Group conga.OptionalFlag[user.Group] `help:"Group"`
+}
+
+type interfaceValueCLI struct {
+	noopRunner
+
+	Via conga.OptionalFlag[net.Interface] `help:"Interface"`
+}
+
 type interfaceCLI struct {
 	noopRunner
 
@@ -334,6 +377,97 @@ func TestSchema_UnsupportedValueType(t *testing.T) {
 		err := app.Run()
 
 		assertUnsupportedValueType(t, err, "struct locationCLI field Zone: unsupported type *time.Location", "register a parser with app.Use(timezone.RegisterLocation)")
+	})
+
+	t.Run("url value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[urlValueCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct urlValueCLI field Endpoint: unsupported type url.URL", "register a parser with app.Use(uri.RegisterURL)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("url pointer", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[urlPointerCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct urlPointerCLI field Endpoint: unsupported type *url.URL", "register a parser with app.Use(uri.RegisterURL)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("url behind three pointers", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[urlTriplePointerCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct urlTriplePointerCLI field Endpoint: unsupported type ***url.URL", "register a parser with app.RegisterType")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("location value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[locationValueCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct locationValueCLI field Zone: unsupported type time.Location", "register a parser with app.Use(timezone.RegisterLocation)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("user value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[userValueCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct userValueCLI field As: unsupported type user.User", "register a parser with app.Use(system.RegisterUser)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("group value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[groupValueCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct groupValueCLI field Group: unsupported type user.Group", "register a parser with app.Use(system.RegisterGroup)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("network interface value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[interfaceValueCLI]().Args(nil)
+
+		err := app.Run()
+
+		assertUnsupportedValueType(t, err, "struct interfaceValueCLI field Via: unsupported type net.Interface", "register a parser with app.Use(network.RegisterInterface)")
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
 	t.Run("type without a kit binding", func(t *testing.T) {

@@ -58,8 +58,6 @@ func TestSupports_MatchesScalarWith(t *testing.T) {
 		{reflect.TypeFor[float32](), true},
 		{reflect.TypeFor[supportsNamedInt](), true},
 		{reflect.TypeFor[time.Duration](), true},
-		{reflect.TypeFor[url.URL](), true},
-		{reflect.TypeFor[*url.URL](), true},
 		{reflect.TypeFor[supportsTextValue](), true},
 		{reflect.TypeFor[*supportsTextValue](), true},
 		{reflect.TypeFor[supportsContextValue](), true},
@@ -77,6 +75,8 @@ func TestSupports_MatchesScalarWith(t *testing.T) {
 		{reflect.TypeFor[[]string](), false},
 		{reflect.TypeFor[map[string]string](), false},
 		{reflect.TypeFor[net.IPNet](), false},
+		{reflect.TypeFor[url.URL](), false},
+		{reflect.TypeFor[*url.URL](), false},
 		{reflect.TypeFor[context.Context](), false},
 	}
 

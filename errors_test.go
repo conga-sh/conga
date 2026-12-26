@@ -27,6 +27,7 @@ import (
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
 	"github.com/conga-sh/conga/system"
+	"github.com/conga-sh/conga/uri"
 )
 
 func causeTypeOf(err error) string {
@@ -2124,7 +2125,7 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 		t.Parallel()
 
 		cli := new(CustomTypeCLI)
-		app := conga.New(cli).Args([]string{
+		app := conga.New(cli).Use(uri.RegisterURL).Args([]string{
 			"--url", "https://example.com/api/v1?query=test",
 			"--ptr", "custom-pointer-val",
 		})
@@ -2142,7 +2143,7 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 	t.Run("invalid URL pointer fails coercion", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[CustomTypeCLI]().Args([]string{"--url", "http://[invalid-host-bracket"})
+		app := conga.New[CustomTypeCLI]().Use(uri.RegisterURL).Args([]string{"--url", "http://[invalid-host-bracket"})
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
@@ -2157,7 +2158,7 @@ func TestPointerTargetCoercion_Issue07(t *testing.T) {
 	t.Run("failing pointer TextUnmarshaler fails coercion", func(t *testing.T) {
 		t.Parallel()
 
-		app := conga.New[CustomTypeCLI]().Args([]string{"--ptr", "fail"})
+		app := conga.New[CustomTypeCLI]().Use(uri.RegisterURL).Args([]string{"--ptr", "fail"})
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)

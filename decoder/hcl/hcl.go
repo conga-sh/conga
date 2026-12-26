@@ -35,7 +35,7 @@
 // not its spelling, so a whole number outside both 64-bit integer ranges is rejected whether it
 // was written in full or with an exponent (1e30), as is a number that
 // overflows float64. A boolean for a field whose type has its own parser
-// (UnmarshalText, a registered type, or url.URL) reaches that parser as
+// (UnmarshalText or a registered type) reaches that parser as
 // written. A number for such a field is an error with the note "but this
 // setting takes a string", because name = 1.10 and name = 1.1 both arrive as
 // the float 1.1. Quote such values, name = "1.10".

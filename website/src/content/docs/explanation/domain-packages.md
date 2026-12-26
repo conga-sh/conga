@@ -1,13 +1,13 @@
 ---
 title: About domain packages
-description: Why the network, system, and timezone packages live outside core CONGA, how they adapt standard library types, and why the predict package stands alone.
+description: Why the network, system, timezone, and uri packages live outside core CONGA, how they adapt standard library types, and why the predict package stands alone.
 ---
 
-CONGA packages completion-capable domain types and predictors into three modular domain packages, `network`, `system`, and `timezone`. The `network` and `system` packages bundle domain value types alongside standard library bindings, while `timezone` provides an autocompletion predictor and a binding for `*time.Location`. The split serves two purposes. It keeps binaries that don't use these types small, and it adapts standard library types that can't implement CONGA's interfaces themselves.
+CONGA keeps domain types, predictors, and standard library bindings in four modular domain packages, `network`, `system`, `timezone`, and `uri`. The `network` and `system` packages bundle domain value types alongside standard library bindings, `timezone` provides an autocompletion predictor and a binding for `*time.Location`, and `uri` provides a binding for `url.URL` and `*url.URL`. The split serves two purposes. It keeps binaries that don't use these types small, and it adapts standard library types that can't implement CONGA's interfaces themselves.
 
 ## Linker boundaries and binary footprint
 
-Core CONGA packages never import `net` or `os/user`. Importing `net` pulls the Go networking runtime, socket machinery, and resolver code into the compiled binary. Importing `os/user` pulls system user database lookup and Cgo dependencies.
+Core CONGA packages never import `net`, `os/user`, or `net/url`. Importing `net` pulls the Go networking runtime, socket machinery, and resolver code into the compiled binary. Importing `os/user` pulls system user database lookup and Cgo dependencies. Importing `net/url` links `net/netip` and `unique`. The `uri` package imports `net/url` and does not import `net`.
 
 If the root package registered handlers for these domains, every CLI built with the framework would carry those dependencies regardless of need, and a file manipulation tool would link the networking runtime.
 
@@ -15,10 +15,10 @@ These packages isolate external domain dependencies behind explicit imports, so 
 
 ## Two ways to declare a domain field
 
-Each domain package provides value types and standard library bindings for its domain.
+Each domain package provides value types, standard library bindings, or both for its domain.
 
 - Domain types (`network.Host`, `system.User`, `system.Signal`, and the rest) implement `encoding.TextUnmarshaler` and `predict.Predictable` directly. Declaring a field with one enables coercion and completion. Schema build detects the interfaces, and CONGA calls `Predict` only when the shell completes that field.
-- The `Register*` bindings adapt Go standard library types (`*net.Interface`, `*user.User`, `syscall.Signal`, `*time.Location`) to CONGA's parsing and completion interfaces. Each calls `App.RegisterType` with a parser and a predictor, mounting via `app.Use(...)`. Command fields then hold the standard library type in a container, such as `conga.OptionalFlag[*time.Location]`.
+- The `Register*` bindings adapt Go standard library types (`*net.Interface`, `*user.User`, `syscall.Signal`, `*time.Location`, `*url.URL`) to CONGA's parsing and completion interfaces. Each supplies a parser and an optional predictor through `App.RegisterType`, mounting via `app.Use(...)`. `uri.RegisterURL` supplies only a parser. Command fields then hold the standard library type in a container, such as `conga.OptionalFlag[*time.Location]`.
 
 ```go
 type Config struct {

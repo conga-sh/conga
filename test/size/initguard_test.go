@@ -53,6 +53,7 @@ var optInInitGuardPackages = []string{
 	"internal/why",
 	"predict",
 	"timezone",
+	"uri",
 }
 
 func TestOptInPackages_HaveNoDynamicInitializers(t *testing.T) {

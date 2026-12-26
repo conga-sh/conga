@@ -771,9 +771,9 @@ func textValueNoun(flag *spec.Flag, value decoder.Value, takes string) string {
 
 // hasOwnParser reports whether a text flag's value type parses its own text.
 // That holds for a type that is not string kind (every such declarable text
-// type has a registered parser, parses itself, or is url.URL), and for a
-// string-kind type with a registered parser or its own UnmarshalText. A plain
-// string or named string has none.
+// type has a registered parser or parses itself), and for a string-kind type
+// with a registered parser or its own UnmarshalText. A plain string or named
+// string has none.
 func hasOwnParser(flag *spec.Flag) bool {
 	valueType := spec.DerefType(spec.FlagValueType(flag))
 

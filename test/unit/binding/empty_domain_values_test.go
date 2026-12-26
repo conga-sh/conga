@@ -2,6 +2,7 @@ package binding_test
 
 import (
 	"net"
+	"net/url"
 	"os/user"
 	"strconv"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
 	"github.com/conga-sh/conga/timezone"
+	"github.com/conga-sh/conga/uri"
 )
 
 type emptyDomainFlagCLI[T any] struct {
@@ -79,6 +81,42 @@ func TestEmptyDomainRequiredFlags(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			assertEmptyDomainFlagRejected(t, err, `invalid network interface "" for flag --x`)
+		}
+	})
+
+	t.Run("url.URL", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[url.URL]]().
+				Use(uri.RegisterURL).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid URL "" for flag --x`)
+			diagnostic := conga.DiagnosticOf(err)
+			assert.Equal(t, []string(nil), diagnostic.Origins())
+			assert.Equal(t, "", diagnostic.Note())
+			assert.Equal(t, "", diagnostic.Hint())
+		}
+	})
+
+	t.Run("*url.URL", func(t *testing.T) {
+		t.Parallel()
+
+		for _, blank := range []string{"", "   "} {
+			app := conga.New[emptyDomainFlagCLI[*url.URL]]().
+				Use(uri.RegisterURL).
+				Args([]string{"--x=" + blank})
+
+			err := app.RunContext(t.Context())
+
+			assertEmptyDomainFlagRejected(t, err, `invalid URL "" for flag --x`)
+			diagnostic := conga.DiagnosticOf(err)
+			assert.Equal(t, []string(nil), diagnostic.Origins())
+			assert.Equal(t, "", diagnostic.Note())
+			assert.Equal(t, "", diagnostic.Hint())
 		}
 	})
 

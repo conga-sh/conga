@@ -73,8 +73,8 @@ func unsupportedValueTypeError(role string, targetType reflect.Type, parsers coe
 // domain-package binding for the standard library types the kits register,
 // otherwise App.RegisterType. A nested slice or map has no registration; it
 // binds as one value once a named type implements encoding.TextUnmarshaler.
-// The kit types are matched by package path and name because root conga
-// can't import os/user or net.
+// The kit types are matched by package path and name, with or without one
+// pointer, because root conga can't import os/user, net or net/url.
 func parserHint(targetType reflect.Type) string {
 	if spec.IsCollection(targetType) {
 		collection := cond.If(targetType.Kind() == reflect.Map, "map", "slice")
@@ -82,19 +82,22 @@ func parserHint(targetType reflect.Type) string {
 		return "give the " + collection + " a named type that implements encoding.TextUnmarshaler"
 	}
 
-	if targetType.Kind() == reflect.Pointer {
-		element := targetType.Elem()
+	element := targetType
+	if element.Kind() == reflect.Pointer {
+		element = element.Elem()
+	}
 
-		switch element.PkgPath() + "." + element.Name() {
-		case "time.Location":
-			return "register a parser with app.Use(timezone.RegisterLocation)"
-		case "os/user.User":
-			return "register a parser with app.Use(system.RegisterUser)"
-		case "os/user.Group":
-			return "register a parser with app.Use(system.RegisterGroup)"
-		case "net.Interface":
-			return "register a parser with app.Use(network.RegisterInterface)"
-		}
+	switch element.PkgPath() + "." + element.Name() {
+	case "time.Location":
+		return "register a parser with app.Use(timezone.RegisterLocation)"
+	case "os/user.User":
+		return "register a parser with app.Use(system.RegisterUser)"
+	case "os/user.Group":
+		return "register a parser with app.Use(system.RegisterGroup)"
+	case "net.Interface":
+		return "register a parser with app.Use(network.RegisterInterface)"
+	case "net/url.URL":
+		return "register a parser with app.Use(uri.RegisterURL)"
 	}
 
 	return "register a parser with app.RegisterType"

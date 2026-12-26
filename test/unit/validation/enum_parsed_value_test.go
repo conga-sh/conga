@@ -22,6 +22,7 @@ import (
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
+	"github.com/conga-sh/conga/uri"
 )
 
 // Level parses its own words and has no String method.
@@ -909,8 +910,8 @@ type enumParsedCLI struct {
 func TestEnum_ParsedTypes(t *testing.T) {
 	t.Parallel()
 
-	withUsers := func(app *conga.App[enumParsedCLI]) *conga.App[enumParsedCLI] {
-		app.Use(system.RegisterUser)
+	withKits := func(app *conga.App[enumParsedCLI]) *conga.App[enumParsedCLI] {
+		app.Use(system.RegisterUser).Use(uri.RegisterURL)
 
 		return app
 	}
@@ -919,7 +920,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 		t.Helper()
 
 		cli := new(enumParsedCLI)
-		app := withUsers(conga.New(cli)).Args(args)
+		app := withKits(conga.New(cli)).Args(args)
 
 		err := app.Run()
 
@@ -931,7 +932,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	reject := func(t *testing.T, flagName, raw, accepted string) {
 		t.Helper()
 
-		app := withUsers(conga.New[enumParsedCLI]()).Args([]string{"--" + flagName, raw})
+		app := withKits(conga.New[enumParsedCLI]()).Args([]string{"--" + flagName, raw})
 
 		err := app.Run()
 
@@ -948,7 +949,7 @@ func TestEnum_ParsedTypes(t *testing.T) {
 	t.Run("bool rejects false", func(t *testing.T) {
 		t.Parallel()
 
-		app := withUsers(conga.New[enumParsedCLI]()).Args([]string{"--verbose=false"})
+		app := withKits(conga.New[enumParsedCLI]()).Args([]string{"--verbose=false"})
 
 		err := app.Run()
 
