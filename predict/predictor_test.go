@@ -553,6 +553,16 @@ func TestCombinators(t *testing.T) {
 		assert.Equal(t, []string{"xab"}, itemValues(result.Items))
 	})
 
+	t.Run("repeated prefix prepends in order", func(t *testing.T) {
+		t.Parallel()
+
+		pred := predict.Values("x").Prefix("b").Prefix("a")
+
+		result := pred.Invoke(predict.Context{})
+
+		assert.Equal(t, []string{"abx"}, itemValues(result.Items))
+	})
+
 	t.Run("usage message", func(t *testing.T) {
 		t.Parallel()
 
@@ -1246,10 +1256,11 @@ func assertTags(t *testing.T, pred predict.Predictor) {
 // TestPrefix_TypedWord covers predictor × typed word.
 //   - predictor: callback, batch, Timeout alternative, MultiParts, Timeout with
 //     a MultiParts alternative, callback returning a MultiParts, nested
-//     prefixes, Timeout alternative with its own prefix (file predictors are in
-//     TestFiles_Prefix and TestDirs_Prefix)
+//     prefixes, repeated prefixes, Timeout alternative with its own prefix
+//     (file predictors are in TestFiles_Prefix and TestDirs_Prefix)
 //   - typed word: empty, part of the prefix, the whole prefix, prefix and
-//     value, no match, a bare quote (MultiParts)
+//     value, no match, a bare quote (MultiParts), the inner prefix alone
+//     (repeated prefixes)
 func TestPrefix_TypedWord(t *testing.T) {
 	t.Parallel()
 
@@ -1344,6 +1355,19 @@ func TestPrefix_TypedWord(t *testing.T) {
 		assertOffers(t, pred, "a/b/", noFile, "a/b/main", "a/b/next")
 		assertOffers(t, pred, "a/b/n", noFile, "a/b/next")
 		assertOffersNothing(t, pred, "zz", noFile)
+	})
+
+	t.Run("repeated prefixes", func(t *testing.T) {
+		t.Parallel()
+
+		pred := branchPredictor().Prefix("b/").Prefix("a/")
+
+		assertOffers(t, pred, "", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/b/", noFile, "a/b/main", "a/b/next")
+		assertOffers(t, pred, "a/b/n", noFile, "a/b/next")
+		assertOffersNothing(t, pred, "b/", noFile)
 	})
 
 	t.Run("timeout alternative with its own prefix", func(t *testing.T) {
