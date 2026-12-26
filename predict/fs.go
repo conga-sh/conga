@@ -273,7 +273,7 @@ func (scan *fsScan) styledAsExecutable(entry os.DirEntry) bool {
 		return false
 	}
 
-	if term := strings.Trim(scan.filterTerm, `'"`); term != "" && !matchesSmartCase(entry.Name(), term, strings.ToLower(term)) {
+	if scan.filterTerm != "" && !matchesSmartCase(entry.Name(), scan.filterTerm, strings.ToLower(scan.filterTerm)) {
 		return false
 	}
 

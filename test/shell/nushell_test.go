@@ -469,6 +469,17 @@ func TestNushell_QuotedArguments(t *testing.T) {
 	})
 }
 
+func TestNushell_QuotedAttachedFlagContext(t *testing.T) {
+	t.Parallel()
+
+	workspace := setupShellCompletion(t)
+
+	result := workspace.RunNushellCompletion(t, "shell-completion", `shell-completion deploy --env="production" --cluster prod-`)
+
+	assert.Equal(t, "", result.Stderr)
+	assert.Equal(t, []string{"prod-us-east-1", "prod-eu-west-1", "prod-ap-southeast-1"}, candidateValues(result.Candidates))
+}
+
 func TestNushell_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 	t.Parallel()
 

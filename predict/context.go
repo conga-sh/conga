@@ -7,13 +7,13 @@ import (
 
 // Context provides contextual data and metadata about the current command line invocation being completed.
 type Context struct {
-	// ToComplete is the word fragment under the cursor being completed. The
-	// implicit filtering term of a Predictor is derived from it unless
-	// FilterText has been called with a non-empty query. Under a Prefix, the
-	// predictor's children see only the text after the prefix. They see ""
-	// while the word is still part of the prefix, and the whole word when it
-	// can't match the prefix. A MultiParts segment function sees the current
-	// segment of that text.
+	// ToComplete is the word fragment under the cursor being completed, with
+	// the shell's quoting normally already removed. The implicit filtering
+	// term of a Predictor is derived from it unless FilterText has been called
+	// with a non-empty query. Under a Prefix, the predictor's children see
+	// only the text after the prefix. They see "" while the word is still part
+	// of the prefix, and the whole word when it can't match the prefix. A
+	// MultiParts segment function sees the current segment of that text.
 	ToComplete string
 
 	// Args holds the positional arguments parsed before ToComplete for the

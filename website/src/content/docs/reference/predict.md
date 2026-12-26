@@ -94,11 +94,12 @@ A positional argument with no predictor and no `enum` shows its placeholder, fol
 
 ```go
 type Context struct {
-	// ToComplete is the word fragment under the cursor. Under a Prefix, the
-	// callbacks inside the predictor see only the text after the prefix. They
-	// see "" while the word is still part of the prefix, and the whole word
-	// when it can't match the prefix. A MultiParts segment function sees the
-	// current segment of that text.
+	// ToComplete is the word fragment under the cursor, with the shell's
+	// quoting normally already removed. Under a Prefix, the callbacks inside
+	// the predictor see only the text after the prefix. They see "" while
+	// the word is still part of the prefix, and the whole word when it can't
+	// match the prefix. A MultiParts segment function sees the current
+	// segment of that text.
 	ToComplete      string
 	Args            []string
 	Parts           []string

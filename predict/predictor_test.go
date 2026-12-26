@@ -1259,8 +1259,7 @@ func assertTags(t *testing.T, pred predict.Predictor) {
 //     prefixes, repeated prefixes, Timeout alternative with its own prefix
 //     (file predictors are in TestFiles_Prefix and TestDirs_Prefix)
 //   - typed word: empty, part of the prefix, the whole prefix, prefix and
-//     value, no match, a bare quote (MultiParts), the inner prefix alone
-//     (repeated prefixes)
+//     value, no match, the inner prefix alone (repeated prefixes)
 func TestPrefix_TypedWord(t *testing.T) {
 	t.Parallel()
 
@@ -1292,8 +1291,6 @@ func TestPrefix_TypedWord(t *testing.T) {
 		t.Parallel()
 
 		assertTags(t, tagPredictor().Prefix("x/"))
-		assertOffers(t, tagPredictor().Prefix("x/"), `"`, noFile|predict.DirectiveNoSpace, "x/web:")
-		assertOffers(t, tagPredictor().Prefix("x/"), `'`, noFile|predict.DirectiveNoSpace, "x/web:")
 		assertOffersNothing(t, tagPredictor().Prefix("x/"), "w", noFile)
 	})
 
@@ -1482,6 +1479,14 @@ func TestSuffix_TypedWord(t *testing.T) {
 
 		assertServices(t, pred)
 	})
+}
+
+func TestFilterItems_QuoteIsLiteral(t *testing.T) {
+	t.Parallel()
+
+	pred := predict.Values("it's", "it’s")
+
+	assertOffers(t, pred, "it'", predict.DirectiveNoFileCompletion, "it's")
 }
 
 func TestFilterText_Callback(t *testing.T) {
