@@ -15,10 +15,11 @@ import (
 )
 
 // TestDriverDiagnostics runs the shipped conga-lint binary the way the go
-// tool does (singlechecker over a module whose dependencies load from export
-// data), mirroring the production invocation. analysistest type-checks every
-// dependency from source and therefore cannot detect loading-mode regressions
-// such as resolution silently failing under the analysis driver.
+// tool does (dependencies load from export data unless an imported package
+// outside the patterns uses conga, which reloads), mirroring the production
+// invocation. analysistest type-checks every dependency from source and
+// therefore cannot detect loading-mode regressions such as resolution silently
+// failing under the analysis driver.
 func TestDriverDiagnostics(t *testing.T) {
 	t.Parallel()
 
@@ -34,6 +35,7 @@ func TestDriverDiagnostics(t *testing.T) {
 		arguments   []string
 		wantExit    int
 		wantMessage string
+		wantExact   string
 		// wantPattern is a regular expression the output must match, for
 		// positions whose column depends on how the package was loaded.
 		wantPattern string
@@ -48,6 +50,10 @@ func TestDriverDiagnostics(t *testing.T) {
 		{name: "enum next to path rules is clean", arguments: []string{"./enumtargetclean"}, wantExit: 0},
 		{name: "already declared note points at the earlier declaration", arguments: []string{"./earlierdeclaration"}, wantExit: 3, wantMessage: "earlierdeclaration/earlierdeclaration.go:53:2: struct DashArgsApp field Second: duplicate DashArgs field\nearlierdeclaration/earlierdeclaration.go:52:2: \tnote: already declared by field First\n"},
 		{name: "already declared note points at a cross-package ancestor", arguments: []string{"./shadowanchor"}, wantExit: 3, wantPattern: `shadowanchor/shadowanchor\.go:12:9: struct Child field Verbose: duplicate flag --verbose\nshadowlib/shadowlib\.go:14:\d+: \tnote: already declared by struct Root field Verbose on an ancestor command\n`},
+		{name: "custom TagSpecs imported provider reports misspelling and hint", arguments: []string{"./tagspecs"}, wantExit: 3, wantMessage: "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n"},
+		{name: "custom TagSpecs loaded by file name reports misspelling and hint", arguments: []string{"./tagspecs/tagspecs.go"}, wantExit: 3, wantMessage: "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n"},
+		{name: "clean custom TagSpecs fixture is clean", arguments: []string{"./tagspecsclean"}, wantExit: 0},
+		{name: "provider with broken test file still reports only importer finding", arguments: []string{"./tagspecsbrokenapp"}, wantExit: 3, wantExact: "tagspecsbrokenapp/tagspecsbrokenapp.go:14:2: struct App field Route: unknown struct tag \"patern\"\ntagspecsbrokenapp/tagspecsbrokenapp.go:14:2: \thint: did you mean \"pattern\"?\n"},
 		{name: "valid fixture is clean", arguments: []string{"./valid"}, wantExit: 0},
 	}
 
@@ -77,11 +83,45 @@ func TestDriverDiagnostics(t *testing.T) {
 				t.Fatalf("output missing %q:\n%s", testCase.wantMessage, output)
 			}
 
+			if testCase.wantExact != "" {
+				assert.Equal(t, testCase.wantExact, string(output))
+			}
+
 			if testCase.wantPattern != "" {
 				assertx.MatchesRegexp(t, string(output), testCase.wantPattern)
 			}
 		})
 	}
+
+	t.Run("go vet -vettool passes TagSpecs facts across packages", func(t *testing.T) {
+		t.Parallel()
+
+		command := exec.CommandContext(t.Context(), "go", "vet", "-vettool="+binary, "./tagspecs")
+		command.Dir = testdataDirectory(t)
+
+		command.Env = append(os.Environ(), "GOWORK=off")
+
+		output, err := command.CombinedOutput()
+		if exitError, hasExitError := errors.AsType[*exec.ExitError](err); !hasExitError || exitError.ExitCode() == 0 {
+			t.Fatalf("expected non-zero vet exit, got err=%v\n%s", err, output)
+		}
+
+		assert.Contains(t, string(output), "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n")
+	})
+
+	t.Run("clean and allow TagSpecs fixture apps run", func(t *testing.T) {
+		t.Parallel()
+
+		command := exec.CommandContext(t.Context(), "go", "test", "./tagspecsclean", "./tagspecsallow")
+		command.Dir = testdataDirectory(t)
+
+		command.Env = append(os.Environ(), "GOWORK=off")
+
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("fixture tests failed: %v\n%s", err, output)
+		}
+	})
 }
 
 // testdataDirectory resolves the testdata module directory for the analysis

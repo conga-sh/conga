@@ -34,8 +34,9 @@ type TagSpec struct {
 	Kind TagKind
 
 	// Validate optionally checks the raw string value of a TagKindString
-	// tag at schema build (both at runtime and in the static analyzer,
-	// which shares this parse path). The returned error should be
+	// tag at schema build (at runtime, and in the static analyzer for
+	// built-in types only; user types' Validate functions are never run
+	// during static analysis). The returned error should be
 	// self-describing; ParseFieldTags wraps it with the tag name and
 	// keeps it reachable through Unwrap unless it is already a
 	// *SchemaError, in which case it is propagated unchanged.

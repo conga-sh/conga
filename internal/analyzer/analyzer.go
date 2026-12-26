@@ -31,6 +31,7 @@ var Analyzer = &analysis.Analyzer{
 	Run:  run,
 	Requires: []*analysis.Analyzer{
 		inspect.Analyzer,
+		tagSpecsAnalyzer,
 	},
 }
 

@@ -15,10 +15,9 @@ import (
 )
 
 // congaBuiltinTaggedTypes maps the conga package's built-in tagged domain
-// types to their live TagSpecProvider implementations. Static analysis cannot
-// evaluate the analyzed code's TagSpecs() methods, so the built-in vocabulary
-// is consulted through the real conga types compiled into the analyzer,
-// keeping the type methods the single source of truth.
+// types to their live TagSpecProvider implementations. conga's own types use
+// the compiled-in methods because those include Validate; other types are
+// read from source by tagSpecsAnalyzer.
 //
 //nolint:gochecknoglobals // static dispatch table from analyzed type names to the real conga built-in implementations
 var congaBuiltinTaggedTypes = map[string]spec.TagSpecProvider{
@@ -33,7 +32,7 @@ var congaBuiltinTaggedTypes = map[string]spec.TagSpecProvider{
 // tagSpecs are the field's domain-type tag registrations; their keys join the
 // strict tag-key candidates.
 func (w *walker) validateNodeFieldTags(node *commandNode, field *commandField, tag reflect.StructTag, role string, tagSpecs []spec.TagSpec) bool {
-	roleKnown, err := w.fieldTagsError(node, tag, role, tagSpecs)
+	roleKnown, err := fieldTagsError(tag, role, tagSpecs, w.options.validationOptionsFor(node))
 	if !roleKnown {
 		return false
 	}
@@ -43,49 +42,14 @@ func (w *walker) validateNodeFieldTags(node *commandNode, field *commandField, t
 	return err == nil
 }
 
-// fieldTagsError validates tag against the candidates for role and returns
-// the error unreported, so a caller can attribute it to an owner other than
-// the command node; roleKnown is false for a role with no candidate table.
-func (w *walker) fieldTagsError(node *commandNode, tag reflect.StructTag, role string, tagSpecs []spec.TagSpec) (bool, error) {
-	candidates, roleKnown := spec.TagCandidatesForRole(role)
-	if !roleKnown {
-		return false, nil
-	}
-
-	if len(tagSpecs) > 0 {
-		candidates = slices.Concat(candidates, spec.FieldTagKeys(tagSpecs))
-	}
-
-	return true, spec.ValidateFieldTags(tag, role, candidates, w.options.validationOptionsFor(node))
-}
-
-// congaFieldTagSpecs resolves the field-tag specs of a flag or positional
-// argument element type. A slice or map collection resolves to its element,
-// and one pointer layer is unwrapped. Only named types declared by the conga
-// package resolve through the built-in dispatch: foreign types that happen to
-// share a builtin name are not honored statically, mirroring the runtime's
-// TagSpecProvider interface assertion (which also removes one pointer, so a
-// *conga.File satisfies it) and keeping the analyzer conservative (it may miss
-// diagnostics, never invent them).
+// congaFieldTagSpecs resolves the built-in field-tag specs for plain fields
+// only; custom types on plain fields are left to the runtime.
 func (w *walker) congaFieldTagSpecs(targetType types.Type) []spec.TagSpec {
 	if targetType == nil {
 		return nil
 	}
 
-	targetType = types.Unalias(targetType)
-
-	if staticIsCollection(targetType) {
-		switch underlying := targetType.Underlying().(type) {
-		case *types.Slice:
-			targetType = types.Unalias(underlying.Elem())
-		case *types.Map:
-			targetType = types.Unalias(underlying.Elem())
-		}
-	}
-
-	if pointer, ok := targetType.(*types.Pointer); ok {
-		targetType = types.Unalias(pointer.Elem())
-	}
+	targetType = staticTagSpecElement(targetType)
 
 	named, ok := targetType.(*types.Named)
 	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != congaPackagePath {
@@ -350,7 +314,7 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 			path:   innerField.Name(),
 		}
 
-		_, tagErr := w.fieldTagsError(node, innerTag, "feature", nil)
+		_, tagErr := fieldTagsError(innerTag, "feature", nil, w.options.validationOptionsFor(node))
 		reportFeatureFieldError(inner, tagErr)
 
 		if tagErr != nil {
@@ -473,9 +437,9 @@ func (w *walker) checkCascadingArity() {
 func (w *walker) checkFlagField(node *commandNode, field *commandField, tag reflect.StructTag, branchNames map[string]shadowOwner, branchShorts map[rune]shadowOwner, branchGroups map[groupPair]string, census *groupCensus) {
 	targetType := w.flagTargetType(field)
 	isBool := isBasicKind(targetType, types.Bool)
-	tagSpecs := w.congaFieldTagSpecs(targetType)
 
-	if !w.validateNodeFieldTags(node, field, tag, "flag", tagSpecs) {
+	tagSpecs, ok := w.checkValueFieldTags(node, field, tag, "flag", targetType)
+	if !ok {
 		return
 	}
 
@@ -731,9 +695,9 @@ func (w *walker) checkBuiltinShortPair(node *commandNode) {
 // checkArgField validates a positional argument field.
 func (w *walker) checkArgField(node *commandNode, field *commandField, tag reflect.StructTag) {
 	targetType := w.containerInnerType(field.object.Type())
-	tagSpecs := w.congaFieldTagSpecs(targetType)
 
-	if !w.validateNodeFieldTags(node, field, tag, "positional argument", tagSpecs) {
+	tagSpecs, ok := w.checkValueFieldTags(node, field, tag, "positional argument", targetType)
+	if !ok {
 		return
 	}
 
@@ -955,6 +919,85 @@ func (w *walker) containerInnerType(fieldType types.Type) types.Type {
 	}
 
 	return containerType
+}
+
+// resolveFieldTagSpecs resolves the TagSpecs of a flag or argument value type
+// by its TagSpecs method. conga's own types use the compiled-in methods
+// because those include Validate; other types are read from the facts
+// exported by tagSpecsAnalyzer. known is false only when a provider's specs
+// cannot be determined.
+func (w *walker) resolveFieldTagSpecs(targetType types.Type) ([]spec.TagSpec, bool) {
+	if targetType == nil {
+		return nil, true
+	}
+
+	pointer := types.NewPointer(staticTagSpecElement(targetType))
+	if !w.implements(pointer, w.conga.tagSpecProvider) {
+		return nil, true
+	}
+
+	selection := types.NewMethodSet(pointer).Lookup(nil, "TagSpecs")
+	if selection == nil {
+		return nil, false
+	}
+
+	method, ok := selection.Obj().(*types.Func)
+	if !ok {
+		return nil, false
+	}
+
+	if receiver := methodReceiverNamed(method); receiver != nil && receiver.Obj().Pkg() != nil && receiver.Obj().Pkg().Path() == congaPackagePath {
+		provider, found := congaBuiltinTaggedTypes[receiver.Obj().Name()]
+		if !found {
+			return nil, false
+		}
+
+		return provider.TagSpecs(), true
+	}
+
+	specsByMethod, ok := w.pass.ResultOf[tagSpecsAnalyzer].(tagSpecsByMethod)
+	if !ok {
+		return nil, false
+	}
+
+	specs, known := specsByMethod[method.Origin()]
+
+	return specs, known
+}
+
+// checkValueFieldTags resolves the TagSpecs of a flag or argument value type
+// and validates tag against role. An unknown provider only adds
+// SkipUnknownTagKeyCheck on a copy of the options, never clearing the skip
+// set by a non-literal AllowTags list.
+func (w *walker) checkValueFieldTags(node *commandNode, field *commandField, tag reflect.StructTag, role string, targetType types.Type) ([]spec.TagSpec, bool) {
+	tagSpecs, known := w.resolveFieldTagSpecs(targetType)
+	options := w.options.validationOptionsFor(node)
+	options.SkipUnknownTagKeyCheck = options.SkipUnknownTagKeyCheck || !known
+
+	roleKnown, err := fieldTagsError(tag, role, tagSpecs, options)
+	if !roleKnown {
+		return tagSpecs, false
+	}
+
+	w.reportFieldError(node, field, err)
+
+	return tagSpecs, err == nil
+}
+
+// fieldTagsError validates tag against the candidates for role and returns
+// the error unreported, so a caller can attribute it to an owner other than
+// the command node; roleKnown is false for a role with no candidate table.
+func fieldTagsError(tag reflect.StructTag, role string, tagSpecs []spec.TagSpec, options spec.ValidationOptions) (bool, error) {
+	candidates, roleKnown := spec.TagCandidatesForRole(role)
+	if !roleKnown {
+		return false, nil
+	}
+
+	if len(tagSpecs) > 0 {
+		candidates = slices.Concat(candidates, spec.FieldTagKeys(tagSpecs))
+	}
+
+	return true, spec.ValidateFieldTags(tag, role, candidates, options)
 }
 
 // staticPlainByteSliceError mirrors the plain-byte-slice refusal of
@@ -1403,4 +1446,44 @@ func summaryTagError(tag reflect.StructTag) error {
 	_, err := spec.ParseSummaryTag(tag, "")
 
 	return err
+}
+
+// staticTagSpecElement unwraps aliases, a slice or map collection to its
+// element type, and one pointer layer.
+func staticTagSpecElement(targetType types.Type) types.Type {
+	targetType = types.Unalias(targetType)
+
+	if staticIsCollection(targetType) {
+		switch underlying := targetType.Underlying().(type) {
+		case *types.Slice:
+			targetType = types.Unalias(underlying.Elem())
+		case *types.Map:
+			targetType = types.Unalias(underlying.Elem())
+		}
+	}
+
+	if pointer, ok := targetType.(*types.Pointer); ok {
+		targetType = types.Unalias(pointer.Elem())
+	}
+
+	return targetType
+}
+
+func methodReceiverNamed(method *types.Func) *types.Named {
+	signature, ok := method.Type().(*types.Signature)
+	if !ok || signature.Recv() == nil {
+		return nil
+	}
+
+	receiver := types.Unalias(signature.Recv().Type())
+	if pointer, isPointer := receiver.(*types.Pointer); isPointer {
+		receiver = types.Unalias(pointer.Elem())
+	}
+
+	named, ok := receiver.(*types.Named)
+	if !ok {
+		return nil
+	}
+
+	return named
 }

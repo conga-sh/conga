@@ -48,13 +48,14 @@ var congaWrapperRoles = map[string]string{
 // wrapper internals, so classification never drifts from the engine's
 // zero-reflection contract.
 type congaTypes struct {
-	packageObject *types.Package
-	runner        *types.Interface
-	bootstrapper  *types.Interface
-	validator     *types.Interface
-	preRunner     *types.Interface
-	postRunner    *types.Interface
-	finalizer     *types.Interface
+	packageObject   *types.Package
+	runner          *types.Interface
+	bootstrapper    *types.Interface
+	validator       *types.Interface
+	preRunner       *types.Interface
+	postRunner      *types.Interface
+	finalizer       *types.Interface
+	tagSpecProvider *types.Interface
 }
 
 // groupPair identifies an exclusive/and group combination on a single command.
@@ -970,6 +971,7 @@ func resolveCongaTypes(congaPackage *types.Package) (*congaTypes, error) {
 		{name: "PreRunner", target: &resolved.preRunner},
 		{name: "PostRunner", target: &resolved.postRunner},
 		{name: "Finalizer", target: &resolved.finalizer},
+		{name: "TagSpecProvider", target: &resolved.tagSpecProvider},
 	}
 
 	for _, entry := range interfaces {
