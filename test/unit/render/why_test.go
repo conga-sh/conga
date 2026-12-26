@@ -3,6 +3,7 @@ package render_test
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"os"
@@ -3311,6 +3312,248 @@ func TestWhy_ConfigPathsChecked_NamedTargetOmitsSearchTier(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, goldenWhyConfigPathsNamedTarget, buffer.String())
+}
+
+// assertWhyConfigPathsError checks what every config search and load failure
+// shares: line 1 is the whole diagnostic and it is not a usage error.
+func assertWhyConfigPathsError(t *testing.T, err error) {
+	t.Helper()
+
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+}
+
+// A file named by the flag is never searched for, so a target that is also a
+// search path reads skipped without naming an earlier config file.
+func TestWhy_ConfigPathsNamedTargetsOnSearchPaths(t *testing.T) {
+	t.Run("first target missing", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("a.json", "b.json")).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--config-file", "a.json", "--config-file", "b.json", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "a.json" does not exist`, err.Error())
+		assert.IsError(t, err, os.ErrNotExist)
+		assertWhyConfigPathsError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, goldenWhyConfigPathsNamedSearchPathsMissing, buffer.String())
+	})
+
+	t.Run("first target malformed", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("a.json", []byte(`{bad`), 0o600))
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("a.json", "b.json")).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--config-file", "a.json", "--config-file", "b.json", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "a.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		syntacticErr := assertx.ErrorAs[*jsontext.SyntacticError](t, err)
+		assert.Equal(t, int64(1), syntacticErr.ByteOffset)
+		assertWhyConfigPathsError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, goldenWhyConfigPathsNamedSearchPathsMalformed, buffer.String())
+	})
+}
+
+type whyGatedConfigCLI struct {
+	noopRunner
+
+	ConfigFile conga.ConfigFile                       `env:"CONGA_TEST_WHY_GATED_CONFIG" feature:"gentle-force" help:"Config file" multi:"true"`
+	Features   conga.Features[whyUnknownFeatureFlags] `config:"experiments"              flag:"feature-gates"`
+}
+
+// A gated-off config-file flag names nothing in the report, and its failure
+// still leaves the search paths unsearched.
+func TestWhy_ConfigPathsGatedNamedTargetsOnSearchPaths(t *testing.T) {
+	t.Run("named by the flag", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("CONGA_TEST_WHY_GATED_CONFIG", "")
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyGatedConfigCLI]().
+			Name("whyapp").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("a.json", "b.json")).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--config-file", "a.json", "--config-file", "b.json", "--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "a.json" does not exist`, err.Error())
+		assert.IsError(t, err, os.ErrNotExist)
+		assertWhyConfigPathsError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, goldenWhyConfigPathsGatedFlag, buffer.String())
+	})
+
+	t.Run("named by the environment variable", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("CONGA_TEST_WHY_GATED_CONFIG", "a.json,b.json")
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyGatedConfigCLI]().
+			Name("whyapp").
+			EnableFeatures().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("a.json", "b.json")).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "a.json" does not exist`, err.Error())
+		assert.IsError(t, err, os.ErrNotExist)
+		assertWhyConfigPathsError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assert.Equal(t, goldenWhyConfigPathsGatedEnv, buffer.String())
+	})
+}
+
+// makeUnreadableSearchDir creates a "locked" directory in the working directory
+// that cannot be listed and returns the listing error.
+func makeUnreadableSearchDir(t *testing.T) error {
+	t.Helper()
+
+	assert.NoError(t, os.Mkdir("locked", 0o700))
+	assert.NoError(t, os.Chmod("locked", 0o000))
+	t.Cleanup(func() { _ = os.Chmod("locked", 0o700) })
+
+	_, readErr := os.ReadDir("locked")
+	if readErr == nil {
+		t.Skip("running with privileges or platform that bypasses directory modes")
+	}
+
+	return readErr
+}
+
+func TestWhy_ConfigPathsUnreadableDirectory(t *testing.T) {
+	cases := []struct {
+		name    string
+		options []conga.ConfigOption
+		want    string
+	}{
+		{
+			name:    "first-hit before a file",
+			options: []conga.ConfigOption{conga.ConfigPaths("locked", "b.json")},
+			want:    goldenWhyConfigPathsUnreadableDirFirstHit,
+		},
+		{
+			name:    "cascading before a file",
+			options: []conga.ConfigOption{conga.ConfigPaths("locked", "b.json"), conga.ConfigCascading()},
+			want:    goldenWhyConfigPathsUnreadableDirCascadingBefore,
+		},
+		{
+			name:    "cascading after a file",
+			options: []conga.ConfigOption{conga.ConfigPaths("b.json", "locked"), conga.ConfigCascading()},
+			want:    goldenWhyConfigPathsUnreadableDirCascadingAfter,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+			readErr := makeUnreadableSearchDir(t)
+
+			var buffer bytes.Buffer
+
+			app := conga.New[whyFailureMultiCLI]().
+				Name("whyapp").
+				RegisterDecoder(".json", json.Decode).
+				ConfigOptions(testCase.options...).
+				Stdout(&buffer).
+				EnableWhy().
+				Args([]string{"--why"})
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assert.Equal(t, fmt.Sprintf("read dir %q: %v", "locked", readErr), err.Error())
+			assert.IsError(t, err, os.ErrPermission)
+			assertWhyConfigPathsError(t, err)
+			assert.Equal(t, 1, app.ExitCode(err))
+			assert.Equal(t, testCase.want, buffer.String())
+		})
+	}
+
+	t.Run("json", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+		readErr := makeUnreadableSearchDir(t)
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("locked", "b.json")).
+			Stdout(&buffer).
+			EnableWhy(conga.WhyOptionJSON()).
+			Args([]string{"--why=json"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, fmt.Sprintf("read dir %q: %v", "locked", readErr), err.Error())
+		assert.IsError(t, err, os.ErrPermission)
+		assertWhyConfigPathsError(t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+		assertx.EqualJSON(t, goldenWhyConfigPathsUnreadableDirJSON, buffer.String(), whyJSONChecks())
+	})
+
+	t.Run("first-hit after a file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assert.NoError(t, os.WriteFile("b.json", []byte(`{}`), 0o600))
+		makeUnreadableSearchDir(t)
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFailureMultiCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigPaths("b.json", "locked")).
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenWhyConfigPathsUnreadableDirAfterHit, buffer.String())
+	})
 }
 
 // whyFailureCLI is the config-capable shape for --why config failure tests.

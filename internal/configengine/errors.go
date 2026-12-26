@@ -21,6 +21,9 @@ const (
 	// FailureConflict marks multiple conflicting configuration files found for
 	// one search-path tier.
 	FailureConflict FailureKind = "conflict"
+	// FailureUnreadableDirectory marks a search directory that could not be
+	// read, so no file in it is known.
+	FailureUnreadableDirectory FailureKind = "unreadable directory"
 )
 
 const (
@@ -44,12 +47,13 @@ type FailureKind string
 type FailureBranch string
 
 // Failure is the exported record of a configuration file failure: the failing
-// file as recorded by the engine, the expanded search path or target it
-// belongs to, its kind, the resolution branch that named it, the environment
-// variable that named it (environment branch only), the files resolution did
-// not read (verified or found before or after the failure, including files in
-// other search paths when a location conflicts), and the search paths of any
-// later conflicting locations in cascading mode.
+// file or search directory as recorded by the engine, the expanded search path
+// or target it belongs to, its kind, the resolution branch that named it, the
+// environment variable that named it (environment branch only), the files
+// resolution did not read (verified or found before or after the failure,
+// including files in other search paths when a search location fails in
+// cascading mode), and the search paths of any later conflicting locations in
+// cascading mode. In cascading mode it records the first failure of the search.
 type Failure struct {
 	Path       string
 	SearchPath string
@@ -61,8 +65,9 @@ type Failure struct {
 }
 
 // FailureOf extracts the Failure record from err when err is a configuration
-// file failure carrying a file path. Programmatic-document validation errors
-// carry no path and report false, as do all non-configengine errors.
+// file failure carrying a file or search directory path. Programmatic-document
+// validation errors carry no path and report false, as do all non-configengine
+// errors.
 func FailureOf(err error) (Failure, bool) {
 	failure, ok := errors.AsType[*configError](err)
 	if !ok || failure.path == "" {
@@ -80,11 +85,12 @@ func FailureOf(err error) (Failure, bool) {
 	}, true
 }
 
-// configError represents a failure reading or parsing configuration files, or
-// a strict-validation failure inside one. Its Error is the first line alone.
-// Only strict-validation errors carry an origin (the file or document the
-// offending entry came from) and may carry a hint; the errors from finding and
-// loading files name their file or directory in the message instead.
+// configError represents a failure reading or parsing configuration files or
+// search directories, or a strict-validation failure inside a file. Its Error
+// is the first line alone. Only strict-validation errors carry an origin (the
+// file or document the offending entry came from) and may carry a hint; the
+// errors from finding and loading files name their file or directory in the
+// message instead.
 type configError struct {
 	path       string
 	searchPath string
@@ -93,10 +99,11 @@ type configError struct {
 	kind       FailureKind
 	// branch and envKey record how the failing file was named, unread the
 	// files resolution did not read (verified or found before or after the
-	// failure, including files in other search paths when a location
-	// conflicts), and conflicts the search paths of later conflicting
-	// locations in cascading mode. They travel to FailureOf callers for --why
-	// failure reporting.
+	// failure, including files in other search paths when a search location
+	// fails in cascading mode), and conflicts the search paths of later
+	// conflicting locations in cascading mode. They travel to FailureOf callers
+	// for --why failure reporting. A cascading search keeps its first failure
+	// and searches on.
 	branch    FailureBranch
 	envKey    string
 	unread    []configdata.File

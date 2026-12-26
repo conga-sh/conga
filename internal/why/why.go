@@ -43,8 +43,8 @@ const SchemaVersion = 1
 // SchemaURI is the canonical JSON schema URI for --why=json.
 const SchemaURI = "https://conga.sh/schemas/why/v1.json"
 
-// Configuration load failure kinds, each rendered with its own Config paths
-// status.
+// Configuration load failure kinds, each selecting a Config paths status. The
+// two unreadable kinds share one.
 const (
 	// FailureInvalid marks a file that was read but cannot be used, or
 	// conflicting files in one search location. It renders as "invalid".
@@ -55,6 +55,10 @@ const (
 	// FailureUnreadable marks a file that could not be read, including one
 	// over the size limit. It renders as "cannot be read".
 	FailureUnreadable
+	// FailureUnreadableDirectory marks a search directory that could not be
+	// read. It renders as "cannot be read", and in first-hit mode later search
+	// paths render as "skipped".
+	FailureUnreadableDirectory
 )
 
 // Table headers shared by the main table and the Global Flags section.
@@ -209,7 +213,8 @@ type ConfigPath struct {
 	// (a config-file flag path, a configuration environment variable path, or
 	// the explicit option path) that lost to a higher-precedence named source
 	// and was never opened, or when a file was not read because another one
-	// failed.
+	// failed, or when first-hit resolution stopped at an earlier search
+	// directory that could not be read.
 	Status string
 	// Loaded is the concrete file the candidate resolved to when it differs
 	// from Path, such as a search-directory tier or a stem candidate. It is
@@ -237,8 +242,9 @@ type FailureKind int
 
 // Failure describes a configuration file load failure for the Config paths
 // section: SearchPath is the expanded candidate location the failure belongs
-// to, Loaded is the concrete failing file to mark (empty for a conflict), Kind
-// selects the status, and NamedBy holds the source that named the file.
+// to, Loaded is the concrete failing file to mark (empty for a conflict and for
+// an unreadable directory), Kind selects the status, and NamedBy holds the
+// source that named the file.
 type Failure struct {
 	SearchPath string
 	Loaded     string
@@ -1269,7 +1275,7 @@ func failureStatus(kind FailureKind) string {
 	switch kind {
 	case FailureMissing:
 		return statusDoesNotExist
-	case FailureUnreadable:
+	case FailureUnreadable, FailureUnreadableDirectory:
 		return statusCannotBeRead
 	case FailureInvalid:
 		return statusInvalid

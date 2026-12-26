@@ -1008,7 +1008,7 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 		}, failure)
 	})
 
-	t.Run("unreadable directory stops probing", func(t *testing.T) {
+	t.Run("unreadable directory fails the search and keeps probing", func(t *testing.T) {
 		t.Parallel()
 
 		unreadableDir := t.TempDir()
@@ -1020,13 +1020,17 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 			t.Skip("running with privileges or platform that bypasses directory modes")
 		}
 
+		beforeDir := t.TempDir()
+		beforeFile := writeResolveFixture(t, beforeDir, "demo.json", "host=before\n")
+		afterDir := t.TempDir()
+		afterFile := writeResolveFixture(t, afterDir, "demo.json", "host=after\n")
 		bothDir := t.TempDir()
 		writeResolveFixture(t, bothDir, "config.json", "host=a\n")
 		writeResolveFixture(t, bothDir, "demo.json", "host=b\n")
 
 		resolver := Resolver{
 			AppName:  "demo",
-			Settings: spec.ConfigSettings{Tier: []string{unreadableDir, bothDir}, Cascading: true},
+			Settings: spec.ConfigSettings{Tier: []string{beforeDir, unreadableDir, afterDir, bothDir}, Cascading: true},
 			Registry: testJSONRegistry(t),
 		}
 
@@ -1039,8 +1043,19 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 
-		_, ok := FailureOf(err)
-		assert.False(t, ok)
+		failure, ok := FailureOf(err)
+		assert.True(t, ok)
+		assert.Equal(t, Failure{
+			Path:       unreadableDir,
+			SearchPath: unreadableDir,
+			Kind:       FailureUnreadableDirectory,
+			Branch:     FailureBranchTier,
+			Unread: []configdata.File{
+				{Path: beforeFile, SearchPath: beforeDir},
+				{Path: afterFile, SearchPath: afterDir},
+			},
+			Conflicts: []string{bothDir},
+		}, failure)
 	})
 
 	t.Run("conflict before unreadable directory keeps conflict error", func(t *testing.T) {

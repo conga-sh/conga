@@ -162,11 +162,13 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 	}
 }
 
-// whyConfigPathInputs gathers the configuration-paths inputs of the report:
-// the registered decoder extensions, the example locations (suppressed when a
-// configuration file or document loaded, or when a configuration file failed
-// to load), and the [why.ConfigPathsInput] carrying per-tier probes, loaded
-// and unread file maps, conflicts, and the failure record.
+// whyConfigPathInputs gathers the configuration-paths inputs of the report: the
+// registered decoder extensions, the example locations (suppressed when a
+// configuration file or document loaded, or when a configuration file failed to
+// load), and the [why.ConfigPathsInput] carrying per-tier probes, loaded and
+// unread file maps, conflicts, and the failure record. The per-tier probes stay
+// empty after a failure on a named file, because the search did not run, so
+// even a candidate that is also a search path is not reported as one.
 func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]string, []string, why.ConfigPathsInput) {
 	var configDecoders []string
 
@@ -178,8 +180,11 @@ func (a *appCore) whyConfigPathInputs(session *Session, root *spec.Command) ([]s
 	expandedTiers := slicex.Map(resolver.EffectiveSearchPaths(), pathx.Expand)
 	configProbed := make(map[string][]string)
 
+	resolution := a.configResolution
+	probeTiers := resolution == nil || resolution.failure == nil || resolution.failure.Branch == configengine.FailureBranchTier
+
 	for _, candidate := range session.candidateFiles {
-		if slices.Contains(expandedTiers, candidate) {
+		if probeTiers && slices.Contains(expandedTiers, candidate) {
 			configProbed[candidate] = resolver.ProbedFiles(candidate, configDecoders)
 		}
 	}
@@ -230,24 +235,14 @@ func (a *appCore) whyConfigPathsInput(
 // conflict search paths from the memoized configuration resolution, when the
 // resolution failed on a configuration file. The failure kind and namedBy derive
 // from the kind and branch the engine recorded; a conflict has no single
-// concrete file, so its Loaded stays empty.
+// concrete file and an unreadable directory has none, so their Loaded stays
+// empty.
 func (a *appCore) whyFailure(root *spec.Command) (*why.Failure, map[string]string, []string) {
 	if a.configResolution == nil || a.configResolution.failure == nil {
 		return nil, nil, nil
 	}
 
 	failure := a.configResolution.failure
-
-	var kind why.FailureKind
-
-	switch failure.Kind {
-	case configengine.FailureMissing:
-		kind = why.FailureMissing
-	case configengine.FailureUnreadable:
-		kind = why.FailureUnreadable
-	case configengine.FailureInvalid, configengine.FailureConflict:
-		kind = why.FailureInvalid
-	}
 
 	namedBy := ""
 
@@ -267,7 +262,7 @@ func (a *appCore) whyFailure(root *spec.Command) (*why.Failure, map[string]strin
 
 	loaded := failure.Path
 
-	if failure.Kind == configengine.FailureConflict {
+	if failure.Kind == configengine.FailureConflict || failure.Kind == configengine.FailureUnreadableDirectory {
 		loaded = ""
 	}
 
@@ -283,7 +278,7 @@ func (a *appCore) whyFailure(root *spec.Command) (*why.Failure, map[string]strin
 	return &why.Failure{
 		SearchPath: failure.SearchPath,
 		Loaded:     loaded,
-		Kind:       kind,
+		Kind:       whyFailureKind(failure.Kind),
 		NamedBy:    namedBy,
 	}, unread, failure.Conflicts
 }
@@ -402,4 +397,21 @@ func singleConfigOrigin(sources map[string]ValueSource, origins map[string]confi
 	}
 
 	return origin
+}
+
+// whyFailureKind maps the kind the engine recorded to its report kind. A
+// conflict reports as invalid.
+func whyFailureKind(kind configengine.FailureKind) why.FailureKind {
+	switch kind {
+	case configengine.FailureMissing:
+		return why.FailureMissing
+	case configengine.FailureUnreadable:
+		return why.FailureUnreadable
+	case configengine.FailureUnreadableDirectory:
+		return why.FailureUnreadableDirectory
+	case configengine.FailureInvalid, configengine.FailureConflict:
+		return why.FailureInvalid
+	}
+
+	return why.FailureInvalid
 }

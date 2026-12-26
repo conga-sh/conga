@@ -234,6 +234,33 @@ var (
 	//go:embed testdata/why/config_paths_omitted.golden
 	goldenWhyConfigPathsOmitted string
 
+	//go:embed testdata/why/config_paths_gated_env.golden
+	goldenWhyConfigPathsGatedEnv string
+
+	//go:embed testdata/why/config_paths_gated_flag.golden
+	goldenWhyConfigPathsGatedFlag string
+
+	//go:embed testdata/why/config_paths_named_search_paths_malformed.golden
+	goldenWhyConfigPathsNamedSearchPathsMalformed string
+
+	//go:embed testdata/why/config_paths_named_search_paths_missing.golden
+	goldenWhyConfigPathsNamedSearchPathsMissing string
+
+	//go:embed testdata/why/config_paths_unreadable_dir_after_hit.golden
+	goldenWhyConfigPathsUnreadableDirAfterHit string
+
+	//go:embed testdata/why/config_paths_unreadable_dir_cascading_after.golden
+	goldenWhyConfigPathsUnreadableDirCascadingAfter string
+
+	//go:embed testdata/why/config_paths_unreadable_dir_cascading_before.golden
+	goldenWhyConfigPathsUnreadableDirCascadingBefore string
+
+	//go:embed testdata/why/config_paths_unreadable_dir_first_hit.golden
+	goldenWhyConfigPathsUnreadableDirFirstHit string
+
+	//go:embed testdata/why/config_paths_unreadable_dir_json.golden
+	goldenWhyConfigPathsUnreadableDirJSON string
+
 	//go:embed testdata/why/config_paths_two_conflicts_cascading.golden
 	goldenWhyConfigPathsTwoConflictsCascading string
 

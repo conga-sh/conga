@@ -1,0 +1,14 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE       SOURCE    ENV   CONFIG PATH
+  --config-file   (2 files)   cli       -     -
+                  ├─ a.json
+                  └─ b.json
+  --port          8080        default   -     port
+  --region                    unset     -     region
+
+Config decoders: .json
+
+Config paths:
+  a.json   does not exist (named by --config-file)
+  b.json   skipped

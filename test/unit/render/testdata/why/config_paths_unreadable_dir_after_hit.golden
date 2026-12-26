@@ -1,0 +1,12 @@
+Value provenance for "whyapp":
+
+  FLAG            VALUE    SOURCE    ENV   CONFIG PATH
+  --config-file   b.json   config    -     -
+  --port          8080     default   -     port
+  --region                 unset     -     region
+
+Config decoders: .json
+
+Config paths:
+  b.json   loaded
+  locked   skipped (an earlier location has a config file)

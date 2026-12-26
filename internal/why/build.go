@@ -85,7 +85,8 @@ type ConfigPathsInput struct {
 	// Conflicts lists additional expanded search paths that held conflicting
 	// configuration files in cascading mode.
 	Conflicts []string
-	// Probed holds the probed locations for every search-path tier candidate.
+	// Probed holds the probed locations of each candidate that is a search path.
+	// It is empty after a failure on a named file, because the search did not run.
 	Probed map[string][]string
 	// FirstHit reports whether resolution stopped at the first tier that
 	// yielded a file or failure.
@@ -186,9 +187,11 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 // failed row, so one malformed file reached through two search paths renders
 // invalid in both. Rows in Conflicts render invalid. In first-hit mode, a
 // search tier after a loaded or failed tier renders as skipped rather than
-// probed. Skipped named targets that are not already candidates follow at the
-// end. No failure row is appended when no candidate matches, and nil is
-// returned only when the table has no rows.
+// probed, with the plain "skipped" status after an unreadable directory,
+// because that directory is not known to hold a configuration file. Skipped
+// named targets that are not already candidates follow at the end. No failure
+// row is appended when no candidate matches, and nil is returned only when the
+// table has no rows.
 func BuildConfigPaths(input ConfigPathsInput) []ConfigPath {
 	capacity := len(input.DocumentOrigins) + len(input.Candidates) + len(input.Skipped)
 	if capacity == 0 {
@@ -582,6 +585,10 @@ func classifyConfigPath(candidate string, input ConfigPathsInput, tierLoaded boo
 	}
 
 	if input.FirstHit && isTier && tierLoaded {
+		if input.Failure != nil && input.Failure.Kind == FailureUnreadableDirectory {
+			return ConfigPath{Path: candidate, Status: statusSkippedNamed}, false
+		}
+
 		return ConfigPath{Path: candidate, Status: statusSkipped}, false
 	}
 
