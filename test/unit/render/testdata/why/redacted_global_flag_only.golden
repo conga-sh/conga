@@ -1,0 +1,11 @@
+Value provenance for "whyapp deploy":
+
+  FLAG     VALUE   SOURCE   ENV   CONFIG PATH
+  --mode   fast    cli      -     deploy.mode
+
+Global Flags:
+
+  FLAG      VALUE    SOURCE   ENV   CONFIG PATH
+  --token   ██████   cli      -     token
+
+values shown as ██████ are hidden by the application

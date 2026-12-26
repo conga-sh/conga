@@ -1,14 +1,35 @@
 package why
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alecthomas/assert/v2"
 
+	_ "embed"
+
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/spec"
+)
+
+var (
+	// Golden formatted reports for origin disambiguation and directory-edge cases.
+	//go:embed testdata/origin_disambiguation_disjoint.golden
+	goldenOriginDisambiguationDisjoint string
+
+	//go:embed testdata/origin_disambiguation_shared_prefix.golden
+	goldenOriginDisambiguationSharedPrefix string
+
+	//go:embed testdata/origin_edge_dot.golden
+	goldenOriginEdgeDot string
+
+	//go:embed testdata/origin_edge_parent.golden
+	goldenOriginEdgeParent string
+
+	//go:embed testdata/origin_edge_root_slash.golden
+	goldenOriginEdgeRootSlash string
 )
 
 func TestRenderFeatureRows_AlignedColumns(t *testing.T) {
@@ -700,4 +721,103 @@ func TestReport_EmptyCommandPathNamesApp(t *testing.T) {
 
 	assert.Contains(t, report.Format(), `Value provenance for "app":`)
 	assert.Contains(t, report.FormatJSON(), `"command":"app"`)
+}
+
+type pointerReceiverInt int
+
+func (v *pointerReceiverInt) MarshalText() ([]byte, error) {
+	return []byte("n=" + strconv.Itoa(int(*v))), nil
+}
+
+func TestReport_FormatJSON_PointerReceiverIntTextMarshaler(t *testing.T) {
+	t.Parallel()
+
+	report := Report{
+		CommandPath: "app",
+		Rows: []Row{
+			{
+				Name:       "count",
+				Label:      "--count",
+				Type:       "string",
+				RawValue:   pointerReceiverInt(7),
+				Source:     "cli",
+				Env:        "-",
+				ConfigPath: "count",
+			},
+		},
+	}
+
+	expected := `{"$schema":"https://conga.sh/schemas/why/v1.json","schemaVersion":1,"command":"app","redacted":false,"flags":[{"name":"count","type":"string","value":"n=7","source":"cli","configPath":"count"}],"config":{"decoders":[],"paths":[]}}`
+
+	assert.Equal(t, expected, report.FormatJSON())
+}
+
+func TestReport_Format_KeepsDirectoryEdgeOrigins(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		detail   string
+		expected string
+	}{
+		{
+			name:     "dot segment",
+			detail:   "/a/b/.",
+			expected: goldenOriginEdgeDot,
+		},
+		{
+			name:     "parent segment",
+			detail:   "/a/b/..",
+			expected: goldenOriginEdgeParent,
+		},
+		{
+			name:     "root slash",
+			detail:   "/",
+			expected: goldenOriginEdgeRootSlash,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			report := Report{
+				Rows: []Row{
+					{Label: "--port", Value: "9000", Source: "config", Detail: testCase.detail, Env: "-", ConfigPath: "port"},
+				},
+			}
+
+			assert.Equal(t, testCase.expected, report.Format())
+		})
+	}
+}
+
+func TestReport_Format_OriginDisambiguationBoundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("disjoint top-level directories stay verbatim", func(t *testing.T) {
+		t.Parallel()
+
+		report := Report{
+			Rows: []Row{
+				{Label: "--host", Value: "a", Source: "config", Detail: "a/x/config.yaml", Env: "-", ConfigPath: "host"},
+				{Label: "--port", Value: "1", Source: "config", Detail: "b/x/config.yaml", Env: "-", ConfigPath: "port"},
+			},
+		}
+
+		assert.Equal(t, goldenOriginDisambiguationDisjoint, report.Format())
+	})
+
+	t.Run("shared prefix ending before separator stays verbatim", func(t *testing.T) {
+		t.Parallel()
+
+		report := Report{
+			Rows: []Row{
+				{Label: "--host", Value: "a", Source: "config", Detail: "/srv/prod/a/config.yaml", Env: "-", ConfigPath: "host"},
+				{Label: "--port", Value: "1", Source: "config", Detail: "/srv/prod-2/a/config.yaml", Env: "-", ConfigPath: "port"},
+			},
+		}
+
+		assert.Equal(t, goldenOriginDisambiguationSharedPrefix, report.Format())
+	})
 }

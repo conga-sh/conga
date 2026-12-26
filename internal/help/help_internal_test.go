@@ -1,8 +1,10 @@
 package help
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -85,6 +87,15 @@ func TestFormatConstraintHints(t *testing.T) {
 
 		hint := formatConstraintHints(valueRange, lengthRange, nil, hintSuppression{rangeRef: true})
 		assert.Equal(t, "[len: 5]", hint)
+	})
+
+	t.Run("referenced len range is suppressed", func(t *testing.T) {
+		t.Parallel()
+
+		lengthRange := &spec.Range{HasMin: true, MinStr: "2"}
+
+		hint := formatConstraintHints(nil, lengthRange, nil, hintSuppression{lenRef: true})
+		assert.Equal(t, "", hint)
 	})
 }
 
@@ -190,7 +201,10 @@ func TestCellWidth(t *testing.T) {
 		{name: "wide CJK", text: "界面", expected: 4},
 		{name: "fullwidth", text: "Ａ", expected: 2},
 		{name: "combining mark", text: "e\u0301", expected: 1},
+		{name: "combining mark upper bound", text: "e\u036f", expected: 1},
 		{name: "format control", text: "\u200b", expected: 0},
+		{name: "wide rune lower bound", text: "\u1100", expected: 2},
+		{name: "wide rune upper bound", text: "\uff60", expected: 2},
 		{name: "emoji", text: "😀", expected: 2},
 	}
 
@@ -226,6 +240,12 @@ func TestWrapLine(t *testing.T) {
 		for _, wrapped := range lines {
 			assertx.LessOrEqual(t, cellWidth(wrapped), 20)
 		}
+	})
+
+	t.Run("line at exact width preserves internal spaces", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, []string{"ab  cd"}, wrapLine("ab  cd", 6))
 	})
 }
 
@@ -269,5 +289,27 @@ func TestFormatExamples_StripsCommonWhitespacePrefix(t *testing.T) {
 		formatted := formatExamples("\tfoo\n  bar")
 
 		assert.Equal(t, "\nExamples:\n  \tfoo\n    bar\n", formatted)
+	})
+}
+
+func TestTypeHelpFor_DurationUnwrapping(t *testing.T) {
+	t.Parallel()
+
+	t.Run("pointer to duration unwraps", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "Duration (e.g., 300ms, 2m45s, 1h)", typeHelpFor(reflect.TypeFor[*time.Duration](), spec.FieldTags{}))
+	})
+
+	t.Run("slice of duration unwraps", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "Duration (e.g., 300ms, 2m45s, 1h)", typeHelpFor(reflect.TypeFor[[]time.Duration](), spec.FieldTags{}))
+	})
+
+	t.Run("map with duration values does not unwrap", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", typeHelpFor(reflect.TypeFor[map[string]time.Duration](), spec.FieldTags{}))
 	})
 }

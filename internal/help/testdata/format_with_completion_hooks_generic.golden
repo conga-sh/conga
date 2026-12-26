@@ -1,0 +1,11 @@
+Usage:
+  app completion [<shell>]
+
+Arguments:
+  [<shell>]  Target shell
+
+FOOTER
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help

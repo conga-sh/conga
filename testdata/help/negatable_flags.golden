@@ -1,0 +1,8 @@
+Usage:
+  app --[no-]color [flags]
+
+Flags:
+      --[no-]color  Colorize output
+      --[no-]quiet  Suppress output [default: false]
+      --help        Show help
+      --version     Show version

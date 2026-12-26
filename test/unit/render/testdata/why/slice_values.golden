@@ -1,10 +1,11 @@
 Value provenance for "whyapp":
 
-  FLAG      VALUE        SOURCE   ENV   CONFIG PATH
-  --tags    (3 values)   cli      -     tags
-            ├─ go
-            ├─ cli
-            └─ conga
-  --flags   (2 values)   cli      -     flags
-            ├─ true
-            └─ false
+  FLAG       VALUE        SOURCE   ENV   CONFIG PATH
+  --single   only         cli      -     single
+  --tags     (3 values)   cli      -     tags
+             ├─ go
+             ├─ cli
+             └─ conga
+  --flags    (2 values)   cli      -     flags
+             ├─ true
+             └─ false

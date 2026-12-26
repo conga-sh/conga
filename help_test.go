@@ -697,40 +697,75 @@ func TestExampleProvider_Formatting(t *testing.T) {
 	assert.Equal(t, goldenHelpExampleFormatting, buffer.String())
 }
 
-func TestExampleProvider_OmittedOnError(t *testing.T) {
+func TestExampleProvider_UsageError(t *testing.T) {
 	t.Parallel()
 
 	type RootCLI struct {
 		Deploy conga.Command[exampleSubcommand] `summary:"Deploy a container"`
 	}
 
-	var (
-		buffer   bytes.Buffer
-		exitCode = -1
-	)
+	t.Run("summary omits the examples", func(t *testing.T) {
+		t.Parallel()
 
-	app := conga.New[RootCLI]().
-		Args([]string{"deploy", "--unknown"}).
-		Stderr(&buffer).
-		ExitFunc(func(code int) {
-			exitCode = code
-		})
+		var (
+			buffer   bytes.Buffer
+			exitCode = -1
+		)
 
-	err := app.Run()
+		app := conga.New[RootCLI]().
+			Args([]string{"deploy", "--unknown"}).
+			Stderr(&buffer).
+			ExitFunc(func(code int) {
+				exitCode = code
+			})
 
-	assert.Error(t, err)
-	assert.Equal(t, `unknown flag "--unknown"`, err.Error())
-	assert.Zero(t, errlines.Origins(err))
-	assert.Equal(t, "", errlines.Note(err))
-	assert.Equal(t, "", errlines.Hint(err))
-	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, 2, app.ExitCode(err))
+		err := app.Run()
 
-	// Exit handles usage errors by rendering error and synopsis to stderr and calling exit(2).
-	app.Exit(err)
+		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--unknown"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
 
-	assert.Equal(t, 2, exitCode)
-	assert.Equal(t, goldenErrorsExampleOmitted, buffer.String())
+		app.Exit(err)
+
+		assert.Equal(t, 2, exitCode)
+		assert.Equal(t, goldenErrorsExampleOmitted, buffer.String())
+	})
+
+	t.Run("full usage prints them", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			buffer   bytes.Buffer
+			exitCode = -1
+		)
+
+		app := conga.New[RootCLI]().
+			UsageOnError(conga.UsageFull).
+			Args([]string{"deploy", "--unknown"}).
+			Stderr(&buffer).
+			ExitFunc(func(code int) {
+				exitCode = code
+			})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assert.Equal(t, `unknown flag "--unknown"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+
+		app.Exit(err)
+
+		assert.Equal(t, 2, exitCode)
+		assert.Equal(t, goldenErrorsExampleFull, buffer.String())
+	})
 }
 
 func TestApp_Examples_HelpFormatting(t *testing.T) {
@@ -845,8 +880,78 @@ func TestHelp_CollisionWithoutDisableHelpFlag(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "struct UserHelpFlagCLI field Help: duplicate flag --help", err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, "already declared by the built-in --help flag", errlines.Note(err))
 	assert.Equal(t, "use app.DisableHelpFlag() to override", errlines.Hint(err))
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, 1, app.ExitCode(err))
+}
+
+func TestHelp_HiddenSubcommand(t *testing.T) {
+	t.Parallel()
+
+	type hiddenSubcommandCLI struct {
+		Deploy conga.Command[plainSubcommand] `summary:"Deploy service"`
+		Secret conga.Command[plainSubcommand] `hidden:"true"            summary:"Internal task"`
+	}
+
+	var buffer bytes.Buffer
+
+	app := conga.New[hiddenSubcommandCLI]().
+		Name("app").
+		Args([]string{"--help"}).
+		Stdout(&buffer)
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, goldenHelpHiddenSubcommand, buffer.String())
+}
+
+func TestHelp_PositionalBounds(t *testing.T) {
+	t.Parallel()
+
+	type positionalBoundsCLI struct {
+		noopRunner
+
+		Count conga.RequiredArg[int]      `help:"Count" range:"1..5"`
+		Items conga.OptionalArg[[]string] `items:"1..3" len:"2.."`
+	}
+
+	var buffer bytes.Buffer
+
+	app := conga.New[positionalBoundsCLI]().
+		Name("app").
+		Args([]string{"--help"}).
+		Stdout(&buffer)
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, goldenHelpPositionalBounds, buffer.String())
+}
+
+func TestHelp_NegatableFlags(t *testing.T) {
+	t.Parallel()
+
+	type negatableFlagsCLI struct {
+		noopRunner
+
+		Color conga.RequiredFlag[bool] `help:"Colorize output" negatable:"true"`
+		Quiet conga.OptionalFlag[bool] `default:"false"        help:"Suppress output" negatable:"true"`
+	}
+
+	var buffer bytes.Buffer
+
+	app := conga.New[negatableFlagsCLI]().
+		Name("app").
+		Args([]string{"--help"}).
+		Stdout(&buffer)
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, goldenHelpNegatableFlags, buffer.String())
 }
 
 func TestHelp_CustomFlagWithDisableHelpFlag(t *testing.T) {

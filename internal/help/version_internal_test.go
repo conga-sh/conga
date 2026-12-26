@@ -67,6 +67,18 @@ func TestFormatVersionSummary(t *testing.T) {
 		assert.Equal(t, "app has version v0.0.0-20260925165149-c2e2ea84591f built with go1.27.1", formatVersionSummary("app", info))
 	})
 
+	t.Run("exact twelve-character commit in pseudo-version is not repeated", func(t *testing.T) {
+		t.Parallel()
+
+		info := BuildInfoData{
+			Version:   "v0.0.0-20260925165149-c2e2ea84591f",
+			Commit:    "c2e2ea84591f",
+			GoVersion: "go1.27.1",
+		}
+
+		assert.Equal(t, "app has version v0.0.0-20260925165149-c2e2ea84591f built with go1.27.1", formatVersionSummary("app", info))
+	})
+
 	t.Run("dirty pseudo-version does not repeat the dirty marker", func(t *testing.T) {
 		t.Parallel()
 
@@ -211,6 +223,14 @@ func TestVersionEmbedsTimestamp(t *testing.T) {
 		t.Parallel()
 
 		result := versionEmbedsTimestamp("v0.0.0-20260925165149-c2e2ea84591f", "2026-09-25T16:51:XXZ")
+
+		assert.False(t, result)
+	})
+
+	t.Run("non-digit characters matching version return false", func(t *testing.T) {
+		t.Parallel()
+
+		result := versionEmbedsTimestamp("v0.0.0-202609251651XX-c2e2ea84591f", "2026-09-25T16:51:XXZ")
 
 		assert.False(t, result)
 	})

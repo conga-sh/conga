@@ -1,0 +1,11 @@
+Usage:
+  whyapp [flags]
+
+Commands:
+  help  Show help
+
+Flags:
+      --port=INT  Listen port
+      --why       Show resolved values and where they came from
+      --help      Show help
+      --version   Show version

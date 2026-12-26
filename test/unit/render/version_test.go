@@ -13,6 +13,7 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/spec"
 )
 
 type TestVersionRootCLI struct {
@@ -187,7 +188,7 @@ func TestVersion_NamePrecedence(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("invoked-binary has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
 	})
 
-	t.Run("runtime error prefix uses the configured name", func(t *testing.T) {
+	t.Run("error prefix uses the configured name", func(t *testing.T) {
 		var buffer bytes.Buffer
 
 		app := conga.New[TestVersionRootCLI]().
@@ -265,9 +266,12 @@ func TestVersionCommand_JSONInvalidValue(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "banana" for flag --json`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, "", buffer.String())
 }
 
@@ -284,9 +288,12 @@ func TestVersionCommand_JSONEmptyValueRejected(t *testing.T) {
 	err := app.Run()
 
 	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid boolean value "" for flag --json`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t, "", buffer.String())
 }
 
@@ -301,8 +308,11 @@ func TestVersionCommand_AncestorJSONFlagCollides(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, `struct TestVersionJSONCollisionCLI field Version: duplicate flag --json`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, `already declared by struct TestVersionJSONCollisionCLI field JSON on an ancestor command; the built-in version command owns --json`, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestRootJSONFlagWithoutVersionCommandBuilds(t *testing.T) {
@@ -378,8 +388,11 @@ func TestVersion_CollisionWithoutDisableVersionFlag(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Equal(t, "struct UserVersionFlagCLI field Version: duplicate flag --version", err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, "already declared by the built-in --version flag", errlines.Note(err))
 	assert.Equal(t, "use app.DisableVersionFlag() to override", errlines.Hint(err))
+	assert.True(t, spec.IsSchemaError(err))
+	assert.Equal(t, 1, app.ExitCode(err))
 }
 
 func TestVersion_CustomFlagWithDisableVersionFlag(t *testing.T) {
@@ -537,9 +550,67 @@ func TestVersionFlag_InvalidValueFails(t *testing.T) {
 
 	err := app.Run()
 
-	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Error(t, err)
 	assert.Equal(t, `invalid boolean value "maybe" for flag --version`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
 	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
+}
+
+func TestVersionFlag_HelpWins(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "help before version", args: []string{"--help", "--version"}},
+		{name: "version before help", args: []string{"--version", "--help"}},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[versionPrecedenceCLI]().
+				Name("testapp").
+				Version("2.1.0").
+				Args(testCase.args).
+				Stdout(&buffer)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, goldenHelpVersionFlagHelpWins, buffer.String())
+		})
+	}
+}
+
+func TestVersionFlag_InvalidValueAfterInvalidHelp(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[versionPrecedenceCLI]().
+		Name("testapp").
+		Version("2.1.0").
+		Args([]string{"--version=perhaps", "--help=maybe"}).
+		Stdout(&buffer)
+
+	err := app.Run()
+
+	assert.Error(t, err)
+	assert.Equal(t, `invalid boolean value "maybe" for flag --help`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, `expected true or false (or 1 or 0)`, errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, "", buffer.String())
 }
 
 // TestVersionCommand_HelpWinsOverInvalidJSON pins that --help on the version

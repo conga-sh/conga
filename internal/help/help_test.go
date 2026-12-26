@@ -115,6 +115,9 @@ var (
 	//go:embed testdata/format_flag_deprecation_marker.golden
 	goldenFormatFlagDeprecationMarker string
 
+	//go:embed testdata/format_flag_value_default_formatting.golden
+	goldenFormatFlagValueDefaultFormatting string
+
 	//go:embed testdata/format_footer_omitted.golden
 	goldenFormatFooterOmitted string
 
@@ -217,8 +220,14 @@ var (
 	//go:embed testdata/format_oneof_deprecated_member_in_flags.golden
 	goldenFormatOneofDeprecatedMemberInFlags string
 
+	//go:embed testdata/format_positional_constraint_hints.golden
+	goldenFormatPositionalConstraintHints string
+
 	//go:embed testdata/format_required_flag_placeholder.golden
 	goldenFormatRequiredFlagPlaceholder string
+
+	//go:embed testdata/format_required_flags_in_usage_line.golden
+	goldenFormatRequiredFlagsInUsageLine string
 
 	//go:embed testdata/format_sectioned_config_file_flag.golden
 	goldenFormatSectionedConfigFileFlag string
@@ -265,6 +274,9 @@ var (
 	//go:embed testdata/format_why_leaf_inherits_formats.golden
 	goldenFormatWhyLeafInheritsFormats string
 
+	//go:embed testdata/format_width_stacks_boundary.golden
+	goldenFormatWidthStacksBoundary string
+
 	//go:embed testdata/format_width_stacks_labels.golden
 	goldenFormatWidthStacksLabels string
 
@@ -273,6 +285,15 @@ var (
 
 	//go:embed testdata/format_width_wraps_description.golden
 	goldenFormatWidthWrapsDescription string
+
+	//go:embed testdata/format_with_completion_hooks_generic.golden
+	goldenFormatWithCompletionHooksGeneric string
+
+	//go:embed testdata/format_with_completion_hooks_per_shell.golden
+	goldenFormatWithCompletionHooksPerShell string
+
+	//go:embed testdata/format_with_completion_hooks_regular.golden
+	goldenFormatWithCompletionHooksRegular string
 
 	//go:embed testdata/format_wrap_hint_group_intact.golden
 	goldenFormatWrapHintGroupIntact string
@@ -536,7 +557,6 @@ func TestFormat_RequiredFlagsInUsageLine(t *testing.T) {
 			{
 				Name:       "profile",
 				Help:       "Build profile",
-				Default:    "dev",
 				TargetType: reflect.TypeFor[string](),
 				Required:   true,
 				Handle:     testContainerHandle{},
@@ -558,13 +578,7 @@ func TestFormat_RequiredFlagsInUsageLine(t *testing.T) {
 
 	formatted := help.Format([]*spec.Command{cmd})
 
-	assert.Contains(t, formatted, "Usage:\n  deploy --target=STRING --profile=\"dev\" [flags] <name>")
-	assert.Contains(t, formatted, "--target=STRING")
-	assert.Contains(t, formatted, "Deploy target")
-	assert.Contains(t, formatted, "--profile=\"dev\"")
-	assert.Contains(t, formatted, "Build profile")
-	assert.Contains(t, formatted, "[default: 1]")
-	assert.NotContains(t, formatted, "[required]")
+	assert.Equal(t, goldenFormatRequiredFlagsInUsageLine, formatted)
 }
 
 func TestFormat_RequiredFlagPlaceholderInUsageLine(t *testing.T) {
@@ -802,6 +816,249 @@ func TestFormat_WidthStacksLongLabels(t *testing.T) {
 	assert.Equal(t, goldenFormatWidthStacksLabels, formatted)
 }
 
+func TestFormat_WidthStacksLabelAtPaddingBoundary(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name:              "app",
+		DisableHelp:       true,
+		DisableVersion:    true,
+		DisableWhy:        true,
+		DisableCompletion: true,
+		Flags: []*spec.Flag{
+			{Name: "abcdef123456", Help: "Boundary flag", IsBool: true},
+		},
+	}
+
+	formatted := help.FormatWith([]*spec.Command{cmd}, help.Options{Width: 40})
+
+	assert.Equal(t, goldenFormatWidthStacksBoundary, formatted)
+}
+
+func TestHint_EmptyChainAndDisabledHelp(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty chain returns empty string", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "", help.Hint(nil))
+	})
+
+	t.Run("disabled help returns empty string", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{Name: "app", DisableHelp: true}
+
+		assert.Equal(t, "", help.Hint([]*spec.Command{cmd}))
+	})
+
+	t.Run("enabled help returns hint", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{Name: "app"}
+
+		assert.Equal(t, "Run 'app --help' for more information.", help.Hint([]*spec.Command{cmd}))
+	})
+}
+
+func TestFormatWith_CompletionHooks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("generic completion screen calls footer only and keeps arguments", func(t *testing.T) {
+		t.Parallel()
+
+		var instructionsCalled, footerCalled bool
+
+		opts := help.Options{
+			CompletionInstructions: func(string, bool, string) string {
+				instructionsCalled = true
+
+				return "INSTRUCTIONS\n"
+			},
+			CompletionFooter: func([]*spec.Command, bool, int) string {
+				footerCalled = true
+
+				return "\nFOOTER\n"
+			},
+		}
+		root := &spec.Command{Name: "app"}
+		leaf := &spec.Command{
+			Name:            "completion",
+			IsCompletionCmd: true,
+			Args:            []*spec.Arg{{Name: "<shell>", Help: "Target shell"}},
+		}
+
+		formatted := help.FormatWith([]*spec.Command{root, leaf}, opts)
+
+		assert.False(t, instructionsCalled)
+		assert.True(t, footerCalled)
+		assert.Equal(t, goldenFormatWithCompletionHooksGeneric, formatted)
+	})
+
+	t.Run("per-shell completion screen calls instructions only and omits arguments", func(t *testing.T) {
+		t.Parallel()
+
+		var instructionsCalled, footerCalled bool
+
+		opts := help.Options{
+			CompletionInstructions: func(string, bool, string) string {
+				instructionsCalled = true
+
+				return "INSTRUCTIONS\n"
+			},
+			CompletionFooter: func([]*spec.Command, bool, int) string {
+				footerCalled = true
+
+				return "\nFOOTER\n"
+			},
+		}
+		root := &spec.Command{Name: "app"}
+		leaf := &spec.Command{
+			Name:            "completion",
+			IsCompletionCmd: true,
+			Shell:           "zsh",
+			Args:            []*spec.Arg{{Name: "<shell>", Help: "Target shell"}},
+		}
+
+		formatted := help.FormatWith([]*spec.Command{root, leaf}, opts)
+
+		assert.True(t, instructionsCalled)
+		assert.False(t, footerCalled)
+		assert.Equal(t, goldenFormatWithCompletionHooksPerShell, formatted)
+	})
+
+	t.Run("regular command calls neither hook", func(t *testing.T) {
+		t.Parallel()
+
+		var instructionsCalled, footerCalled bool
+
+		opts := help.Options{
+			CompletionInstructions: func(string, bool, string) string {
+				instructionsCalled = true
+
+				return "INSTRUCTIONS\n"
+			},
+			CompletionFooter: func([]*spec.Command, bool, int) string {
+				footerCalled = true
+
+				return "\nFOOTER\n"
+			},
+		}
+		cmd := &spec.Command{
+			Name: "app",
+			Args: []*spec.Arg{{Name: "<file>", Help: "Input file", Required: true}},
+		}
+
+		formatted := help.FormatWith([]*spec.Command{cmd}, opts)
+
+		assert.False(t, instructionsCalled)
+		assert.False(t, footerCalled)
+		assert.Equal(t, goldenFormatWithCompletionHooksRegular, formatted)
+	})
+}
+
+func TestSynopsis_RequiredSliceAndMapFlags(t *testing.T) {
+	t.Parallel()
+
+	t.Run("required slice flag appends repetition suffix", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name: "app",
+			Flags: []*spec.Flag{
+				{
+					Name:       "tags",
+					IsSlice:    true,
+					Required:   true,
+					TargetType: reflect.TypeFor[[]string](),
+					Handle:     testContainerHandle{},
+				},
+			},
+		}
+
+		assert.Equal(t, "Usage:\n  app --tags=STRING,...", help.Synopsis([]*spec.Command{cmd}))
+	})
+
+	t.Run("required map flag appends repetition suffix", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := &spec.Command{
+			Name: "app",
+			Flags: []*spec.Flag{
+				{
+					Name:       "labels",
+					IsMap:      true,
+					Required:   true,
+					TargetType: reflect.TypeFor[map[string]string](),
+					Handle:     testContainerHandle{},
+				},
+			},
+		}
+
+		assert.Equal(t, "Usage:\n  app --labels=KEY=VALUE,...", help.Synopsis([]*spec.Command{cmd}))
+	})
+}
+
+func TestSynopsis_SingleBracketArgNotTreatedAsBracketed(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name: "app",
+		Args: []*spec.Arg{
+			{Name: "target]", Required: true},
+		},
+	}
+
+	assert.Equal(t, "Usage:\n  app target]", help.Synopsis([]*spec.Command{cmd}))
+}
+
+func TestFormat_PositionalConstraintHints(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name:              "app",
+		DisableHelp:       true,
+		DisableVersion:    true,
+		DisableWhy:        true,
+		DisableCompletion: true,
+		Args: []*spec.Arg{
+			{
+				Name:     "<count>",
+				Help:     "Count",
+				Required: true,
+				Range:    &spec.Range{HasMin: true, HasMax: true, MinStr: "1", MaxStr: "5"},
+			},
+		},
+	}
+
+	formatted := help.Format([]*spec.Command{cmd})
+
+	assert.Equal(t, goldenFormatPositionalConstraintHints, formatted)
+}
+
+func TestFormat_FlagValueDefaultFormatting(t *testing.T) {
+	t.Parallel()
+
+	cmd := &spec.Command{
+		Name:              "app",
+		DisableHelp:       true,
+		DisableVersion:    true,
+		DisableWhy:        true,
+		DisableCompletion: true,
+		Flags: []*spec.Flag{
+			{Name: "env", Help: "Environment", Default: "dev", TargetType: reflect.TypeFor[string](), Handle: testContainerHandle{}},
+			{Name: "port", Help: "Port", Default: "8080", TargetType: reflect.TypeFor[int](), Handle: testContainerHandle{}},
+			{Name: "mode", Help: "Mode", Default: "raw", Handle: testContainerHandle{}},
+			{Name: "stage", Help: "Stage", Default: "prod", Placeholder: "STAGE", TargetType: reflect.TypeFor[string](), Handle: testContainerHandle{}},
+			{Name: "labels", Help: "Labels", Default: "a=1", IsMap: true, TargetType: reflect.TypeFor[map[string]string](), Handle: testContainerHandle{}},
+		},
+	}
+
+	formatted := help.Format([]*spec.Command{cmd})
+
+	assert.Equal(t, goldenFormatFlagValueDefaultFormatting, formatted)
+}
+
 // TestFormat_WidthWrapsDescription pins that overlong description lines wrap
 // to the width while the author's explicit line breaks survive.
 func TestFormat_WidthWrapsDescription(t *testing.T) {
@@ -956,7 +1213,6 @@ func TestSynopsis_RequiredGlobalFlagsInSubcommandUsageLine(t *testing.T) {
 					{
 						Name:       "profile",
 						Help:       "Build profile",
-						Default:    "dev",
 						TargetType: reflect.TypeFor[string](),
 						Required:   true,
 						Handle:     testContainerHandle{},
@@ -971,7 +1227,7 @@ func TestSynopsis_RequiredGlobalFlagsInSubcommandUsageLine(t *testing.T) {
 
 	synopsis := help.Synopsis([]*spec.Command{root, root.Subcommands[0]})
 
-	assert.Equal(t, "Usage:\n  app build --api-key=STRING --profile=\"dev\" <artifact>", synopsis)
+	assert.Equal(t, "Usage:\n  app build --api-key=STRING --profile=STRING <artifact>", synopsis)
 }
 
 func TestSynopsis_OptionalGlobalFlagsAppendFlagsPlaceholder(t *testing.T) {
@@ -990,7 +1246,6 @@ func TestSynopsis_OptionalGlobalFlagsAppendFlagsPlaceholder(t *testing.T) {
 					{
 						Name:       "profile",
 						Help:       "Build profile",
-						Default:    "dev",
 						TargetType: reflect.TypeFor[string](),
 						Required:   true,
 						Handle:     testContainerHandle{},
@@ -1005,7 +1260,7 @@ func TestSynopsis_OptionalGlobalFlagsAppendFlagsPlaceholder(t *testing.T) {
 
 	synopsis := help.Synopsis([]*spec.Command{root, root.Subcommands[0]})
 
-	assert.Equal(t, "Usage:\n  behave-conga build --profile=\"dev\" [flags] <artifact>", synopsis)
+	assert.Equal(t, "Usage:\n  behave-conga build --profile=STRING [flags] <artifact>", synopsis)
 }
 
 func TestSynopsis_MixedGlobalFlagsRenderRequiredAndPlaceholder(t *testing.T) {
@@ -1306,6 +1561,8 @@ func TestFormat_UserDeclaredHelpVersionKeptAtEnd(t *testing.T) {
 	cmd := &spec.Command{
 		Name: "testapp",
 		Flags: []*spec.Flag{
+			{Name: "why", Help: "Custom why", IsBool: true},
+			{Name: "completion", Help: "Custom completion", IsBool: true},
 			{Name: "verbose", Short: 'v', Help: "Verbose logging", IsBool: true},
 			{Name: "help", Short: 'h', Help: "Custom help", IsBool: true},
 			{Name: "version", Help: "Custom version", IsBool: true},
