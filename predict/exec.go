@@ -10,8 +10,9 @@ import (
 	"github.com/conga-sh/conga/internal/style"
 )
 
-// Executables configures completion of executable binaries found in the system $PATH
-// or local relative paths when starting with '.' or '/'.
+// Executables configures completion of executable binaries. Words with a path
+// separator, or on Windows a drive such as C:, complete executables and
+// directories at that path. Other words complete names from $PATH.
 func Executables() Predictor {
 	return Callback(actionExecutables)
 }
@@ -70,17 +71,6 @@ func hasPathExtension(name string, pathExtensions []string) bool {
 	})
 }
 
-func scanFilesystemExecutables(ctx Context) []Item {
-	scan := newFSScan(ctx, fsModeExecutables, nil, nil)
-
-	entries, err := os.ReadDir(scan.searchDir)
-	if err != nil {
-		return nil
-	}
-
-	return scan.candidateItems(entries)
-}
-
 func scanPathDir(dir, toComplete string, seen map[string]bool, pathExtensions []string) []Item {
 	if dir == "" {
 		return nil
@@ -122,8 +112,8 @@ func scanPathDir(dir, toComplete string, seen map[string]bool, pathExtensions []
 func scanExecutables(ctx Context) []Item {
 	toComplete := ctx.ToComplete
 
-	if strings.HasPrefix(toComplete, "./") || strings.HasPrefix(toComplete, "../") || filepath.IsAbs(toComplete) || (runtime.GOOS == "windows" && strings.ContainsAny(toComplete, "/\\")) {
-		return scanFilesystemExecutables(ctx)
+	if dir, _ := filepath.Split(toComplete); dir != "" {
+		return scanFilesystem(ctx, fsModeExecutables, nil, nil)
 	}
 
 	pathEnv := ctx.Getenv("PATH")

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -449,6 +450,24 @@ func TestFiles_DotDotSlashListsParentEntries(t *testing.T) {
 	result := predict.Files().Invoke(predict.Context{Dir: filepath.Join(tmpDir, "work"), ToComplete: "../"})
 
 	assert.Equal(t, []string{"../notes.txt", "../work/"}, itemValues(result.Items))
+}
+
+func TestFiles_BackslashIsPartOfTheNameOnUnix(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a path separator on Windows")
+	}
+
+	tmpDir := t.TempDir()
+	writeFile(t, filepath.Join(tmpDir, `a\b`), []byte("data")) //nolint:gocritic // literal backslash filename on Unix; test skips on Windows
+
+	result := predict.Files().Invoke(predict.Context{
+		Dir:        tmpDir,
+		ToComplete: `a\`,
+	})
+
+	assert.Equal(t, []string{`a\b`}, itemValues(result.Items))
 }
 
 func TestFiles_AbsolutePath(t *testing.T) {
