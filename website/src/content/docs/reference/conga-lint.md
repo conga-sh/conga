@@ -52,6 +52,8 @@ Hierarchies are discovered exclusively from `conga.New` constructor sites (both 
 
 Non-literal or computed arguments degrade conservatively, and the analyzer suppresses the affected diagnostic rather than inventing one. Builder-option evidence is aggregated package-wide, so checks that could turn it into a diagnostic, the cascading guard and the built-in short collisions, are skipped entirely in packages anchoring more than one `conga.New` root. A diagnostic is never attributed to an innocent sibling root. `./...` skips directories with leading underscores (such as `_examples/`), so pass directory paths or globs explicitly to lint them.
 
+For a flag or argument type with a `TagSpecs` method, the analyzer reads the declared tags from the method's source, including types in other packages. It reads a method whose single `return` is a literal `[]conga.TagSpec{...}` with keyed fields and constant names, kinds, and exclusions. For any other `TagSpecs() []conga.TagSpec` method, it skips the unknown-tag check on that field. It leaves a custom type's `Validate` function to runtime, so the program reports a failing value at startup.
+
 ## Flags
 
 | Flag | Effect |

@@ -20,9 +20,10 @@ type ValidationOptions struct {
 	AllowedTags []string
 
 	// SkipUnknownTagKeyCheck suppresses unknown struct tag key checks. The
-	// static analyzer sets it when app.AllowTags evidence is ambiguous, so it
-	// may only miss diagnostics, never invent them; the runtime schema builder
-	// never sets it.
+	// static analyzer sets it when app.AllowTags evidence is ambiguous or when
+	// a field type's TagSpecs method cannot be read, so it may only miss
+	// diagnostics, never invent them; the runtime schema builder never sets
+	// it.
 	SkipUnknownTagKeyCheck bool
 
 	// EnvPrefix is the effective environment variable prefix of the command

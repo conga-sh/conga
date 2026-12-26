@@ -15,7 +15,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean", "./embeddedstructs", "./embeddedstructsclean")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean", "./embeddedstructs", "./embeddedstructsclean", "./tagspecsclean", "./tagspecs", "./tagspecsallow")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
@@ -279,4 +279,28 @@ func TestAnalyzer_EmbeddedConflictsReportAtLaterFieldWithNoteAtEarlier(t *testin
 			"78:2 note: already declared by struct Reused field DeployCmd.Zone on an ancestor command",
 		},
 	}, conflicts)
+}
+
+func TestAnalyzer_TagSpecsMisspellingReportsHintAsRelatedLine(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./tagspecs")
+
+	assertx.Len(t, results, 1)
+
+	var related []string
+
+	for _, diagnostic := range results[0].Diagnostics {
+		if diagnostic.Message != `struct MisspellApp field Imported: unknown struct tag "patern"` {
+			continue
+		}
+
+		for _, information := range diagnostic.Related {
+			related = append(related, information.Message)
+		}
+	}
+
+	assert.Equal(t, []string{
+		`hint: did you mean "pattern"?`,
+	}, related)
 }

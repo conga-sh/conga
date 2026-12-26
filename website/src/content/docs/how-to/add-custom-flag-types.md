@@ -203,6 +203,8 @@ relay: error: struct Relay field Route: unknown struct tag "patern"
   hint: did you mean "pattern"?
 ```
 
+`conga-lint` reports the misspelled tag before you build. Because `Validate` runs only at startup, `conga-lint` leaves the bad pattern for the program to report.
+
 ## Register a parser with `RegisterType`
 
 When a type from another package, such as `net.IPNet`, implements none of these interfaces, register a `conga.TypeParser` for it with `RegisterType`. A `TypeParser[U]` is a `func(raw string) (U, error)`, so `parseCIDR` below is a `TypeParser[net.IPNet]`. `conga.WithPredictor` attaches completion candidates to every field of that type:

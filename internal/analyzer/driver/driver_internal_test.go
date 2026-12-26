@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/packages"
+
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 func TestRelativePath_FileBelowDirectory(t *testing.T) {
@@ -74,4 +79,153 @@ func newStubAnalyzer() *analysis.Analyzer {
 			return nil, nil
 		},
 	}
+}
+
+type stubSourceFact struct{}
+
+func (*stubSourceFact) AFact() {}
+
+// newFactStubAnalyzer requires a fact-exporting prerequisite analyzer that
+// reports which packages loaded from source (Syntax non-empty).
+func newFactStubAnalyzer(reportDependencySource bool) *analysis.Analyzer {
+	sourceFact := &analysis.Analyzer{
+		Name:      "stubsource",
+		Doc:       "exports a fact when a package has syntax",
+		FactTypes: []analysis.Fact{(*stubSourceFact)(nil)},
+		Run: func(pass *analysis.Pass) (any, error) {
+			if len(pass.Files) > 0 {
+				pass.ExportPackageFact(&stubSourceFact{})
+			}
+
+			imported := make(map[string]bool)
+			for _, packageFact := range pass.AllPackageFacts() {
+				imported[packageFact.Package.Path()] = true
+			}
+
+			return imported, nil
+		},
+		ResultType: reflect.TypeFor[map[string]bool](),
+	}
+
+	return &analysis.Analyzer{
+		Name:     "factstub",
+		Doc:      "reports when an imported package delivered a source fact",
+		Requires: []*analysis.Analyzer{sourceFact},
+		Run: func(pass *analysis.Pass) (any, error) {
+			if !reportDependencySource || len(pass.Files) == 0 {
+				return nil, nil
+			}
+
+			sourcePackages, _ := pass.ResultOf[sourceFact].(map[string]bool)
+			for _, imported := range pass.Pkg.Imports() {
+				if imported.Path() == congaPackagePath {
+					continue
+				}
+
+				if sourcePackages[imported.Path()] {
+					pass.Reportf(pass.Files[0].Package, "loaded %s from source", imported.Path())
+				}
+			}
+
+			return nil, nil
+		},
+	}
+}
+
+// TestAnalyzePatterns_ReloadBehaviorSequential exercises reloadWithCongaImports
+// and analyzePatterns in-process using t.Chdir against the analyzer testdata
+// module and a temporary broken module.
+func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+
+	testdataDir, err := filepath.Abs(filepath.Join("..", "testdata"))
+	assert.NoError(t, err)
+
+	t.Run("no reload when no imported package outside patterns uses conga", func(t *testing.T) {
+		t.Chdir(testdataDir)
+
+		config := &packages.Config{
+			Mode:  packages.LoadSyntax | packages.NeedModule,
+			Tests: false,
+		}
+
+		initial, loadErr := packages.Load(config, "./valid")
+		assert.NoError(t, loadErr)
+
+		reloaded, reloadErr := reloadWithCongaImports(config, []string{"./valid"}, initial)
+		assert.NoError(t, reloadErr)
+		assert.Zero(t, reloaded)
+	})
+
+	t.Run("reloads imported conga provider and delivers fact", func(t *testing.T) {
+		t.Chdir(testdataDir)
+
+		var buffer bytes.Buffer
+
+		exitCode := analyzePatterns(newFactStubAnalyzer(true), []string{"./tagspecs"}, false, testdataDir, &buffer)
+
+		assert.Equal(t, exitDiagnostics, exitCode)
+		assert.Equal(t, "tagspecs/tagspecs.go:3:1: loaded congalint.test/fixtures/tagspecslib from source\n", buffer.String())
+	})
+
+	t.Run("reloaded clean run exits zero", func(t *testing.T) {
+		t.Chdir(testdataDir)
+
+		var buffer bytes.Buffer
+
+		exitCode := analyzePatterns(newFactStubAnalyzer(false), []string{"./tagspecs"}, false, testdataDir, &buffer)
+
+		assert.Equal(t, 0, exitCode)
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("first-load package error skips reload", func(t *testing.T) {
+		tempDir := t.TempDir()
+		repoRoot, absErr := filepath.Abs(filepath.Join("..", "..", ".."))
+		assert.NoError(t, absErr)
+
+		goMod := "module example.com/brokendep\n\ngo 1.27\n\nrequire github.com/conga-sh/conga v0.0.0\n\nreplace github.com/conga-sh/conga => " + repoRoot + "\n"
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "go.mod"), []byte(goMod), 0o600))
+		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "provider"), 0o750))
+		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "app"), 0o750))
+
+		providerSrc := "package provider\n\nimport _ \"github.com/conga-sh/conga\"\n\nvar Broken int = \"not-an-int\"\n"
+		appSrc := "package app\n\nimport _ \"example.com/brokendep/provider\"\n"
+
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "provider", "provider.go"), []byte(providerSrc), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "app", "app.go"), []byte(appSrc), 0o600))
+
+		t.Chdir(tempDir)
+		t.Setenv("GOWORK", "off")
+
+		// Redirect os.Stderr so PrintErrors output can be checked for duplicate printing.
+		origStderr := os.Stderr
+		reader, writer, pipeErr := os.Pipe()
+		assert.NoError(t, pipeErr)
+
+		os.Stderr = writer
+		defer func() { os.Stderr = origStderr }()
+
+		var buffer bytes.Buffer
+
+		exitCode := analyzePatterns(newFactStubAnalyzer(false), []string{"./app"}, false, tempDir, &buffer)
+
+		_ = writer.Close()
+		os.Stderr = origStderr
+
+		var stderrBuffer bytes.Buffer
+
+		_, _ = stderrBuffer.ReadFrom(reader)
+		_ = reader.Close()
+
+		stderrOutput := stderrBuffer.String()
+		lines := strings.Split(strings.TrimSpace(stderrOutput), "\n")
+
+		assert.Equal(t, exitFailure, exitCode)
+		assertx.Len(t, lines, 3)
+		assert.Equal(t, "-: # example.com/brokendep/provider", lines[0])
+		assert.Contains(t, lines[1], `provider/provider.go:5:18: cannot use "not-an-int"`)
+		assert.Contains(t, lines[2], `provider/provider.go:5:18: cannot use "not-an-int"`)
+		assert.Equal(t, 1, strings.Count(stderrOutput, "# example.com/brokendep/provider"))
+	})
 }
