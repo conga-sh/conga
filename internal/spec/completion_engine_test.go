@@ -1834,6 +1834,20 @@ func TestAnalyzeCompletion(t *testing.T) {
 		assert.Equal(t, []string{"/tmp"}, analysisFlagValues(t, analysis.FlagValues, "dir"))
 	})
 
+	t.Run("terminator with no words after it leaves dash args empty", func(t *testing.T) {
+		t.Parallel()
+
+		var cli analysisCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+		assert.NoError(t, err)
+
+		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"build", "--", ""})
+
+		assert.Equal(t, []string{"build"}, analysis.PositionalArgs)
+		assert.Equal(t, []string{}, analysis.DashArgs)
+	})
+
 	t.Run("raw args absorb positional overflow", func(t *testing.T) {
 		t.Parallel()
 

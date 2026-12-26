@@ -40,8 +40,7 @@ type CompletionAnalysis struct {
 // AnalyzeCompletion parses every complete word in args (all words except the
 // fragment being completed) with the same tolerant walker used for candidate
 // generation. It performs no candidate resolution and does not mutate the
-// command tree. Command routing runs first so raw fallback is evaluated
-// against the routed leaf, matching the runtime parser.
+// command tree.
 func AnalyzeCompletion(rootCmd *Command, args []string) CompletionAnalysis {
 	if rootCmd == nil {
 		return CompletionAnalysis{}
@@ -55,19 +54,11 @@ func AnalyzeCompletion(rootCmd *Command, args []string) CompletionAnalysis {
 	typedTokens := normArgs[:len(normArgs)-1]
 	toks := tokenizer.Tokenize(typedTokens)
 
-	routingWalker := newASTCompletionWalker(rootCmd, CompleteOptions{})
-	routingWalker.walkTokens(toks)
+	walker := newASTCompletionWalker(rootCmd, CompleteOptions{})
+	walker.walkTokens(toks)
 	// The -- terminator already ran terminal implicit selection through
 	// enterTerminatorImplicit. Running it again would re-resolve builtin
 	// visibility against the grown chain and descend a level too far.
-	if !routingWalker.inTerminator {
-		routingWalker.applyTerminalImplicit()
-	}
-
-	walker := newASTCompletionWalker(rootCmd, CompleteOptions{})
-	walker.analysisLeaf = routingWalker.currentCmd
-	walker.walkTokens(toks)
-
 	if !walker.inTerminator {
 		walker.applyTerminalImplicit()
 	}
@@ -145,12 +136,10 @@ type astCompletionWalker struct {
 	levelChains      [][]*Command
 	levelChainsOwner *Command
 
-	analysisLeaf         *Command
-	analysisPositionals  []string
-	analysisDashArgs     []string
-	analysisRawArgs      []string
-	analysisInTerminator bool
-	analysisRawFallback  bool
+	// routedTokens is the token stream without the words that named a
+	// subcommand, which is what the runtime token parser receives after
+	// routing. bindOperands reads it once the final command is known.
+	routedTokens []tokenizer.Token
 }
 
 func newASTCompletionWalker(rootCmd *Command, opts CompleteOptions) *astCompletionWalker {
@@ -447,6 +436,8 @@ func (w *astCompletionWalker) entersImplicitOnToken(tok tokenizer.Token) bool {
 
 func (w *astCompletionWalker) consumeToken(tok tokenizer.Token, operandsFollow bool) {
 	if w.consumePendingFlagValueToken(tok) {
+		w.routedTokens = append(w.routedTokens, tok)
+
 		return
 	}
 
@@ -463,7 +454,9 @@ func (w *astCompletionWalker) consumeToken(tok tokenizer.Token, operandsFollow b
 		w.resolveDeferredRawFallback()
 	}
 
-	w.trackAnalysisToken(tok, matchedSubcommand)
+	if matchedSubcommand == nil {
+		w.routedTokens = append(w.routedTokens, tok)
+	}
 
 	if w.rawActive {
 		return
@@ -537,119 +530,59 @@ func (w *astCompletionWalker) matchSubcommand(tok tokenizer.Token) *Command {
 	return w.currentCmd.FindSubcommand(tok.Raw)
 }
 
-// trackAnalysisToken mirrors the runtime token parser's positional, dash, and
-// raw attribution for the bootstrap document's completion-time view. The candidate walker
-// stays tolerant of tokens the runtime parser rejects, so analysis state is
-// tracked alongside it rather than derived from posArgs. Raw fallback uses the
-// routed leaf because routing removes subcommand tokens before parsing.
-func (w *astCompletionWalker) trackAnalysisToken(tok tokenizer.Token, matchedSubcommand *Command) {
-	if matchedSubcommand != nil {
-		return
-	}
+// bindOperands attributes the routed tokens to the entered command's arguments
+// with the runtime token parser's rules and returns the positional, dash, and
+// raw words, in that order. It runs after the walk, because a flag typed before
+// the subcommand that declares it takes the next word as its value only once
+// that subcommand is known. It skips the flags the parser rejects, because
+// completion tolerates them.
+func (w *astCompletionWalker) bindOperands() ([]string, []string, []string) {
+	var positionals []string
 
-	if w.analysisRawFallback {
-		w.analysisRawArgs = append(w.analysisRawArgs, tok.Raw)
+	rawText := func(tok tokenizer.Token) string { return tok.Raw }
 
-		return
-	}
+	for index := 0; index < len(w.routedTokens); index++ {
+		tok := w.routedTokens[index]
 
-	if w.analysisInTerminator {
-		w.trackAnalysisTerminatorToken(tok)
+		if tok.Type == tokenizer.TokenTypeTerminator {
+			if w.currentCmd.DashArgs != nil {
+				return positionals, slicex.Map(w.routedTokens[index+1:], rawText), nil
+			}
 
-		return
-	}
-
-	switch tok.Type {
-	case tokenizer.TokenTypeTerminator:
-		w.analysisInTerminator = true
-
-		if w.currentCmd.DashArgs != nil {
-			w.analysisDashArgs = make([]string, 0)
-		}
-	case tokenizer.TokenTypeLongFlag:
-		w.trackAnalysisLongFlag(tok)
-	case tokenizer.TokenTypeShortFlag:
-		w.trackAnalysisShortFlag(tok)
-	case tokenizer.TokenTypePositional:
-		w.trackAnalysisPositional(tok.Raw)
-	case tokenizer.TokenTypeUnknown:
-		// No-op for unclassified token
-	}
-}
-
-// trackAnalysisTerminatorToken attributes a token after the -- terminator:
-// DashArgs captures everything, while RawArgs captures only the overflow.
-func (w *astCompletionWalker) trackAnalysisTerminatorToken(tok tokenizer.Token) {
-	if w.currentCmd.DashArgs != nil {
-		w.analysisDashArgs = append(w.analysisDashArgs, tok.Raw)
-
-		return
-	}
-
-	w.trackAnalysisPositional(tok.Raw)
-}
-
-// trackAnalysisPositional binds a positional token until the declared
-// arguments are full, then falls back to RawArgs like the runtime parser.
-func (w *astCompletionWalker) trackAnalysisPositional(raw string) {
-	if w.canAnalysisRawFallback() {
-		w.startAnalysisRawFallback(raw)
-
-		return
-	}
-
-	w.analysisPositionals = append(w.analysisPositionals, raw)
-}
-
-// trackAnalysisLongFlag starts the raw fallback for an unknown long flag once
-// the declared positional arguments are full. Known flags bind normally.
-func (w *astCompletionWalker) trackAnalysisLongFlag(tok tokenizer.Token) {
-	if w.resolveLongFlag(tok.Name) != nil || w.resolveNegatableFlag(tok.Name) != nil {
-		return
-	}
-
-	if w.canAnalysisRawFallback() {
-		w.startAnalysisRawFallback(tok.Raw)
-	}
-}
-
-// trackAnalysisShortFlag mirrors the runtime short-flag rules: a negative
-// number binds as a positional value until the declared arguments are full,
-// and an unknown shorthand starts the raw fallback at the same point.
-func (w *astCompletionWalker) trackAnalysisShortFlag(tok tokenizer.Token) {
-	if w.negativeNumberOperand(tok) {
-		if w.canAnalysisRawFallback() {
-			w.startAnalysisRawFallback(tok.Raw)
-
-			return
+			continue
 		}
 
-		w.analysisPositionals = append(w.analysisPositionals, tok.Raw)
+		operand := tok.Type == tokenizer.TokenTypePositional || w.negativeNumberOperand(tok)
 
-		return
+		if !operand && !w.undeclaredFlag(tok) {
+			next := index + 1
+			if RoutingFlagConsumesNext(w.cmdChain, tok) && next < len(w.routedTokens) && w.routedTokens[next].CanBindAsFlagValue() {
+				index = next
+			}
+
+			continue
+		}
+
+		if w.currentCmd.RawArgs != nil && len(positionals) >= len(w.currentCmd.Args) {
+			return positionals, nil, slicex.Map(w.routedTokens[index:], rawText)
+		}
+
+		if operand {
+			positionals = append(positionals, tok.Raw)
+		}
 	}
 
-	if w.unregisteredShorthand(tok) && w.canAnalysisRawFallback() {
-		w.startAnalysisRawFallback(tok.Raw)
-	}
+	return positionals, nil, nil
 }
 
-// canAnalysisRawFallback reports whether the runtime parser would route the
-// next unbound token into RawArgs.
-func (w *astCompletionWalker) canAnalysisRawFallback() bool {
-	leaf := w.currentCmd
-	if w.analysisLeaf != nil {
-		leaf = w.analysisLeaf
+// undeclaredFlag reports whether tok is a long flag that resolves to no flag,
+// or a shorthand cluster whose first rune resolves to none.
+func (w *astCompletionWalker) undeclaredFlag(tok tokenizer.Token) bool {
+	if tok.Type == tokenizer.TokenTypeLongFlag {
+		return w.resolveLongFlag(tok.Name) == nil && w.resolveNegatableFlag(tok.Name) == nil
 	}
 
-	return leaf.RawArgs != nil && len(w.analysisPositionals) >= len(leaf.Args)
-}
-
-// startAnalysisRawFallback enters raw mode, capturing this token and every
-// following token into RawArgs.
-func (w *astCompletionWalker) startAnalysisRawFallback(raw string) {
-	w.analysisRawFallback = true
-	w.analysisRawArgs = append(w.analysisRawArgs, raw)
+	return w.unregisteredShorthand(tok)
 }
 
 // registerGroups records the flag's xor and oneof groups as used, scoped to the
@@ -1030,12 +963,14 @@ func (w *astCompletionWalker) analysis() CompletionAnalysis {
 		values[flag] = slices.Clone(flagValues)
 	}
 
+	positionals, dashArgs, rawArgs := w.bindOperands()
+
 	return CompletionAnalysis{
 		CommandChain:   slices.Clone(w.cmdChain),
 		FlagValues:     values,
-		PositionalArgs: slices.Clone(w.analysisPositionals),
-		DashArgs:       slices.Clone(w.analysisDashArgs),
-		RawArgs:        slices.Clone(w.analysisRawArgs),
+		PositionalArgs: positionals,
+		DashArgs:       dashArgs,
+		RawArgs:        rawArgs,
 	}
 }
 
