@@ -126,15 +126,17 @@ func (p Predictor) NoSpace() Predictor {
 	return p
 }
 
-// Prefix prepends a prefix string to all candidate values. The children of a
-// dynamic predictor (a callback, a batch, a Timeout alternative, or MultiParts
-// segments) see the typed word without the prefix in Context.ToComplete, so
-// they match and scan on their own part of the word. A word that is only part
-// of the prefix reaches them as "", and a word that can't match the prefix
-// reaches them unchanged. A MultiParts splits that text and passes its
-// segment function the current segment.
+// Prefix prepends a prefix string to all candidate values. Repeated calls
+// accumulate, each one in front of the earlier ones: Prefix("user@") then
+// Prefix("ssh://") gives "ssh://user@". The children of a dynamic predictor (a
+// callback, a batch, a Timeout alternative, or MultiParts segments) see the
+// typed word without the prefix in Context.ToComplete, so they match and scan
+// on their own part of the word. A word that is only part of the prefix reaches
+// them as "", and a word that can't match the prefix reaches them unchanged. A
+// MultiParts splits that text and passes its segment function the current
+// segment.
 func (p Predictor) Prefix(prefix string) Predictor {
-	p.prefix += prefix
+	p.prefix = prefix + p.prefix
 
 	return p
 }
