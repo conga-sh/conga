@@ -116,7 +116,7 @@ type Deploy struct {
 | `file` | Files |
 | `file:*.toml` | Files matching the comma-separated patterns |
 | `dir` | Directories |
-| `exec` | Programs on the `PATH` |
+| `exec` | Programs on `PATH`, or executables and directories at the typed path when the word has a separator |
 | `symlink` | Symbolic links |
 
 ```ansi no-copy frame="code"

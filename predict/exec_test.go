@@ -171,6 +171,96 @@ func TestExecutables_RelativePath_DotDotOffersParentDirectory(t *testing.T) {
 	assert.Equal(t, []string{"./../"}, itemValues(result.Items))
 }
 
+func TestExecutables_PathWithoutDotSlash(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	subDir := filepath.Join(tmpDir, "sub")
+	assert.NoError(t, os.MkdirAll(filepath.Join(subDir, "deep"), 0o755))
+	writeExecutableFile(t, filepath.Join(subDir, "tool.exe"), []byte("#!/bin/sh\necho tool"))
+	writeFile(t, filepath.Join(subDir, "notes.txt"), []byte("notes"))
+
+	env := map[string]string{"PATHEXT": ".EXE"}
+
+	t.Run("trailing slash lists dirs and executables", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Executables().Invoke(predict.Context{
+			Dir:        tmpDir,
+			Env:        env,
+			ToComplete: "sub/",
+		})
+
+		assert.Equal(t, []string{"sub/deep/", "sub/tool.exe"}, itemValues(result.Items))
+	})
+
+	t.Run("partial name completes matching executable", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Executables().Invoke(predict.Context{
+			Dir:        tmpDir,
+			Env:        env,
+			ToComplete: "sub/to",
+		})
+
+		assert.Equal(t, []string{"sub/tool.exe"}, itemValues(result.Items))
+	})
+}
+
+func TestExecutables_HomePath(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	otherDir := t.TempDir()
+	binDir := filepath.Join(homeDir, "bin")
+	assert.NoError(t, os.MkdirAll(binDir, 0o755))
+	writeExecutableFile(t, filepath.Join(binDir, "mine.exe"), []byte("#!/bin/sh\necho mine"))
+
+	result := predict.Executables().Invoke(predict.Context{
+		Dir:        otherDir,
+		Env:        map[string]string{"HOME": homeDir, "PATHEXT": ".EXE"},
+		ToComplete: "~/bin/mi",
+	})
+
+	assert.Equal(t, []string{"~/bin/mine.exe"}, itemValues(result.Items))
+}
+
+func TestExecutables_BareWordSearchesPathOnly(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	pathDir := t.TempDir()
+	assert.NoError(t, os.Mkdir(filepath.Join(tmpDir, "sub"), 0o755))
+	writeExecutableFile(t, filepath.Join(pathDir, "ontool.exe"), []byte("#!/bin/sh\necho on"))
+
+	env := map[string]string{"PATH": pathDir, "PATHEXT": ".EXE"}
+
+	t.Run("matches executable in PATH", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Executables().Invoke(predict.Context{
+			Dir:        tmpDir,
+			Env:        env,
+			ToComplete: "on",
+		})
+
+		assert.Equal(t, []string{"ontool.exe"}, itemValues(result.Items))
+	})
+
+	t.Run("ignores local directory for bare word", func(t *testing.T) {
+		t.Parallel()
+
+		result := predict.Executables().Invoke(predict.Context{
+			Dir:        tmpDir,
+			Env:        env,
+			ToComplete: "sub",
+		})
+
+		assert.Zero(t, result.Items)
+		assert.Equal(t, predict.DirectiveNoFileCompletion, result.Directive)
+	})
+}
+
 func writeExecutableFile(t *testing.T, path string, data []byte) {
 	t.Helper()
 

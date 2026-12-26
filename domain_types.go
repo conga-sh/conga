@@ -211,9 +211,9 @@ func (f *File) Validate(ctx context.Context) error {
 
 // Predict returns shell autocompletion candidates tailored to the field's declared tags.
 //
-// Generates executable candidates from $PATH for executable-tagged fields, symlinks for
-// symlink-tagged fields, glob-filtered filenames for glob-tagged fields, and standard
-// filesystem files otherwise.
+// Generates executable candidates from $PATH (or at the typed path when the word has a
+// separator) for executable-tagged fields, symlinks for symlink-tagged fields,
+// glob-filtered filenames for glob-tagged fields, and standard filesystem files otherwise.
 func (f File) Predict(tags FieldTags) predict.Predictor {
 	switch {
 	case tags.Bool("executable"):

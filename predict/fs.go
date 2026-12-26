@@ -125,10 +125,10 @@ type fsScan struct {
 }
 
 func newFSScan(ctx Context, mode fsScanMode, extensions []string, filter func(path string, entry os.DirEntry) bool) *fsScan {
-	dirPrefix, filterTerm := splitPathTarget(ctx.ToComplete)
+	dirPrefix, filterTerm := filepath.Split(ctx.ToComplete)
 
 	return &fsScan{
-		searchDir:        resolveSearchDir(ctx, dirPrefix),
+		searchDir:        resolvePath(ctx, dirPrefix),
 		dirPrefix:        dirPrefix,
 		filterTerm:       filterTerm,
 		mode:             mode,
@@ -367,7 +367,7 @@ func actionFileContents(ctx Context, filePath string, parser func(content []byte
 		return None()
 	}
 
-	content, err := os.ReadFile(resolveFilePath(ctx, filePath))
+	content, err := os.ReadFile(resolvePath(ctx, filePath))
 	if err != nil {
 		return None()
 	}
@@ -480,34 +480,13 @@ func parseLinesFile(content []byte) []Item {
 	return items
 }
 
-func resolveFilePath(ctx Context, rawPath string) string {
-	if strings.HasPrefix(rawPath, "~/") || rawPath == "~" {
-		return pathx.ExpandTilde(rawPath, ctx.Getenv)
+func resolvePath(ctx Context, rawPath string) string {
+	expanded := filepath.Clean(pathx.ExpandTilde(rawPath, ctx.Getenv))
+	if filepath.VolumeName(expanded) != "" || os.IsPathSeparator(expanded[0]) {
+		return expanded
 	}
 
-	if filepath.IsAbs(rawPath) {
-		return rawPath
-	}
-
-	return filepath.Join(cmp.Or(ctx.Dir, "."), filepath.FromSlash(rawPath))
-}
-
-func resolveSearchDir(ctx Context, dirPrefix string) string {
-	baseDir := cmp.Or(ctx.Dir, ".")
-
-	if dirPrefix == "" {
-		return baseDir
-	}
-
-	if strings.HasPrefix(dirPrefix, "~/") || dirPrefix == "~" {
-		return pathx.ExpandTilde(dirPrefix, ctx.Getenv)
-	}
-
-	if filepath.IsAbs(dirPrefix) {
-		return filepath.Clean(filepath.FromSlash(dirPrefix))
-	}
-
-	return filepath.Join(baseDir, filepath.FromSlash(dirPrefix))
+	return filepath.Join(cmp.Or(ctx.Dir, "."), expanded)
 }
 
 func scanFilesystem(ctx Context, mode fsScanMode, extensions []string, filter func(path string, entry os.DirEntry) bool) []Item {
@@ -522,6 +501,23 @@ func scanFilesystem(ctx Context, mode fsScanMode, extensions []string, filter fu
 		}
 	}
 
+	if volume := filepath.VolumeName(ctx.ToComplete); volume != "" && len(volume) == len(ctx.ToComplete) {
+		root := ctx.ToComplete + "/"
+
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			return nil
+		}
+
+		return []Item{
+			{
+				Value:   root,
+				Display: root,
+				Style:   style.ForDirectory(),
+				Tag:     "directories",
+			},
+		}
+	}
+
 	scan := newFSScan(ctx, mode, extensions, filter)
 
 	entries, err := os.ReadDir(scan.searchDir)
@@ -530,19 +526,4 @@ func scanFilesystem(ctx Context, mode fsScanMode, extensions []string, filter fu
 	}
 
 	return scan.candidateItems(entries)
-}
-
-func splitPathTarget(toComplete string) (string, string) {
-	var lastSlash int
-	if runtime.GOOS == "windows" {
-		lastSlash = strings.LastIndexAny(toComplete, `/\`)
-	} else {
-		lastSlash = strings.LastIndexByte(toComplete, '/')
-	}
-
-	if lastSlash == -1 {
-		return "", toComplete
-	}
-
-	return toComplete[:lastSlash+1], toComplete[lastSlash+1:]
 }
