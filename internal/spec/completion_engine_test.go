@@ -2629,6 +2629,67 @@ func TestComplete_ShortClusterAttachedValue(t *testing.T) {
 	}
 }
 
+type attachedRawExecCmd struct {
+	Verbose mockFlag[bool] `short:"v"`
+	Raw     mockRawArgs    `predictor:"attached"`
+}
+
+type attachedRawTargetCmd struct {
+	Target  mockReqArg[string] `name:"target"`
+	Verbose mockFlag[bool]     `short:"v"`
+	Raw     mockRawArgs        `predictor:"attached"`
+}
+
+type attachedPlainCmd struct {
+	Verbose mockFlag[bool] `short:"v"`
+}
+
+type attachedRawRoot struct {
+	Exec   mockCmd[attachedRawExecCmd]   `name:"exec"`
+	Target mockCmd[attachedRawTargetCmd] `name:"target"`
+	Plain  mockCmd[attachedPlainCmd]     `name:"plain"`
+}
+
+func TestComplete_AttachedShortValueOnRawArgs(t *testing.T) {
+	t.Parallel()
+
+	// Candidates are filtered by the typed word, so each typed word has one.
+	predictors := map[string]predict.Predictor{
+		"attached": predict.Values("-x=a", "-x=vv", "-xv=b", "-vx=c", "-=vd"),
+	}
+
+	cases := []struct {
+		name     string
+		words    []string
+		expected []string
+	}{
+		{name: "unknown letter", words: []string{"exec", "-x="}, expected: []string{"-x=a", "-x=vv"}},
+		{name: "unknown letter with a partial value", words: []string{"exec", "-x=v"}, expected: []string{"-x=vv"}},
+		{name: "unknown letter leading a cluster", words: []string{"exec", "-xv="}, expected: []string{"-xv=b"}},
+		{name: "unknown letter after a declared one", words: []string{"exec", "-vx="}, expected: []string{}},
+		{name: "no letter", words: []string{"exec", "-=v"}, expected: []string{}},
+		{name: "required argument filled", words: []string{"target", "host", "-x="}, expected: []string{"-x=a", "-x=vv"}},
+		{name: "required argument filled with a partial value", words: []string{"target", "host", "-x=v"}, expected: []string{"-x=vv"}},
+		{name: "required argument filled before a cluster", words: []string{"target", "host", "-xv="}, expected: []string{"-xv=b"}},
+		{name: "required argument missing", words: []string{"target", "-x="}, expected: []string{}},
+		{name: "command without raw args", words: []string{"plain", "-x="}, expected: []string{}},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			cmdSpec, err := buildSchema(&attachedRawRoot{}, "app", spec.Options{RegisteredPredictors: predictors})
+			assert.NoError(t, err)
+
+			invoked := spec.Complete(cmdSpec, testCase.words, spec.CompleteOptions{RegisteredPredictors: predictors})
+
+			values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
+			assert.Equal(t, testCase.expected, values)
+		})
+	}
+}
+
 func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
 	t.Parallel()
 

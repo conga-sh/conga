@@ -188,6 +188,7 @@ Each search path is probed for every registered extension. An existing directory
 | A file named by the `ConfigFile` flag, the config environment variable, or `ConfigExplicit` doesn't exist | Exit 1 |
 | A named file's extension has no registered decoder | Exit 1 |
 | A search path yields no file | Skipped, and probing continues |
+| A search directory can't be read | Exit 1 |
 | One search path yields several files with registered extensions | Exit 1: `multiple conflicting config files found` |
 | No file is found anywhere | The run continues on the other sources |
 | A file larger than 16 MiB | Exit 1, naming the size and the limit |

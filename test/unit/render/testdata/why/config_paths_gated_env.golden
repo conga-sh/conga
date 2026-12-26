@@ -1,0 +1,15 @@
+Value provenance for "whyapp":
+
+Features:
+
+  FEATURE        VALUE   SOURCE
+  gentle-force   false   unset
+  packages       false   unset
+
+Set with --feature-gates key=value or the "experiments" config section.
+
+Config decoders: .json
+
+Config paths:
+  a.json   does not exist (named by CONGA_TEST_WHY_GATED_CONFIG)
+  b.json   skipped

@@ -1080,13 +1080,19 @@ func (w *astCompletionWalker) completeAttachedFlag(toComplete string, compCtx pr
 		// A cluster completes like its final rune: WalkShorthand stops at the
 		// first value-taking or unresolved rune, so a valid cluster ending in
 		// a value-taking or bool flag walks every rune, while a counter-ending
-		// cluster is settled by the counter check below, an unresolved rune
-		// offers nothing, and a cluster whose earlier value-taking rune
-		// already consumed the rest offers nothing.
+		// cluster is settled by the counter check below, and a cluster whose
+		// earlier value-taking rune already consumed the rest offers nothing.
+		// An unresolved rune after the first offers nothing, while an
+		// unresolved first rune leaves the word unhandled, so that a RawArgs
+		// command can complete it.
 		runes := []rune(shortName)
 		walk := WalkShorthand(runes, true, func(r rune) (*Flag, int) {
 			return w.resolveShortFlag(r), 0
 		})
+
+		if walk.UnresolvedAt == 0 {
+			return predict.Result{}, false
+		}
 
 		if len(walk.Steps) == 0 || walk.UnresolvedAt != -1 || len(walk.Steps) != len(runes) {
 			return predict.Result{}, true

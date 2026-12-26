@@ -157,6 +157,32 @@ func TestBuildConfigPaths_FailureRows(t *testing.T) {
 			},
 		},
 		{
+			name: "tier after an unreadable directory reads plain skipped",
+			input: ConfigPathsInput{
+				Candidates: []string{"/first", "/second"},
+				Probed:     map[string][]string{"/first": nil, "/second": nil},
+				FirstHit:   true,
+				Failure:    &Failure{SearchPath: "/first", Kind: FailureUnreadableDirectory},
+			},
+			want: []ConfigPath{
+				{Path: "/first", Status: statusCannotBeRead},
+				{Path: "/second", Status: statusSkippedNamed},
+			},
+		},
+		{
+			name: "tier after an unreadable file names the earlier config file",
+			input: ConfigPathsInput{
+				Candidates: []string{"/first", "/second"},
+				Probed:     map[string][]string{"/first": nil, "/second": nil},
+				FirstHit:   true,
+				Failure:    &Failure{SearchPath: "/first", Loaded: "/first/config.json", Kind: FailureUnreadable},
+			},
+			want: []ConfigPath{
+				{Path: "/first", Status: statusCannotBeRead, Loaded: "/first/config.json"},
+				{Path: "/second", Status: statusSkipped},
+			},
+		},
+		{
 			name: "unread named file under a failure reads skipped",
 			input: ConfigPathsInput{
 				Candidates: []string{"/work/a.json", "/work/b.json", "/work/c.json"},

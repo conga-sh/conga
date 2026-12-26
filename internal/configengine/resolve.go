@@ -537,9 +537,10 @@ func findFirstTierConfigFile(tier []string, appName string, decoders []string) (
 
 // collectTierConfigFiles probes every search path tier and returns all existing
 // config files ordered from lowest precedence to highest precedence
-// (system -> user -> local). When a location fails with a conflict, probing
-// continues so the other locations' files travel back as unread and any later
-// conflicting search paths are recorded on the first error.
+// (system -> user -> local). When a location fails, probing continues so the
+// other locations' files travel back as unread and any later conflicting search
+// paths are recorded on the first error. An error that is not a configError
+// stops the search.
 func collectTierConfigFiles(searchPaths []string, appName string, decoders []string) ([]configdata.File, []configdata.File, error) {
 	var (
 		tierFiles []configdata.File
@@ -549,12 +550,12 @@ func collectTierConfigFiles(searchPaths []string, appName string, decoders []str
 	for _, path := range searchPaths {
 		file, err := resolveTierConfigFile(path, appName, decoders)
 		if err != nil {
-			var stopErr error
-
-			firstErr, stopErr = recordTierError(err, firstErr)
-			if stopErr != nil {
-				return nil, nil, stopErr
+			failure, ok := errors.AsType[*configError](err)
+			if !ok {
+				return nil, nil, err
 			}
+
+			firstErr = recordTierError(failure, firstErr)
 
 			continue
 		}
@@ -573,26 +574,19 @@ func collectTierConfigFiles(searchPaths []string, appName string, decoders []str
 	return tierFiles, nil, nil
 }
 
-// recordTierError classifies a tier lookup error in cascading mode: a
-// non-conflict error stops probing when no conflict preceded it and is ignored
-// after one; a conflict error starts firstErr or appends its search path.
-func recordTierError(err error, firstErr *configError) (*configError, error) {
-	conflictErr, isConflict := errors.AsType[*configError](err)
-	if !isConflict || conflictErr.kind != FailureConflict {
-		if firstErr == nil {
-			return nil, err
-		}
-
-		return firstErr, nil
-	}
-
+// recordTierError records a tier lookup failure in cascading mode and returns
+// the first failure of the search. A later conflict appends its search path to
+// that first failure.
+func recordTierError(failure, firstErr *configError) *configError {
 	if firstErr == nil {
-		return conflictErr, nil
+		return failure
 	}
 
-	firstErr.conflicts = append(firstErr.conflicts, conflictErr.searchPath)
+	if failure.kind == FailureConflict {
+		firstErr.conflicts = append(firstErr.conflicts, failure.searchPath)
+	}
 
-	return firstErr, nil
+	return firstErr
 }
 
 func resolveTierConfigFile(tierPath string, appName string, decoders []string) (configdata.File, error) {
@@ -613,7 +607,15 @@ func resolveTierConfigFile(tierPath string, appName string, decoders []string) (
 func probeDirectoryConfigFile(dirPath string, appName string, decoders []string) (configdata.File, error) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return configdata.File{}, fmt.Errorf("read dir %q: %w", dirPath, err)
+		readErr := &configError{
+			path:       dirPath,
+			searchPath: dirPath,
+			msg:        fmt.Sprintf("read dir %q: %v", dirPath, err),
+			cause:      err,
+			kind:       FailureUnreadableDirectory,
+		}
+
+		return configdata.File{}, readErr
 	}
 
 	var matched []string
