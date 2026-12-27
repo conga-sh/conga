@@ -268,13 +268,19 @@ func fieldTagSpecsForField(containerType reflect.Type) []TagSpec {
 // pointer to a new zero value of the result as the interface I. The method set
 // of *T includes the methods of T, so this finds value and pointer receivers,
 // and a *T field never yields a nil pointer. Use it when the caller needs the
-// asserted value; a yes/no check uses implementsValueOrPointer, because every
-// interface type I instantiates its own reflect.TypeAssert and reflect.New
-// allocates.
+// asserted value; a yes/no check uses implementsValueOrPointer, because
+// reflect.New allocates and every interface type I instantiates this function.
+//
+// It asserts on Interface() rather than calling reflect.TypeAssert, here and
+// wherever linked code asserts on a reflect.Value: every interface type
+// compiles its own copy of reflect.TypeAssert.
 func assertValueOrPointer[I any](targetType reflect.Type) (I, bool) {
 	if targetType.Kind() == reflect.Pointer {
 		targetType = targetType.Elem()
 	}
 
-	return reflect.TypeAssert[I](reflect.New(targetType))
+	candidate := reflect.New(targetType).Interface()
+	asserted, ok := candidate.(I)
+
+	return asserted, ok
 }

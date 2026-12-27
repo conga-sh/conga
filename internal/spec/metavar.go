@@ -26,32 +26,6 @@ func FlagMetavar(flagSpec *Flag) string {
 	}
 }
 
-// FlagTypeNoun returns the noun naming one value of flagSpec in messages: the
-// element type's noun for a slice or map flag, "unsigned integer" for a
-// counter, and the target type's noun otherwise. See FriendlyTypeName.
-func FlagTypeNoun(flagSpec *Flag) string {
-	if flagSpec.IsCounter {
-		return "unsigned integer"
-	}
-
-	return FriendlyTypeName(FlagValueType(flagSpec), flagSpec.RegisteredParser)
-}
-
-// FlagValueType returns the type of one value of flagSpec: a slice's or map's
-// element type, the target type otherwise, and nil for a flag without a
-// target type.
-func FlagValueType(flagSpec *Flag) reflect.Type {
-	if flagSpec.TargetType == nil {
-		return nil
-	}
-
-	if flagSpec.IsSlice || flagSpec.IsMap {
-		return flagSpec.TargetType.Elem()
-	}
-
-	return flagSpec.TargetType
-}
-
 // DerefType returns targetType with every pointer level removed, or nil when
 // targetType is nil.
 func DerefType(targetType reflect.Type) reflect.Type {

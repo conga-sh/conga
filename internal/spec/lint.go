@@ -427,8 +427,8 @@ func inferImplements[T any](elemType reflect.Type, build func(T) predict.Predict
 // DirFilterable or PathFilterable with a value or pointer receiver, the
 // structural check inferFilterablePredictor uses. It checks method sets with
 // Implements rather than assertValueOrPointer: schema build runs it in every
-// binary, and each reflect.TypeAssert instantiation would link into programs
-// that never enable completion.
+// binary, and each interface type instantiates assertValueOrPointer itself,
+// which would link into programs that never enable completion.
 func isFilterableType(elemType reflect.Type) bool {
 	return implementsValueOrPointer(elemType, reflect.TypeFor[predict.FileFilterable]()) ||
 		implementsValueOrPointer(elemType, reflect.TypeFor[predict.DirFilterable]()) ||

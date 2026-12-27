@@ -84,7 +84,7 @@ func TestFlagTypeNoun(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, testCase.expected, spec.FlagTypeNoun(testCase.flagSpec))
+			assert.Equal(t, testCase.expected, testCase.flagSpec.TypeNoun())
 		})
 	}
 }
@@ -109,7 +109,7 @@ func TestFlagValueType(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, testCase.expected, spec.FlagValueType(testCase.flagSpec))
+			assert.Equal(t, testCase.expected, testCase.flagSpec.ValueType())
 		})
 	}
 }

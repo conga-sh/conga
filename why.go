@@ -68,18 +68,6 @@ func (a *appCore) installWhyRenderer(settings whySettings) {
 	}
 }
 
-// configFailureOf extracts the configuration file failure record from err
-// through the opt-in why hook. Without --why hooks installed it reports no
-// failure, keeping the configengine failure machinery unlinked from
-// applications that never enable the report.
-func (a *appCore) configFailureOf(err error) (configengine.Failure, bool) {
-	if a.whyHooks == nil || a.whyHooks.failureOf == nil {
-		return configengine.Failure{}, false
-	}
-
-	return a.whyHooks.failureOf(err)
-}
-
 // whyContinuesPastConfigFailure reports whether a --why report renders over
 // the memoized configuration resolution: whyReport is set and the resolution
 // failed on a configuration file. Binding then continues without

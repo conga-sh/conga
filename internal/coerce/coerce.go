@@ -136,7 +136,7 @@ func Supports(targetType reflect.Type, reg Registry) bool {
 
 // IsPlainStringMap reports whether mapType's keys and values are both the
 // string type with no registered parser. Such a map, or a named map type with
-// that underlying type, binds without per-entry decoding.
+// that underlying type, keeps the spaces around a config entry's key and value.
 func IsPlainStringMap(mapType reflect.Type, reg Registry) bool {
 	return isPlainString(mapType.Key(), reg) && isPlainString(mapType.Elem(), reg)
 }
@@ -270,21 +270,6 @@ func MapEntries(raws []string, sep string) ([]MapEntry, error) {
 	}
 
 	return entries, nil
-}
-
-// Map converts a slice of raw string tokens into a map[string]string.
-func Map(raws []string, sep string) (map[string]string, error) {
-	entries, err := MapEntries(raws, sep)
-	if err != nil {
-		return nil, err
-	}
-
-	result := make(map[string]string, len(entries))
-	for _, entry := range entries {
-		result[entry.Key] = entry.Value
-	}
-
-	return result, nil
 }
 
 // AsIntegerOverflow reports whether err is the built-in integer coercion's
@@ -557,9 +542,8 @@ func coerceTextUnmarshaler(raw string, targetType reflect.Type, decodeContext De
 }
 
 // isPlainString reports whether targetType is the string type with no
-// registered parser for it or its pointer. A named string type is never plain:
-// a map[string]string cannot convert to a map keyed or valued by it, so its
-// entries decode one by one through ScalarWith.
+// registered parser for it or its pointer. A named string type is not plain,
+// so a config map keyed or valued by it has its spaces trimmed.
 func isPlainString(targetType reflect.Type, reg Registry) bool {
 	if targetType != reflect.TypeFor[string]() {
 		return false
@@ -578,11 +562,12 @@ func isPlainString(targetType reflect.Type, reg Registry) bool {
 // context-aware interface over plain encoding.TextUnmarshaler. It reports
 // whether the value type handled the text.
 func unmarshalTextInto(target reflect.Value, raw string, decodeContext DecodeContext) (bool, error) {
-	if unmarshaler, ok := reflect.TypeAssert[contextAwareTextUnmarshaler](target); ok {
+	candidate := target.Interface()
+	if unmarshaler, ok := candidate.(contextAwareTextUnmarshaler); ok {
 		return true, unmarshaler.UnmarshalTextWithContext([]byte(raw), decodeContext)
 	}
 
-	if unmarshaler, ok := reflect.TypeAssert[encoding.TextUnmarshaler](target); ok {
+	if unmarshaler, ok := candidate.(encoding.TextUnmarshaler); ok {
 		return true, unmarshalTextBytes(unmarshaler, raw)
 	}
 

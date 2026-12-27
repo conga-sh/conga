@@ -508,8 +508,7 @@ type resolvedBuilderInputs struct {
 // [UsageError] (see commandLineError). From anywhere else it is returned as
 // is, and [App.Exit] exits 1 without a usage block.
 type conversionError struct {
-	flag   *spec.Flag  // the flag the value was for, or nil
-	arg    *spec.Arg   // the positional argument the value was for, or nil
+	field  spec.Field  // the flag or positional argument the value was for
 	value  string      // the value as given
 	origin valueOrigin // where the value came from
 	cause  error       // what the conversion returned
@@ -526,10 +525,10 @@ func (e *conversionError) Error() string {
 
 	if message == "" {
 		display := truncateForDisplay(e.value)
-		message = fmt.Sprintf("invalid %s value %q", e.typeNoun(), display)
+		message = fmt.Sprintf("invalid %s value %q", e.field.TypeNoun(), display)
 	}
 
-	if subject := valueSubject(e.flag, e.arg); subject != "" {
+	if subject := e.field.Subject(); subject != "" {
 		message += " for " + subject
 	}
 
@@ -546,15 +545,6 @@ func (e *conversionError) Unwrap() error {
 	return e.cause
 }
 
-// typeNoun returns the noun naming the type the value was converted to.
-func (e *conversionError) typeNoun() string {
-	if e.flag != nil {
-		return spec.FlagTypeNoun(e.flag)
-	}
-
-	return spec.FriendlyTypeName(e.arg.TargetType, false)
-}
-
 // inputError reports input CONGA rejected: a converted value that broke a
 // constraint (enum, len, range, items), a SelfValidator failure, conflicting
 // values (flag groups, stdin read twice), a feature failure, a counter count,
@@ -566,8 +556,7 @@ func (e *conversionError) typeNoun() string {
 // anywhere else it is returned as is, and [App.Exit] exits 1 without a usage
 // block.
 type inputError struct {
-	flag    *spec.Flag  // the flag the value was for, or nil
-	arg     *spec.Arg   // the positional argument the value was for, or nil
+	field   spec.Field  // the flag or positional argument the value was for, or nil
 	feature string      // the feature the value was for, or ""
 	entry   *string     // the key of the map entry that failed, or nil
 	origin  valueOrigin // where the value came from
@@ -644,7 +633,12 @@ func (e *inputError) withNote(note string) *inputError {
 // a quoted feature name, followed by the entry key for a map entry. It is ""
 // when the error is about conflicting values.
 func (e *inputError) subject() string {
-	subject := valueSubject(e.flag, e.arg)
+	var subject string
+
+	if e.field != nil {
+		subject = e.field.Subject()
+	}
+
 	if e.feature != "" {
 		subject = fmt.Sprintf("feature %q", e.feature)
 	}
@@ -904,21 +898,6 @@ func usageErrorFrom(cmdChain []*spec.Command, err error) *UsageError {
 // chain cmdChain.
 func usageErrorf(cmdChain []*spec.Command, format string, args ...any) *UsageError {
 	return &UsageError{msg: fmt.Sprintf(format, args...), cmdChain: cmdChain}
-}
-
-// valueSubject names what a value was for: "flag --port", "argument N", or ""
-// when it was for neither or for a flag with no command-line spelling (NoCLI).
-func valueSubject(flag *spec.Flag, arg *spec.Arg) string {
-	switch {
-	case flag != nil && flag.NoCLI:
-		return ""
-	case flag != nil:
-		return "flag --" + flag.Name
-	case arg != nil:
-		return "argument " + arg.Name
-	default:
-		return ""
-	}
 }
 
 // commandLineError reports input the user typed on the command line as a

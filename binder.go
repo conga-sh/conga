@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -115,6 +114,91 @@ func (b *bindingState) recordOrigin(flagSpec *spec.Flag, origin valueOrigin) {
 	}
 
 	b.Origins[flagSpec] = origin
+}
+
+// convert converts the values one tier gave a field. It returns the typed value
+// and the text of each item in it: one per slice element, the last value of a
+// scalar, and none for a map. Slice values are split by the field's separator
+// unless they arrive separate. Stdin is claimed before anything reads it.
+func (b *bindingState) convert(check valueCheck, values []string, separate bool) (any, []string, error) {
+	input := check.field.Common()
+
+	if input.IsMap {
+		fold := newMapFold(check.field, b, &mapMergeResult{})
+		if err := fold.values(values, check.origin); err != nil {
+			return nil, nil, err
+		}
+
+		return fold.merged.Interface(), nil, nil
+	}
+
+	if input.IsSlice {
+		return b.convertSlice(check, values, separate)
+	}
+
+	owner := stdinOwnerOf(check.field, check.origin)
+	if err := b.StdinClaim.claim(owner, values, check.origin.source); err != nil {
+		return nil, nil, err
+	}
+
+	decodeContext := b.decodeContext(input.FieldTags)
+
+	// A repeated scalar flag is last-wins, but every occurrence is coerced in
+	// order, so an invalid earlier value (a typo) is reported instead of
+	// vanishing. Constraints (range, enum, Validate) apply to the winning value.
+	var typedValue any
+
+	for _, rawValue := range values {
+		coerced, err := coerce.ScalarWith(rawValue, input.TargetType, b.TypeParsers, decodeContext)
+		if err != nil {
+			return nil, nil, check.conversion(rawValue, err)
+		}
+
+		typedValue = coerced
+	}
+
+	return typedValue, values[max(len(values)-1, 0):], nil
+}
+
+// convertSlice converts a slice field's values; see convert.
+func (b *bindingState) convertSlice(check valueCheck, values []string, separate bool) (any, []string, error) {
+	input := check.field.Common()
+	items, joined := values, strings.Join(values, input.Sep)
+
+	if !separate {
+		var err error
+
+		items, err = coerce.SliceItems(values, input.Sep, input.TargetType.Elem())
+		if err != nil {
+			return nil, nil, check.conversion(joined, err)
+		}
+	}
+
+	owner := stdinOwnerOf(check.field, check.origin)
+	if err := b.StdinClaim.claim(owner, items, check.origin.source); err != nil {
+		return nil, nil, err
+	}
+
+	typedSlice, err := coerce.SliceElements(items, input.TargetType, b.TypeParsers, b.decodeContext(input.FieldTags))
+	if err != nil {
+		return nil, nil, check.conversion(joined, err)
+	}
+
+	return typedSlice, items, nil
+}
+
+// constraints collects a field's per-value constraints. spellings is the input
+// text of the checked value, one entry per slice element.
+func (b *bindingState) constraints(input *spec.Input, spellings []string) constraintSet {
+	return constraintSet{
+		enum:        input.Enum,
+		parseEnum:   enumParser(input.TargetType, input.IsSlice, b.TypeParsers, input.FieldTags),
+		integerEnum: input.IntegerEnum,
+		spellings:   spellings,
+		length:      input.Len,
+		valueRange:  input.Range,
+		items:       input.Items,
+	}
 }
 
 // decodeContext composes the per-value context for one field's coercion: the
@@ -767,21 +851,6 @@ func (c *stdinClaim) claim(owner stdinOwner, rawValues []string, source ValueSou
 	return nil
 }
 
-// claimFlag claims stdin for a scalar or slice flag's values from source.
-// originName names the environment variable when source is SourceEnv. A slice
-// flag's values are its items, already split. A map flag claims entry by entry,
-// in mapEntryDecoder.
-func (c *stdinClaim) claimFlag(flagSpec *spec.Flag, values []string, source ValueSource, originName string) error {
-	return c.claim(flagStdinOwner(flagSpec, source, originName), values, source)
-}
-
-// claimArg claims stdin for a scalar or slice positional argument's values from
-// source. A slice argument's values are its items, already split. A map
-// argument claims entry by entry, in mapEntryDecoder.
-func (c *stdinClaim) claimArg(arg *spec.Arg, values []string, source ValueSource) error {
-	return c.claim(argStdinOwner(arg), values, source)
-}
-
 // stdinOwner is a flag, argument, or environment variable whose values may claim
 // stdin: the name a conflict reports, and the type and tags that decide which of
 // its values read stdin.
@@ -859,11 +928,10 @@ func (result mapMergeResult) sourceDetail() string {
 }
 
 // mapTierInput is one contributing tier of a map flag's merge: raw string
-// tokens (values), the config tier's pre-merged per-key entries and per-file
-// or per-call layers, or the per-feature environment tier's pre-resolved
-// per-key entries. entryNames carries the contributing variable name of each
-// env-tier entry for feature error attribution; it is nil for config and
-// raw-token tiers.
+// tokens (values), the config tier's per-file or per-call layers, or the
+// per-feature environment tier's pre-resolved per-key entries. entryNames
+// carries the contributing variable name of each env-tier entry for feature
+// error attribution; it is nil for config and raw-token tiers.
 type mapTierInput struct {
 	has        bool
 	values     []string
@@ -900,20 +968,15 @@ type mapProvenance struct {
 // newMapProvenance returns a recording mapProvenance when state wants map
 // provenance or the flag's element type validates itself (so a failing entry
 // can be attributed to its own source), and the zero value otherwise.
-func newMapProvenance(state *bindingState, flagSpec *spec.Flag) mapProvenance {
-	if state == nil {
+func newMapProvenance(state *bindingState, mapType reflect.Type) mapProvenance {
+	if !state.WantMapProvenance && !elemImplementsSelfValidator(mapType.Elem()) {
 		return mapProvenance{}
 	}
 
-	if state.WantMapProvenance || (flagSpec != nil && flagSpec.TargetType != nil &&
-		flagSpec.TargetType.Kind() == reflect.Map && elemImplementsSelfValidator(flagSpec.TargetType.Elem())) {
-		return mapProvenance{
-			sources: make(map[string]ValueSource),
-			origins: make(map[string]configdata.Value),
-		}
+	return mapProvenance{
+		sources: make(map[string]ValueSource),
+		origins: make(map[string]configdata.Value),
 	}
-
-	return mapProvenance{}
 }
 
 // recording reports whether record stores anything, so callers can skip
@@ -932,173 +995,61 @@ func (provenance mapProvenance) record(key string, source ValueSource, origin co
 	provenance.origins[key] = origin
 }
 
-// publish stores the recorded provenance on result.
-func (provenance mapProvenance) publish(result *mapMergeResult) {
-	result.provenance = provenance.sources
-	result.origins = provenance.origins
-	result.recorded = provenance.recording()
-}
-
-// stringMapFold merges a map[string]string flag's tiers key by key into
-// merged, recording each key's provenance and the merge's highest tier on
-// result.
-type stringMapFold struct {
-	binding    flagBinding
-	merged     map[string]string
-	provenance mapProvenance
-	result     *mapMergeResult
-}
-
-// tier folds one tier: the config tier's structured entries, the per-feature
-// environment tier's resolved entries, or any other tier's raw values.
-func (fold stringMapFold) tier(tier mapTierInput) error {
-	if tier.entries != nil {
-		if tier.source == SourceEnv {
-			fold.envEntries(tier)
-
-			return nil
-		}
-
-		return fold.config(tier.entries, tier.name)
-	}
-
-	dotenvFile := tier.envOrigin()
-	origin := valueOrigin{
-		source: tier.source,
-		name:   tier.name,
-		dotenv: dotenvFile,
-	}
-
-	return fold.values(tier.values, origin, configdata.Value{Origin: dotenvFile})
-}
-
-// values folds a tier's raw key=value tokens. recorded is the origin each key
-// records for per-key provenance.
-func (fold stringMapFold) values(rawValues []string, origin valueOrigin, recorded configdata.Value) error {
-	if len(rawValues) == 0 {
-		return nil
-	}
-
-	flagSpec, result := fold.binding.flagSpec, fold.result
-
-	entries, err := coerce.MapEntries(rawValues, flagSpec.Sep)
-	if err != nil {
-		result.hasValues = true
-
-		return &conversionError{
-			flag:   flagSpec,
-			value:  strings.Join(rawValues, flagSpec.Sep),
-			origin: origin,
-			cause:  err,
-		}
-	}
-
-	for _, entry := range entries {
-		key := entry.Key
-		if flagSpec.KeyCanonicalizer != nil {
-			key = flagSpec.KeyCanonicalizer(key)
-		}
-
-		fold.merged[key] = entry.Value
-		fold.provenance.record(key, origin.source, recorded)
-	}
-
-	result.hasValues = true
-	result.highestTier = origin.source
-	result.highestName = origin.name
-
-	return nil
-}
-
-// config folds the config tier's pre-merged map entries, which the config
-// validator has already checked. They bind directly without the separator round
-// trip, and every key records the config tier as its provenance with the
-// contributing file as its origin.
-func (fold stringMapFold) config(entries map[string]configdata.Value, configKey string) error {
-	fold.result.configKey = configKey
-
-	for key, entry := range entries {
-		fold.merged[key] = entry.Raw
-		fold.provenance.record(key, SourceConfig, entry.Provenance())
-	}
-
-	fold.result.hasValues = true
-	fold.result.highestTier = SourceConfig
-	fold.result.highestName = configKey
-
-	return nil
-}
-
-// envEntries folds the per-feature environment tier's pre-resolved entries:
-// each raw value binds directly, every key records the environment tier as its
-// provenance with its .env file (if any) as its origin, and the contributing
-// variable names are carried for feature error attribution when the tier
-// supplied them. The tier's name is the declaration-ordered list of
-// contributing variables, so an env-only feature map reports them as its
-// source detail.
-func (fold stringMapFold) envEntries(tier mapTierInput) {
-	if len(tier.entries) == 0 {
-		return
-	}
-
-	result := fold.result
-
-	for key, entry := range tier.entries {
-		fold.merged[key] = entry.Raw
-		fold.provenance.record(key, SourceEnv, configdata.Value{Origin: tier.dotenvOrigins[tier.entryNames[key]]})
-
-		if tier.entryNames != nil {
-			if result.envEntryNames == nil {
-				result.envEntryNames = make(map[string]string, len(tier.entries))
-			}
-
-			result.envEntryNames[key] = tier.entryNames[key]
-		}
-	}
-
-	result.hasValues = true
-	result.highestTier = SourceEnv
-	result.highestName = tier.name
-	result.highestOrigins = nil
-}
-
-// finish publishes the completed fold into result: a non-native map target
-// type converts from the internal string map.
-func (fold stringMapFold) finish() {
-	result := fold.result
-
-	var finalMerged any = fold.merged
-	if targetType := fold.binding.flagSpec.TargetType; targetType != reflect.TypeFor[map[string]string]() {
-		finalMerged = reflect.ValueOf(fold.merged).Convert(targetType).Interface()
-	}
-
-	result.merged = finalMerged
-	fold.provenance.publish(result)
-}
-
-// typedMapFold merges a map flag whose keys or values need parsing (anything
-// but a plain string-to-string map): every tier's entries decode key by key
-// through coerce.ScalarWith with the app's parsers. Tiers fold from highest to
-// lowest precedence, and config layers from the nearest file or document call
-// to the farthest, so an entry whose key a higher tier or nearer layer set is
-// skipped.
-type typedMapFold struct {
-	binding    flagBinding
+// mapFold merges a map field's tiers key by key, from the highest tier to the
+// lowest and from the nearest config file or document call to the farthest. An
+// entry whose key is already merged is skipped, so its value isn't converted.
+type mapFold struct {
+	field   spec.Field
+	decoder mapEntryDecoder
+	// canonicalKey spells the synthesized feature map's keys one way, nil for
+	// every other map.
+	canonicalKey func(string) string
+	// keepSpaces keeps the spaces around a config entry's key and value, which
+	// a map of plain strings stores as written.
+	keepSpaces bool
 	merged     reflect.Value
 	kept       map[string]configdata.Value
 	provenance mapProvenance
 	result     *mapMergeResult
 }
 
-// tier folds one tier: the config tier's layers (nearest first) or any other
-// tier's raw values.
-func (fold typedMapFold) tier(tier mapTierInput) error {
-	if tier.layers != nil {
-		for _, layer := range slices.Backward(tier.layers) {
-			if len(layer) == 0 {
-				continue
-			}
+// newMapFold returns an empty merge for field. An engine-owned map ignores the
+// app's parsers.
+func newMapFold(field spec.Field, state *bindingState, result *mapMergeResult) *mapFold {
+	input := field.Common()
+	merged := reflect.MakeMap(input.TargetType)
+	fold := &mapFold{
+		field:      field,
+		merged:     merged,
+		kept:       make(map[string]configdata.Value),
+		provenance: newMapProvenance(state, input.TargetType),
+		result:     result,
+		decoder: mapEntryDecoder{
+			mapType:       input.TargetType,
+			parsers:       state.TypeParsers,
+			decodeContext: state.decodeContext(input.FieldTags),
+			claim:         state.StdinClaim,
+			higher:        merged,
+		},
+	}
 
+	if flagSpec, ok := field.(*spec.Flag); ok && flagSpec.EngineOwned {
+		fold.canonicalKey = flagSpec.KeyCanonicalizer
+		fold.decoder.parsers = nil
+	}
+
+	fold.keepSpaces = coerce.IsPlainStringMap(input.TargetType, fold.decoder.parsers)
+
+	return fold
+}
+
+// tier folds one tier: the config tier's layers, the per-feature environment
+// tier's resolved entries, or any other tier's raw values.
+func (fold *mapFold) tier(tier mapTierInput) error {
+	if tier.source == SourceConfig {
+		fold.result.configKey = tier.name
+
+		for _, layer := range slices.Backward(tier.layers) {
 			if err := fold.config(layer, tier.name); err != nil {
 				return err
 			}
@@ -1107,160 +1058,174 @@ func (fold typedMapFold) tier(tier mapTierInput) error {
 		return nil
 	}
 
-	dotenvFile := tier.envOrigin()
+	if tier.entries != nil {
+		return fold.envEntries(tier)
+	}
+
 	origin := valueOrigin{
 		source: tier.source,
 		name:   tier.name,
-		dotenv: dotenvFile,
+		dotenv: tier.envOrigin(),
 	}
 
-	return fold.values(tier.values, origin, configdata.Value{Origin: dotenvFile})
+	return fold.values(tier.values, origin)
 }
 
-// values parses a tier's raw key=value tokens and merges them. recorded is the
-// origin each key records for per-key provenance.
-func (fold typedMapFold) values(rawValues []string, origin valueOrigin, recorded configdata.Value) error {
-	if len(rawValues) == 0 {
-		return nil
-	}
+// values folds a tier's raw key=value tokens.
+func (fold *mapFold) values(rawValues []string, origin valueOrigin) error {
+	separator := fold.field.Common().Sep
 
-	flagSpec, result := fold.binding.flagSpec, fold.result
-	result.hasValues = true
-
-	entries, err := coerce.MapEntries(rawValues, flagSpec.Sep)
+	pairs, err := coerce.MapEntries(rawValues, separator)
 	if err != nil {
 		return &conversionError{
-			flag:   flagSpec,
-			value:  strings.Join(rawValues, flagSpec.Sep),
+			field:  fold.field,
+			value:  strings.Join(rawValues, separator),
 			origin: origin,
 			cause:  err,
 		}
 	}
 
-	decoder := fold.binding.mapEntryDecoder()
-	decoder.higher = fold.merged
-	decoder.owner = flagStdinOwner(flagSpec, origin.source, origin.name)
-	decoder.source = origin.source
-	tierEntries := reflect.MakeMap(flagSpec.TargetType)
+	entries := make([]mapFoldEntry, 0, len(pairs))
+	for _, pair := range pairs {
+		entries = append(entries, mapFoldEntry{
+			key:      pair.Key,
+			value:    pair.Value,
+			origin:   origin,
+			recorded: configdata.Value{Origin: origin.dotenv},
+		})
+	}
+
+	return fold.add(entries, origin.source, origin.name)
+}
+
+// config folds one layer of the config tier: the entries of one file or one
+// ConfigDocument call, in sorted key order.
+func (fold *mapFold) config(layer map[string]configdata.Value, configKey string) error {
+	entries := make([]mapFoldEntry, 0, len(layer))
+
+	for _, keyText := range slices.Sorted(maps.Keys(layer)) {
+		recorded := layer[keyText]
+		entry := mapFoldEntry{
+			key:      keyText,
+			value:    recorded.Raw,
+			written:  keyText,
+			origin:   configValueOrigin(configKey, recorded),
+			recorded: recorded.Provenance(),
+		}
+
+		if !fold.keepSpaces {
+			entry.key, entry.value = strings.TrimSpace(entry.key), strings.TrimSpace(entry.value)
+		}
+
+		entries = append(entries, entry)
+	}
+
+	return fold.add(entries, SourceConfig, configKey)
+}
+
+// envEntries folds the per-feature environment tier, whose entries each come
+// from a variable of their own. The tier's name lists those variables in
+// declaration order.
+func (fold *mapFold) envEntries(tier mapTierInput) error {
+	entries := make([]mapFoldEntry, 0, len(tier.entries))
+
+	for key, value := range tier.entries {
+		variable := tier.entryNames[key]
+		entries = append(entries, mapFoldEntry{
+			key:      key,
+			value:    value.Raw,
+			origin:   valueOrigin{source: SourceEnv, name: variable},
+			recorded: configdata.Value{Origin: tier.dotenvOrigins[variable]},
+		})
+	}
+
+	fold.result.envEntryNames = tier.entryNames
+
+	return fold.add(entries, SourceEnv, tier.name)
+}
+
+// add decodes one tier's entries and merges those whose key no higher tier set.
+// The first tier added is the highest, so it alone names the merge. Two spellings
+// of one key in a config layer are an error. Elsewhere the later entry wins.
+func (fold *mapFold) add(entries []mapFoldEntry, source ValueSource, name string) error {
+	tierEntries := reflect.MakeMap(fold.merged.Type())
+	spellings := make(map[string]string)
 
 	for _, entry := range entries {
-		key, value, err := decoder.decode(entry.Key, entry.Value)
-		if err != nil {
-			entryErr := &conversionError{
-				flag:   flagSpec,
-				value:  strings.Join(rawValues, flagSpec.Sep),
-				origin: origin,
-				cause:  err,
-			}
+		if fold.canonicalKey != nil {
+			entry.key = fold.canonicalKey(entry.key)
+		}
 
-			return mapDecodeError(entryErr)
+		fold.decoder.owner = stdinOwnerOf(fold.field, entry.origin)
+		fold.decoder.source = source
+
+		key, value, err := fold.decoder.decode(entry.key, entry.value)
+		if err != nil {
+			return mapDecodeError(&conversionError{
+				field:  fold.field,
+				value:  entry.key + "=" + entry.value,
+				origin: entry.origin,
+				cause:  err,
+			})
 		}
 
 		if !value.IsValid() {
 			continue
 		}
 
-		tierEntries.SetMapIndex(key, value)
-		fold.recordKey(key, origin.source, recorded)
-	}
-
-	fold.addTier(tierEntries, origin.source, origin.name)
-
-	return nil
-}
-
-// config folds one layer of the config tier's map entries (one file or one
-// ConfigDocument call). Keys are sorted for deterministic error reporting.
-// Each kept entry merges with its originating file recorded.
-func (fold typedMapFold) config(entries map[string]configdata.Value, configKey string) error {
-	result := fold.result
-	result.configKey = configKey
-	flagSpec := fold.binding.flagSpec
-	decoder := fold.binding.mapEntryDecoder()
-	decoder.higher = fold.merged
-	decoder.owner = flagStdinOwner(flagSpec, SourceConfig, configKey)
-	decoder.source = SourceConfig
-	tierEntries := reflect.MakeMap(flagSpec.TargetType)
-	seen := make(map[string]string, len(entries))
-
-	for _, keyText := range slices.Sorted(maps.Keys(entries)) {
-		entry := entries[keyText]
-		result.hasValues = true
-
-		trimmedKey := strings.TrimSpace(keyText)
-		trimmedValue := strings.TrimSpace(entry.Raw)
-
-		key, value, err := decoder.decode(trimmedKey, trimmedValue)
-		if err != nil {
-			entryErr := &conversionError{
-				flag:   flagSpec,
-				value:  keyText + "=" + entry.Raw,
-				origin: configValueOrigin(configKey, entry),
-				cause:  err,
+		if source == SourceConfig {
+			if first, exists := spellings[key.String()]; exists {
+				return &inputError{
+					field:  fold.field,
+					origin: entry.origin,
+					msg:    fmt.Sprintf("duplicate key %q", entry.written),
+					note:   fmt.Sprintf("%q is the same key", first),
+				}
 			}
 
-			return mapDecodeError(entryErr)
+			spellings[key.String()] = entry.written
+			fold.kept[entry.written] = entry.recorded
 		}
-
-		if !value.IsValid() {
-			continue
-		}
-
-		canonical := key.String()
-		if first, exists := seen[canonical]; exists {
-			return &inputError{
-				flag:   flagSpec,
-				origin: configValueOrigin(configKey, entry),
-				msg:    fmt.Sprintf("duplicate key %q", keyText),
-				note:   fmt.Sprintf("%q is the same key", first),
-			}
-		}
-
-		seen[canonical] = keyText
 
 		tierEntries.SetMapIndex(key, value)
 
-		fold.kept[keyText] = entry
-		fold.recordKey(key, SourceConfig, entry.Provenance())
+		if fold.provenance.recording() {
+			fold.provenance.record(stringx.Stringify(key.Interface()), source, entry.recorded)
+		}
 	}
 
-	fold.addTier(tierEntries, SourceConfig, configKey)
-
-	return nil
-}
-
-// addTier adds one tier's kept entries to the merged map. The first tier folded
-// is the highest, so it alone names the merge's highest tier.
-func (fold typedMapFold) addTier(tierEntries reflect.Value, source ValueSource, name string) {
 	for iter := tierEntries.MapRange(); iter.Next(); {
 		fold.merged.SetMapIndex(iter.Key(), iter.Value())
 	}
 
-	if fold.result.highestTier == SourceNone {
+	if !fold.result.hasValues {
+		fold.result.hasValues = true
 		fold.result.highestTier = source
 		fold.result.highestName = name
 	}
+
+	return nil
 }
 
-// recordKey records a decoded key's provenance under its display form, the
-// form --why looks keys up by (stringx.Stringify of the decoded key).
-func (fold typedMapFold) recordKey(key reflect.Value, source ValueSource, origin configdata.Value) {
-	if !fold.provenance.recording() {
-		return
-	}
-
-	fold.provenance.record(stringx.Stringify(key.Interface()), source, origin)
+// mapFoldEntry is one entry of a tier: its text, the origin a failure names and
+// the origin its key records.
+type mapFoldEntry struct {
+	key, value string
+	// written is a config entry's key as the file or document spells it.
+	written  string
+	origin   valueOrigin
+	recorded configdata.Value
 }
 
-// mapEntryDecoder decodes one key=value entry of a typed map into the map's
-// key and value types, with the app's parsers and the owning field's decode
-// context.
+// mapEntryDecoder decodes one key=value entry of a map into the map's key and
+// value types, with the app's parsers (none for the feature map) and the owning
+// field's decode context.
 type mapEntryDecoder struct {
 	mapType       reflect.Type
 	parsers       coerce.Registry
 	decodeContext coerce.DecodeContext
 	// higher is the map merged from higher tiers and nearer config files or
-	// document calls, unset outside a tier merge.
+	// document calls.
 	higher reflect.Value
 	// Each entry value that reads stdin is claimed through claim, under owner
 	// and source.
@@ -1285,7 +1250,7 @@ func (decoder *mapEntryDecoder) decode(keyText, valueText string) (reflect.Value
 		return reflect.Value{}, reflect.Value{}, entryErr
 	}
 
-	if decoder.higher.IsValid() && decoder.higher.MapIndex(key).IsValid() {
+	if decoder.higher.MapIndex(key).IsValid() {
 		return key, reflect.Value{}, nil
 	}
 
@@ -1403,23 +1368,13 @@ type flagBinding struct {
 	state     *bindingState
 }
 
-// mapEntryDecoder returns the entry decoder for the binding's map flag.
-func (binding flagBinding) mapEntryDecoder() mapEntryDecoder {
-	return mapEntryDecoder{
-		mapType:       binding.flagSpec.TargetType,
-		parsers:       binding.state.TypeParsers,
-		decodeContext: binding.state.decodeContext(binding.flagSpec.FieldTags),
-		claim:         binding.state.StdinClaim,
-	}
-}
-
 // mapTiers looks up a map flag's tiers in ascending precedence: default,
 // config, per-feature environment (featureEnv, nil for ordinary map flags),
-// combined environment, then CLI. It also returns the config tier's entries
-// and the combined environment variable's name.
-func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, map[string]configdata.Value, string) {
+// combined environment, then CLI. It also returns the combined environment
+// variable's name.
+func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, string) {
 	flagSpec := binding.flagSpec
-	configEntries, configLayers, configKey, hasConfig := lookupConfigMap(flagSpec, binding.cmd, binding.cmdChain, binding.state)
+	configLayers, configKey, hasConfig := lookupConfigMap(flagSpec, binding.cmd, binding.cmdChain, binding.state)
 	envValue, envName, hasEnv := lookupEnv(flagSpec)
 	cliValues := binding.cliValues[flagSpec]
 
@@ -1432,11 +1387,10 @@ func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, m
 			name:   flagSpec.Default,
 		},
 		mapTierInput{
-			has:     hasConfig,
-			entries: configEntries,
-			layers:  configLayers,
-			source:  SourceConfig,
-			name:    configKey,
+			has:    hasConfig,
+			layers: configLayers,
+			source: SourceConfig,
+			name:   configKey,
 		},
 	)
 
@@ -1459,15 +1413,14 @@ func (binding flagBinding) mapTiers(featureEnv *mapTierInput) ([]mapTierInput, m
 		},
 	)
 
-	return tiers, configEntries, envName
+	return tiers, envName
 }
 
 // valueCheck applies the per-value constraints of one flag or argument from
 // origin. A check on a value merged from several tiers (a map's item count)
 // gives its origin no name, so the message names no variable or key.
 type valueCheck struct {
-	flag   *spec.Flag
-	arg    *spec.Arg
+	field  spec.Field
 	origin valueOrigin
 }
 
@@ -1497,9 +1450,17 @@ func (check valueCheck) notOneOf(text string, accepted []string) error {
 	return check.invalid("invalid value %q", shown).withNote("accepted values: " + listed)
 }
 
-// scalar checks one value against the enum, length, and range constraints.
-func (check valueCheck) scalar(constraints constraintSet, value any) error {
-	return check.element(constraints, value, 0)
+// value checks a field's whole value: a map's entry count, a slice's items, or
+// a single value.
+func (check valueCheck) value(constraints constraintSet, value any) error {
+	switch input := check.field.Common(); {
+	case input.IsMap:
+		return check.mapItems(constraints.items, value)
+	case input.IsSlice:
+		return check.slice(constraints, value)
+	default:
+		return check.element(constraints, value, 0)
+	}
 }
 
 // element checks the value at index (0 for a scalar) against the enum,
@@ -1510,7 +1471,8 @@ func (check valueCheck) element(constraints constraintSet, value any, index int)
 	}
 
 	if constraints.length != nil {
-		if reason, ok := checkStringLen(value, constraints.length); !ok {
+		length := utf8.RuneCountInString(stringx.Stringify(value))
+		if reason, ok := checkCount("length", length, constraints.length); !ok {
 			text := truncateForDisplay(stringx.Stringify(value))
 
 			return check.invalid("value %q %s", text, reason)
@@ -1531,7 +1493,7 @@ func (check valueCheck) slice(constraints constraintSet, typedSlice any) error {
 	sliceValue := reflect.ValueOf(typedSlice)
 
 	if constraints.items != nil {
-		if reason, ok := checkItemCount(sliceValue, constraints.items); !ok {
+		if reason, ok := checkCount("item count", sliceValue.Len(), constraints.items); !ok {
 			return check.invalid("%s", reason)
 		}
 	}
@@ -1556,7 +1518,7 @@ func (check valueCheck) mapItems(items *spec.Range, value any) error {
 		return nil
 	}
 
-	if reason, ok := checkItemCount(mapValue, items); !ok {
+	if reason, ok := checkCount("item count", mapValue.Len(), items); !ok {
 		return check.invalid("%s", reason)
 	}
 
@@ -1569,28 +1531,18 @@ func (check valueCheck) mapItems(items *spec.Range, value any) error {
 // err as its cause.
 func (check valueCheck) conversion(value string, err error) error {
 	if overflow, ok := coerce.AsIntegerOverflow(err); ok {
-		_, integerEnum, valueRange := check.tags()
-		if len(integerEnum) > 0 || valueRange != nil {
+		input := check.field.Common()
+		if len(input.IntegerEnum) > 0 || input.Range != nil {
 			return check.overflow(overflow)
 		}
 	}
 
 	return &conversionError{
-		flag:   check.flag,
-		arg:    check.arg,
+		field:  check.field,
 		value:  value,
 		origin: check.origin,
 		cause:  err,
 	}
-}
-
-// tags returns the enum and range tags of the flag or argument being checked.
-func (check valueCheck) tags() ([]string, []string, *spec.Range) {
-	if check.flag != nil {
-		return check.flag.Enum, check.flag.IntegerEnum, check.flag.Range
-	}
-
-	return check.arg.Enum, check.arg.IntegerEnum, check.arg.Range
 }
 
 // overflow reports an integer outside its type as the field's tag violation,
@@ -1599,12 +1551,12 @@ func (check valueCheck) tags() ([]string, []string, *spec.Range) {
 // type both allow: the tag's bound on a side it declares, the type's limit on
 // the side it leaves open.
 func (check valueCheck) overflow(overflow coerce.IntegerOverflow) error {
-	enum, integerEnum, valueRange := check.tags()
-	if len(integerEnum) > 0 {
-		return check.notOneOf(overflow.Raw, enum)
+	input := check.field.Common()
+	if len(input.IntegerEnum) > 0 {
+		return check.notOneOf(overflow.Raw, input.Enum)
 	}
 
-	low, high := overflow.Low, overflow.High
+	valueRange, low, high := input.Range, overflow.Low, overflow.High
 
 	if valueRange.HasMin {
 		low = valueRange.MinStr
@@ -1620,34 +1572,28 @@ func (check valueCheck) overflow(overflow coerce.IntegerOverflow) error {
 // invalid builds the error every check reports.
 func (check valueCheck) invalid(format string, args ...any) *inputError {
 	return &inputError{
-		flag:   check.flag,
-		arg:    check.arg,
+		field:  check.field,
 		origin: check.origin,
 		msg:    fmt.Sprintf(format, args...),
 	}
 }
 
-// argResolver binds positional arguments: the chain their errors name, the
-// run's type parsers, the decode context carrying the configured standard
-// streams (each argument adds its own tags), and the run's stdin claim.
+// argResolver binds positional arguments. It holds the command chain their
+// errors name and the run's binding state.
 type argResolver struct {
-	cmdChain      []*spec.Command
-	parsers       coerce.Registry
-	decodeContext coerce.DecodeContext
-	stdin         *stdinClaim
+	cmdChain []*spec.Command
+	state    *bindingState
 }
 
 // resolve binds cmd's positional arguments from posTokens and reports a
 // token left over after the last argument.
 func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error {
-	tokenIdx := 0
-
 	missingChecked := false
 
-	for _, arg := range cmd.Args {
+	unused, err := assignArgs(cmd.Args, posTokens, func(arg *spec.Arg, tokens []string) error {
 		// Once the tokens run out, every required argument left without a
 		// default is reported together, before any default is bound.
-		if tokenIdx >= len(posTokens) && !missingChecked {
+		if len(tokens) == 0 && !missingChecked {
 			missingChecked = true
 
 			if missing := missingRequiredArgs(cmd.Args, len(posTokens)); len(missing) > 0 {
@@ -1655,291 +1601,50 @@ func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error
 			}
 		}
 
-		if arg.IsSlice {
-			if err := resolver.slice(arg, posTokens[tokenIdx:]); err != nil {
-				return err
-			}
-
-			// Slice positional argument consumes all remaining positional tokens,
-			// satisfying the trailing token check below (tokenIdx == len(posTokens)).
-			tokenIdx = len(posTokens)
-
-			break
-		}
-
-		if arg.IsMap {
-			if err := resolver.mapArg(arg, posTokens[tokenIdx:]); err != nil {
-				return err
-			}
-
-			// Map positional argument consumes all remaining positional tokens,
-			// satisfying the trailing token check below (tokenIdx == len(posTokens)).
-			tokenIdx = len(posTokens)
-
-			break
-		}
-
-		advanced, err := resolver.scalar(arg, posTokens, tokenIdx)
-		if err != nil {
-			return err
-		}
-
-		if advanced {
-			tokenIdx++
-		}
+		return resolver.bind(arg, tokens)
+	})
+	if err != nil {
+		return err
 	}
 
-	// Check for unexpected extra positional arguments
-	if tokenIdx < len(posTokens) {
-		return handleUnexpectedPositional(resolver.cmdChain, posTokens[tokenIdx])
+	if len(unused) > 0 {
+		return handleUnexpectedPositional(resolver.cmdChain, unused[0])
 	}
 
 	return nil
 }
 
-// slice binds a slice argument from the remaining tokens, or from its default
-// when none remain.
-func (resolver argResolver) slice(arg *spec.Arg, remaining []string) error {
-	if len(remaining) == 0 {
-		return resolver.emptySlice(arg)
+// bind binds arg from its tokens, or from its default when it has none.
+func (resolver argResolver) bind(arg *spec.Arg, tokens []string) error {
+	values, origin, detail := tokens, fromCommandLine, ""
+
+	if len(tokens) == 0 {
+		if arg.Default == "" {
+			return nil
+		}
+
+		values, origin, detail = []string{arg.Default}, fromDefault, arg.Default
 	}
 
-	decodeContext := resolver.decodeContext
-	decodeContext.Tags = arg.FieldTags
+	check := valueCheck{field: arg, origin: origin}
 
-	items, err := coerce.SliceItems(remaining, arg.Sep, arg.TargetType.Elem())
+	typedValue, items, err := resolver.state.convert(check, values, false)
 	if err != nil {
-		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
-	}
-
-	if err := resolver.stdin.claimArg(arg, items, SourceCLI); err != nil {
 		return err
 	}
 
-	typedSlice, err := coerce.SliceElements(items, arg.TargetType, resolver.parsers, decodeContext)
-	if err != nil {
-		return resolver.check(arg, SourceCLI).conversion(strings.Join(remaining, arg.Sep), err)
-	}
-
-	constraints := resolver.constraints(arg, items)
-	if err := resolver.check(arg, SourceCLI).slice(constraints, typedSlice); err != nil {
+	constraints := resolver.state.constraints(arg.Common(), items)
+	if err := check.value(constraints, typedValue); err != nil {
 		return err
 	}
 
-	argStateOf(arg.Handle).setValue(typedSlice, SourceCLI, "")
+	if arg.Required && !arg.IsSlice && !arg.IsMap && items[0] == "" {
+		return check.invalid("empty value")
+	}
+
+	argStateOf(arg.Handle).setValue(typedValue, origin.source, detail)
 
 	return nil
-}
-
-// emptySlice binds a slice argument that received no tokens from its default,
-// if it has one (resolve has already reported a required one without a
-// default).
-func (resolver argResolver) emptySlice(arg *spec.Arg) error {
-	if arg.Default == "" {
-		return nil
-	}
-
-	decodeContext := resolver.decodeContext
-	decodeContext.Tags = arg.FieldTags
-
-	items, err := coerce.SliceItems([]string{arg.Default}, arg.Sep, arg.TargetType.Elem())
-	if err != nil {
-		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
-	}
-
-	if err := resolver.stdin.claimArg(arg, items, SourceDefault); err != nil {
-		return err
-	}
-
-	typedSlice, err := coerce.SliceElements(items, arg.TargetType, resolver.parsers, decodeContext)
-	if err != nil {
-		return resolver.check(arg, SourceDefault).conversion(arg.Default, err)
-	}
-
-	constraints := resolver.constraints(arg, items)
-	if err := resolver.check(arg, SourceDefault).slice(constraints, typedSlice); err != nil {
-		return err
-	}
-
-	argStateOf(arg.Handle).setValue(typedSlice, SourceDefault, arg.Default)
-
-	return nil
-}
-
-// mapArg binds a map argument from its key=value tokens, or from its default
-// when none remain.
-func (resolver argResolver) mapArg(arg *spec.Arg, tokens []string) error {
-	decodeContext := resolver.decodeContext
-	decodeContext.Tags = arg.FieldTags
-
-	if len(tokens) > 0 {
-		parsedMap, err := resolver.parseMapTokens(arg, tokens, SourceCLI, decodeContext)
-		if err != nil {
-			entryErr := &conversionError{
-				arg:    arg,
-				value:  strings.Join(tokens, " "),
-				origin: fromCommandLine,
-				cause:  err,
-			}
-
-			return mapDecodeError(entryErr)
-		}
-
-		if err := resolver.check(arg, SourceCLI).mapItems(arg.Items, parsedMap); err != nil {
-			return err
-		}
-
-		argStateOf(arg.Handle).setValue(parsedMap, SourceCLI, "")
-
-		return nil
-	}
-
-	if arg.Default != "" {
-		parsedMap, err := resolver.parseMapTokens(arg, []string{arg.Default}, SourceDefault, decodeContext)
-		if err != nil {
-			entryErr := &conversionError{
-				arg:    arg,
-				value:  arg.Default,
-				origin: fromDefault,
-				cause:  err,
-			}
-
-			return mapDecodeError(entryErr)
-		}
-
-		if err := resolver.check(arg, SourceDefault).mapItems(arg.Items, parsedMap); err != nil {
-			return err
-		}
-
-		argStateOf(arg.Handle).setValue(parsedMap, SourceDefault, arg.Default)
-
-		return nil
-	}
-
-	return nil
-}
-
-// parseMapTokens decodes a map positional's key=value tokens into targetType:
-// a plain string-to-string map binds directly, and any other map decodes each
-// entry through the app's parsers.
-func (resolver argResolver) parseMapTokens(arg *spec.Arg, rawValues []string, source ValueSource, decodeContext coerce.DecodeContext) (any, error) {
-	targetType, sep, parsers := arg.TargetType, arg.Sep, resolver.parsers
-
-	if coerce.IsPlainStringMap(targetType, parsers) {
-		parsedMap, err := coerce.Map(rawValues, sep)
-		if err != nil {
-			return nil, err
-		}
-
-		if reflect.TypeOf(parsedMap) == targetType {
-			return parsedMap, nil
-		}
-
-		return reflect.ValueOf(parsedMap).Convert(targetType).Interface(), nil
-	}
-
-	entries, err := coerce.MapEntries(rawValues, sep)
-	if err != nil {
-		return nil, err
-	}
-
-	decoder := mapEntryDecoder{
-		mapType:       targetType,
-		parsers:       parsers,
-		decodeContext: decodeContext,
-		claim:         resolver.stdin,
-		owner:         argStdinOwner(arg),
-		source:        source,
-	}
-	merged := reflect.MakeMap(targetType)
-
-	for _, entry := range entries {
-		key, value, err := decoder.decode(entry.Key, entry.Value)
-		if err != nil {
-			return nil, err
-		}
-
-		merged.SetMapIndex(key, value)
-	}
-
-	return merged.Interface(), nil
-}
-
-// scalar binds a scalar argument from posTokens[tokenIdx], or from its default
-// when the tokens ran out. It reports whether it consumed a token.
-func (resolver argResolver) scalar(arg *spec.Arg, posTokens []string, tokenIdx int) (bool, error) {
-	decodeContext := resolver.decodeContext
-	decodeContext.Tags = arg.FieldTags
-
-	if tokenIdx < len(posTokens) {
-		raw := posTokens[tokenIdx]
-
-		if err := resolver.stdin.claimArg(arg, []string{raw}, SourceCLI); err != nil {
-			return false, err
-		}
-
-		typedValue, err := coerce.ScalarWith(raw, arg.TargetType, resolver.parsers, decodeContext)
-		if err != nil {
-			return false, resolver.check(arg, SourceCLI).conversion(raw, err)
-		}
-
-		constraints := resolver.constraints(arg, []string{raw})
-
-		if err := resolver.check(arg, SourceCLI).scalar(constraints, typedValue); err != nil {
-			return false, err
-		}
-
-		if arg.Required && raw == "" {
-			return false, resolver.check(arg, SourceCLI).invalid("empty value")
-		}
-
-		argStateOf(arg.Handle).setValue(typedValue, SourceCLI, "")
-
-		return true, nil
-	}
-
-	if arg.Default != "" {
-		if err := resolver.stdin.claimArg(arg, []string{arg.Default}, SourceDefault); err != nil {
-			return false, err
-		}
-
-		typedValue, err := coerce.ScalarWith(arg.Default, arg.TargetType, resolver.parsers, decodeContext)
-		if err != nil {
-			return false, resolver.check(arg, SourceDefault).conversion(arg.Default, err)
-		}
-
-		constraints := resolver.constraints(arg, []string{arg.Default})
-
-		if err := resolver.check(arg, SourceDefault).scalar(constraints, typedValue); err != nil {
-			return false, err
-		}
-
-		argStateOf(arg.Handle).setValue(typedValue, SourceDefault, arg.Default)
-
-		return false, nil
-	}
-
-	return false, nil
-}
-
-// check is the valueCheck for one of arg's values from source.
-func (resolver argResolver) check(arg *spec.Arg, source ValueSource) valueCheck {
-	return valueCheck{arg: arg, origin: valueOrigin{source: source}}
-}
-
-// constraints collects a positional argument's per-value constraints.
-// spellings is the input text of the checked value, one entry per slice
-// element.
-func (resolver argResolver) constraints(arg *spec.Arg, spellings []string) constraintSet {
-	return constraintSet{
-		enum:        arg.Enum,
-		parseEnum:   enumParser(arg.TargetType, arg.IsSlice, resolver.parsers, arg.FieldTags),
-		integerEnum: arg.IntegerEnum,
-		spellings:   spellings,
-		length:      arg.Len,
-		valueRange:  arg.Range,
-		items:       arg.Items,
-	}
 }
 
 // customValueFailure is the first SelfValidator failure in a value. err is nil
@@ -2012,28 +1717,41 @@ func (s *Session) recordMapProvenance(flag *spec.Flag, sources map[string]ValueS
 	}
 }
 
-// flagStdinOwner returns the owner of a flag's values from source. It is named
-// by originName, the variable, when the value came from the environment, and by
-// the flag otherwise.
-func flagStdinOwner(flagSpec *spec.Flag, source ValueSource, originName string) stdinOwner {
-	name := "--" + flagSpec.Name
-	if source == SourceEnv {
-		name = originName
+// assignArgs calls bind for each argument with the tokens it takes: one for a
+// scalar while tokens remain, and all that remain for a slice or map, which
+// comes last. It returns the tokens no argument took.
+func assignArgs(args []*spec.Arg, tokens []string, bind func(arg *spec.Arg, tokens []string) error) ([]string, error) {
+	for _, arg := range args {
+		count := len(tokens)
+		if !arg.IsSlice && !arg.IsMap {
+			count = min(count, 1)
+		}
+
+		if err := bind(arg, tokens[:count]); err != nil {
+			return nil, err
+		}
+
+		tokens = tokens[count:]
 	}
+
+	return tokens, nil
+}
+
+// stdinOwnerOf returns the owner of a field's values from origin. It is named by
+// the variable when the value came from the environment, and by the field
+// otherwise.
+func stdinOwnerOf(field spec.Field, origin valueOrigin) stdinOwner {
+	name := field.Label()
+	if origin.source == SourceEnv {
+		name = origin.name
+	}
+
+	input := field.Common()
 
 	return stdinOwner{
 		name:       name,
-		targetType: flagSpec.TargetType,
-		tags:       flagSpec.FieldTags,
-	}
-}
-
-// argStdinOwner returns the owner of a positional argument's values.
-func argStdinOwner(arg *spec.Arg) stdinOwner {
-	return stdinOwner{
-		name:       valueSubject(nil, arg),
-		targetType: arg.TargetType,
-		tags:       arg.FieldTags,
+		targetType: input.TargetType,
+		tags:       input.FieldTags,
 	}
 }
 
@@ -2369,7 +2087,7 @@ func bindVersionCommandJSON(versionCmd *spec.Command, flagValues map[*spec.Flag]
 		enabled, err := coerce.Value[bool](rawValue)
 		if err != nil {
 			return &conversionError{
-				flag:   flagSpec,
+				field:  flagSpec,
 				value:  rawValue,
 				origin: fromCommandLine,
 				cause:  err,
@@ -2704,7 +2422,7 @@ func builtinFlagRequested(flagSpec *spec.Flag, values []string) (bool, error) {
 		enabled, err := coerce.Value[bool](rawValue)
 		if err != nil {
 			return false, &conversionError{
-				flag:   flagSpec,
+				field:  flagSpec,
 				value:  rawValue,
 				origin: fromCommandLine,
 				cause:  err,
@@ -2734,7 +2452,7 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 
 	state.recordOrigin(flagSpec, origin)
 
-	check := valueCheck{flag: flagSpec, origin: origin}
+	check := valueCheck{field: flagSpec, origin: origin}
 
 	if flagSpec.IsCounter {
 		return applyCounterCoercion(flagSpec, input, check)
@@ -2751,78 +2469,18 @@ func applyFlagCoercion(binding flagBinding, input flagInput) error {
 		return newRepeatedFlagError(binding.cmdChain, flagSpec.Name)
 	}
 
-	if flagSpec.IsSlice {
-		return applySliceCoercion(binding, input, check)
-	}
-
-	if err := state.StdinClaim.claimFlag(flagSpec, input.values, origin.source, origin.name); err != nil {
-		return err
-	}
-
-	decodeContext := state.decodeContext(flagSpec.FieldTags)
-
-	// A repeated scalar flag is last-wins, but every occurrence is coerced in
-	// order, so an invalid earlier value (a typo) is reported instead of
-	// vanishing. Constraints (range, enum, Validate) apply to the winning value.
-	var typedValue any
-
-	for _, rawValue := range input.values {
-		coerced, err := coerce.ScalarWith(rawValue, flagSpec.TargetType, state.TypeParsers, decodeContext)
-		if err != nil {
-			return check.conversion(rawValue, err)
-		}
-
-		typedValue = coerced
-	}
-
-	if len(input.values) > 0 {
-		state.recordEnumSpellings(flagSpec, input.values[len(input.values)-1:])
-
-		if flagSpec.Required && input.values[len(input.values)-1] == "" {
-			state.recordEmptyRequired(flagSpec)
-		}
-	}
-
-	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
-
-	return nil
-}
-
-// applySliceCoercion splits a slice flag's raw values into items unless they
-// arrive already separate, claims stdin for them, coerces each element, and
-// records the typed slice on the flag container.
-func applySliceCoercion(binding flagBinding, input flagInput, check valueCheck) error {
-	flagSpec, state, origin := binding.flagSpec, binding.state, input.origin
-
-	items := input.values
-
-	if !input.separate {
-		var err error
-
-		items, err = coerce.SliceItems(input.values, flagSpec.Sep, flagSpec.TargetType.Elem())
-		if err != nil {
-			return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
-		}
-	}
-
-	if err := state.StdinClaim.claimFlag(flagSpec, items, origin.source, origin.name); err != nil {
-		return err
-	}
-
-	decodeContext := state.decodeContext(flagSpec.FieldTags)
-
-	typedSlice, err := coerce.SliceElements(items, flagSpec.TargetType, state.TypeParsers, decodeContext)
+	typedValue, items, err := state.convert(check, input.values, input.separate)
 	if err != nil {
-		return check.conversion(strings.Join(input.values, flagSpec.Sep), err)
+		return err
 	}
 
 	state.recordEnumSpellings(flagSpec, items)
 
-	if flagSpec.Required && len(items) == 0 {
+	if flagSpec.Required && (len(items) == 0 || !flagSpec.IsSlice && items[0] == "") {
 		state.recordEmptyRequired(flagSpec)
 	}
 
-	flagStateOf(flagSpec.Handle).setValue(typedSlice, origin.source, input.detail)
+	flagStateOf(flagSpec.Handle).setValue(typedValue, origin.source, input.detail)
 
 	return nil
 }
@@ -2868,7 +2526,7 @@ func applyCounterCoercion(flagSpec *spec.Flag, input flagInput, check valueCheck
 
 		if err != nil {
 			return &inputError{
-				flag:   flagSpec,
+				field:  flagSpec,
 				origin: origin,
 				msg:    fmt.Sprintf("invalid unsigned integer value %q", raw),
 				cause:  err,
@@ -3277,19 +2935,19 @@ func lookupConfigValue(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.
 	return configdata.Value{}, "", false
 }
 
-// lookupConfigMap resolves a map flag's config-tier entries and per-file or
-// per-call layers stored under the flag's config key path (spec.ConfigKeyPath).
-func lookupConfigMap(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) (map[string]configdata.Value, []map[string]configdata.Value, string, bool) {
+// lookupConfigMap resolves a map flag's config-tier per-file or per-call layers
+// stored under the flag's config key path (spec.ConfigKeyPath).
+func lookupConfigMap(flagSpec *spec.Flag, cmd *spec.Command, cmdChain []*spec.Command, state *bindingState) ([]map[string]configdata.Value, string, bool) {
 	if state == nil || state.ConfigData == nil || flagSpec.ConfigKey == "-" {
-		return nil, nil, "", false
+		return nil, "", false
 	}
 
 	key := spec.ConfigKeyPath(flagSpec, flagOwnerChain(cmdChain, cmd))
-	if entries := state.ConfigData.Map(key); len(entries) > 0 {
-		return entries, state.ConfigData.MapLayers(key), key, true
+	if len(state.ConfigData.Map(key)) > 0 {
+		return state.ConfigData.MapLayers(key), key, true
 	}
 
-	return nil, nil, "", false
+	return nil, "", false
 }
 
 // flagOwnerChain truncates cmdChain at the command that declares the flag, as
@@ -3412,32 +3070,17 @@ func validateFlagValueConstraint(flagSpec *spec.Flag, state *bindingState) error
 	}
 
 	value := target.getValue()
-	constraints := constraintSet{
-		enum:        flagSpec.Enum,
-		parseEnum:   enumParser(flagSpec.TargetType, flagSpec.IsSlice, state.TypeParsers, flagSpec.FieldTags),
-		integerEnum: flagSpec.IntegerEnum,
-		spellings:   state.EnumSpellings[flagSpec],
-		length:      flagSpec.Len,
-		valueRange:  flagSpec.Range,
-		items:       flagSpec.Items,
-	}
+	check := valueCheck{field: flagSpec, origin: originOf(state.Origins, flagSpec, target.Source())}
 
-	check := valueCheck{flag: flagSpec, origin: originOf(state.Origins, flagSpec, target.Source())}
-
-	if flagSpec.IsSlice {
-		if err := check.slice(constraints, value); err != nil {
-			return err
-		}
-	} else if flagSpec.IsMap {
+	if flagSpec.IsMap {
 		// A map merges keys from several sources, so its item count names no
 		// single variable or key. Its error type follows the highest
 		// contributing tier recorded on the container.
 		check.origin = valueOrigin{source: check.origin.source}
+	}
 
-		if err := check.mapItems(constraints.items, value); err != nil {
-			return err
-		}
-	} else if err := check.scalar(constraints, value); err != nil {
+	constraints := state.constraints(flagSpec.Common(), state.EnumSpellings[flagSpec])
+	if err := check.value(constraints, value); err != nil {
 		return err
 	}
 
@@ -3596,7 +3239,9 @@ func canonicalForm(value any) (string, bool) {
 		pointer.Elem().Set(reflect.ValueOf(value))
 	}
 
-	canonicalizer, ok := reflect.TypeAssert[Canonicalizer](pointer)
+	candidate := pointer.Interface()
+
+	canonicalizer, ok := candidate.(Canonicalizer)
 	if !ok || pointer.IsNil() {
 		return stringx.Stringify(value), false
 	}
@@ -3604,133 +3249,31 @@ func canonicalForm(value any) (string, bool) {
 	return canonicalizer.Canonical(), true
 }
 
-func checkTypedRange[T cmp.Ordered](value T, rangeSpec *spec.Range, parse func(string) (T, error)) (string, bool) {
-	var (
-		minValue T
-		maxValue T
-	)
-
-	if rangeSpec.HasMin {
-		parsed, err := parse(rangeSpec.MinStr)
-		if err != nil {
-			return fmt.Sprintf("invalid range bound: %v", err), false
-		}
-
-		minValue = parsed
-	}
-
-	if rangeSpec.HasMax {
-		parsed, err := parse(rangeSpec.MaxStr)
-		if err != nil {
-			return fmt.Sprintf("invalid range bound: %v", err), false
-		}
-
-		maxValue = parsed
-	}
-
-	// Every comparison with NaN is false, so each side states what it accepts.
-	aboveMin := !rangeSpec.HasMin || value >= minValue
-	belowMax := !rangeSpec.HasMax || value <= maxValue
-
-	switch {
-	case aboveMin && belowMax:
-		return "", true
-	case rangeSpec.HasMin && rangeSpec.HasMax:
-		return fmt.Sprintf(coerce.IntervalFormat, rangeSpec.MinStr, rangeSpec.MaxStr), false
-	case rangeSpec.HasMin:
-		return "must be >= " + rangeSpec.MinStr, false
-	default:
-		return "must be <= " + rangeSpec.MaxStr, false
-	}
-}
-
-func parseInt64Bound(raw string) (int64, error) {
-	return intx.ParseInt(raw, 64)
-}
-
-func parseUint64Bound(raw string) (uint64, error) {
-	return intx.ParseUint(raw, 64)
-}
-
-// checkTextRange applies range bounds to a value whose type carries its own
-// text grammar: bounds parse through the type's UnmarshalText and compare with
-// the value in its native domain. handled is false when the value has no
-// text-range projection, leaving the numeric and duration branches in charge.
-func checkTextRange(value any, rangeSpec *spec.Range) (string, bool, bool) {
-	if value == nil {
-		return "", false, false
-	}
-
-	elemType := reflect.TypeOf(value)
-	if elemType.Kind() == reflect.Pointer {
-		elemType = elemType.Elem()
-	}
-
-	domain, _, isTextRange := spec.TextRangeDomain(elemType)
-	if !isTextRange {
-		return "", false, false
-	}
-
-	switch domain {
-	case spec.RangeSigned:
-		return checkProjectedRange[int64](elemType, value, rangeSpec)
-	case spec.RangeUnsigned:
-		return checkProjectedRange[uint64](elemType, value, rangeSpec)
-	case spec.RangeFloat:
-		return checkProjectedRange[float64](elemType, value, rangeSpec)
-	default:
-		return "", false, false
-	}
-}
-
-func checkProjectedRange[T cmp.Ordered](elemType reflect.Type, value any, rangeSpec *spec.Range) (string, bool, bool) {
-	projected, projectedOK := spec.ProjectTextValue[T](elemType, reflect.ValueOf(value))
-	if !projectedOK {
-		// Schema build rejects range tags on pointer element types, so a
-		// classified text range always projects; fail closed if that invariant
-		// ever breaks rather than silently skipping validation.
-		return "has no comparable value", false, true
-	}
-
-	parse, parseOK := spec.TextRangeParser[T](elemType)
-	if !parseOK {
-		return "has no parseable range bounds", false, true
-	}
-
-	reason, ok := checkTypedRange(projected, rangeSpec, parse)
-
-	return reason, ok, true
-}
-
+// checkValueRange checks a value against the bounds schema build parsed. A
+// value with no order fails, because schema build accepts a range tag only on
+// ordered types.
 func checkValueRange(value any, rangeSpec *spec.Range) (string, bool) {
-	if rangeSpec == nil {
+	bound, ordered := spec.RangeValue(reflect.ValueOf(value))
+	if !ordered {
+		return "has no comparable value", false
+	}
+
+	if rangeSpec.Contains(bound) {
 		return "", true
 	}
 
-	if reason, ok, handled := checkTextRange(value, rangeSpec); handled {
-		return reason, ok
-	}
+	return outOfRange(rangeSpec), false
+}
 
-	if duration, ok := value.(time.Duration); ok {
-		return checkTypedRange(duration, rangeSpec, time.ParseDuration)
-	}
-
-	reflectedValue := reflect.ValueOf(value)
-
-	switch reflectedValue.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return checkTypedRange(reflectedValue.Int(), rangeSpec, parseInt64Bound)
-
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return checkTypedRange(reflectedValue.Uint(), rangeSpec, parseUint64Bound)
-
-	case reflect.Float32, reflect.Float64:
-		// Bounds parse at the value's own precision, so a float32 value
-		// equal to its bound compares equal after both widen to float64.
-		return checkTypedRange(reflectedValue.Float(), rangeSpec, spec.FloatBoundParser(reflectedValue.Type().Bits()))
-
+// outOfRange says which values a range accepts.
+func outOfRange(rangeSpec *spec.Range) string {
+	switch {
+	case rangeSpec.HasMin && rangeSpec.HasMax:
+		return fmt.Sprintf(coerce.IntervalFormat, rangeSpec.MinStr, rangeSpec.MaxStr)
+	case rangeSpec.HasMin:
+		return "must be >= " + rangeSpec.MinStr
 	default:
-		return "", true
+		return "must be <= " + rangeSpec.MaxStr
 	}
 }
 
@@ -3743,69 +3286,18 @@ func integerDecimal(value reflect.Value) string {
 	return strconv.FormatUint(value.Uint(), 10)
 }
 
-func parseIntBound(raw string) (int, bool) {
-	value, err := spec.ParseCountBound(raw)
-	if err != nil {
-		return 0, false
-	}
-
-	return value, true
-}
-
-func checkIntRange(noun string, count int, rangeSpec *spec.Range) (string, bool) {
-	if rangeSpec == nil {
+// checkCount checks a length or an item count against its len or items tag.
+func checkCount(noun string, count int, rangeSpec *spec.Range) (string, bool) {
+	if rangeSpec.Contains(spec.SignedBound(int64(count))) {
 		return "", true
 	}
 
-	minValue, parsedMin := parseIntBound(rangeSpec.MinStr)
-	maxValue, parsedMax := parseIntBound(rangeSpec.MaxStr)
-
-	hasMin := rangeSpec.HasMin && parsedMin
-	hasMax := rangeSpec.HasMax && parsedMax
-
-	if rangeSpec.Exact && parsedMin {
-		if count != minValue {
-			return fmt.Sprintf("%s %d must be exactly %s", noun, count, rangeSpec.MinStr), false
-		}
-
-		return "", true
+	accepted := outOfRange(rangeSpec)
+	if rangeSpec.Exact {
+		accepted = "must be exactly " + rangeSpec.MinStr
 	}
 
-	if hasMin && hasMax {
-		if count < minValue || count > maxValue {
-			return fmt.Sprintf("%s %d "+coerce.IntervalFormat, noun, count, rangeSpec.MinStr, rangeSpec.MaxStr), false
-		}
-
-		return "", true
-	}
-
-	if hasMin && count < minValue {
-		return fmt.Sprintf("%s %d must be >= %s", noun, count, rangeSpec.MinStr), false
-	}
-
-	if hasMax && count > maxValue {
-		return fmt.Sprintf("%s %d must be <= %s", noun, count, rangeSpec.MaxStr), false
-	}
-
-	return "", true
-}
-
-func checkStringLen(value any, rangeSpec *spec.Range) (string, bool) {
-	if rangeSpec == nil {
-		return "", true
-	}
-
-	length := utf8.RuneCountInString(stringx.Stringify(value))
-
-	return checkIntRange("length", length, rangeSpec)
-}
-
-func checkItemCount(collectionValue reflect.Value, rangeSpec *spec.Range) (string, bool) {
-	if rangeSpec == nil {
-		return "", true
-	}
-
-	return checkIntRange("item count", collectionValue.Len(), rangeSpec)
+	return fmt.Sprintf("%s %d %s", noun, count, accepted), false
 }
 
 // callSelfValidator invokes SelfValidator on value, asserting both the direct
@@ -3822,7 +3314,8 @@ func callSelfValidator(ctx context.Context, value any) error {
 
 	reflectedValue := reflect.ValueOf(value)
 	if reflectedValue.CanAddr() {
-		if v, ok := reflect.TypeAssert[SelfValidator](reflectedValue.Addr()); ok {
+		candidate := reflectedValue.Addr().Interface()
+		if v, ok := candidate.(SelfValidator); ok {
 			return v.Validate(ctx)
 		}
 	} else if reflectedValue.Kind() != reflect.Pointer && reflectedValue.IsValid() {
@@ -3834,7 +3327,8 @@ func callSelfValidator(ctx context.Context, value any) error {
 		ptr := reflect.New(valueType)
 		ptr.Elem().Set(reflectedValue)
 
-		if v, ok := reflect.TypeAssert[SelfValidator](ptr); ok {
+		candidate := ptr.Interface()
+		if v, ok := candidate.(SelfValidator); ok {
 			return v.Validate(ctx)
 		}
 	}
@@ -3892,45 +3386,47 @@ func mapEntryOrigin(session *Session, flagSpec *spec.Flag, failure customValueFa
 func validateCustomValues(ctx context.Context, cmdChain []*spec.Command, session *Session) error {
 	for _, cmd := range cmdChain {
 		for _, flagSpec := range cmd.Flags {
-			target := flagStateOf(flagSpec.Handle)
-			if !target.IsSet() {
-				continue
-			}
-
-			value := target.getValue()
-
-			if failure := validateCustomValueTree(ctx, value); failure.err != nil {
-				return &inputError{
-					flag:   flagSpec,
-					entry:  failure.entry,
-					origin: mapEntryOrigin(session, flagSpec, failure, target.Source()),
-					msg:    failure.err.Error(),
-					cause:  failure.err,
-				}
+			err := validateCustomValue(ctx, flagSpec, func(failure customValueFailure, source ValueSource) valueOrigin {
+				return mapEntryOrigin(session, flagSpec, failure, source)
+			})
+			if err != nil {
+				return err
 			}
 		}
 
-		for _, argSpec := range cmd.Args {
-			target := argStateOf(argSpec.Handle)
-			if !target.IsSet() {
-				continue
-			}
-
-			value := target.getValue()
-
-			if failure := validateCustomValueTree(ctx, value); failure.err != nil {
-				return &inputError{
-					arg:    argSpec,
-					entry:  failure.entry,
-					origin: valueOrigin{source: target.Source()},
-					msg:    failure.err.Error(),
-					cause:  failure.err,
-				}
+		for _, arg := range cmd.Args {
+			err := validateCustomValue(ctx, arg, func(_ customValueFailure, source ValueSource) valueOrigin {
+				return valueOrigin{source: source}
+			})
+			if err != nil {
+				return err
 			}
 		}
 	}
 
 	return nil
+}
+
+// validateCustomValue validates one field's value. originOf returns the origin
+// of a failure.
+func validateCustomValue(ctx context.Context, field spec.Field, originOf func(customValueFailure, ValueSource) valueOrigin) error {
+	target := flagStateOf(field.Common().Handle)
+	if !target.IsSet() {
+		return nil
+	}
+
+	failure := validateCustomValueTree(ctx, target.getValue())
+	if failure.err == nil {
+		return nil
+	}
+
+	return &inputError{
+		field:  field,
+		entry:  failure.entry,
+		origin: originOf(failure, target.Source()),
+		msg:    failure.err.Error(),
+		cause:  failure.err,
+	}
 }
 
 // validateCustomValueTree walks a resolved value like the constraint
@@ -4143,25 +3639,16 @@ func getCmdTarget(cmd *spec.Command) any {
 	return cmd.Target
 }
 
-// foldMapTiers resolves a map flag's contributing tiers (default, config,
-// feature environment, combined environment, CLI) and merges their
-// contributions key by key, and a higher tier wins each key. The string merge
-// overwrites in ascending precedence, and the typed merge folds from the highest
-// tier down. featureEnv is the synthesized feature map's per-feature environment
-// tier, folded between the configuration and CLI tiers; it is nil for ordinary
-// map flags. For feature-map flags, keys are canonicalized during the merge so
-// spelling variants override across tiers and later tokens in the same tier win.
-// The config tier merges cascading files and document calls key by key so the
-// nearest source wins each key: the string merge overwrites in load order, and
-// the typed merge folds each layer from nearest to farthest.
+// foldMapTiers merges a map flag's tiers (default, config, feature environment,
+// combined environment, CLI) key by key, and a higher tier wins each key.
+// featureEnv is the synthesized feature map's per-feature environment tier,
+// folded between the configuration and combined environment tiers; it is nil
+// for ordinary map flags. The config tier merges cascading files and document
+// calls the same way, and the nearest source wins each key.
 func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMergeResult) error {
-	if binding.flagSpec == nil {
-		return nil
-	}
-
 	state := binding.state
 
-	tiers, configEntries, envName := binding.mapTiers(featureEnv)
+	tiers, envName := binding.mapTiers(featureEnv)
 	if !slices.ContainsFunc(tiers, func(tier mapTierInput) bool { return tier.has }) {
 		return nil
 	}
@@ -4170,50 +3657,31 @@ func foldMapTiers(binding flagBinding, featureEnv *mapTierInput, result *mapMerg
 
 	attachDotenvOrigins(tiers, state)
 
-	// Engine-owned map flags (the synthesized feature map) always use the
-	// string merge: it canonicalizes feature keys and folds the per-feature
-	// environment tier ahead of the CLI tier. Every other map whose keys or
-	// values need parsing goes through the typed merge.
-	if !binding.flagSpec.EngineOwned && !coerce.IsPlainStringMap(binding.flagSpec.TargetType, state.TypeParsers) {
-		return mergeTypedMapTiers(binding, tiers, result)
-	}
+	fold := newMapFold(binding.flagSpec, state, result)
 
-	fold := stringMapFold{
-		binding:    binding,
-		merged:     make(map[string]string),
-		provenance: newMapProvenance(state, binding.flagSpec),
-		result:     result,
-	}
+	for _, tier := range slices.Backward(tiers) {
+		if !tier.has {
+			continue
+		}
 
-	if err := foldTiers(tiers, fold.tier); err != nil {
-		return err
+		if err := fold.tier(tier); err != nil {
+			return err
+		}
 	}
 
 	if !result.hasValues {
 		return nil
 	}
 
-	fold.finish()
-
 	if result.highestTier == SourceConfig {
-		result.highestOrigins = orderedConfigOrigins(state, configEntries)
-		result.highestConfig = singleConfigOriginValue(configEntries)
+		result.highestOrigins = orderedConfigOrigins(state, fold.kept)
+		result.highestConfig = singleConfigOriginValue(fold.kept)
 	}
 
-	return nil
-}
-
-// foldTiers folds every tier that holds a value, in order.
-func foldTiers(tiers []mapTierInput, fold func(mapTierInput) error) error {
-	for _, tier := range tiers {
-		if !tier.has {
-			continue
-		}
-
-		if err := fold(tier); err != nil {
-			return err
-		}
-	}
+	result.merged = fold.merged.Interface()
+	result.provenance = fold.provenance.sources
+	result.origins = fold.provenance.origins
+	result.recorded = fold.provenance.recording()
 
 	return nil
 }
@@ -4307,43 +3775,6 @@ func singleConfigOriginValue(entries map[string]configdata.Value) configdata.Val
 	}
 
 	return shared
-}
-
-// mergeTypedMapTiers merges a map flag whose keys or values need parsing:
-// every tier's entries decode through the app's parsers and merge key by key.
-// The tiers fold from highest to lowest so that a value is converted only when
-// no higher tier set its key. stringMapFold overwrites in ascending precedence
-// because plain strings have nothing to convert.
-func mergeTypedMapTiers(binding flagBinding, tiers []mapTierInput, result *mapMergeResult) error {
-	state := binding.state
-
-	fold := typedMapFold{
-		binding:    binding,
-		merged:     reflect.MakeMap(binding.flagSpec.TargetType),
-		kept:       make(map[string]configdata.Value),
-		provenance: newMapProvenance(state, binding.flagSpec),
-		result:     result,
-	}
-
-	slices.Reverse(tiers)
-
-	if err := foldTiers(tiers, fold.tier); err != nil {
-		return err
-	}
-
-	if !result.hasValues {
-		return nil
-	}
-
-	if result.highestTier == SourceConfig {
-		result.highestOrigins = orderedConfigOrigins(state, fold.kept)
-		result.highestConfig = singleConfigOriginValue(fold.kept)
-	}
-
-	result.merged = fold.merged.Interface()
-	fold.provenance.publish(result)
-
-	return nil
 }
 
 // joinNaturalList joins items as an English list with conjunction: "a",

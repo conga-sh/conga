@@ -1417,9 +1417,9 @@ func TestFeature_FieldEnv_CliBeatsEnv(t *testing.T) {
 }
 
 // TestFeature_FieldEnv_CliBeatsEnvWithRegisteredStringParser pins that a
-// parser registered for string, which sends ordinary string maps through the
-// typed merge, does not divert the engine-owned feature map from its native
-// merge, where CLI keys stay ahead of env values.
+// parser registered for string, which makes ordinary string maps parse their
+// keys and values, does not do so for the engine-owned feature map, where CLI
+// keys stay ahead of env values.
 func TestFeature_FieldEnv_CliBeatsEnvWithRegisteredStringParser(t *testing.T) {
 	var cli featureFieldEnvCLI
 

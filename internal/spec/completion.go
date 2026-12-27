@@ -1267,7 +1267,7 @@ func (w *astCompletionWalker) collectFlagCandidates(longItems, shortItems *[]pre
 		*longItems = append(*longItems, predict.Item{
 			Value:       longName,
 			Display:     longName,
-			Description: flagHelpText(flagSpec),
+			Description: flagSpec.helpText(),
 			Style:       flagStyle,
 			Tag:         "longhand flags",
 		})
@@ -1278,7 +1278,7 @@ func (w *astCompletionWalker) collectFlagCandidates(longItems, shortItems *[]pre
 		if !seenLong[noName] {
 			seenLong[noName] = true
 
-			help := flagHelpText(flagSpec)
+			help := flagSpec.helpText()
 			if help != "" {
 				help = "Disable " + help
 			}
@@ -1300,7 +1300,7 @@ func (w *astCompletionWalker) collectFlagCandidates(longItems, shortItems *[]pre
 			*longItems = append(*longItems, predict.Item{
 				Value:       aliasName,
 				Display:     aliasName,
-				Description: flagHelpText(flagSpec),
+				Description: flagSpec.helpText(),
 				Style:       flagStyle,
 				Tag:         "longhand flags",
 				Alias:       true,
@@ -1315,7 +1315,7 @@ func (w *astCompletionWalker) collectFlagCandidates(longItems, shortItems *[]pre
 			*shortItems = append(*shortItems, predict.Item{
 				Value:       shortName,
 				Display:     shortName,
-				Description: flagHelpText(flagSpec),
+				Description: flagSpec.helpText(),
 				Style:       flagStyle,
 				Tag:         "shorthand flags",
 			})
@@ -1565,6 +1565,41 @@ func (w *astCompletionWalker) flagOwner(flag *Flag) *Command {
 	return nil
 }
 
+// helpText returns the declared help, or the help of the value's type.
+func (i *Input) helpText() string {
+	return cmp.Or(i.Help, DefaultTypeHelp(i.TargetType, i.FieldTags))
+}
+
+// predictor returns the candidates for one value: the declared or inferred
+// predictor, or else fallback, narrowed to the enum. A map is never narrowed.
+// usage describes a map's entry. The second result is false when there are no
+// candidates.
+func (i *Input) predictor(registered map[string]predict.Predictor, usage string, fallback *predict.Predictor) (predict.Predictor, bool) {
+	base := fallback
+
+	if i.Predictor != nil {
+		if declared, ok := resolvePredictorSpec(i.Predictor, registered); ok {
+			if i.Predictor.MapValue {
+				return wrapMapValuePredictor(declared, usage), true
+			}
+
+			base = &declared
+		}
+	}
+
+	if !i.IsMap {
+		return narrowToEnum(base, i.Enum)
+	}
+
+	if base == nil && hasBoolMapValue(i.TargetType) {
+		return wrapMapValuePredictor(boolValues(), usage), true
+	}
+
+	// The synthesized feature map flag carries Enum only as help metadata,
+	// and user maps cannot declare one, so maps are never narrowed.
+	return narrowToEnum(base, nil)
+}
+
 // descendantFlagsTakeValueOnly reports whether at least one descendant of cmd
 // declares a flag matching matches, and every such flag takes a value.
 func descendantFlagsTakeValueOnly(cmd *Command, matches func(*Flag) bool) bool {
@@ -1619,27 +1654,15 @@ func getArgSpec(cmd *Command, posIndex int) *Arg {
 }
 
 func resolveArgAction(arg *Arg, registered map[string]predict.Predictor) predict.Predictor {
-	var base *predict.Predictor
+	usage := argUsage(arg)
 
-	if arg.Predictor != nil {
-		if predictor, ok := resolvePredictorSpec(arg.Predictor, registered); ok {
-			if arg.Predictor.MapValue {
-				return wrapMapValuePredictor(predictor, argUsage(arg))
-			}
+	predictor, ok := arg.predictor(registered, usage, nil)
 
-			base = &predictor
-		}
+	if !ok {
+		return predict.None().Usage(usage)
 	}
 
-	if base == nil && arg.IsMap && hasBoolMapValue(arg.TargetType) {
-		return wrapMapValuePredictor(boolValues(), argUsage(arg))
-	}
-
-	if predictor, ok := narrowToEnum(base, arg.Enum); ok {
-		return predictor.Tag("arguments")
-	}
-
-	return predict.None().Usage(argUsage(arg))
+	return predictor.Tag("arguments")
 }
 
 // argUsage returns a positional argument's usage line: "<name>", or
@@ -1651,7 +1674,7 @@ func argUsage(arg *Arg) string {
 		return fmt.Sprintf("<%s>: %s", cleanName, mapEntryHint(arg.TargetType, arg.FieldTags))
 	}
 
-	if argDescription := argHelpText(arg); argDescription != "" {
+	if argDescription := arg.helpText(); argDescription != "" {
 		return fmt.Sprintf("<%s>: %s", cleanName, argDescription)
 	}
 
@@ -1670,14 +1693,14 @@ func resolveFlagAction(flag *Flag, registered map[string]predict.Predictor, whyF
 // flagValueUsage returns the usage line shown while a flag's value is
 // completed: the flag's help text. A map flag without help that completes its
 // value, or has no predictor, shows its key=value shape (mapEntryHint); one
-// with a whole-entry predictor keeps flagHelpText, so an empty result leaves
+// with a whole-entry predictor keeps its help text, so an empty result leaves
 // the predictor's own usage in place.
 func flagValueUsage(flag *Flag) string {
 	if flag.IsMap && flag.Help == "" && (flag.Predictor == nil || flag.Predictor.MapValue) {
 		return mapEntryHint(flag.TargetType, flag.FieldTags)
 	}
 
-	return flagHelpText(flag)
+	return flag.helpText()
 }
 
 // mapEntryHint describes a map entry's shape: "<key>=<value>", with the value
@@ -1687,60 +1710,19 @@ func mapEntryHint(mapType reflect.Type, tags FieldTags) string {
 	return "<key>=<" + cmp.Or(DefaultTypeHelp(mapType, tags), "value") + ">"
 }
 
-// flagHelpText returns the flag's help description for completion candidate
-// usage lines, falling back to the tag-aware default contributed by the
-// value's domain type.
-func flagHelpText(flag *Flag) string {
-	if flag.Help != "" {
-		return flag.Help
-	}
-
-	return DefaultTypeHelp(flag.TargetType, flag.FieldTags)
-}
-
-// argHelpText mirrors flagHelpText for positional arguments.
-func argHelpText(arg *Arg) string {
-	if arg.Help != "" {
-		return arg.Help
-	}
-
-	return DefaultTypeHelp(arg.TargetType, arg.FieldTags)
-}
-
 func resolveBaseFlagAction(flag *Flag, registered map[string]predict.Predictor, whyFormats []string) predict.Predictor {
 	if flag == BuiltinWhyFlag {
 		return predict.Values(whyFormats...)
 	}
 
-	var base *predict.Predictor
+	var fallback *predict.Predictor
 
-	if flag.Predictor != nil {
-		if predictor, ok := resolvePredictorSpec(flag.Predictor, registered); ok {
-			if flag.Predictor.MapValue {
-				return wrapMapValuePredictor(predictor, "")
-			}
-
-			base = &predictor
-		}
-	}
-
-	if base == nil && flag.IsMap && hasBoolMapValue(flag.TargetType) {
-		return wrapMapValuePredictor(boolValues(), "")
-	}
-
-	if base == nil && flag.IsBool {
+	if flag.IsBool {
 		values := boolValues()
-		base = &values
+		fallback = &values
 	}
 
-	// The synthesized feature map flag carries Enum only as help metadata,
-	// and user maps cannot declare one, so maps are never narrowed.
-	enum := flag.Enum
-	if flag.IsMap {
-		enum = nil
-	}
-
-	if predictor, ok := narrowToEnum(base, enum); ok {
+	if predictor, ok := flag.predictor(registered, "", fallback); ok {
 		return predictor
 	}
 

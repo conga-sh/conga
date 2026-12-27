@@ -159,9 +159,7 @@ func ImplicitCommandAlreadyDeclaredError(firstFieldName string) error {
 // by struct and field. The runtime schema builder and the static analyzer share
 // it as the single source of truth.
 func AncestorShadowError(descendant FlagOwner, declaration FlagDeclaration, ancestor FlagOwner) error {
-	return schemaErrorf("duplicate %s", declaration).
-		withNotef("already declared by struct %s field %s on an ancestor command", ancestor.Struct, ancestor.Field).
-		ownedBy(descendant.Struct, descendant.Field)
+	return ancestorDuplicateError(descendant, declaration, ancestor, "")
 }
 
 // DuplicateFlagError builds the error for a flag name, alias, or short rune
@@ -170,7 +168,7 @@ func AncestorShadowError(descendant FlagOwner, declaration FlagDeclaration, ance
 // runtime schema builder and the static analyzer share it as the single
 // source of truth.
 func DuplicateFlagError(declaration FlagDeclaration, firstField string) error {
-	return schemaErrorf("duplicate %s", declaration).withNotef("already declared by field %s", firstField)
+	return commandDuplicateError(declaration, firstField, "")
 }
 
 // NegatedFlagReservationError builds the error for a flag spelling that a
@@ -180,8 +178,7 @@ func DuplicateFlagError(declaration FlagDeclaration, firstField string) error {
 // struct and field context. The runtime schema builder and the static
 // analyzer share it as the single source of truth.
 func NegatedFlagReservationError(declaration FlagDeclaration, firstField string, negatedFlag string) error {
-	return schemaErrorf("duplicate %s", declaration).
-		withNotef("already declared by field %s as the negation of --%s", firstField, negatedFlag)
+	return commandDuplicateError(declaration, firstField, " as the negation of --"+negatedFlag)
 }
 
 // AncestorNegatedFlagReservationError builds the error for a flag spelling
@@ -190,9 +187,7 @@ func NegatedFlagReservationError(declaration FlagDeclaration, firstField string,
 // The runtime schema builder and the static analyzer share it as the single
 // source of truth.
 func AncestorNegatedFlagReservationError(descendant FlagOwner, declaration FlagDeclaration, ancestor FlagOwner, negatedFlag string) error {
-	return schemaErrorf("duplicate %s", declaration).
-		withNotef("already declared by struct %s field %s on an ancestor command as the negation of --%s", ancestor.Struct, ancestor.Field, negatedFlag).
-		ownedBy(descendant.Struct, descendant.Field)
+	return ancestorDuplicateError(descendant, declaration, ancestor, " as the negation of --"+negatedFlag)
 }
 
 // NoRunnerError builds the error for a leaf command whose struct doesn't
@@ -286,3 +281,19 @@ func ValidateImplicitFeature(tag reflect.StructTag) error {
 
 // flagDeclarationKind selects which spelling of a flag a FlagDeclaration names.
 type flagDeclarationKind uint8
+
+// commandDuplicateError reports a flag spelling another field of the same
+// command holds. suffix ends the note, and is non-empty when that field holds
+// the spelling as a negation.
+func commandDuplicateError(declaration FlagDeclaration, firstField string, suffix string) error {
+	return schemaErrorf("duplicate %s", declaration).withNotef("already declared by field %s%s", firstField, suffix)
+}
+
+// ancestorDuplicateError reports a flag spelling an ancestor command holds.
+// suffix ends the note, and is non-empty when the ancestor holds the spelling
+// as a negation.
+func ancestorDuplicateError(descendant FlagOwner, declaration FlagDeclaration, ancestor FlagOwner, suffix string) error {
+	return schemaErrorf("duplicate %s", declaration).
+		withNotef("already declared by struct %s field %s on an ancestor command%s", ancestor.Struct, ancestor.Field, suffix).
+		ownedBy(descendant.Struct, descendant.Field)
+}

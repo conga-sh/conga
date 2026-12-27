@@ -803,6 +803,26 @@ func isBracketed(token string) bool {
 	return strings.HasPrefix(token, "[") && strings.HasSuffix(token, "]")
 }
 
+// appendInputHints appends the constraint and enum hints the help text does not
+// already show.
+func appendInputHints(helpText string, input *spec.Input) string {
+	suppression := hintSuppression{
+		rangeRef: input.HelpVars.Range,
+		lenRef:   input.HelpVars.Len,
+		itemsRef: input.HelpVars.Items,
+	}
+
+	if hint := formatConstraintHints(input.Range, input.Len, input.Items, suppression); hint != "" {
+		helpText = appendNonEmpty(helpText, hint)
+	}
+
+	if hint := formatEnumHint(input.Enum); hint != "" && !input.HelpVars.Enum && !input.EnumHintHidden {
+		helpText = appendNonEmpty(helpText, hint)
+	}
+
+	return helpText
+}
+
 func formatArgLabel(arg *spec.Arg) (string, string) {
 	helpText := arg.Help
 
@@ -810,19 +830,7 @@ func formatArgLabel(arg *spec.Arg) (string, string) {
 		helpText = typeHelpFor(arg.TargetType, arg.FieldTags)
 	}
 
-	suppression := hintSuppression{
-		rangeRef: arg.HelpVars.Range,
-		lenRef:   arg.HelpVars.Len,
-		itemsRef: arg.HelpVars.Items,
-	}
-
-	if hint := formatConstraintHints(arg.Range, arg.Len, arg.Items, suppression); hint != "" {
-		helpText = appendNonEmpty(helpText, hint)
-	}
-
-	if hint := formatEnumHint(arg.Enum); hint != "" && !arg.HelpVars.Enum && !arg.EnumHintHidden {
-		helpText = appendNonEmpty(helpText, hint)
-	}
+	helpText = appendInputHints(helpText, arg.Common())
 
 	return formatArgToken(arg), helpText
 }
@@ -955,20 +963,7 @@ func formatFlagHelpText(flagSpec *spec.Flag, peers []*spec.Flag) string {
 		helpText = appendNonEmpty(helpText, fmt.Sprintf("[env: %s]", envList))
 	}
 
-	suppression := hintSuppression{
-		rangeRef: flagSpec.HelpVars.Range,
-		lenRef:   flagSpec.HelpVars.Len,
-		itemsRef: flagSpec.HelpVars.Items,
-	}
-
-	if hint := formatConstraintHints(flagSpec.Range, flagSpec.Len, flagSpec.Items, suppression); hint != "" {
-		helpText = appendNonEmpty(helpText, hint)
-	}
-
-	if hint := formatEnumHint(flagSpec.Enum); hint != "" && !flagSpec.HelpVars.Enum && !flagSpec.EnumHintHidden {
-		helpText = appendNonEmpty(helpText, hint)
-	}
-
+	helpText = appendInputHints(helpText, flagSpec.Common())
 	helpText = appendNonEmpty(helpText, formatGroupHints(flagSpec, peers))
 	helpText = appendNonEmpty(helpText, deprecationMarker(flagSpec.Deprecated))
 

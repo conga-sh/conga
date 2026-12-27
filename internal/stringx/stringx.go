@@ -135,7 +135,8 @@ func stringifyAddressable(reflected reflect.Value) (string, bool) {
 		addressable := reflect.New(reflected.Type())
 		addressable.Elem().Set(reflected)
 
-		if marshaler, ok := reflect.TypeAssert[encoding.TextMarshaler](addressable); ok {
+		candidate := addressable.Interface()
+		if marshaler, ok := candidate.(encoding.TextMarshaler); ok {
 			if text, err := marshaler.MarshalText(); err == nil {
 				return string(text), true
 			}
@@ -148,7 +149,8 @@ func stringifyAddressable(reflected reflect.Value) (string, bool) {
 		addressable := reflect.New(reflected.Type())
 		addressable.Elem().Set(reflected)
 
-		if stringer, ok := reflect.TypeAssert[fmt.Stringer](addressable); ok {
+		candidate := addressable.Interface()
+		if stringer, ok := candidate.(fmt.Stringer); ok {
 			return stringer.String(), true
 		}
 	}

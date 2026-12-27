@@ -285,6 +285,10 @@ type Range struct {
 	HasMin bool
 	HasMax bool
 	Exact  bool
+	// Min and Max are the declared bounds as schema build parsed them, so the
+	// binder compares values without parsing the tag again.
+	Min RangeBound
+	Max RangeBound
 }
 
 // HintText renders the range's inline description without brackets ("1..10",
@@ -328,9 +332,82 @@ type PredictorSpec struct {
 	MapValue bool
 }
 
+// Field is a flag or a positional argument: a field that takes an input value.
+type Field interface {
+	// Common returns the part of the declaration both kinds share.
+	Common() *Input
+	// Label is the short name used beside other fields: "--port", "argument N".
+	Label() string
+	// Subject names the field after "for": "flag --port", "argument N", or "".
+	Subject() string
+	// TypeNoun names the type of one value.
+	TypeNoun() string
+}
+
+// Input is what a flag and a positional argument have in common: the value's
+// type, default, constraints, help and completion.
+type Input struct {
+	Name    string
+	Default string
+	Help    string
+	// HelpVars records the help-text variables the help tag referenced; the
+	// renderer suppresses the matching automatic hint for each one.
+	HelpVars helpVars
+	// EnumHintHidden reports whether the enumhint struct tag opted the field out
+	// of the automatic [enum: ...] help hint. Declared values stay validated
+	// and completed; only the help-screen listing is suppressed.
+	EnumHintHidden bool
+	Enum           []string
+	// IntegerEnum holds the decimal form of each Enum value when the value, or a
+	// slice's element, decodes as a built-in integer, so the binder compares
+	// numbers: enum:"0x10" accepts 16. Nil otherwise.
+	IntegerEnum []string
+	Range       *Range
+	Len         *Range
+	Items       *Range
+	// FieldTags holds the custom tag values declared on the field that were
+	// registered by its domain type (see spec.TagSpecProvider). Nil when the
+	// type registers no tags or the field declares none.
+	FieldTags FieldTags
+	Sep       string
+	IsSlice   bool
+	IsMap     bool
+	// Bootstrap reports whether the field is bound in the bootstrap pass,
+	// before configuration resolution, and exposed to the Bootstrapper typed.
+	Bootstrap bool
+	// Required reports whether the field was declared through a required
+	// container (conga.RequiredFlag[T], conga.RequiredArg[T]).
+	Required   bool
+	Predictor  *PredictorSpec
+	TargetType reflect.Type
+	// RegisteredParser reports that the app registered a parser for the field's
+	// value type: a slice's element type, a map's value type, the target type
+	// otherwise. Messages use it to name the type (see FriendlyTypeName).
+	RegisteredParser bool
+	// Handle is the engine's opaque handle to the field's container value. It is
+	// never inspected by this package: package conga stores the field address
+	// here and re-asserts its private engine interfaces at bind time. Nil when
+	// the field was not classified.
+	Handle any
+}
+
+// Common returns the shared part itself, for code that reads a [Field].
+func (i *Input) Common() *Input { return i }
+
+// ValueType returns the type of one value: a slice's or map's element type, the
+// target type otherwise, and nil without a target type.
+func (i *Input) ValueType() reflect.Type {
+	if i.TargetType != nil && (i.IsSlice || i.IsMap) {
+		return i.TargetType.Elem()
+	}
+
+	return i.TargetType
+}
+
 // Flag represents the metadata and binder for a command-line flag.
 type Flag struct {
-	Name string
+	Input
+
 	// StructName and FieldName name the Go struct and field that declare the
 	// flag, so diagnostics can point at the declaration. For the built-in
 	// version command's --json they name the VersionCommand field.
@@ -338,7 +415,6 @@ type Flag struct {
 	FieldName  string
 	Short      rune
 	Aliases    []string
-	Default    string
 	EnvVars    []string
 	ConfigKey  string
 	// XorGroup names an optional mutually-exclusive group: at most one member
@@ -348,40 +424,17 @@ type Flag struct {
 	AndGroup string
 	// OneOfGroup names an exactly-one group: exactly one member must be
 	// supplied. Declared through oneof:"group"; rejected on required flags.
-	OneOfGroup string
-	Enum       []string
-	// IntegerEnum holds the decimal form of each Enum value when the flag's
-	// value, or a slice flag's element, decodes as a built-in integer, so the
-	// binder compares numbers: enum:"0x10" accepts 16. Nil otherwise.
-	IntegerEnum []string
-	Range       *Range
-	Len         *Range
-	Items       *Range
-	// FieldTags holds the custom tag values declared on the flag that were
-	// registered by its domain type (see spec.TagSpecProvider). Nil when the
-	// flag's type registers no tags or declares none.
-	FieldTags FieldTags
-	Help      string
-	// HelpVars records the help-text variables the flag's help tag referenced;
-	// the renderer suppresses the matching automatic hint for each one.
-	HelpVars helpVars
-	// EnumHintHidden reports whether the enumhint struct tag opted the flag out
-	// of the automatic [enum: ...] help hint. Declared values stay validated
-	// and completed; only the help-screen listing is suppressed.
-	EnumHintHidden bool
-	Placeholder    string
-	Section        string
-	Hidden         bool
+	OneOfGroup  string
+	Placeholder string
+	Section     string
+	Hidden      bool
 	// Safe reports whether the resolved value may be displayed in the --why
 	// provenance report. Declared via the safe struct tag; an absent tag
 	// defaults to true for boolean and counter flags (their value domain can
 	// never carry credential material) and false for every other flag type.
 	Safe         bool
 	Deprecated   string
-	Sep          string
 	IsBool       bool
-	IsSlice      bool
-	IsMap        bool
 	IsCounter    bool
 	IsNegatable  bool
 	IsConfigFile bool
@@ -394,23 +447,6 @@ type Flag struct {
 	// NoCLI marks an engine-synthesized flag that binds environment and
 	// configuration values but is excluded from command-line routing and help.
 	NoCLI bool
-	// Bootstrap reports whether the field is bound in the bootstrap pass,
-	// before configuration resolution, and exposed to the Bootstrapper typed.
-	Bootstrap bool
-	// Required reports whether the flag was declared through a required
-	// container (conga.RequiredFlag[T]).
-	Required bool
-	// Handle is the engine's opaque handle to the flag's container value. It is
-	// never inspected by this package: package conga stores the field address
-	// here and re-asserts its private engine interfaces at bind time. Nil when
-	// the field was not classified.
-	Handle     any
-	Predictor  *PredictorSpec
-	TargetType reflect.Type
-	// RegisteredParser reports that the app registered a parser for the flag's
-	// value type: a slice's element type, a map's value type, the target type
-	// otherwise. Messages use it to name the type (see FriendlyTypeName).
-	RegisteredParser bool
 	// ReadsWhileParsing reports that coercing a value of the flag's value type
 	// reads its input while parsing (conga.FileContent reads its file), so a
 	// scalar flag of the type may not repeat on the command line, because each
@@ -431,44 +467,42 @@ func (f *Flag) TakesValue() bool {
 	return f != nil && !f.IsBool && !f.IsCounter
 }
 
+// Label returns the flag's long spelling with its dashes.
+func (f *Flag) Label() string { return "--" + f.Name }
+
+// Subject names the flag in a message, or is "" for a flag with no
+// command-line spelling.
+func (f *Flag) Subject() string {
+	if f.NoCLI {
+		return ""
+	}
+
+	return "flag " + f.Label()
+}
+
+// TypeNoun returns the noun naming one value of the flag in messages:
+// "unsigned integer" for a counter, and the value type's noun otherwise.
+func (f *Flag) TypeNoun() string {
+	if f.IsCounter {
+		return "unsigned integer"
+	}
+
+	return f.valueNoun()
+}
+
 // Arg represents the metadata and binder for a positional argument.
 type Arg struct {
-	Name    string
-	Default string
-	Help    string
-	// HelpVars records the help-text variables the argument's help tag
-	// referenced; the renderer suppresses the matching automatic hint for each
-	// one.
-	HelpVars helpVars
-	// EnumHintHidden reports whether the enumhint struct tag opted the argument
-	// out of the automatic [enum: ...] help hint. Declared values stay
-	// validated and completed; only the help-screen listing is suppressed.
-	EnumHintHidden bool
-	Enum           []string
-	// IntegerEnum holds the decimal form of each Enum value when the
-	// argument's value, or a slice argument's element, decodes as a built-in
-	// integer, so the binder compares numbers. Nil otherwise.
-	IntegerEnum []string
-	Range       *Range
-	Len         *Range
-	Items       *Range
-	// FieldTags holds the custom tag values declared on the argument that
-	// were registered by its domain type (see spec.TagSpecProvider). Nil
-	// when the argument's type registers no tags or declares none.
-	FieldTags  FieldTags
-	Sep        string
-	IsSlice    bool
-	IsMap      bool
-	Bootstrap  bool
-	Required   bool
-	Predictor  *PredictorSpec
-	TargetType reflect.Type
-	// Handle is the engine's opaque handle to the argument's container value. It
-	// is never inspected by this package: package conga stores the field address
-	// here and re-asserts its private engine interfaces at bind time. Nil when
-	// the field was not classified.
-	Handle any
+	Input
 }
+
+// Label returns how messages name the argument beside a flag's "--name".
+func (a *Arg) Label() string { return "argument " + a.Name }
+
+// Subject names the argument in a message.
+func (a *Arg) Subject() string { return a.Label() }
+
+// TypeNoun returns the noun naming the argument's type in messages.
+func (a *Arg) TypeNoun() string { return a.valueNoun() }
 
 // DashArgs represents the binder for arguments explicitly passed after '--'.
 type DashArgs struct {
@@ -589,9 +623,11 @@ type Options struct {
 	// ConfigSettings carries the app-level configuration resolution settings
 	// (app.ConfigOptions options) onto the root command.
 	ConfigSettings ConfigSettings
-	ConfigCapable  bool
-	DisableHelp    bool
-	DisableVersion bool
+	// ValidateConfigKeys checks the config keys of the built command tree (see
+	// [ValidateConfigKeyOverlaps]). Nil skips the check.
+	ValidateConfigKeys func(*Command) error
+	DisableHelp        bool
+	DisableVersion     bool
 	// HelpShort and VersionShort assign optional short runes to the injected
 	// built-in --help and --version flags (app.HelpShortFlag / app.VersionShortFlag).
 	// Zero keeps them long-only. A rune colliding with a user-declared short is
@@ -776,6 +812,10 @@ func (c *Command) findCLIShortFlag(r rune) *Flag {
 	}
 
 	return nil
+}
+
+func (i *Input) valueNoun() string {
+	return FriendlyTypeName(i.ValueType(), i.RegisteredParser)
 }
 
 // findCLIFlagInChain searches backwards through chain for a CLI-routable flag

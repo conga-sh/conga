@@ -3033,151 +3033,151 @@ func TestBuild_ConfigKeyOverlap(t *testing.T) {
 		{
 			name:   "nested under a map flag",
 			target: new(overlapNestedMapCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
 		},
 		{
 			name:   "nested under a single-value flag",
 			target: new(overlapNestedSingleCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
 		},
 		{
 			name:   "identical config tags",
 			target: new(overlapIdenticalTagsCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --b collides with flag --a: both read config key "k"`,
 		},
 		{
 			name:   "config tag matches another flag name",
 			target: new(overlapTagMatchesNameCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --other collides with flag --host: both read config key "host"`,
 		},
 		{
 			name:   "nested under a map flag reversed order",
 			target: new(overlapNestedMapReversedCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --db (config key "db") collides with flag --host (config key "db.host")`,
 		},
 		{
 			name:   "config tag matches another flag name reversed order",
 			target: new(overlapTagMatchesNameReversedCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --host collides with flag --other: both read config key "host"`,
 		},
 		{
 			name:   "inside a subcommand section that declares the flag",
 			target: new(overlapSectionWithFlagCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --reg (config key "deploy.region") collides with subcommand "deploy"`,
 		},
 		{
 			name:   "inside a subcommand section without the flag",
 			target: new(overlapSectionWithoutFlagCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --zone (config key "deploy.zone") collides with subcommand "deploy"`,
 		},
 		{
 			name:   "nested flags two levels down",
 			target: new(overlapDeepNestedFlagsCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "worker": flag --size (config key "deploy.worker.pool.size") collides with flag --pool (config key "deploy.worker.pool")`,
 		},
 		{
 			name:   "inside a nested subcommand section",
 			target: new(overlapNestedCommandSectionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "deploy": flag --zone (config key "deploy.worker.zone") collides with subcommand "worker"`,
 		},
 		{
 			name:   "subcommand tag with and without command prefix",
 			target: new(overlapSubcommandSameKeyCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "deploy": flag --b collides with flag --a: both read config key "deploy.a"`,
 		},
 		{
 			name:   "identical keys behind opposite features",
 			target: new(overlapOppositeFeaturesIdenticalCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --new collides with flag --old: both read config key "mode"`,
 		},
 		{
 			name:   "nested keys behind opposite features",
 			target: new(overlapOppositeFeaturesNestedCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --host (config key "db.host") collides with flag --db (config key "db")`,
 		},
 		{
 			name:   "section tag in snake case",
 			target: new(overlapSnakeCaseSectionCLI),
-			opts:   spec.Options{ConfigCapable: true, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
 			want:   `command "app": flag --dry (config key "dry_run") collides with subcommand "dry-run"`,
 		},
 		{
 			name:   "Features container without flag tag beside nested flag",
 			target: new(overlapFeaturesNoFlagCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --dir (config key "features.dir") collides with the Features container (config key "features")`,
 		},
 		{
 			name:   "Features container with flag tag beside nested flag",
 			target: new(overlapFeaturesWithFlagCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --dir (config key "features.dir") collides with flag --gates (config key "features")`,
 		},
 		{
 			name:   "Features container without flag tag inside subcommand section",
 			target: new(overlapFeaturesInSectionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": the Features container (config key "deploy.features") collides with subcommand "deploy"`,
 		},
 		{
 			name:   "Features container without flag tag declared after nested flag",
 			target: new(overlapFeaturesAfterFlagCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": the Features container (config key "features") collides with flag --dir (config key "features.dir")`,
 		},
 		{
 			name:   "untagged dotted root flag matching subcommand flag",
 			target: new(overlapUntaggedDottedAncestorCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "deploy": flag --zone collides with flag --deploy.zone: both read config key "deploy.zone"`,
 		},
 		{
 			name:   "untagged dotted root flag matching nested subcommand flag",
 			target: new(overlapUntaggedDottedDeepCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "worker": flag --pool collides with flag --deploy.worker.pool: both read config key "deploy.worker.pool"`,
 		},
 		{
 			name:   "inside implicit completion section beside user subcommand",
 			target: new(overlapCompletionSectionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --model (config key "completion.model") collides with subcommand "completion"`,
 		},
 		{
 			name:   "equals implicit completion section beside user subcommand",
 			target: new(overlapCompletionExactCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --completion (config key "completion") collides with subcommand "completion"`,
 		},
 		{
 			name:   "Features container with flag dash sharing config key",
 			target: new(overlapFeaturesDashFlagSameKeyCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --other collides with the Features container: both read config key "features"`,
 		},
 		{
 			name:   "untagged dotted root flag beside nested tagged subcommand flag",
 			target: new(overlapUntaggedAncestorTaggedChildCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "deploy": flag --host (config key "deploy.db.host") collides with flag --deploy.db (config key "deploy.db")`,
 		},
 		{
 			name:   "flag collides with a subcommand name",
 			target: new(flagSubcommandCollisionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 			want:   `command "app": flag --build (config key "build") collides with subcommand "build"`,
 		},
 	}
@@ -3284,37 +3284,37 @@ func TestBuild_ConfigKeyOverlapAccepted(t *testing.T) {
 		{
 			name:   "sibling keys under same prefix",
 			target: new(siblingKeysCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "prefix without segment boundary",
 			target: new(prefixNotSegmentCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "untagged dotted names in forward order",
 			target: new(untaggedDottedBothCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "untagged dotted names in reverse order",
 			target: new(untaggedDottedBothReversedCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "same flag name in sibling commands",
 			target: new(siblingCommandsCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "outer flag excluded with config dash",
 			target: new(excludedDBCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "inner flag excluded with config dash",
 			target: new(excludedHostCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "overlapping flags in app without config support",
@@ -3324,52 +3324,52 @@ func TestBuild_ConfigKeyOverlapAccepted(t *testing.T) {
 		{
 			name:   "completion.model with completion disabled",
 			target: new(overlapCompletionSectionCLI),
-			opts:   spec.Options{ConfigCapable: true, DisableCompletion: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps, DisableCompletion: true},
 		},
 		{
 			name:   "completion.model without user subcommands",
 			target: new(completionWithoutSubcommandsCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "non-root subcommand flag inside completion section beside its own subcommand",
 			target: new(subcommandCompletionSectionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "completion.model with renamed CompletionCommand",
 			target: new(renamedCompletionCmdCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "untagged dotted flag inside subcommand section without matching flag",
 			target: new(untaggedDottedInSectionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "tagged outer beside untagged dotted inner",
 			target: new(taggedOuterUntaggedInnerCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "flag alias matches subcommand name",
 			target: new(flagAliasMatchesSubcommandCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "kebab config tag beside kebab subcommand under SnakeCase",
 			target: new(snakeCaseKebabTagCLI),
-			opts:   spec.Options{ConfigCapable: true, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps, ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake}},
 		},
 		{
 			name:   "flag named like a subcommand alias",
 			target: new(flagSubcommandAliasCollisionCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 		{
 			name:   "config dash excludes flag named like a subcommand",
 			target: new(flagSubcommandExcludedCLI),
-			opts:   spec.Options{ConfigCapable: true},
+			opts:   spec.Options{ValidateConfigKeys: spec.ValidateConfigKeyOverlaps},
 		},
 	}
 
@@ -3391,8 +3391,8 @@ func TestBuild_ConfigKeyOverlapKeyCase(t *testing.T) {
 		t.Parallel()
 
 		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
-			ConfigCapable:  true,
-			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseKebab},
+			ValidateConfigKeys: spec.ValidateConfigKeyOverlaps,
+			ConfigSettings:     spec.ConfigSettings{KeyCase: spec.KeyCaseKebab},
 		})
 
 		assert.NoError(t, err)
@@ -3402,8 +3402,8 @@ func TestBuild_ConfigKeyOverlapKeyCase(t *testing.T) {
 		t.Parallel()
 
 		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
-			ConfigCapable:  true,
-			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseSnake},
+			ValidateConfigKeys: spec.ValidateConfigKeyOverlaps,
+			ConfigSettings:     spec.ConfigSettings{KeyCase: spec.KeyCaseSnake},
 		})
 
 		assert.NoError(t, err)
@@ -3413,8 +3413,8 @@ func TestBuild_ConfigKeyOverlapKeyCase(t *testing.T) {
 		t.Parallel()
 
 		_, err := buildSchema(new(overlapKeyCaseCLI), "app", spec.Options{
-			ConfigCapable:  true,
-			ConfigSettings: spec.ConfigSettings{KeyCase: spec.KeyCaseCamel},
+			ValidateConfigKeys: spec.ValidateConfigKeyOverlaps,
+			ConfigSettings:     spec.ConfigSettings{KeyCase: spec.KeyCaseCamel},
 		})
 
 		assert.Error(t, err)

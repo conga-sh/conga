@@ -45,6 +45,23 @@ func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 
 	for symbol := range symbols {
 		assert.NotContains(t, symbol, "internal/configengine.Resolver.", "linker must drop the config resolver: "+symbol)
+		assert.NotContains(t, symbol, "ConfigKeyOverlaps", "linker must drop the config key overlap check: "+symbol)
+		assert.NotContains(t, symbol, "commandConfigSections", "linker must drop the config key overlap check: "+symbol)
+	}
+}
+
+// Every interface type compiles its own copy of reflect.TypeAssert, so linked
+// code asserts on Value.Interface() instead (see assertValueOrPointer in
+// internal/spec).
+func TestMinimalHello_TypeAssertEliminated(t *testing.T) {
+	t.Parallel()
+
+	symbols := buildAndListSymbols(t, minimalExamplePath)
+
+	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
+
+	for symbol := range symbols {
+		assert.NotContains(t, symbol, "reflect..dict.TypeAssert[", "linker must drop reflect.TypeAssert: "+symbol)
 	}
 }
 
@@ -229,9 +246,9 @@ func TestMinimalHello_PredictorInferenceEliminated(t *testing.T) {
 		"github.com/conga-sh/conga/predict.FilesFiltered",
 		"github.com/conga-sh/conga/predict.(*fsScan).candidateItem",
 		"github.com/conga-sh/conga/predict.scanFilesystem",
-		"reflect..dict.TypeAssert[github.com/conga-sh/conga/predict.FileFilterable]",
-		"reflect..dict.TypeAssert[github.com/conga-sh/conga/predict.DirFilterable]",
-		"reflect..dict.TypeAssert[github.com/conga-sh/conga/predict.PathFilterable]",
+		"github.com/conga-sh/conga/internal/spec..dict.assertValueOrPointer[github.com/conga-sh/conga/predict.FileFilterable]",
+		"github.com/conga-sh/conga/internal/spec..dict.assertValueOrPointer[github.com/conga-sh/conga/predict.DirFilterable]",
+		"github.com/conga-sh/conga/internal/spec..dict.assertValueOrPointer[github.com/conga-sh/conga/predict.PathFilterable]",
 		"os.Stat",
 		"os.Lstat",
 	} {

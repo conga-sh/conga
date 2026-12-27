@@ -357,5 +357,5 @@ func argOriginLine(argSpec *spec.Arg) string {
 		return ""
 	}
 
-	return valueSubject(nil, argSpec) + ": " + described
+	return argSpec.Subject() + ": " + described
 }

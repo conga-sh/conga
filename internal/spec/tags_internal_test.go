@@ -360,43 +360,43 @@ func TestValidateRangeSpec_TextDialects(t *testing.T) {
 	})
 }
 
-func TestProjectTextValue(t *testing.T) {
+func TestRangeValue(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Bytes projection wins over numeric kind", func(t *testing.T) {
 		t.Parallel()
 
-		projected, ok := ProjectTextValue[int64](reflect.TypeFor[ByteSize](), reflect.ValueOf(ByteSize(4096)))
+		projected, ok := RangeValue(reflect.ValueOf(ByteSize(4096)))
 
 		assert.True(t, ok)
-		assert.Equal(t, int64(4096), projected)
+		assert.Equal(t, SignedBound(4096), projected)
 	})
 
 	t.Run("signed underlying projects as int64", func(t *testing.T) {
 		t.Parallel()
 
-		projected, ok := ProjectTextValue[int64](reflect.TypeFor[Celsius](), reflect.ValueOf(Celsius(-7)))
+		projected, ok := RangeValue(reflect.ValueOf(Celsius(-7)))
 
 		assert.True(t, ok)
-		assert.Equal(t, int64(-7), projected)
+		assert.Equal(t, SignedBound(-7), projected)
 	})
 
 	t.Run("unsigned underlying projects without clamping", func(t *testing.T) {
 		t.Parallel()
 
-		projected, ok := ProjectTextValue[uint64](reflect.TypeFor[Count](), reflect.ValueOf(Count(math.MaxUint64)))
+		projected, ok := RangeValue(reflect.ValueOf(Count(math.MaxUint64)))
 
 		assert.True(t, ok)
-		assert.Equal(t, uint64(math.MaxUint64), projected)
+		assert.Equal(t, RangeBound{domain: RangeUnsigned, unsigned: math.MaxUint64}, projected)
 	})
 
 	t.Run("float underlying projects as float64", func(t *testing.T) {
 		t.Parallel()
 
-		projected, ok := ProjectTextValue[float64](reflect.TypeFor[Ratio](), reflect.ValueOf(Ratio(0.5)))
+		projected, ok := RangeValue(reflect.ValueOf(Ratio(0.5)))
 
 		assert.True(t, ok)
-		assert.Equal(t, 0.5, projected)
+		assert.Equal(t, RangeBound{domain: RangeFloat, float: 0.5}, projected)
 	})
 
 	t.Run("pointer value accepted", func(t *testing.T) {
@@ -404,51 +404,16 @@ func TestProjectTextValue(t *testing.T) {
 
 		value := ByteSize(7)
 
-		projected, ok := ProjectTextValue[int64](reflect.TypeFor[ByteSize](), reflect.ValueOf(&value))
+		projected, ok := RangeValue(reflect.ValueOf(&value))
 
 		assert.True(t, ok)
-		assert.Equal(t, int64(7), projected)
-	})
-
-	t.Run("mismatched domain returns false", func(t *testing.T) {
-		t.Parallel()
-
-		_, ok := ProjectTextValue[uint64](reflect.TypeFor[ByteSize](), reflect.ValueOf(ByteSize(1)))
-
-		assert.False(t, ok)
-	})
-
-	t.Run("numeric type without text grammar returns false", func(t *testing.T) {
-		t.Parallel()
-
-		_, ok := ProjectTextValue[int64](reflect.TypeFor[Plain](), reflect.ValueOf(Plain(1)))
-
-		assert.False(t, ok)
+		assert.Equal(t, SignedBound(7), projected)
 	})
 
 	t.Run("typed nil pointer returns false", func(t *testing.T) {
 		t.Parallel()
 
-		_, ok := ProjectTextValue[int64](reflect.TypeFor[ByteSize](), reflect.ValueOf((*ByteSize)(nil)))
-
-		assert.False(t, ok)
-	})
-
-	t.Run("TextRangeParser rejects non-text type even for signed int64 domain", func(t *testing.T) {
-		t.Parallel()
-
-		parser, ok := TextRangeParser[int64](reflect.TypeFor[int]())
-
-		assert.False(t, ok)
-		assertx.Nil(t, parser)
-	})
-
-	t.Run("projectTextBound rejects non-float value under RangeFloat", func(t *testing.T) {
-		t.Parallel()
-
-		nonFloat := 7
-
-		_, ok := projectTextBound(reflect.ValueOf(&nonFloat), RangeFloat)
+		_, ok := RangeValue(reflect.ValueOf((*ByteSize)(nil)))
 
 		assert.False(t, ok)
 	})
@@ -1651,7 +1616,7 @@ func TestBuild_RegisteredParserSeesThroughPointers(t *testing.T) {
 
 			assertx.NotNil(t, flag, "flag %s", name)
 			assert.Equal(t, want, flag.RegisteredParser, name)
-			assert.Equal(t, noun, FlagTypeNoun(flag), name)
+			assert.Equal(t, noun, flag.TypeNoun(), name)
 		}
 	}
 

@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/conga-sh/conga/internal/coerce"
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/dotenv"
 	"github.com/conga-sh/conga/internal/spec"
@@ -174,69 +173,17 @@ func (p *bootstrapPass) bindArgs() error {
 		return nil
 	}
 
-	tokenIndex := 0
-
-	for _, arg := range leaf.Args {
-		if arg.IsSlice || arg.IsMap {
-			return p.bindTrailingArg(arg, tokenIndex)
+	_, err := assignArgs(leaf.Args, p.invocation.posTokens, func(arg *spec.Arg, tokens []string) error {
+		if !arg.Bootstrap || arg.Handle == nil {
+			return nil
 		}
 
-		if tokenIndex < len(p.invocation.posTokens) {
-			if err := p.bindTokenArg(arg, tokenIndex); err != nil {
-				return err
-			}
+		snapshot := p.snapshot(arg.Handle)
 
-			tokenIndex++
+		return p.tolerateError(snapshot, p.resolver.bind(arg, tokens))
+	})
 
-			continue
-		}
-
-		if err := p.bindDefaultArg(arg, tokenIndex); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (p *bootstrapPass) bindTrailingArg(arg *spec.Arg, tokenIndex int) error {
-	if !arg.Bootstrap || arg.Handle == nil {
-		return nil
-	}
-
-	snapshot := p.snapshot(arg.Handle)
-	remaining := p.invocation.posTokens[tokenIndex:]
-
-	var err error
-	if arg.IsSlice {
-		err = p.resolver.slice(arg, remaining)
-	} else {
-		err = p.resolver.mapArg(arg, remaining)
-	}
-
-	return p.tolerateError(snapshot, err)
-}
-
-func (p *bootstrapPass) bindTokenArg(arg *spec.Arg, tokenIndex int) error {
-	if !arg.Bootstrap || arg.Handle == nil {
-		return nil
-	}
-
-	snapshot := p.snapshot(arg.Handle)
-	_, err := p.resolver.scalar(arg, p.invocation.posTokens, tokenIndex)
-
-	return p.tolerateError(snapshot, err)
-}
-
-func (p *bootstrapPass) bindDefaultArg(arg *spec.Arg, tokenIndex int) error {
-	if !arg.Bootstrap || arg.Handle == nil || arg.Default == "" {
-		return nil
-	}
-
-	snapshot := p.snapshot(arg.Handle)
-	_, err := p.resolver.scalar(arg, p.invocation.posTokens, tokenIndex)
-
-	return p.tolerateError(snapshot, err)
+	return err
 }
 
 func (p *bootstrapPass) bindSpecialArgs() {
@@ -366,7 +313,7 @@ func (a *appCore) bindBootstrapContainers(invocation parsedInvocation, tolerate 
 	pass := &bootstrapPass{
 		invocation: invocation,
 		state:      state,
-		resolver:   bootstrapArgResolver(invocation, state),
+		resolver:   argResolver{cmdChain: invocation.cmdChain, state: state},
 		tolerate:   tolerate,
 	}
 
@@ -449,16 +396,5 @@ func markSelectedCommands(cmdChain []*spec.Command) []selectionSnapshot {
 func restoreSelection(snapshots []selectionSnapshot) {
 	for _, snapshot := range snapshots {
 		commandStateOf(snapshot.handle).setSelected(snapshot.selected)
-	}
-}
-
-// bootstrapArgResolver is the argResolver for the bootstrap binding pass: the
-// invocation's chain plus the state's type parsers, streams, and stdin claim.
-func bootstrapArgResolver(invocation parsedInvocation, state *bindingState) argResolver {
-	return argResolver{
-		cmdChain:      invocation.cmdChain,
-		parsers:       state.TypeParsers,
-		decodeContext: coerce.DecodeContext{Stdin: state.Stdin, Stdout: state.Stdout},
-		stdin:         state.StdinClaim,
 	}
 }
