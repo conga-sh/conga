@@ -419,3 +419,27 @@ func TestFormat_UsesSessionCompType(t *testing.T) {
 	directSession := NewSession()
 	assert.True(t, directSession.isSuccessiveTabs(2), "without a Patch pass Format reads COMP_TYPE from the environment")
 }
+
+func TestFormat_WordbreakPrefixFallbackKeepsValueWhenDisplayEmpty(t *testing.T) {
+	t.Parallel()
+
+	session := NewSession()
+
+	output := session.Format("--env=", wire.Directives{}, []wire.Candidate{
+		{Value: "fallback", Display: ""},
+	})
+
+	assert.Equal(t, "D\t\nC\tfallback", output)
+}
+
+func TestFormat_MultipleMessagesWithoutCandidates(t *testing.T) {
+	t.Parallel()
+
+	directives := wire.Directives{
+		Messages: []string{"first", "second"},
+	}
+
+	output := NewSession().Format("", directives, nil)
+
+	assert.Equal(t, "D\t\nM\tfirst\nM\tsecond", output)
+}

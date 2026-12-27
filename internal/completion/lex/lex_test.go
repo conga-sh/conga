@@ -152,6 +152,40 @@ func TestParse_UnquotedBackslashNewlineContinuation(t *testing.T) {
 	assert.Equal(t, "a\\\nb", line.Tokens[1].Raw)
 }
 
+func TestParse_TrailingBackslash(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unquoted", func(t *testing.T) {
+		t.Parallel()
+
+		line := lex.Parse(`app a\`)
+
+		assert.Equal(t, []string{"app", `a\`}, line.Words())
+		assert.Equal(t, `a\`, line.Tokens[1].Raw)
+		assert.Equal(t, byte(0), line.Tokens[1].OpenQuote)
+	})
+
+	t.Run("inside double quotes", func(t *testing.T) {
+		t.Parallel()
+
+		line := lex.Parse(`app "a\`)
+
+		assert.Equal(t, []string{"app", `a\`}, line.Words())
+		assert.Equal(t, `"a\`, line.Tokens[1].Raw)
+		assert.Equal(t, byte('"'), line.Tokens[1].OpenQuote)
+	})
+}
+
+func TestParse_DoubleQuotesKeepOtherBackslashes(t *testing.T) {
+	t.Parallel()
+
+	line := lex.Parse(`app "a\xb`)
+
+	assert.Equal(t, []string{"app", `a\xb`}, line.Words())
+	assert.Equal(t, `"a\xb`, line.Tokens[1].Raw)
+	assert.Equal(t, byte('"'), line.Tokens[1].OpenQuote)
+}
+
 func TestParse_UnclosedDoubleQuoteToleratesToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -229,6 +263,9 @@ func TestParse_FdNumberFoldsIntoRedirect(t *testing.T) {
 	assert.Equal(t, lex.Redirect, redirect.Kind)
 	assert.Equal(t, "2>", redirect.Raw)
 	assert.Equal(t, []string{"cloudctl", "deploy", "/tmp/err.log"}, line.Words())
+
+	assert.Equal(t, "0>", lex.Parse("app 0> /tmp/in").Tokens[1].Raw)
+	assert.Equal(t, "9>", lex.Parse("app 9> /tmp/fd9").Tokens[1].Raw)
 }
 
 func TestParse_MidWordRedirectSplitsWord(t *testing.T) {
@@ -325,6 +362,7 @@ func TestRedirectAtEnd_TrueWhenCursorFollowsRedirect(t *testing.T) {
 
 	assert.True(t, lex.Parse("cloudctl deploy > ").RedirectAtEnd())
 	assert.True(t, lex.Parse("cloudctl deploy >").RedirectAtEnd())
+	assert.True(t, lex.Parse("> ").RedirectAtEnd())
 }
 
 func TestRedirectAtEnd_FalseForWordCompletion(t *testing.T) {
@@ -403,6 +441,31 @@ func TestWordbreakPrefix_EmptyAfterOperator(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, "", lex.Parse("cloudctl deploy >").WordbreakPrefix(defaultWordbreaks))
+}
+
+func TestWordbreakPrefix_SingleQuoteInsideDoubleQuoteStaysQuoted(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "--env=", lex.Parse(`app --env="a'b=c`).WordbreakPrefix(defaultWordbreaks))
+}
+
+func TestWordbreakPrefix_UnclosedSingleQuoteKeepsWordbreakQuoted(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "--env=", lex.Parse(`app --env='a=b`).WordbreakPrefix(defaultWordbreaks))
+}
+
+func TestWordbreakPrefix_TrailingBackslash(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "", lex.Parse(`app a\`).WordbreakPrefix(defaultWordbreaks))
+	assert.Equal(t, "--env=", lex.Parse(`app --env="a\`).WordbreakPrefix(defaultWordbreaks))
+}
+
+func TestWordbreakPrefix_FirstWordbreakRune(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "--env=", lex.Parse("app --env=pro").WordbreakPrefix("=:"))
 }
 
 // The '@' cases cover, for both WordbreakPrefix and LastWordbreakPrefix, its

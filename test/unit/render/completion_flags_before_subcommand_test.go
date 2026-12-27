@@ -344,6 +344,19 @@ func TestCompletion_FlagBeforeImplicitBranch(t *testing.T) {
 			wantMid:  "m1",
 			wantDir:  "d1",
 		},
+		{
+			name:     "get on implicit branch offers argument values",
+			words:    []string{"get", ""},
+			expected: `{"candidates":[{"value":"one","display":"one","tag":"arguments"},{"value":"two","display":"two","tag":"arguments"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			runArgs:  []string{"get", "one"},
+		},
+		{
+			name:     "get with dir flag on implicit branch offers argument values",
+			words:    []string{"get", "-d", "d1", ""},
+			expected: `{"candidates":[{"value":"one","display":"one","tag":"arguments"},{"value":"two","display":"two","tag":"arguments"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			runArgs:  []string{"get", "-d", "d1", "one"},
+			wantDir:  "d1",
+		},
 	}
 
 	for _, testCase := range cases {

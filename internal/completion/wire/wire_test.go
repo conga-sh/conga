@@ -339,6 +339,11 @@ func TestSuffixSetEmptyValueNeverMatches(t *testing.T) {
 	set.Add('/')
 
 	assert.False(t, set.Matches(""))
+
+	wildcard := wire.SuffixSet{}
+	wildcard.Add('*')
+
+	assert.False(t, wildcard.Matches(""))
 }
 
 func TestDirectivesTokensFixedOrder(t *testing.T) {
@@ -433,6 +438,10 @@ func TestCandidateTrimmedDescription(t *testing.T) {
 	runes := wire.Candidate{Description: "héllo wörld"}
 
 	assert.Equal(t, "hé...", runes.TrimmedDescription())
+
+	exact := wire.Candidate{Description: "hello"}
+
+	assert.Equal(t, "hello", exact.TrimmedDescription())
 }
 
 func TestFlattenControl(t *testing.T) {

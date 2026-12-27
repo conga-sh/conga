@@ -350,4 +350,13 @@ func TestZshListSeparator(t *testing.T) {
 
 		assert.Equal(t, "--", separator)
 	})
+
+	t.Run("32-byte value is accepted", func(t *testing.T) {
+		want := strings.Repeat("x", 32)
+		t.Setenv(wire.EnvZshListSeparator, want)
+
+		separator := wire.ZshListSeparator()
+
+		assert.Equal(t, want, separator)
+	})
 }
