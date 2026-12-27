@@ -491,37 +491,37 @@ func TestCoerceSlice(t *testing.T) {
 	})
 }
 
-func TestCoerceMap(t *testing.T) {
+func TestCoerceMapEntries(t *testing.T) {
 	t.Parallel()
 
 	t.Run("multiple key value pairs", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := coerce.Map([]string{"category=work", "priority=high"}, ",")
+		result, err := coerce.MapEntries([]string{"category=work", "priority=high"}, ",")
 
 		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{
-			"category": "work",
-			"priority": "high",
+		assert.Equal(t, []coerce.MapEntry{
+			{Key: "category", Value: "work"},
+			{Key: "priority", Value: "high"},
 		}, result)
 	})
 
 	t.Run("comma separated key value pairs", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := coerce.Map([]string{"env=prod,region=us-east-1"}, ",")
+		result, err := coerce.MapEntries([]string{"env=prod,region=us-east-1"}, ",")
 
 		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{
-			"env":    "prod",
-			"region": "us-east-1",
+		assert.Equal(t, []coerce.MapEntry{
+			{Key: "env", Value: "prod"},
+			{Key: "region", Value: "us-east-1"},
 		}, result)
 	})
 
 	t.Run("invalid key value pair missing equals", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := coerce.Map([]string{"invalid-pair"}, ",")
+		_, err := coerce.MapEntries([]string{"invalid-pair"}, ",")
 
 		assert.Error(t, err)
 		assert.Equal(t, `invalid key-value pair "invalid-pair"`, err.Error())
@@ -531,7 +531,7 @@ func TestCoerceMap(t *testing.T) {
 	t.Run("empty key in pair", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := coerce.Map([]string{"=value"}, ",")
+		_, err := coerce.MapEntries([]string{"=value"}, ",")
 
 		assert.Error(t, err)
 		assert.Equal(t, `empty key in key-value pair "=value"`, err.Error())
@@ -541,39 +541,37 @@ func TestCoerceMap(t *testing.T) {
 	t.Run("sep disabled variations in map", func(t *testing.T) {
 		t.Parallel()
 
-		for _, disabledSep := range []string{"none", "off", "-", ""} {
-			result, err := coerce.Map([]string{"filter=a,b,c"}, disabledSep)
+		for _, disabledSeparator := range []string{"none", "off", "-", ""} {
+			result, err := coerce.MapEntries([]string{"filter=a,b,c"}, disabledSeparator)
 
 			assert.NoError(t, err)
-			assert.Equal(t, map[string]string{
-				"filter": "a,b,c",
-			}, result)
+			assert.Equal(t, []coerce.MapEntry{{Key: "filter", Value: "a,b,c"}}, result)
 		}
 	})
 
 	t.Run("custom separator in map and slice", func(t *testing.T) {
 		t.Parallel()
 
-		resMap, err := coerce.Map([]string{"a=1;b=2"}, ";")
+		mapResult, err := coerce.MapEntries([]string{"a=1;b=2"}, ";")
 
 		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{"a": "1", "b": "2"}, resMap)
+		assert.Equal(t, []coerce.MapEntry{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}, mapResult)
 
-		resSlice, err := sliceWith([]string{"x;y;z"}, reflect.TypeFor[[]string](), ";", nil, coerce.DecodeContext{})
+		sliceResult, err := sliceWith([]string{"x;y;z"}, reflect.TypeFor[[]string](), ";", nil, coerce.DecodeContext{})
 
 		assert.NoError(t, err)
 
-		typedSlice := assertx.TypeAs[[]string](t, resSlice)
+		typedSlice := assertx.TypeAs[[]string](t, sliceResult)
 		assert.Equal(t, []string{"x", "y", "z"}, typedSlice)
 	})
 
 	t.Run("value whitespace is trimmed", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := coerce.Map([]string{"key = padded value"}, ",")
+		result, err := coerce.MapEntries([]string{"key = padded value"}, ",")
 
 		assert.NoError(t, err)
-		assert.Equal(t, map[string]string{"key": "padded value"}, result)
+		assert.Equal(t, []coerce.MapEntry{{Key: "key", Value: "padded value"}}, result)
 	})
 }
 
@@ -1081,7 +1079,7 @@ func TestSplitMapItems_Empty(t *testing.T) {
 	_, err = coerce.MapEntries([]string{"a=1,"}, ",")
 	assert.EqualError(t, err, `empty item in "a=1,"`)
 
-	_, err = coerce.Map([]string{""}, ",")
+	_, err = coerce.MapEntries([]string{""}, ",")
 	assert.EqualError(t, err, "empty value")
 }
 

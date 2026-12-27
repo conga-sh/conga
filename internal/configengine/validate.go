@@ -386,7 +386,7 @@ func (v *documentValidator) flagValue(flag *spec.Flag, entry decoder.Entry) (con
 	pos := valuePos(entry)
 	kind := value.Kind()
 	subject := "flag --" + flag.Name
-	noun := spec.FlagTypeNoun(flag)
+	noun := flag.TypeNoun()
 
 	switch {
 	case kind == decoder.KindNull:
@@ -601,7 +601,7 @@ func (v *documentValidator) storeMapEntry(cmd *spec.Command, flag *spec.Flag, en
 		key = canonical
 	} else {
 		subject := "flag --" + flag.Name
-		noun := spec.FlagTypeNoun(flag)
+		noun := flag.TypeNoun()
 
 		switch {
 		case entry.Value.Kind() == decoder.KindNull:
@@ -737,7 +737,7 @@ func featureNoun(feature *spec.FeatureField) string {
 // requires a text field. Quoting a conga.FileContent value reads a file of that
 // name, as it does on the command line.
 func textValueHint(flag *spec.Flag) string {
-	if spec.DerefType(spec.FlagValueType(flag)) == reflect.TypeFor[time.Time]() {
+	if spec.DerefType(flag.ValueType()) == reflect.TypeFor[time.Time]() {
 		return `quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"`
 	}
 
@@ -753,7 +753,7 @@ func textValueHint(flag *spec.Flag) string {
 // normalized, and its noun adds what the setting takes ("but this setting
 // takes " + takes). Numeric fields take any kind's text.
 func textValueNoun(flag *spec.Flag, value decoder.Value, takes string) string {
-	if !isTextType(spec.FlagValueType(flag)) {
+	if !isTextType(flag.ValueType()) {
 		return ""
 	}
 
@@ -775,7 +775,7 @@ func textValueNoun(flag *spec.Flag, value decoder.Value, takes string) string {
 // with a registered parser or its own UnmarshalText. A plain string or named
 // string has none.
 func hasOwnParser(flag *spec.Flag) bool {
-	valueType := spec.DerefType(spec.FlagValueType(flag))
+	valueType := spec.DerefType(flag.ValueType())
 
 	return valueType != nil &&
 		(valueType.Kind() != reflect.String || flag.RegisteredParser || spec.ParsesItself(valueType))

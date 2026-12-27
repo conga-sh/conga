@@ -20,10 +20,10 @@ import (
 // CLI (attached flag value), env, TOML, JSON, ConfigDocument and default.
 // Command positions: root (all flag tests) and the root optional argument.
 // Omitted NaN cells are equivalent, not missing: every source and command
-// position funnels through checkValueRange -> checkTypedRange, which rejects
+// position funnels through checkValueRange -> spec.Range.Contains, which rejects
 // NaN with the same comparison for every range kind, so JSON/YAML/HCL,
 // ConfigDocument, env and default share the TOML coercion path here, and a
-// subcommand or implicit position binds the same flag through checkTypedRange
+// subcommand or implicit position binds the same flag through checkValueRange
 // as a root flag. The finite-value cross-product (bounds on both sides,
 // first against repeated occurrence) is covered by TestConstraintMatrix.
 

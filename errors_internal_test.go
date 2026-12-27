@@ -89,7 +89,7 @@ func TestInputError(t *testing.T) {
 	cause := errors.New("underlying")
 
 	portFlag := &spec.Flag{Name: "port"}
-	err := &inputError{flag: portFlag, origin: fromCommandLine, msg: "port must be even", cause: cause}
+	err := &inputError{field: portFlag, origin: fromCommandLine, msg: "port must be even", cause: cause}
 
 	assert.Equal(t, `port must be even for flag --port`, err.Error())
 	assertx.ErrorCause(t, err, cause)
@@ -112,32 +112,32 @@ func TestConversionError_Message(t *testing.T) {
 	}{
 		{
 			name: "no cause names the type",
-			err:  &conversionError{arg: countArg, value: "x", origin: fromCommandLine},
+			err:  &conversionError{field: countArg, value: "x", origin: fromCommandLine},
 			want: `invalid integer value "x" for argument COUNT`,
 		},
 		{
 			name: "a cause with no text names the type",
-			err:  &conversionError{arg: countArg, value: "x", origin: fromCommandLine, cause: errors.New("")},
+			err:  &conversionError{field: countArg, value: "x", origin: fromCommandLine, cause: errors.New("")},
 			want: `invalid integer value "x" for argument COUNT`,
 		},
 		{
 			name: "a cause's text is the message",
-			err:  &conversionError{flag: portFlag, value: "3", origin: valueOrigin{source: SourceEnv, name: "PORT"}, cause: errors.New("port must be even")},
+			err:  &conversionError{field: portFlag, value: "3", origin: valueOrigin{source: SourceEnv, name: "PORT"}, cause: errors.New("port must be even")},
 			want: "port must be even for flag --port\n  from: environment variable PORT",
 		},
 		{
 			name: "a default names its origin",
-			err:  &conversionError{arg: countArg, value: "x", origin: fromDefault},
+			err:  &conversionError{field: countArg, value: "x", origin: fromDefault},
 			want: "invalid integer value \"x\" for argument COUNT\n  from: default value",
 		},
 		{
 			name: "the cause's note follows the first line",
-			err:  &conversionError{flag: portFlag, value: "0755", origin: fromCommandLine, cause: leadingZero},
+			err:  &conversionError{field: portFlag, value: "0755", origin: fromCommandLine, cause: leadingZero},
 			want: "integer \"0755\" has a leading zero for flag --port\n  note: a leading zero is only valid as part of a base prefix (0b, 0o, 0x)",
 		},
 		{
 			name: "an env origin keeps its own from line and reads the cause's note and hint",
-			err:  &conversionError{flag: portFlag, value: "x", origin: valueOrigin{source: SourceEnv, name: "PORT"}, cause: pieceCauseError{}},
+			err:  &conversionError{field: portFlag, value: "x", origin: valueOrigin{source: SourceEnv, name: "PORT"}, cause: pieceCauseError{}},
 			want: "check failed for flag --port\n  from: environment variable PORT\n  note: cause note\n  hint: cause hint",
 		},
 	}
@@ -163,17 +163,17 @@ func TestInputError_Message(t *testing.T) {
 	}{
 		{
 			name: "the message names the flag and origin",
-			err:  &inputError{flag: portFlag, origin: valueOrigin{source: SourceEnv, name: "PORT"}, msg: "value 9 is out of range [1..5]"},
+			err:  &inputError{field: portFlag, origin: valueOrigin{source: SourceEnv, name: "PORT"}, msg: "value 9 is out of range [1..5]"},
 			want: "value 9 is out of range [1..5] for flag --port\n  from: environment variable PORT",
 		},
 		{
 			name: "an environment origin with no name renders nothing",
-			err:  &inputError{flag: portFlag, origin: valueOrigin{source: SourceEnv}, msg: "item count 1 is out of range [2..3]"},
+			err:  &inputError{field: portFlag, origin: valueOrigin{source: SourceEnv}, msg: "item count 1 is out of range [2..3]"},
 			want: "item count 1 is out of range [2..3] for flag --port",
 		},
 		{
 			name: "a default renders its origin without a name",
-			err:  &inputError{flag: portFlag, origin: fromDefault, msg: "item count 1 is out of range [2..3]"},
+			err:  &inputError{field: portFlag, origin: fromDefault, msg: "item count 1 is out of range [2..3]"},
 			want: "item count 1 is out of range [2..3] for flag --port\n  from: default value",
 		},
 		{
@@ -183,7 +183,7 @@ func TestInputError_Message(t *testing.T) {
 		},
 		{
 			name: "a hint follows the first line",
-			err:  &inputError{flag: portFlag, origin: fromCommandLine, msg: "rejected", hint: "write 9"},
+			err:  &inputError{field: portFlag, origin: fromCommandLine, msg: "rejected", hint: "write 9"},
 			want: "rejected for flag --port\n  hint: write 9",
 		},
 		{
@@ -193,12 +193,12 @@ func TestInputError_Message(t *testing.T) {
 		},
 		{
 			name: "a map entry follows the flag",
-			err:  &inputError{flag: portFlag, entry: new("web"), origin: valueOrigin{source: SourceConfig, name: "counts"}, msg: "value 3 is odd"},
+			err:  &inputError{field: portFlag, entry: new("web"), origin: valueOrigin{source: SourceConfig, name: "counts"}, msg: "value 3 is odd"},
 			want: "value 3 is odd for flag --port entry \"web\"\n  from: config key \"counts\"",
 		},
 		{
 			name: "an empty map key is still an entry",
-			err:  &inputError{flag: portFlag, entry: new(""), origin: fromCommandLine, msg: "bad"},
+			err:  &inputError{field: portFlag, entry: new(""), origin: fromCommandLine, msg: "bad"},
 			want: `bad for flag --port entry ""`,
 		},
 		{
@@ -232,7 +232,7 @@ func TestCommandLineError(t *testing.T) {
 	t.Run("a command-line conversion becomes a usage error printing the line alone", func(t *testing.T) {
 		t.Parallel()
 
-		err := commandLineError(chain, &conversionError{arg: countArg, value: "x", origin: fromCommandLine, cause: cause})
+		err := commandLineError(chain, &conversionError{field: countArg, value: "x", origin: fromCommandLine, cause: cause})
 
 		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, "bad count for argument COUNT", usageErr.Error())
@@ -244,7 +244,7 @@ func TestCommandLineError(t *testing.T) {
 	t.Run("a command-line constraint naming its argument prints the line alone", func(t *testing.T) {
 		t.Parallel()
 
-		err := commandLineError(chain, &inputError{arg: countArg, origin: fromCommandLine, msg: "value 9 is out of range [1..5]"})
+		err := commandLineError(chain, &inputError{field: countArg, origin: fromCommandLine, msg: "value 9 is out of range [1..5]"})
 
 		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, "value 9 is out of range [1..5] for argument COUNT", usageErr.Error())
@@ -275,7 +275,7 @@ func TestCommandLineError(t *testing.T) {
 	t.Run("a command-line map entry failure prints the line alone", func(t *testing.T) {
 		t.Parallel()
 
-		err := commandLineError(chain, &inputError{flag: &spec.Flag{Name: "evens"}, entry: new("a"), origin: fromCommandLine, msg: "value 3 is odd", cause: cause})
+		err := commandLineError(chain, &inputError{field: &spec.Flag{Name: "evens"}, entry: new("a"), origin: fromCommandLine, msg: "value 3 is odd", cause: cause})
 
 		usageErr := assertx.ErrorAs[*UsageError](t, err)
 		assert.Equal(t, `value 3 is odd for flag --evens entry "a"`, usageErr.Error())
@@ -297,7 +297,7 @@ func TestCommandLineError(t *testing.T) {
 	t.Run("a conversion from elsewhere is returned unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		conversion := &conversionError{arg: countArg, value: "x", origin: fromDefault}
+		conversion := &conversionError{field: countArg, value: "x", origin: fromDefault}
 
 		assertx.Same(t, error(conversion), commandLineError(chain, conversion))
 	})
@@ -305,7 +305,7 @@ func TestCommandLineError(t *testing.T) {
 	t.Run("a constraint from elsewhere is returned unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		input := &inputError{arg: countArg, origin: valueOrigin{source: SourceEnv, name: "COUNT"}, msg: "too big"}
+		input := &inputError{field: countArg, origin: valueOrigin{source: SourceEnv, name: "COUNT"}, msg: "too big"}
 
 		assertx.Same(t, error(input), commandLineError(chain, input))
 	})

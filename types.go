@@ -1230,6 +1230,13 @@ func (raw *rawSlice) setArgs(args []string) {
 	raw.set = true
 }
 
+// configKeyValidator is implemented by the container that reads configuration,
+// so a ConfigFile field checks its command tree's config keys without naming
+// the check in programs that don't declare one.
+type configKeyValidator interface {
+	validateConfigKeys(cmd *spec.Command) error
+}
+
 // getValue returns the resolved value for the engine.
 func (f *OptionalFlag[T]) getValue() any { return f.value }
 
@@ -1467,6 +1474,10 @@ func (c *ConfigFile) setValue(value any, source ValueSource, detail string) {
 // containerKind classifies the configuration-file flag for the engine.
 func (c *ConfigFile) containerKind() container.Classification {
 	return container.Classification{Kind: container.KindConfigFile}
+}
+
+func (c *ConfigFile) validateConfigKeys(cmd *spec.Command) error {
+	return spec.ValidateConfigKeyOverlaps(cmd)
 }
 
 // getValue returns the resolved count for the engine.

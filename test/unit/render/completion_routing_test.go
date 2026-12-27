@@ -386,6 +386,29 @@ func TestCompletion_NamedBoolMapWithPredictor(t *testing.T) {
 	})
 }
 
+type mapArgTaggedPredictorCLI struct {
+	noopRunner
+
+	Labels conga.OptionalArg[map[string]string] `predictor:"labels"`
+}
+
+func TestCompletion_MapArgumentOverridesPredictorTag(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	app := conga.New[mapArgTaggedPredictorCLI]().
+		EnableCompletion().
+		Predictor("labels", predict.Values("team=core", "team=web").Tag("labels")).
+		Stdout(&buffer).
+		Args([]string{"__complete", "export", ""})
+
+	err := app.RunContext(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, `{"candidates":[{"value":"team=core","display":"team=core","tag":"arguments"},{"value":"team=web","display":"team=web","tag":"arguments"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, buffer.String())
+}
+
 type bareShortEqualsCLI struct {
 	noopRunner
 

@@ -1417,14 +1417,14 @@ func textUnmarshalerType() *types.Interface {
 // built-in tag specs) together with the owning field's declared tags, so bound
 // acceptance matches runtime binding and schema build. spec.ValidateTextRange
 // derives the diagnostic from the raw bound, keeping messages verbatim.
-func parseByteSizeBound(fieldTags spec.FieldTags) func(string) (int64, error) {
-	return func(raw string) (int64, error) {
+func parseByteSizeBound(fieldTags spec.FieldTags) func(string) (spec.RangeBound, error) {
+	return func(raw string) (spec.RangeBound, error) {
 		var byteSize conga.ByteSize
 		if err := byteSize.UnmarshalTextWithContext([]byte(raw), conga.DecodeContext{Tags: fieldTags}); err != nil {
-			return 0, err
+			return spec.RangeBound{}, err
 		}
 
-		return byteSize.Bytes(), nil
+		return spec.SignedBound(byteSize.Bytes()), nil
 	}
 }
 

@@ -1,7 +1,6 @@
 package spec
 
 import (
-	"cmp"
 	"encoding"
 	"errors"
 	"path/filepath"
@@ -37,6 +36,28 @@ const (
 // type. Bytes() int64 projections and signed integer kinds compare as int64,
 // unsigned integer kinds as uint64, and float kinds as float64.
 type RangeDomain uint8
+
+// RangeBound is a range bound, or a value compared with one, in its native
+// domain. Only the field that domain names is set.
+type RangeBound struct {
+	domain   RangeDomain
+	signed   int64
+	unsigned uint64
+	float    float64
+}
+
+// AtLeast reports whether b is at least other, which must be in the same
+// domain. It is false when either is NaN.
+func (b RangeBound) AtLeast(other RangeBound) bool {
+	switch b.domain {
+	case RangeUnsigned:
+		return b.unsigned >= other.unsigned
+	case RangeFloat:
+		return b.float >= other.float
+	default:
+		return b.signed >= other.signed
+	}
+}
 
 // ParseRangeSpec parses a range tag value (min..max, min.., ..max, or exact).
 func ParseRangeSpec(tag string) (*Range, error) {
@@ -105,9 +126,11 @@ func ValidateTextBounds(rangeSpec *Range, boundKind string, validate func(string
 // float64 the same way a float32 value does, so a value equal to its bound
 // compares equal; a bound outside the float32 range fails to parse. Schema
 // build, the binder, and conga-lint share it.
-func FloatBoundParser(bitSize int) func(string) (float64, error) {
-	return func(raw string) (float64, error) {
-		return strconv.ParseFloat(raw, bitSize)
+func FloatBoundParser(bitSize int) func(string) (RangeBound, error) {
+	return func(raw string) (RangeBound, error) {
+		value, err := strconv.ParseFloat(raw, bitSize)
+
+		return RangeBound{domain: RangeFloat, float: value}, err
 	}
 }
 
@@ -115,17 +138,57 @@ func FloatBoundParser(bitSize int) func(string) (float64, error) {
 // bitSize bits. A bound parses at the field's width, as a float bound does, so
 // a bound wider than the field's type fails with an out-of-range error. Schema
 // build and conga-lint share it.
-func IntegerBoundParser(bitSize int) func(string) (int64, error) {
-	return func(raw string) (int64, error) {
-		return intx.ParseInt(raw, bitSize)
+func IntegerBoundParser(bitSize int) func(string) (RangeBound, error) {
+	return func(raw string) (RangeBound, error) {
+		value, err := intx.ParseInt(raw, bitSize)
+
+		return SignedBound(value), err
 	}
 }
 
 // UnsignedBoundParser returns the range-bound parser for an unsigned integer of
 // bitSize bits; see [IntegerBoundParser].
-func UnsignedBoundParser(bitSize int) func(string) (uint64, error) {
-	return func(raw string) (uint64, error) {
-		return intx.ParseUint(raw, bitSize)
+func UnsignedBoundParser(bitSize int) func(string) (RangeBound, error) {
+	return func(raw string) (RangeBound, error) {
+		value, err := intx.ParseUint(raw, bitSize)
+
+		return RangeBound{domain: RangeUnsigned, unsigned: value}, err
+	}
+}
+
+// SignedBound returns value as a bound in the signed domain.
+func SignedBound(value int64) RangeBound {
+	return RangeBound{domain: RangeSigned, signed: value}
+}
+
+// RangeValue returns a decoded value in the domain its type's bounds use:
+// Bytes() for a text type that has it, and its number otherwise. ok is false
+// for a value with no order, including a nil pointer.
+func RangeValue(value reflect.Value) (RangeBound, bool) {
+	value = reflect.Indirect(value)
+	if !value.IsValid() {
+		return RangeBound{}, false
+	}
+
+	pointerType := reflect.PointerTo(value.Type())
+	if pointerType.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) && pointerType.Implements(reflect.TypeFor[byteSizer]()) {
+		pointer := reflect.New(value.Type())
+		pointer.Elem().Set(value)
+
+		candidate := pointer.Interface()
+
+		return SignedBound(candidate.(byteSizer).Bytes()), true //nolint:errcheck,forcetypeassert // Implements checked it
+	}
+
+	switch {
+	case value.CanInt():
+		return SignedBound(value.Int()), true
+	case value.CanUint():
+		return RangeBound{domain: RangeUnsigned, unsigned: value.Uint()}, true
+	case value.CanFloat():
+		return RangeBound{domain: RangeFloat, float: value.Float()}, true
+	default:
+		return RangeBound{}, false
 	}
 }
 
@@ -134,8 +197,8 @@ func UnsignedBoundParser(bitSize int) func(string) (uint64, error) {
 // "uint16", "float32"): a bound that fails to parse reports it, with the parse
 // error as its cause. It is for numeric kinds. Text types check their bounds
 // through [ValidateTextRange] or [ValidateDurationRange].
-func ValidateScalarRange[T cmp.Ordered](rangeSpec *Range, typeName string, parse func(string) (T, error)) error {
-	return validateRange(rangeSpec, typeName, parse, scalarBoundError)
+func ValidateScalarRange(rangeSpec *Range, typeName string, parse func(string) (RangeBound, error)) error {
+	return validateRange(rangeSpec, typeName, "", parse, scalarBoundError)
 }
 
 // ValidateTextRange parses the min/max bounds of a text type's range with parse
@@ -144,8 +207,8 @@ func ValidateScalarRange[T cmp.Ordered](rangeSpec *Range, typeName string, parse
 // the parser's note, or its text when it has none. A parser error that
 // unwraps to strconv.ErrRange reports the bound as out of range, with only
 // the parser's note, because line 1 already says it.
-func ValidateTextRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func(string) (T, error)) error {
-	return validateRange(rangeSpec, boundKind, parse, boundError)
+func ValidateTextRange(rangeSpec *Range, boundKind string, parse func(string) (RangeBound, error)) error {
+	return validateRange(rangeSpec, boundKind, "", parse, boundError)
 }
 
 // ValidateDurationRange parses the min/max bounds of a time.Duration range and
@@ -153,18 +216,13 @@ func ValidateTextRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse 
 // and carries the limit as its note. Any other failure (a unit error such as
 // "1x") has no note.
 func ValidateDurationRange(rangeSpec *Range) error {
-	return validateRange(rangeSpec, "duration", time.ParseDuration, durationBoundError)
-}
+	parse := func(raw string) (RangeBound, error) {
+		value, err := time.ParseDuration(raw)
 
-// ParseCountBound parses a len or items bound: a non-negative integer in the
-// integer syntax that fits an int.
-func ParseCountBound(raw string) (int, error) {
-	value, err := intx.ParseUint(raw, strconv.IntSize-1)
-	if err != nil {
-		return 0, err
+		return SignedBound(int64(value)), err
 	}
 
-	return int(value), nil //nolint:gosec // parsed with bitSize strconv.IntSize-1, so the value fits int
+	return validateRange(rangeSpec, "duration", "", parse, durationBoundError)
 }
 
 // ValidateCountRangeSpec validates len/items range bounds as non-negative integers.
@@ -173,31 +231,7 @@ func ValidateCountRangeSpec(spec *Range, tagName string) error {
 		return nil
 	}
 
-	var minValue, maxValue int
-
-	if spec.HasMin {
-		v, err := ParseCountBound(spec.MinStr)
-		if err != nil {
-			return countBoundError(tagName, "min", spec.MinStr, err)
-		}
-
-		minValue = v
-	}
-
-	if spec.HasMax {
-		v, err := ParseCountBound(spec.MaxStr)
-		if err != nil {
-			return countBoundError(tagName, "max", spec.MaxStr, err)
-		}
-
-		maxValue = v
-	}
-
-	if spec.HasMin && spec.HasMax && minValue > maxValue {
-		return schemaErrorf("%s min bound %q cannot be greater than max bound %q", tagName, spec.MinStr, spec.MaxStr)
-	}
-
-	return nil
+	return validateRange(spec, tagName, tagName+" ", parseCountBound, countBoundError)
 }
 
 // ParseStrictBoolTag parses a strict boolean struct tag: absence is reported
@@ -298,7 +332,7 @@ func TextRangeDomain(elemType reflect.Type) (RangeDomain, string, bool) {
 		return 0, "", false
 	}
 
-	if pointerType.Implements(reflect.TypeFor[interface{ Bytes() int64 }]()) {
+	if pointerType.Implements(reflect.TypeFor[byteSizer]()) {
 		return RangeSigned, "byte size", true
 	}
 
@@ -312,62 +346,6 @@ func TextRangeDomain(elemType reflect.Type) (RangeDomain, string, bool) {
 	default:
 		return 0, "", false
 	}
-}
-
-// TextRangeParser returns the bound parser for elemType in the caller's native
-// domain. ok is false when elemType is not a text-range type or its domain does
-// not match T.
-func TextRangeParser[T cmp.Ordered](elemType reflect.Type) (func(string) (T, error), bool) {
-	domain, _, ok := TextRangeDomain(elemType)
-	if !ok || !domainMatches[T](domain) {
-		return nil, false
-	}
-
-	var zero T
-
-	parse := func(raw string) (T, error) {
-		bound, err := parseTextBound(elemType, domain, raw)
-		if err != nil {
-			return zero, err
-		}
-
-		value, ok := domainValue[T](domain, bound)
-		if !ok {
-			return zero, schemaErrorf("range type %s does not project into its native domain", elemType)
-		}
-
-		return value, nil
-	}
-
-	return parse, true
-}
-
-// ProjectTextValue projects a coerced value of elemType into the caller's
-// native domain. ok is false when elemType is not a text-range type, its domain
-// does not match T, or the value cannot be projected.
-func ProjectTextValue[T cmp.Ordered](elemType reflect.Type, value reflect.Value) (T, bool) {
-	domain, _, ok := TextRangeDomain(elemType)
-	if !ok || !domainMatches[T](domain) {
-		var zero T
-
-		return zero, false
-	}
-
-	pointer, ok := pointerToValue(elemType, value)
-	if !ok {
-		var zero T
-
-		return zero, false
-	}
-
-	bound, ok := projectTextBound(pointer, domain)
-	if !ok {
-		var zero T
-
-		return zero, false
-	}
-
-	return domainValue[T](domain, bound)
 }
 
 // ResolveFlagEnvVars resolves a flag field's environment variable names the
@@ -432,6 +410,9 @@ func DefaultArgName(fieldName string, tag reflect.StructTag) string {
 	})
 }
 
+// byteSizer is the ordered projection of a text type that counts bytes.
+type byteSizer interface{ Bytes() int64 }
+
 type flagKindInfo struct {
 	targetType  reflect.Type
 	isBool      bool
@@ -442,33 +423,34 @@ type flagKindInfo struct {
 	sep         string
 }
 
-// textBound carries a parsed text-grammar bound in its native domain; exactly
-// one field is set according to the RangeDomain it was projected into.
-type textBound struct {
-	signed   int64
-	unsigned uint64
-	float    float64
+// Contains reports whether value is within the bounds schema build parsed.
+func (r *Range) Contains(value RangeBound) bool {
+	return (!r.HasMin || value.AtLeast(r.Min)) && (!r.HasMax || r.Max.AtLeast(value))
 }
 
-// validateRange parses the min/max bounds of rangeSpec with parse, checks
-// their order, and builds parse failures with buildError.
-func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func(string) (T, error), buildError func(boundKind, side, raw string, err error) *SchemaError) error {
-	var (
-		minValue T
-		maxValue T
-	)
+// parseCountBound parses a len or items bound: a non-negative integer in the
+// integer syntax that fits an int.
+func parseCountBound(raw string) (RangeBound, error) {
+	value, err := intx.ParseUint(raw, strconv.IntSize-1)
 
+	return SignedBound(int64(value)), err //nolint:gosec // parsed with bitSize strconv.IntSize-1, so the value fits int
+}
+
+// validateRange parses the min/max bounds of rangeSpec with parse, stores them
+// in Min and Max, checks their order, and builds parse failures with
+// buildError.
+func validateRange(rangeSpec *Range, boundKind, orderPrefix string, parse func(string) (RangeBound, error), buildError func(boundKind, side, raw string, err error) *SchemaError) error {
 	if rangeSpec.HasMin {
 		value, err := parse(rangeSpec.MinStr)
 		if err != nil {
 			return buildError(boundKind, "min", rangeSpec.MinStr, err)
 		}
 
-		if isNaN(value) {
+		if !value.AtLeast(value) {
 			return nanBoundError("min", rangeSpec.MinStr)
 		}
 
-		minValue = value
+		rangeSpec.Min = value
 	}
 
 	if rangeSpec.HasMax {
@@ -477,15 +459,15 @@ func validateRange[T cmp.Ordered](rangeSpec *Range, boundKind string, parse func
 			return buildError(boundKind, "max", rangeSpec.MaxStr, err)
 		}
 
-		if isNaN(value) {
+		if !value.AtLeast(value) {
 			return nanBoundError("max", rangeSpec.MaxStr)
 		}
 
-		maxValue = value
+		rangeSpec.Max = value
 	}
 
-	if rangeSpec.HasMin && rangeSpec.HasMax && minValue > maxValue {
-		return schemaErrorf("min bound %q cannot be greater than max bound %q", rangeSpec.MinStr, rangeSpec.MaxStr)
+	if rangeSpec.HasMin && rangeSpec.HasMax && !rangeSpec.Max.AtLeast(rangeSpec.Min) {
+		return schemaErrorf("%smin bound %q cannot be greater than max bound %q", orderPrefix, rangeSpec.MinStr, rangeSpec.MaxStr)
 	}
 
 	return nil
@@ -539,7 +521,7 @@ func durationBoundError(boundKind, side, raw string, err error) *SchemaError {
 // countBoundError reports an invalid len or items bound. A bound beyond int is
 // out of range for int. A leading zero gets the integer syntax's note. Any
 // other failure says what a bound must be.
-func countBoundError(tagName, side, raw string, err error) error {
+func countBoundError(tagName, side, raw string, err error) *SchemaError {
 	if errors.Is(err, strconv.ErrRange) {
 		return schemaErrorf("%s %s bound %q is out of range for int", tagName, side, raw).withCause(err)
 	}
@@ -550,11 +532,6 @@ func countBoundError(tagName, side, raw string, err error) error {
 	}
 
 	return boundErr
-}
-
-// isNaN reports whether value is NaN, the only value not equal to itself.
-func isNaN[T cmp.Ordered](value T) bool {
-	return value != value //nolint:gocritic // NaN is the only value not equal to itself; math.IsNaN accepts only float64, not T
 }
 
 // nanBoundError reports a range bound a parser accepted as NaN, which no
@@ -662,7 +639,7 @@ func extractFlagKindInfo(structField reflect.StructField, classification contain
 	}
 }
 
-func parseFlagSpec(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Flag, error) { //nolint:funlen // flag spec assembly reads top to bottom
+func parseFlagSpec(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Flag, error) {
 	kindInfo := extractFlagKindInfo(structField, classification)
 
 	if kindInfo.isCounter {
@@ -672,42 +649,18 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 	}
 
 	name := extractFlagName(structField)
-	shortRune := extractFlagShort(structField.Tag)
-
 	envVars, _ := ResolveFlagEnvVars(structField.Tag, name, opts.EnvPrefix)
-	enumValues := SplitTagList(structField.Tag, "enum")
-	aliases := SplitTagList(structField.Tag, "aliases")
 
-	rangeSpec, lenSpec, itemsSpec, err := parseValidationSpecs(structField.Tag, kindInfo.targetType, fieldTags, opts)
+	safe, safePresent, err := ParseStrictBoolTag(structField.Tag, "safe")
 	if err != nil {
 		return nil, err
 	}
 
-	integerEnum, err := parseEnumValues(enumValues, kindInfo.targetType, fieldTags, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	helpValues := helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), envVars)
-
-	helpText, referenced, err := interpolateHelp(structField.Tag.Get("help"), helpValues)
-	if err != nil {
-		return nil, err
-	}
-
-	placeholder := structField.Tag.Get("placeholder")
-
-	safeTagValue, safePresent, err := ParseStrictBoolTag(structField.Tag, "safe")
-	if err != nil {
-		return nil, err
-	}
-
-	safe := safeTagValue
 	if !safePresent {
 		safe = kindInfo.isBool || kindInfo.isCounter
 	}
 
-	predSpec, err := parsePredictorSpec(structField.Tag, kindInfo.targetType, kindInfo.isBool, fieldTags, opts)
+	input, err := parseInput(structField.Tag, kindInfo, fieldTags, envVars, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -717,13 +670,17 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		return nil, err
 	}
 
-	bootstrap, err := parseBootstrapField(structField.Tag, kindInfo.targetType, feature, opts)
+	input.Bootstrap, err = parseBootstrapField(structField.Tag, input.TargetType, feature, opts)
 	if err != nil {
 		return nil, err
 	}
 
+	input.Name = name
+	input.Required = classification.Required
+	input.Handle = flagHandle
+
 	configKey := structField.Tag.Get("config")
-	if bootstrap {
+	if input.Bootstrap {
 		// Bootstrap fields are read before config files load, so they carry
 		// no config key. The conflict check guarantees no other config tag
 		// reaches here.
@@ -731,44 +688,23 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 	}
 
 	return &Flag{
-		Name:        name,
-		Short:       shortRune,
-		Aliases:     aliases,
-		Default:     structField.Tag.Get("default"),
+		Input:       input,
+		Short:       extractFlagShort(structField.Tag),
+		Aliases:     SplitTagList(structField.Tag, "aliases"),
 		EnvVars:     envVars,
 		ConfigKey:   configKey,
 		XorGroup:    structField.Tag.Get("xor"),
 		AndGroup:    structField.Tag.Get("and"),
 		OneOfGroup:  structField.Tag.Get("oneof"),
-		Enum:        enumValues,
-		IntegerEnum: integerEnum,
-		Range:       rangeSpec,
-		Len:         lenSpec,
-		Items:       itemsSpec,
-		Help:        helpText,
-		HelpVars:    referenced,
-		// The enumhint tag's "-" value was validated by ValidateFieldTags before
-		// parsing; presence alone opts the flag out of the enum hint.
-		EnumHintHidden: hasTag(structField.Tag, "enumhint"),
-		Placeholder:    placeholder,
-		Section:        structField.Tag.Get("section"),
-		Hidden:         strictBoolTag(structField.Tag, "hidden"),
-		Safe:           safe,
-		Deprecated:     structField.Tag.Get("deprecated"),
-		Feature:        feature,
-		Bootstrap:      bootstrap,
-		Sep:            kindInfo.sep,
-		IsBool:         kindInfo.isBool,
-		IsSlice:        kindInfo.isSlice,
-		IsMap:          kindInfo.isMap,
-		IsCounter:      kindInfo.isCounter,
-		IsNegatable:    kindInfo.isNegatable,
-		Required:       classification.Required,
-		Predictor:      predSpec,
-		TargetType:     kindInfo.targetType,
-		Handle:         flagHandle,
-
-		RegisteredParser: hasRegisteredParser(kindInfo, opts),
+		Placeholder: structField.Tag.Get("placeholder"),
+		Section:     structField.Tag.Get("section"),
+		Hidden:      strictBoolTag(structField.Tag, "hidden"),
+		Safe:        safe,
+		Deprecated:  structField.Tag.Get("deprecated"),
+		Feature:     feature,
+		IsBool:      kindInfo.isBool,
+		IsCounter:   kindInfo.isCounter,
+		IsNegatable: kindInfo.isNegatable,
 
 		// The hook dereferences, so the answer covers a pointer to the reader
 		// type at every level the walk visits (value, slice element, map key,
@@ -777,6 +713,54 @@ func parseFlagSpec(structField reflect.StructField, flagHandle any, classificati
 		ReadsWhileParsing: opts.ReadsWhileParsing != nil && bootstrapReadsWhileParsing(kindInfo.targetType, func(targetType reflect.Type) bool {
 			return opts.ReadsWhileParsing(DerefType(targetType))
 		}),
+	}, nil
+}
+
+// parseInput reads the tags a flag and a positional argument share. envVars
+// fills the {{env}} help variable and is empty for an argument.
+func parseInput(tag reflect.StructTag, info flagKindInfo, fieldTags FieldTags, envVars []string, opts *Options) (Input, error) {
+	enumValues := SplitTagList(tag, "enum")
+
+	rangeSpec, lenSpec, itemsSpec, err := parseValidationSpecs(tag, info.targetType, fieldTags, opts)
+	if err != nil {
+		return Input{}, err
+	}
+
+	integerEnum, err := parseEnumValues(enumValues, info.targetType, fieldTags, opts)
+	if err != nil {
+		return Input{}, err
+	}
+
+	helpValues := helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, tag.Get("default"), envVars)
+
+	helpText, referenced, err := interpolateHelp(tag.Get("help"), helpValues)
+	if err != nil {
+		return Input{}, err
+	}
+
+	predictor, err := parsePredictorSpec(tag, info.targetType, info.isBool, fieldTags, opts)
+	if err != nil {
+		return Input{}, err
+	}
+
+	return Input{
+		Default:     tag.Get("default"),
+		Help:        helpText,
+		HelpVars:    referenced,
+		Enum:        enumValues,
+		IntegerEnum: integerEnum,
+		Range:       rangeSpec,
+		Len:         lenSpec,
+		Items:       itemsSpec,
+		// The enumhint tag's "-" value was validated by ValidateFieldTags before
+		// parsing; presence alone opts the field out of the enum hint.
+		EnumHintHidden:   hasTag(tag, "enumhint"),
+		Sep:              info.sep,
+		IsSlice:          info.isSlice,
+		IsMap:            info.isMap,
+		Predictor:        predictor,
+		TargetType:       info.targetType,
+		RegisteredParser: hasRegisteredParser(info, opts),
 	}, nil
 }
 
@@ -994,27 +978,14 @@ func validateRangeSpec(rangeSpec *Range, targetType reflect.Type, fieldTags Fiel
 		return ValidateDurationRange(rangeSpec)
 	}
 
-	if domain, boundKind, ok := TextRangeDomain(elemType); ok {
+	if _, boundKind, ok := TextRangeDomain(elemType); ok {
 		if validator := boundValidatorOf(opts); validator != nil {
 			if err := validateTaggedTextBounds(rangeSpec, boundKind, elemType, fieldTags, validator); err != nil {
 				return err
 			}
 		}
 
-		switch domain {
-		case RangeSigned:
-			parse, _ := TextRangeParser[int64](elemType)
-
-			return ValidateTextRange(rangeSpec, boundKind, parse)
-		case RangeUnsigned:
-			parse, _ := TextRangeParser[uint64](elemType)
-
-			return ValidateTextRange(rangeSpec, boundKind, parse)
-		case RangeFloat:
-			parse, _ := TextRangeParser[float64](elemType)
-
-			return ValidateTextRange(rangeSpec, boundKind, parse)
-		}
+		return ValidateTextRange(rangeSpec, boundKind, textBoundParser(elemType))
 	}
 
 	switch elemType.Kind() {
@@ -1048,199 +1019,58 @@ func boundValidatorOf(opts *Options) func(reflect.Type, FieldTags, string) error
 	return nil
 }
 
-// parseTextBound reads raw through elemType's UnmarshalText into a fresh
-// instance and projects the parsed value into its native domain. The
-// TextUnmarshaler and projection checks re-verify the TextRangeDomain gate and
-// guard against silent zero-value comparisons if the two ever drift.
-func parseTextBound(elemType reflect.Type, domain RangeDomain, raw string) (textBound, error) {
-	instance := reflect.New(elemType)
+// textBoundParser returns the parser that reads a bound through elemType's
+// UnmarshalText.
+func textBoundParser(elemType reflect.Type) func(string) (RangeBound, error) {
+	return func(raw string) (RangeBound, error) {
+		instance := reflect.New(elemType)
+		candidate := instance.Interface()
 
-	unmarshaler, ok := reflect.TypeAssert[encoding.TextUnmarshaler](instance)
-	if !ok {
-		return textBound{}, schemaErrorf("range type %s does not implement encoding.TextUnmarshaler", elemType)
-	}
-
-	if err := unmarshaler.UnmarshalText([]byte(raw)); err != nil {
-		return textBound{}, err
-	}
-
-	bound, ok := projectTextBound(instance, domain)
-	if !ok {
-		return textBound{}, schemaErrorf("range type %s has no ordered projection", elemType)
-	}
-
-	return bound, nil
-}
-
-// projectTextBound projects a *elemType instance into its native domain,
-// preferring the Bytes() int64 projection over the numeric underlying kind.
-func projectTextBound(pointer reflect.Value, domain RangeDomain) (textBound, bool) {
-	if byteSize, ok := reflect.TypeAssert[interface{ Bytes() int64 }](pointer); ok {
-		return textBound{signed: byteSize.Bytes()}, true
-	}
-
-	element := pointer.Elem()
-
-	switch domain {
-	case RangeSigned:
-		if isSignedKind(element.Kind()) {
-			return textBound{signed: element.Int()}, true
-		}
-	case RangeUnsigned:
-		if isUnsignedKind(element.Kind()) {
-			return textBound{unsigned: element.Uint()}, true
-		}
-	case RangeFloat:
-		if element.Kind() == reflect.Float32 || element.Kind() == reflect.Float64 {
-			return textBound{float: element.Float()}, true
-		}
-	}
-
-	return textBound{}, false
-}
-
-// pointerToValue returns an addressable pointer to elemType holding value,
-// accepting either a value or a pointer.
-func pointerToValue(elemType reflect.Type, value reflect.Value) (reflect.Value, bool) {
-	if value.Kind() == reflect.Pointer {
-		if value.IsNil() || value.Type().Elem() != elemType {
-			return reflect.Value{}, false
+		unmarshaler, ok := candidate.(encoding.TextUnmarshaler)
+		if !ok {
+			return RangeBound{}, schemaErrorf("range type %s does not implement encoding.TextUnmarshaler", elemType)
 		}
 
-		return value, true
-	}
+		if err := unmarshaler.UnmarshalText([]byte(raw)); err != nil {
+			return RangeBound{}, err
+		}
 
-	if value.Type() != elemType {
-		return reflect.Value{}, false
-	}
+		bound, _ := RangeValue(instance)
 
-	pointer := reflect.New(elemType)
-	pointer.Elem().Set(value)
-
-	return pointer, true
-}
-
-// domainMatches reports whether T is the native Go type of domain.
-func domainMatches[T cmp.Ordered](domain RangeDomain) bool {
-	var zero T
-
-	switch any(zero).(type) {
-	case int64:
-		return domain == RangeSigned
-	case uint64:
-		return domain == RangeUnsigned
-	case float64:
-		return domain == RangeFloat
-	default:
-		return false
-	}
-}
-
-// domainValue converts a projected bound into the caller's native domain. ok is
-// false when T does not match the domain, which callers rule out beforehand
-// through domainMatches.
-func domainValue[T cmp.Ordered](domain RangeDomain, bound textBound) (T, bool) {
-	var zero T
-
-	switch domain {
-	case RangeSigned:
-		value, ok := any(bound.signed).(T)
-
-		return value, ok
-	case RangeUnsigned:
-		value, ok := any(bound.unsigned).(T)
-
-		return value, ok
-	case RangeFloat:
-		value, ok := any(bound.float).(T)
-
-		return value, ok
-	default:
-		return zero, false
-	}
-}
-
-func isSignedKind(kind reflect.Kind) bool {
-	switch kind {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return true
-	default:
-		return false
-	}
-}
-
-func isUnsignedKind(kind reflect.Kind) bool {
-	switch kind {
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return true
-	default:
-		return false
+		return bound, nil
 	}
 }
 
 func parseArgSpec(structField reflect.StructField, argHandle any, classification container.Classification, fieldTags FieldTags, opts *Options) (*Arg, error) {
-	name := DefaultArgName(leafFieldName(structField), structField.Tag)
-
 	innerType := extractGenericType(structField.Type)
-	isSlice := isSliceCollection(innerType)
-	isMap := isMapCollection(innerType)
 
 	sep, sepFound := structField.Tag.Lookup("sep")
 	if !sepFound {
 		sep = ","
 	}
 
-	enumValues := SplitTagList(structField.Tag, "enum")
+	info := flagKindInfo{
+		targetType: innerType,
+		sep:        sep,
+		isSlice:    isSliceCollection(innerType),
+		isMap:      isMapCollection(innerType),
+	}
 
-	rangeSpec, lenSpec, itemsSpec, err := parseValidationSpecs(structField.Tag, innerType, fieldTags, opts)
+	input, err := parseInput(structField.Tag, info, fieldTags, nil, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	integerEnum, err := parseEnumValues(enumValues, innerType, fieldTags, opts)
+	input.Bootstrap, err = parseBootstrapField(structField.Tag, input.TargetType, "", opts)
 	if err != nil {
 		return nil, err
 	}
 
-	predSpec, err := parsePredictorSpec(structField.Tag, innerType, false, fieldTags, opts)
-	if err != nil {
-		return nil, err
-	}
+	input.Name = DefaultArgName(leafFieldName(structField), structField.Tag)
+	input.Required = classification.Required
+	input.Handle = argHandle
 
-	helpValues := helpVarValuesFor(rangeSpec, lenSpec, itemsSpec, enumValues, structField.Tag.Get("default"), nil)
-
-	helpText, referenced, err := interpolateHelp(structField.Tag.Get("help"), helpValues)
-	if err != nil {
-		return nil, err
-	}
-
-	bootstrap, err := parseBootstrapField(structField.Tag, innerType, "", opts)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Arg{
-		Name:     name,
-		Default:  structField.Tag.Get("default"),
-		Help:     helpText,
-		HelpVars: referenced,
-		// The enumhint tag's "-" value was validated by ValidateFieldTags
-		// before parsing; presence alone opts the argument out of the enum hint.
-		EnumHintHidden: hasTag(structField.Tag, "enumhint"),
-		Enum:           enumValues,
-		IntegerEnum:    integerEnum,
-		Range:          rangeSpec,
-		Len:            lenSpec,
-		Items:          itemsSpec,
-		Sep:            sep,
-		IsSlice:        isSlice,
-		IsMap:          isMap,
-		Bootstrap:      bootstrap,
-		Required:       classification.Required,
-		Predictor:      predSpec,
-		TargetType:     innerType,
-		Handle:         argHandle,
-	}, nil
+	return &Arg{Input: input}, nil
 }
 
 // parseEnumValues checks the enum values of a field of targetType, or of a

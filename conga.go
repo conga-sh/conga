@@ -1005,6 +1005,9 @@ type appCore struct {
 	// Completion installs it; nil keeps the predictor package unreferenced when
 	// completion is disabled.
 	featurePredictor func(name string, values map[string][]string, descriptions map[string]string) *spec.PredictorSpec
+	// configKeyCheck is the config key overlap check, installed with the config
+	// engine so that other programs don't link it (see validateConfigKeys).
+	configKeyCheck func(*spec.Command) error
 	// The following feature hooks are method expressions: they receive the
 	// executing appCore as their first argument. Nil means the subsystem is
 	// disabled and unreferenced, so its packages drop at link time.
@@ -1253,6 +1256,8 @@ func (a *appCore) installConfigEngine() {
 	if a.configRegistry == nil {
 		a.configRegistry = configengine.NewRegistry()
 	}
+
+	a.configKeyCheck = spec.ValidateConfigKeyOverlaps
 
 	if a.configEngine == nil {
 		a.configEngine = engineConfigResolver
@@ -1526,6 +1531,25 @@ func (a *appCore) collectTypePredictors() map[reflect.Type]predict.Predictor {
 	return predictors
 }
 
+// validateConfigKeys runs the config key overlap check for an app with a config
+// engine, or with a ConfigFile field, which gets the check even without an
+// engine.
+func (a *appCore) validateConfigKeys(cmd *spec.Command) error {
+	if a.configKeyCheck != nil {
+		return a.configKeyCheck(cmd)
+	}
+
+	if cmd.ConfigFileFlag == nil {
+		return nil
+	}
+
+	if handle, ok := cmd.ConfigFileFlag.Handle.(configKeyValidator); ok {
+		return handle.validateConfigKeys(cmd)
+	}
+
+	return nil
+}
+
 func (a *appCore) buildSpec() (*spec.Command, error) {
 	if a.defaultPredictors != nil {
 		a.defaultPredictors(a)
@@ -1551,7 +1575,7 @@ func (a *appCore) buildSpec() (*spec.Command, error) {
 			return "*" + extension
 		}),
 		ConfigSettings:            a.configSettings,
-		ConfigCapable:             a.configEngine != nil,
+		ValidateConfigKeys:        a.validateConfigKeys,
 		DisableHelp:               a.helpDisabled,
 		DisableVersion:            a.versionDisabled,
 		HelpShort:                 a.helpShort,
@@ -2001,10 +2025,13 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		}
 	} else {
 		resolver := argResolver{
-			cmdChain:      invocation.cmdChain,
-			parsers:       a.collectTypeParsers(),
-			decodeContext: coerce.DecodeContext{Stdin: session.stdin, Stdout: session.stdout},
-			stdin:         &session.stdinClaim,
+			cmdChain: invocation.cmdChain,
+			state: &bindingState{
+				TypeParsers: a.collectTypeParsers(),
+				Stdin:       session.stdin,
+				Stdout:      session.stdout,
+				StdinClaim:  &session.stdinClaim,
+			},
 		}
 
 		if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
@@ -2395,8 +2422,10 @@ func (a *appCore) resolveConfigFiles(invocation parsedInvocation) (configFiles, 
 	}
 
 	if err != nil {
-		if failure, ok := a.configFailureOf(err); ok {
-			files.failure = &failure
+		if a.whyHooks != nil && a.whyHooks.failureOf != nil {
+			if failure, ok := a.whyHooks.failureOf(err); ok {
+				files.failure = &failure
+			}
 		}
 	}
 
@@ -2412,7 +2441,7 @@ func (a *appCore) envTargetsError(cmd *spec.Command, envKey string, err error) e
 
 	if cmd.ConfigFileFlag != nil {
 		return &conversionError{
-			flag:   cmd.ConfigFileFlag,
+			field:  cmd.ConfigFileFlag,
 			origin: envValueOrigin(envKey, dotenvFile),
 			cause:  err,
 		}
@@ -2572,7 +2601,7 @@ type emptyConfigView struct {
 
 func (view emptyConfigView) Resolve(flagTargets []string, cmd *spec.Command) ([]configdata.File, *configdata.Data, ValueSource, error) {
 	if len(flagTargets) > 0 {
-		subject := valueSubject(cmd.ConfigFileFlag, nil)
+		subject := cmd.ConfigFileFlag.Subject()
 
 		return nil, nil, SourceNone, newDecoderRequiredError(subject)
 	}
@@ -2773,7 +2802,9 @@ func exitCodeOf(coder ExitCoder) int {
 // units:"binary" [ByteSize] field). Types that ignore tags fall through to the
 // default UnmarshalText-bound parser.
 func validateTextRangeBound(targetType reflect.Type, tags FieldTags, raw string) error {
-	unmarshaler, ok := reflect.TypeAssert[ContextAwareTextUnmarshaler](reflect.New(targetType))
+	candidate := reflect.New(targetType).Interface()
+
+	unmarshaler, ok := candidate.(ContextAwareTextUnmarshaler)
 	if !ok {
 		return nil
 	}
@@ -2820,7 +2851,7 @@ func flagConfigTargets(cmd *spec.Command, flagValues map[*spec.Flag][]string) ([
 	targets, err := configFileTargets(cmd.ConfigFileFlag, values)
 	if err != nil {
 		return nil, &conversionError{
-			flag:   cmd.ConfigFileFlag,
+			field:  cmd.ConfigFileFlag,
 			value:  strings.Join(values, ","),
 			origin: fromCommandLine,
 			cause:  err,

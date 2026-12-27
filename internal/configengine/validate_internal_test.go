@@ -1400,7 +1400,7 @@ func TestValidateCommandConfig_RepeatedKeys(t *testing.T) {
 }
 
 // A hand-built spec without a target type skips the text-value check: the nil
-// guard in spec.FlagValueType returns no type, so no value fails type checks and
+// guard in spec.Input.ValueType returns no type, so no value fails type checks and
 // nothing panics.
 func TestValidateCommandConfig_NilTargetTypeSkipsTheTextCheck(t *testing.T) {
 	t.Parallel()

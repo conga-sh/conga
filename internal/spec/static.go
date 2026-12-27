@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/conga-sh/conga/internal/cond"
 	"github.com/conga-sh/conga/internal/levenshtein"
 )
 
@@ -651,7 +652,7 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 	switch role {
 	case "flag", "config file flag":
 		if value := tag.Get("name"); value != "" {
-			if err := validateFlagNameValue(value, "flag name"); err != nil {
+			if err := validateNameValue(value, "flag name", true); err != nil {
 				return err
 			}
 		}
@@ -661,19 +662,19 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 		}
 
 		for _, alias := range SplitTagList(tag, "aliases") {
-			if err := validateFlagNameValue(alias, "flag alias"); err != nil {
+			if err := validateNameValue(alias, "flag alias", true); err != nil {
 				return err
 			}
 		}
 	case "subcommand", "help command", "version command", "completion command":
 		if value := tag.Get("name"); value != "" {
-			if err := validateCommandNameValue(value, "subcommand name"); err != nil {
+			if err := validateNameValue(value, "subcommand name", false); err != nil {
 				return err
 			}
 		}
 
 		for _, alias := range SplitTagList(tag, "aliases") {
-			if err := validateCommandNameValue(alias, "subcommand alias"); err != nil {
+			if err := validateNameValue(alias, "subcommand alias", false); err != nil {
 				return err
 			}
 		}
@@ -683,7 +684,7 @@ func validateDeclaredNames(tag reflect.StructTag, role string) error {
 			return nil
 		}
 
-		return validateFlagNameValue(value, "flag name")
+		return validateNameValue(value, "flag name", true)
 	}
 
 	return nil
@@ -720,29 +721,19 @@ func invalidShortFlagError(value string) error {
 		withNote(`a short flag is one character other than "-", "=", whitespace or a control character`)
 }
 
-// validateFlagNameValue rejects a flag name or alias, described by subject
-// ("flag name", "flag alias"), that starts with "-" or contains whitespace, a
-// control character or "=".
-func validateFlagNameValue(value, subject string) error {
-	if !hasUnusableNameRune(value, true) {
-		return nil
-	}
-
-	return schemaErrorf("invalid %s %q", subject, value).
-		withNotef(`a %s cannot start with "-", contain whitespace, a control character or "="`, subject)
-}
-
-// validateCommandNameValue rejects a subcommand name or alias, described by
-// subject ("subcommand name", "subcommand alias"), that starts with "-" or
-// contains whitespace or a control character. "=" stays allowed, since a
+// validateNameValue rejects a name or alias, described by subject ("flag name",
+// "subcommand alias"), that starts with "-" or contains whitespace or a control
+// character. A flag's name also can't contain "=" (rejectEquals), while a
 // command token is never split on it.
-func validateCommandNameValue(value, subject string) error {
-	if !hasUnusableNameRune(value, false) {
+func validateNameValue(value, subject string, rejectEquals bool) error {
+	if !hasUnusableNameRune(value, rejectEquals) {
 		return nil
 	}
 
+	banned := cond.If(rejectEquals, `whitespace, a control character or "="`, "whitespace or a control character")
+
 	return schemaErrorf("invalid %s %q", subject, value).
-		withNotef(`a %s cannot start with "-", contain whitespace or a control character`, subject)
+		withNotef(`a %s cannot start with "-", contain %s`, subject, banned)
 }
 
 // hasUnusableNameRune reports whether value starts with "-" or contains
