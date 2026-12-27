@@ -277,3 +277,45 @@ func TestSession_InterleavedInvocationsDoNotShareState(t *testing.T) {
 	tabsOutput := tabsSession.Format("team=", wire.Directives{}, tabsCandidates)
 	assert.Equal(t, "D\tnoprefix nospace\nC\tcore\tteam=core\tCore team\nC\tops\tteam=ops\t", tabsOutput)
 }
+
+func TestPatch_TrailingPipeDoesNotPanic(t *testing.T) {
+	line := "app |"
+	t.Setenv("COMP_LINE", line)
+	t.Setenv("COMP_POINT", strconv.Itoa(len(line)))
+
+	session := NewSession()
+
+	patched, err := session.Patch([]string{"--env", ""})
+
+	assert.NoError(t, err)
+	assert.Zero(t, patched)
+	assert.True(t, session.active)
+	assert.Equal(t, byte(0), session.openQuote)
+}
+
+func TestPatch_CompPointTruncatesLine(t *testing.T) {
+	t.Run("mid-word point truncates to prefix", func(t *testing.T) {
+		t.Setenv("COMP_LINE", "app deploy")
+		t.Setenv("COMP_POINT", "7")
+
+		session := NewSession()
+
+		patched, err := session.Patch(nil)
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"dep"}, patched)
+	})
+
+	t.Run("zero point yields empty line", func(t *testing.T) {
+		t.Setenv("COMP_LINE", "app deploy")
+		t.Setenv("COMP_POINT", "0")
+
+		session := NewSession()
+
+		patched, err := session.Patch([]string{"deploy"})
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"deploy"}, patched)
+		assert.False(t, session.active)
+	})
+}

@@ -36,6 +36,7 @@ func TestDetectFromChain(t *testing.T) {
 		{name: "via wrapper then shell", chain: []string{"go", "zsh"}, want: ShellZsh},
 		{name: "login shell marker", chain: []string{"-zsh"}, want: ShellZsh},
 		{name: "brew bash path", chain: []string{"/opt/homebrew/bin/bash"}, want: ShellBash},
+		{name: "root slash bash path", chain: []string{"/bash"}, want: ShellBash},
 		{name: "pwsh alias", chain: []string{"pwsh"}, want: ShellPowerShell},
 		{name: "unsupported chain", chain: []string{"go", "tmux"}, want: ""},
 		{name: "empty chain", chain: nil, want: ""},

@@ -188,6 +188,10 @@ func TestFormat_StyleRecords(t *testing.T) {
 		{Value: "hex", Display: "hex", Style: "#ff8800"},
 		{Value: "func", Display: "func", Style: "rgb(10,20,30)"},
 		{Value: "everything", Display: "everything", Style: "bold dim italic underlined blink inverse"},
+		{Value: "yellowbright", Display: "yellowbright", Style: "bright-yellow"},
+		{Value: "magentabright", Display: "magentabright", Style: "bright-magenta"},
+		{Value: "cyanbright", Display: "cyanbright", Style: "bright-cyan"},
+		{Value: "unknown", Display: "unknown", Style: "notacolor"},
 	})
 
 	var parsed []map[string]any
@@ -204,6 +208,10 @@ func TestFormat_StyleRecords(t *testing.T) {
 	assert.Equal(t, any(map[string]any{"fg": "#ff8800"}), parsed[7]["style"])
 	assert.Equal(t, any(map[string]any{"fg": "#0a141e"}), parsed[8]["style"])
 	assert.Equal(t, any(map[string]any{"attr": "lbdiru"}), parsed[9]["style"])
+	assert.Equal(t, any(map[string]any{"fg": "light_yellow"}), parsed[10]["style"])
+	assert.Equal(t, any(map[string]any{"fg": "light_magenta"}), parsed[11]["style"])
+	assert.Equal(t, any(map[string]any{"fg": "light_cyan"}), parsed[12]["style"])
+	assert.Equal(t, any(map[string]any{}), parsed[13]["style"])
 }
 
 func TestFormat_EmptyCandidateList(t *testing.T) {

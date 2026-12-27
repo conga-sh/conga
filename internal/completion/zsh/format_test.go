@@ -526,3 +526,15 @@ func TestFormat_DescriptionNotClamped(t *testing.T) {
 
 	assert.Contains(t, output, "\x1fitem\x1f"+long+"\x1f")
 }
+
+func TestFormat_MultipleMessagesWithoutCandidates(t *testing.T) {
+	t.Setenv("CONGA_COLOR", "0")
+
+	directives := wire.Directives{
+		Messages: []string{"first", "second", "third"},
+	}
+
+	output := zsh.Format("", directives, nil)
+
+	assert.Equal(t, "D\x1f\x1f\nM\x1ffirst\nM\x1fsecond\nM\x1fthird", output)
+}

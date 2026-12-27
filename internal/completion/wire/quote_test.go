@@ -136,6 +136,21 @@ func TestExecTarget(t *testing.T) {
 	})
 }
 
+//nolint:paralleltest // mutates process-wide os.Args[0]
+func TestExecTarget_Sequential(t *testing.T) {
+	t.Run("empty name prefers executable over argv0", func(t *testing.T) {
+		exe, err := os.Executable()
+		assert.NoError(t, err)
+
+		savedArg0 := os.Args[0]
+		os.Args[0] = "different-name"
+
+		t.Cleanup(func() { os.Args[0] = savedArg0 })
+
+		assert.Equal(t, filepath.Base(exe), wire.ExecTarget(""))
+	})
+}
+
 func TestSanitizeIdentifier(t *testing.T) {
 	t.Parallel()
 
@@ -143,20 +158,22 @@ func TestSanitizeIdentifier(t *testing.T) {
 		input    string
 		expected string
 	}{
-		"plain word":   {input: "myapp", expected: "myapp"},
-		"dash":         {input: "my-app", expected: "my_app"},
-		"exe suffix":   {input: "app.exe", expected: "app_exe"},
-		"space":        {input: "my app", expected: "my_app"},
-		"path":         {input: "./app", expected: "__app"},
-		"numbered":     {input: "app-1", expected: "app_1"},
-		"semicolon":    {input: "app;payload", expected: "app_payload"},
-		"double quote": {input: `app"quote`, expected: "app_quote"},
-		"unicode":      {input: "café", expected: "caf_"},
-		"underscore":   {input: "my_app", expected: "my_app"},
-		"only dashes":  {input: "---", expected: "___"},
-		"empty string": {input: "", expected: "_"},
-		"only unicode": {input: "éé", expected: "__"},
-		"mixed alnum":  {input: "app2go", expected: "app2go"},
+		"plain word":     {input: "myapp", expected: "myapp"},
+		"dash":           {input: "my-app", expected: "my_app"},
+		"exe suffix":     {input: "app.exe", expected: "app_exe"},
+		"space":          {input: "my app", expected: "my_app"},
+		"path":           {input: "./app", expected: "__app"},
+		"numbered":       {input: "app-1", expected: "app_1"},
+		"semicolon":      {input: "app;payload", expected: "app_payload"},
+		"double quote":   {input: `app"quote`, expected: "app_quote"},
+		"unicode":        {input: "café", expected: "caf_"},
+		"underscore":     {input: "my_app", expected: "my_app"},
+		"only dashes":    {input: "---", expected: "___"},
+		"empty string":   {input: "", expected: "_"},
+		"only unicode":   {input: "éé", expected: "__"},
+		"mixed alnum":    {input: "app2go", expected: "app2go"},
+		"upper case":     {input: "MyApp", expected: "MyApp"},
+		"boundary alnum": {input: "azAZ09", expected: "azAZ09"},
 	} {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
@@ -173,6 +190,12 @@ func TestQuoteTargetPOSIX(t *testing.T) {
 		t.Parallel()
 
 		assert.Equal(t, "cloudctl", wire.QuoteTargetPOSIX("cloudctl"))
+	})
+
+	t.Run("boundary alnum unquoted", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "azAZ09", wire.QuoteTargetPOSIX("azAZ09"))
 	})
 
 	t.Run("path with safe punctuation unquoted", func(t *testing.T) {
