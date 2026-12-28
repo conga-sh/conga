@@ -92,6 +92,12 @@ func TestUnmarshalText_RejectionsAreRootErrors(t *testing.T) {
 			message: `invalid HTTP status "-0x"`,
 		},
 		{
+			name:    "HTTP status numeric syntax after overflow",
+			target:  new(network.HTTPStatus),
+			text:    "99999999999999999999x",
+			message: `invalid HTTP status "99999999999999999999x"`,
+		},
+		{
 			name:    "HTTP status text",
 			target:  new(network.HTTPStatus),
 			text:    "No Such Status",
@@ -173,6 +179,12 @@ func TestUnmarshalText_RejectionsAreRootErrors(t *testing.T) {
 			target:  new(network.Port),
 			text:    "-0x",
 			message: `invalid port "-0x"`,
+		},
+		{
+			name:    "port numeric syntax after overflow",
+			target:  new(network.Port),
+			text:    "99999999999999999999x",
+			message: `invalid port "99999999999999999999x"`,
 		},
 		{
 			name:    "port service name",
