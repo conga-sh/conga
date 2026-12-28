@@ -54,7 +54,7 @@ func TestZshUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion d")
 
 		// Short alias 'd' completes
-		assert.True(t, result.HasItem("deploy") || result.HasItem("d"))
+		assert.Equal(t, map[string][]string{"commands": {"deploy", "d"}}, zshGroups(result))
 	})
 }
 
@@ -266,8 +266,8 @@ func TestZshUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		// When canary is selected in slice flag, canary, excludes canary from next options
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --features canary,")
 
-		assert.False(t, result.HasItem("canary,canary"), "canary must not be suggested again")
-		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"))
+		expected := map[string][]string{"values": {"tracing", "metrics", "debug", "profiling"}}
+		assert.Equal(t, expected, zshGroups(result))
 	})
 
 	t.Run("file_and_directory_filtering", func(t *testing.T) {

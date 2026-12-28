@@ -5,6 +5,7 @@ package shell_test
 import (
 	"testing"
 
+	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/test/shell"
 )
 
@@ -110,4 +111,31 @@ func setupRawtool(t *testing.T) *shell.Workspace {
 	workspace.BuildBinary(t, "./testdata/implicitraw", "rawtool")
 
 	return workspace
+}
+
+// exactValues returns each captured value followed by its elvish code suffix,
+// without trimming. The fish harness has already trimmed its values.
+func exactValues(candidates []shell.Candidate) []string {
+	return slicex.Map(candidates, func(candidate shell.Candidate) string { return candidate.Value + candidate.CodeSuffix })
+}
+
+// completionTexts returns the text PowerShell would insert for each item, with
+// no trimming.
+func completionTexts(items []shell.PowerShellItem) []string {
+	return slicex.Map(items, func(item shell.PowerShellItem) string { return item.CompletionText })
+}
+
+// zshGroups maps each tag to its displayed values. Matches added straight
+// through compadd are listed under "raw".
+func zshGroups(result *shell.ZshResult) map[string][]string {
+	groups := make(map[string][]string, len(result.Groups))
+	for tag, candidates := range result.Groups {
+		groups[tag] = exactValues(candidates)
+	}
+
+	if len(result.RawItems) > 0 {
+		groups["raw"] = result.RawItems
+	}
+
+	return groups
 }

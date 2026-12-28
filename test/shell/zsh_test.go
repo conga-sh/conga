@@ -97,9 +97,7 @@ func TestZsh_AttachedFlags(t *testing.T) {
 
 	result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --env=")
 
-	assert.True(t, result.HasItem("staging") || result.HasItem("--env=staging"))
-	assert.True(t, result.HasItem("production") || result.HasItem("--env=production"))
-	assert.True(t, result.HasItem("qa") || result.HasItem("--env=qa"))
+	assert.Equal(t, map[string][]string{"values": {"staging", "production", "qa"}}, zshGroups(result))
 }
 
 func TestZsh_SeparateFlagValue(t *testing.T) {
@@ -163,13 +161,8 @@ func TestZsh_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --manifest=")
 
-		assert.True(t, result.HasItem("app.yaml") || result.HasItem("--manifest=app.yaml"), "expected app.yaml candidate")
-		assert.True(t, result.HasItem("config.yml") || result.HasItem("--manifest=config.yml"), "expected config.yml candidate")
-		assert.True(t, result.HasItem("nested/") || result.HasItem("--manifest=nested/"), "expected nested/ directory candidate")
-		assert.False(t, result.HasItem("readme.md") || result.HasItem("--manifest=readme.md"), "did not expect readme.md candidate")
-		assert.False(t, result.HasItem("data.json") || result.HasItem("--manifest=data.json"), "did not expect data.json candidate")
-		assert.False(t, result.HasItem("*.yaml") || result.HasItem("--manifest=*.yaml"), "did not expect literal glob *.yaml")
-		assert.False(t, result.HasItem("*.yml") || result.HasItem("--manifest=*.yml"), "did not expect literal glob *.yml")
+		expected := map[string][]string{"directories": {"nested/"}, "files": {"app.yaml", "config.yml"}}
+		assert.Equal(t, expected, zshGroups(result))
 	})
 
 	t.Run("separate flag completion in root dir", func(t *testing.T) {
@@ -191,10 +184,7 @@ func TestZsh_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --manifest nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/"), "expected child/ directory candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, map[string][]string{"directories": {"child/"}, "files": {"manifest.yaml"}}, zshGroups(result))
 	})
 
 	t.Run("nested directory traversal with attached flag", func(t *testing.T) {
@@ -202,10 +192,7 @@ func TestZsh_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --manifest=nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml") || result.HasItem("--manifest=nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/") || result.HasItem("--manifest=nested/child/"), "expected child/ candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, map[string][]string{"directories": {"child/"}, "files": {"manifest.yaml"}}, zshGroups(result))
 	})
 }
 
@@ -224,9 +211,7 @@ func TestZsh_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --out-dir=")
 
-		assert.True(t, result.HasItem("build/") || result.HasItem("--out-dir=build/"), "expected build/ candidate")
-		assert.True(t, result.HasItem("dist/") || result.HasItem("--out-dir=dist/"), "expected dist/ candidate")
-		assert.False(t, result.HasItem("app.go") || result.HasItem("--out-dir=app.go"), "did not expect app.go candidate")
+		assert.Equal(t, map[string][]string{"directories": {"build/", "dist/"}}, zshGroups(result))
 	})
 
 	t.Run("separate flag directory filtering", func(t *testing.T) {
@@ -244,8 +229,7 @@ func TestZsh_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --out-dir build/")
 
-		assert.True(t, result.HasItem("sub/") || result.HasItem("build/sub/"), "expected sub/ candidate")
-		assert.False(t, result.HasItem("app.go"), "did not expect app.go candidate")
+		assert.Equal(t, map[string][]string{"directories": {"sub/"}}, zshGroups(result))
 	})
 }
 
@@ -259,9 +243,7 @@ func TestZsh_MultiParts(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --labels ")
 
-		assert.True(t, result.HasItem("team") || result.HasItem("team="))
-		assert.True(t, result.HasItem("tier") || result.HasItem("tier="))
-		assert.True(t, result.HasItem("owner") || result.HasItem("owner="))
+		assert.Equal(t, map[string][]string{"values": {"owner=", "team=", "tier="}}, zshGroups(result))
 	})
 
 	t.Run("nested tag values", func(t *testing.T) {
@@ -269,9 +251,7 @@ func TestZsh_MultiParts(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --labels team=")
 
-		assert.True(t, result.HasItem("core") || result.HasItem("team=core"))
-		assert.True(t, result.HasItem("frontend") || result.HasItem("team=frontend"))
-		assert.True(t, result.HasItem("infra") || result.HasItem("team=infra"))
+		assert.Equal(t, map[string][]string{"values": {"core", "frontend", "infra", "security"}}, zshGroups(result))
 	})
 }
 
@@ -390,9 +370,7 @@ func TestZsh_ShortFlags(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -e=")
 
-		assert.True(t, result.HasItem("staging") || result.HasItem("-e=staging"))
-		assert.True(t, result.HasItem("production") || result.HasItem("-e=production"))
-		assert.True(t, result.HasItem("qa") || result.HasItem("-e=qa"))
+		assert.Equal(t, map[string][]string{"values": {"staging", "production", "qa"}}, zshGroups(result))
 	})
 
 	t.Run("separate short flag", func(t *testing.T) {
@@ -851,8 +829,7 @@ setopt bash_autolist
 `
 
 		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion logs --labels team=", optSetup)
-		assert.True(t, result.HasItem("core") || result.HasItem("team=core"))
-		assert.True(t, result.HasItem("frontend") || result.HasItem("team=frontend"))
+		assert.Equal(t, map[string][]string{"values": {"core", "frontend", "infra", "security"}}, zshGroups(result))
 	})
 
 	t.Run("compatibility options", func(t *testing.T) {
@@ -1182,8 +1159,7 @@ func TestZsh_DomainFilesystemTypes(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "domain-types", "domain-types --output-dir ")
 
-		assert.True(t, result.HasItem("output_dir/") || result.HasItem("output_dir"))
-		assert.False(t, result.HasItem("sample.txt"))
+		assert.Equal(t, map[string][]string{"directories": {"output_dir/"}}, zshGroups(result))
 	})
 }
 
@@ -1230,8 +1206,8 @@ func TestZsh_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --image ")
 
-		assert.True(t, result.HasItem("api-gateway:") || result.HasItem("api-gateway"))
-		assert.True(t, result.HasItem("auth-service:") || result.HasItem("auth-service"))
+		expected := map[string][]string{"values": {"api-gateway:", "auth-service:", "billing-service:"}}
+		assert.Equal(t, expected, zshGroups(result))
 	})
 
 	t.Run("image tags after repository prefix", func(t *testing.T) {
@@ -1239,8 +1215,8 @@ func TestZsh_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:")
 
-		assert.True(t, result.HasItem("v3.1.0") || result.HasItem("api-gateway:v3.1.0"))
-		assert.True(t, result.HasItem("latest") || result.HasItem("api-gateway:latest"))
+		expected := map[string][]string{"values": {"v3.1.0", "v3.2.0", "v3.2.1-rc1", "latest"}}
+		assert.Equal(t, expected, zshGroups(result))
 	})
 
 	t.Run("unique tag prefix offers colon candidate", func(t *testing.T) {
@@ -1248,7 +1224,7 @@ func TestZsh_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
-		assert.True(t, result.HasItem("v3.2.1-rc1") || result.HasItem("api-gateway:v3.2.1-rc1"))
+		assert.Equal(t, map[string][]string{"values": {"v3.2.1-rc1"}}, zshGroups(result))
 		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.BufferTab1)
 	})
 }
@@ -1346,9 +1322,9 @@ func TestZsh_EnumNarrowsSegmentedType(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --base-image ")
 
-		assert.True(t, result.HasItem("api-gateway"))
-		assert.True(t, result.HasItem("auth-service"))
-		assert.False(t, result.HasItem("billing-service"), "a repository with no enum value must not be offered")
+		assert.True(t, result.HasItem("api-gateway:"))
+		assert.True(t, result.HasItem("auth-service:"))
+		assert.False(t, result.HasItem("billing-service:"), "a repository with no enum value must not be offered")
 	})
 
 	t.Run("completes a leading segment without a space", func(t *testing.T) {
@@ -1356,7 +1332,7 @@ func TestZsh_EnumNarrowsSegmentedType(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --base-image ap")
 
-		assert.True(t, result.HasItem("api-gateway"))
+		assert.True(t, result.HasItem("api-gateway:"))
 		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferTab1)
 	})
 
@@ -1393,21 +1369,17 @@ func TestZsh_PredictorSDK_Combinators(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --sink ")
 
-		assert.True(t, result.HasItem("stdout (console)") || result.HasItem("stdout"))
-		assert.True(t, result.HasItem("file"))
-		assert.True(t, result.HasItem("syslog"))
+		assert.Equal(t, map[string][]string{"sinks": {"stdout (console)", "file", "syslog"}}, zshGroups(result))
 	})
 
 	t.Run("prefix and suffix combinators", func(t *testing.T) {
 		t.Parallel()
 
 		bucketResult := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --bucket ")
-		assert.True(t, bucketResult.HasItem("logs-primary") || bucketResult.HasItem("s3://logs-primary"))
-		assert.True(t, bucketResult.HasItem("logs-replica") || bucketResult.HasItem("s3://logs-replica"))
+		assert.Equal(t, map[string][]string{"values": {"logs-primary", "logs-replica"}}, zshGroups(bucketResult))
 
 		collectorResult := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --collector ")
-		assert.True(t, collectorResult.HasItem("collector-a") || collectorResult.HasItem("collector-a:5514"))
-		assert.True(t, collectorResult.HasItem("collector-b") || collectorResult.HasItem("collector-b:5514"))
+		assert.Equal(t, map[string][]string{"values": {"collector-a", "collector-b"}}, zshGroups(collectorResult))
 	})
 
 	t.Run("flagvalues deduplication on mute slice", func(t *testing.T) {
@@ -1415,10 +1387,7 @@ func TestZsh_PredictorSDK_Combinators(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --mute api,")
 
-		assert.False(t, result.HasItem("api,api"))
-		assert.True(t, result.HasItem("api,auth") || result.HasItem("auth"))
-		assert.True(t, result.HasItem("api,billing") || result.HasItem("billing"))
-		assert.True(t, result.HasItem("api,frontend") || result.HasItem("frontend"))
+		assert.Equal(t, map[string][]string{"values": {"auth", "billing", "frontend"}}, zshGroups(result))
 	})
 }
 
@@ -1442,8 +1411,12 @@ func TestZsh_ModularPredictors(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "modular-predictors", "modular-predictors system kill --signal ")
 
-		assert.True(t, result.HasItem("SIGTERM") || result.HasItem("15"))
-		assert.True(t, result.HasItem("SIGKILL") || result.HasItem("9"))
+		assert.True(t, result.HasItem("SIGTERM"))
+		assert.True(t, result.HasItem("TERM"))
+		assert.True(t, result.HasItem("15"))
+		assert.True(t, result.HasItem("SIGKILL"))
+		assert.True(t, result.HasItem("KILL"))
+		assert.True(t, result.HasItem("9"))
 	})
 
 	t.Run("network subcommands", func(t *testing.T) {

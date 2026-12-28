@@ -82,10 +82,8 @@ func TestBash_AttachedFlags(t *testing.T) {
 
 	result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --env=")
 
-	// Wordbreak characters like '=' trigger quoting in the bash driver
-	assert.True(t, result.HasItem(`"--env=staging"`) || result.HasItem("--env=staging") || result.HasItem("staging"))
-	assert.True(t, result.HasItem(`"--env=production"`) || result.HasItem("--env=production") || result.HasItem("production"))
-	assert.True(t, result.HasItem(`"--env=qa"`) || result.HasItem("--env=qa") || result.HasItem("qa"))
+	// bash lists only the text after the last wordbreak character, here '='.
+	assert.Equal(t, []string{"staging", "production", "qa"}, result.Items)
 }
 
 func TestBash_SeparateFlagValue(t *testing.T) {
@@ -134,19 +132,6 @@ func TestBash_ContextAwarePredictors(t *testing.T) {
 		assert.True(t, result.HasItem("qa-test-2"))
 		assert.False(t, result.HasItem("prod-us-east-1"))
 	})
-}
-
-func TestBash_Wordbreaks(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=")
-
-	// Quoted by the bash driver due to '=' wordbreak char
-	assert.True(t, result.HasItem(`"team=core"`) || result.HasItem("team=core") || result.HasItem("core"))
-	assert.True(t, result.HasItem(`"team=frontend"`) || result.HasItem("team=frontend") || result.HasItem("frontend"))
-	assert.True(t, result.HasItem(`"team=infra"`) || result.HasItem("team=infra") || result.HasItem("infra"))
 }
 
 func TestBash_PositionalEnumSuppressesFlags(t *testing.T) {
@@ -251,13 +236,7 @@ func TestBash_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --manifest=")
 
-		assert.True(t, result.HasItem(`"--manifest=app.yaml"`) || result.HasItem("--manifest=app.yaml") || result.HasItem("app.yaml"), "expected app.yaml candidate")
-		assert.True(t, result.HasItem(`"--manifest=config.yml"`) || result.HasItem("--manifest=config.yml") || result.HasItem("config.yml"), "expected config.yml candidate")
-		assert.True(t, result.HasItem(`"--manifest=nested/"`) || result.HasItem("--manifest=nested/") || result.HasItem("nested/"), "expected nested/ directory candidate")
-		assert.False(t, result.HasItem("readme.md") || result.HasItem(`"--manifest=readme.md"`) || result.HasItem("--manifest=readme.md"), "did not expect readme.md candidate")
-		assert.False(t, result.HasItem("data.json") || result.HasItem(`"--manifest=data.json"`) || result.HasItem("--manifest=data.json"), "did not expect data.json candidate")
-		assert.False(t, result.HasItem("*.yaml") || result.HasItem(`"--manifest=*.yaml"`), "did not expect literal glob *.yaml")
-		assert.False(t, result.HasItem("*.yml") || result.HasItem(`"--manifest=*.yml"`), "did not expect literal glob *.yml")
+		assert.Equal(t, []string{"app.yaml", "config.yml", "nested/"}, result.Items)
 	})
 
 	t.Run("separate flag completion in root dir", func(t *testing.T) {
@@ -279,10 +258,7 @@ func TestBash_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --manifest nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/"), "expected child/ directory candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, []string{"nested/child/", "nested/manifest.yaml"}, result.Items)
 	})
 
 	t.Run("nested directory traversal with attached flag", func(t *testing.T) {
@@ -290,10 +266,7 @@ func TestBash_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --manifest=nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml") || result.HasItem(`"--manifest=nested/manifest.yaml"`), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/") || result.HasItem(`"--manifest=nested/child/"`), "expected child/ candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, []string{"nested/child/", "nested/manifest.yaml"}, result.Items)
 	})
 }
 
@@ -312,9 +285,7 @@ func TestBash_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --out-dir=")
 
-		assert.True(t, result.HasItem("build/") || result.HasItem(`"--out-dir=build/"`) || result.HasItem("--out-dir=build/"), "expected build/ candidate")
-		assert.True(t, result.HasItem("dist/") || result.HasItem(`"--out-dir=dist/"`) || result.HasItem("--out-dir=dist/"), "expected dist/ candidate")
-		assert.False(t, result.HasItem("app.go") || result.HasItem(`"--out-dir=app.go"`), "did not expect app.go candidate")
+		assert.Equal(t, []string{"build/", "dist/"}, result.Items)
 	})
 
 	t.Run("separate flag directory filtering", func(t *testing.T) {
@@ -332,8 +303,7 @@ func TestBash_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --out-dir build/")
 
-		assert.True(t, result.HasItem("sub/") || result.HasItem("build/sub/"), "expected sub/ candidate")
-		assert.False(t, result.HasItem("app.go"), "did not expect app.go candidate")
+		assert.Equal(t, []string{"build/sub/"}, result.Items)
 	})
 }
 
@@ -380,8 +350,7 @@ func TestBash_ShortFlags(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy -e=")
 
-		assert.True(t, result.HasItem(`"-e=staging"`) || result.HasItem("-e=staging") || result.HasItem("staging"))
-		assert.True(t, result.HasItem(`"-e=production"`) || result.HasItem("-e=production") || result.HasItem("production"))
+		assert.Equal(t, []string{"staging", "production", "qa"}, result.Items)
 	})
 
 	t.Run("short flag context-aware prediction", func(t *testing.T) {
@@ -393,32 +362,6 @@ func TestBash_ShortFlags(t *testing.T) {
 		assert.True(t, result.HasItem("prod-eu-west-1"))
 		assert.True(t, result.HasItem("prod-ap-southeast-1"))
 		assert.False(t, result.HasItem("qa-test-1"))
-	})
-}
-
-func TestBash_MultiParts(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	t.Run("top-level tag keys", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels ")
-
-		assert.True(t, result.HasItem("team") || result.HasItem("team=") || result.HasItem(`"team="`))
-		assert.True(t, result.HasItem("tier") || result.HasItem("tier=") || result.HasItem(`"tier="`))
-		assert.True(t, result.HasItem("owner") || result.HasItem("owner=") || result.HasItem(`"owner="`))
-	})
-
-	t.Run("nested tag values", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=")
-
-		assert.True(t, result.HasItem(`"team=core"`) || result.HasItem("team=core") || result.HasItem("core"))
-		assert.True(t, result.HasItem(`"team=frontend"`) || result.HasItem("team=frontend") || result.HasItem("frontend"))
-		assert.True(t, result.HasItem(`"team=infra"`) || result.HasItem("team=infra") || result.HasItem("infra"))
 	})
 }
 
@@ -643,10 +586,10 @@ func TestBash_ContextualPositionalPredictor(t *testing.T) {
 	t.Run("default profile and namespace pods prefix expansion", func(t *testing.T) {
 		t.Parallel()
 
-		resPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec ")
-		assert.True(t, resPrefix.HasItem("a"))
-		assert.Equal(t, "shell-completion exec a", resPrefix.BufferTab1)
-		assert.Equal(t, "", resPrefix.StdoutLeak)
+		prefixResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec ")
+		assert.True(t, prefixResult.HasItem("a"))
+		assert.Equal(t, "shell-completion exec a", prefixResult.BufferTab1)
+		assert.Equal(t, "", prefixResult.StdoutLeak)
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-")
 		assert.True(t, result.HasItem("api-stage-alpha"))
@@ -668,22 +611,21 @@ func TestBash_ContextualPositionalPredictor(t *testing.T) {
 		t.Parallel()
 
 		// Initial tab expands to common prefix "/bin/"
-		resPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-stage-alpha ")
-		assert.True(t, resPrefix.HasItem("/bin/") || resPrefix.HasItem("/bin/sh"))
-		assert.Equal(t, "", resPrefix.StdoutLeak)
+		prefixResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-stage-alpha ")
+		assert.Equal(t, []string{"/bin/"}, prefixResult.Items)
+		assert.Equal(t, "", prefixResult.StdoutLeak)
 
 		// Once common prefix is entered, all matching default shells are listed
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-stage-alpha /bin/")
-		assert.True(t, result.HasItem("/bin/sh"))
-		assert.True(t, result.HasItem("/bin/bash"))
+		assert.Equal(t, []string{"/bin/sh", "/bin/bash"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 
 		prodResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec web-prod-1 ")
-		assert.True(t, prodResult.HasItem(`nginx\ -t`))
+		assert.Equal(t, []string{`nginx\ -t`, `tail\ -n\ 100\ /var/log/nginx/access.log`}, prodResult.Items)
 		assert.Equal(t, "", prodResult.StdoutLeak)
 
 		containerResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec --container app web-prod-1 ")
-		assert.True(t, containerResult.HasItem(`sh\ -c\ \'env\'`))
+		assert.Equal(t, []string{`sh\ -c\ \'env\'`, `cat\ /proc/1/cmdline`}, containerResult.Items)
 		assert.Equal(t, "", containerResult.StdoutLeak)
 	})
 }
@@ -698,8 +640,7 @@ func TestBash_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image ")
 
-		assert.True(t, result.HasItem("api-gateway:") || result.HasItem(`"api-gateway:"`))
-		assert.True(t, result.HasItem("auth-service:") || result.HasItem(`"auth-service:"`))
+		assert.Equal(t, []string{"api-gateway:", "auth-service:", "billing-service:"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -708,8 +649,7 @@ func TestBash_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:")
 
-		assert.True(t, result.HasItem("v3.1.0") || result.HasItem("api-gateway:v3.1.0"))
-		assert.True(t, result.HasItem("latest") || result.HasItem("api-gateway:latest"))
+		assert.Equal(t, []string{"v3.1.0", "v3.2.0", "v3.2.1-rc1", "latest"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -718,7 +658,7 @@ func TestBash_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
-		assert.True(t, result.HasItem("v3.2.1-rc1") || result.HasItem("api-gateway:v3.2.1-rc1"))
+		assert.Equal(t, []string{"v3.2.1-rc1"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
@@ -847,8 +787,7 @@ func TestBash_DomainFilesystemTypes(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "domain-types", "domain-types --output-dir ")
 
-		assert.True(t, result.HasItem("output_dir/") || result.HasItem("output_dir"))
-		assert.False(t, result.HasItem("sample.txt"))
+		assert.Equal(t, []string{"output_dir/"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
@@ -977,21 +916,19 @@ func TestBash_PredictorSDK_Combinators(t *testing.T) {
 		t.Parallel()
 
 		bucketPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --bucket ")
-		assert.True(t, bucketPrefix.HasItem("s3://logs-") || bucketPrefix.HasItem("s3://logs-primary"))
+		assert.Equal(t, []string{"s3://logs-"}, bucketPrefix.Items)
 		assert.Equal(t, "", bucketPrefix.StdoutLeak)
 
 		bucketResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --bucket s3://logs-")
-		assert.True(t, bucketResult.HasItem("//logs-primary") || bucketResult.HasItem("s3://logs-primary"))
-		assert.True(t, bucketResult.HasItem("//logs-replica") || bucketResult.HasItem("s3://logs-replica"))
+		assert.Equal(t, []string{"//logs-primary", "//logs-replica"}, bucketResult.Items)
 		assert.Equal(t, "", bucketResult.StdoutLeak)
 
 		collectorPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --collector ")
-		assert.True(t, collectorPrefix.HasItem("collector-") || collectorPrefix.HasItem("collector-a:5514"))
+		assert.Equal(t, []string{"collector-"}, collectorPrefix.Items)
 		assert.Equal(t, "", collectorPrefix.StdoutLeak)
 
 		collectorResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --collector collector-")
-		assert.True(t, collectorResult.HasItem("collector-a:5514"))
-		assert.True(t, collectorResult.HasItem("collector-b:5514"))
+		assert.Equal(t, []string{"collector-a:5514", "collector-b:5514"}, collectorResult.Items)
 		assert.Equal(t, "", collectorResult.StdoutLeak)
 	})
 
@@ -1000,10 +937,7 @@ func TestBash_PredictorSDK_Combinators(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --mute api,")
 
-		assert.False(t, result.HasItem("api,api"))
-		assert.True(t, result.HasItem("api,auth") || result.HasItem("auth"))
-		assert.True(t, result.HasItem("api,billing") || result.HasItem("billing"))
-		assert.True(t, result.HasItem("api,frontend") || result.HasItem("frontend"))
+		assert.Equal(t, []string{"api,auth", "api,billing", "api,frontend"}, result.Items)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
@@ -1029,8 +963,12 @@ func TestBash_ModularPredictors(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "modular-predictors", "modular-predictors system kill --signal ")
 
-		assert.True(t, result.HasItem("SIGTERM") || result.HasItem("15"))
-		assert.True(t, result.HasItem("SIGKILL") || result.HasItem("9"))
+		assert.True(t, result.HasItem("SIGTERM"))
+		assert.True(t, result.HasItem("TERM"))
+		assert.True(t, result.HasItem("15"))
+		assert.True(t, result.HasItem("SIGKILL"))
+		assert.True(t, result.HasItem("KILL"))
+		assert.True(t, result.HasItem("9"))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 

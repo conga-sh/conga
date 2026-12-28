@@ -6,9 +6,6 @@ import (
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
-
-	"github.com/conga-sh/conga/internal/slicex"
-	"github.com/conga-sh/conga/test/shell"
 )
 
 // TestFishUserVisible_Suite1_SubcommandsAndBareCommand tests user-visible command line buffer
@@ -73,8 +70,11 @@ func TestFishUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy -")
 
-		assert.True(t, result.HasItem("--env") || result.HasItem("-e"))
-		assert.True(t, result.HasItem("--cluster") || result.HasItem("-c"))
+		expected := []string{
+			"-c", "-e", "-i", "-k", "-p", "-r",
+			"--base-image", "--cluster", "--dry-run", "--env", "--failover", "--features", "--help", "--image", "--kubeconfig", "--manifest", "--no-dry-run", "--out-dir", "--profile", "--region", "--zones",
+		}
+		assert.Equal(t, expected, exactValues(result.Items))
 		assert.Equal(t, "", result.Stderr)
 	})
 
@@ -208,12 +208,11 @@ func TestFishUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		t.Parallel()
 
 		keyResult := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --labels ")
-		assert.True(t, keyResult.HasItem("team=") || keyResult.HasItem("team"))
-		assert.True(t, keyResult.HasItem("tier=") || keyResult.HasItem("tier"))
+		assert.Equal(t, []string{"owner=", "team=", "tier="}, exactValues(keyResult.Items))
 
 		valueResult := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --labels team=")
-		assert.True(t, valueResult.HasItem("core") || valueResult.HasItem("team=core"))
-		assert.True(t, valueResult.HasItem("frontend") || valueResult.HasItem("team=frontend"))
+		expectedValues := []string{"team=core", "team=frontend", "team=infra", "team=security"}
+		assert.Equal(t, expectedValues, exactValues(valueResult.Items))
 	})
 
 	t.Run("documented_exception_map_key_deduplication_across_flags", func(t *testing.T) {
@@ -221,9 +220,7 @@ func TestFishUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --labels team=core --labels ")
 
-		assert.False(t, result.HasItem("team=") || result.HasItem("team"), "team key must be excluded as already assigned")
-		assert.True(t, result.HasItem("tier=") || result.HasItem("tier"))
-		assert.True(t, result.HasItem("owner=") || result.HasItem("owner"))
+		assert.Equal(t, []string{"owner=", "tier="}, exactValues(result.Items))
 	})
 
 	t.Run("documented_exception_map_value_deduplication", func(t *testing.T) {
@@ -231,9 +228,7 @@ func TestFishUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --labels owner=alice --labels owner=")
 
-		assert.False(t, result.HasItem("alice") || result.HasItem("owner=alice"), "alice must be excluded as already assigned")
-		assert.True(t, result.HasItem("bob") || result.HasItem("owner=bob"))
-		assert.True(t, result.HasItem("carol") || result.HasItem("owner=carol"))
+		assert.Equal(t, []string{"owner=bob", "owner=carol", "owner=david"}, exactValues(result.Items))
 	})
 
 	t.Run("delimited_slice_flags_deduplication", func(t *testing.T) {
@@ -241,10 +236,8 @@ func TestFishUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --features canary,")
 
-		candidateValues := slicex.Map(result.Items, func(item shell.Candidate) string { return item.Value })
-
-		assert.NotSliceContains(t, candidateValues, "canary,canary", "canary must not be suggested again")
-		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"))
+		expected := []string{"canary,debug", "canary,metrics", "canary,profiling", "canary,tracing"}
+		assert.Equal(t, expected, exactValues(result.Items))
 	})
 }
 

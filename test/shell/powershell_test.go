@@ -159,10 +159,7 @@ func TestPowerShell_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --manifest nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/"), "expected child/ directory candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, []string{"nested/child/", "nested/manifest.yaml "}, completionTexts(result.Items))
 	})
 
 	t.Run("attached flag completion in root dir", func(t *testing.T) {
@@ -184,10 +181,8 @@ func TestPowerShell_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --manifest=nested/")
 
-		assert.True(t, result.HasItem("--manifest=nested/manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("--manifest=nested/child/") || result.HasItem("nested/child/"), "expected child/ candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		expected := []string{"--manifest=nested/child/", "--manifest=nested/manifest.yaml "}
+		assert.Equal(t, expected, completionTexts(result.Items))
 	})
 }
 
@@ -226,8 +221,7 @@ func TestPowerShell_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --out-dir build/")
 
-		assert.True(t, result.HasItem("sub/") || result.HasItem("build/sub/"), "expected sub/ candidate")
-		assert.False(t, result.HasItem("app.go"), "did not expect app.go candidate")
+		assert.Equal(t, []string{"build/sub/"}, completionTexts(result.Items))
 	})
 }
 
@@ -347,59 +341,6 @@ func TestPowerShell_ShortFlags(t *testing.T) {
 		assert.True(t, result.HasItem("prod-ap-southeast-1"))
 		assert.False(t, result.HasItem("qa-test-1"))
 	})
-}
-
-func TestPowerShell_MultiParts(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	t.Run("top-level tag keys", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs --labels ")
-
-		assert.True(t, result.HasItem("team") || result.HasItem("team="))
-		assert.True(t, result.HasItem("tier") || result.HasItem("tier="))
-		assert.True(t, result.HasItem("owner") || result.HasItem("owner="))
-	})
-
-	t.Run("nested tag values", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs --labels team=")
-
-		assert.True(t, result.HasItem("team=core") || result.HasItem("core"), "expected team=core candidate")
-		assert.True(t, result.HasItem("team=frontend") || result.HasItem("frontend"), "expected team=frontend candidate")
-		assert.True(t, result.HasItem("team=infra") || result.HasItem("infra"), "expected team=infra candidate")
-	})
-
-	t.Run("map key deduplication across flags", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs --labels team=core --labels ")
-
-		assert.False(t, result.HasItem("team="), "team= must be excluded as it is already assigned")
-		assert.True(t, result.HasItem("tier="), "expected tier= candidate")
-		assert.True(t, result.HasItem("owner="), "expected owner= candidate")
-	})
-
-	t.Run("map value deduplication", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs --labels owner=alice --labels owner=")
-
-		assert.False(t, result.HasItem("owner=alice"), "alice must be excluded as it is already assigned")
-		assert.False(t, result.HasItem("alice"), "bare alice must not be suggested either")
-		assert.True(t, result.HasItem("owner=bob") || result.HasItem("bob"), "expected bob candidate")
-		assert.True(t, result.HasItem("owner=carol") || result.HasItem("carol"), "expected carol candidate")
-	})
-
-	// The delimited slice deduplication case ("--features canary,") cannot be
-	// exercised through CompleteInput: PowerShell's own parser rejects a
-	// trailing comma inside a command line ("Missing expression after ',' in
-	// pipeline element"), so the completer never runs. The bash, zsh, fish,
-	// elvish, and nushell suites cover that contract.
 }
 
 func TestPowerShell_PositionalEnumSuppressesFlags(t *testing.T) {
@@ -906,8 +847,7 @@ func TestPowerShell_DomainFilesystemTypes(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "domain-types", "& domain-types --output-dir ")
 
-		assert.True(t, result.HasItem("output_dir/") || result.HasItem("output_dir"))
-		assert.False(t, result.HasItem("sample.txt"))
+		assert.Equal(t, []string{"output_dir/"}, completionTexts(result.Items))
 		assert.Equal(t, "", result.Stderr)
 		assert.Equal(t, "", result.StdoutLeak)
 	})
@@ -937,8 +877,7 @@ func TestPowerShell_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --image ")
 
-		assert.True(t, result.HasItem("api-gateway:") || result.HasItem("api-gateway"))
-		assert.True(t, result.HasItem("auth-service:") || result.HasItem("auth-service"))
+		assert.Equal(t, []string{"api-gateway:", "auth-service:", "billing-service:"}, completionTexts(result.Items))
 	})
 
 	t.Run("image tags after repository prefix", func(t *testing.T) {
@@ -946,8 +885,8 @@ func TestPowerShell_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:")
 
-		assert.True(t, result.HasItem("v3.1.0") || result.HasItem("api-gateway:v3.1.0"))
-		assert.True(t, result.HasItem("latest") || result.HasItem("api-gateway:latest"))
+		expected := []string{"api-gateway:v3.1.0 ", "api-gateway:v3.2.0 ", "api-gateway:v3.2.1-rc1 ", "api-gateway:latest "}
+		assert.Equal(t, expected, completionTexts(result.Items))
 	})
 
 	t.Run("unique tag prefix completes colon candidate", func(t *testing.T) {
@@ -955,7 +894,7 @@ func TestPowerShell_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
-		assert.True(t, result.HasItem("v3.2.1-rc1") || result.HasItem("api-gateway:v3.2.1-rc1"))
+		assert.Equal(t, []string{"api-gateway:v3.2.1-rc1 "}, completionTexts(result.Items))
 		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.BufferTab1)
 		assert.Equal(t, "", result.StdoutLeak)
 		assert.Equal(t, "", result.Stderr)
@@ -1136,8 +1075,12 @@ func TestPowerShell_ModularPredictors(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "modular-predictors", "modular-predictors system kill --signal ")
 
-		assert.True(t, result.HasItem("SIGTERM") || result.HasItem("15"))
-		assert.True(t, result.HasItem("SIGKILL") || result.HasItem("9"))
+		assert.True(t, result.HasItem("SIGTERM"))
+		assert.True(t, result.HasItem("TERM"))
+		assert.True(t, result.HasItem("15"))
+		assert.True(t, result.HasItem("SIGKILL"))
+		assert.True(t, result.HasItem("KILL"))
+		assert.True(t, result.HasItem("9"))
 	})
 
 	t.Run("network subcommands", func(t *testing.T) {

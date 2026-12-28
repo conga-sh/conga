@@ -53,7 +53,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --severity ")
 
-		assert.Equal(t, severityOrder, candidateValues(result.Groups["values"]))
+		assert.Equal(t, severityOrder, trimmedValues(result.Groups["values"]))
 		assert.Equal(t, []string{"describe:values", "compadd:values"}, result.Unsorted)
 	})
 
@@ -62,7 +62,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs --env ")
 
-		assert.Equal(t, []string{"staging", "production", "qa"}, candidateValues(result.Groups["values"]))
+		assert.Equal(t, []string{"staging", "production", "qa"}, trimmedValues(result.Groups["values"]))
 		assert.Zero(t, result.Unsorted)
 	})
 
@@ -71,7 +71,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --severity ")
 
-		assert.Equal(t, []string{"debug", "error", "info", "warn"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"debug", "error", "info", "warn"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -80,7 +80,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs --env ")
 
-		assert.Equal(t, []string{"production", "qa", "staging"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"production", "qa", "staging"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -107,7 +107,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --severity ")
 
-		assert.Equal(t, severityOrder, candidateValues(result.Candidates))
+		assert.Equal(t, severityOrder, trimmedValues(result.Candidates))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -116,7 +116,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --env ")
 
-		assert.Equal(t, []string{"staging", "production", "qa"}, candidateValues(result.Candidates))
+		assert.Equal(t, []string{"staging", "production", "qa"}, trimmedValues(result.Candidates))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -125,7 +125,7 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "shell-completion", "shell-completion logs --severity ")
 
-		assert.Equal(t, severityOrder, candidateValues(result.Candidates))
+		assert.Equal(t, severityOrder, trimmedValues(result.Candidates))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -134,12 +134,12 @@ func TestKeepOrderSymmetry(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "shell-completion", "shell-completion logs --env ")
 
-		assert.Equal(t, []string{"staging", "production", "qa"}, candidateValues(result.Candidates))
+		assert.Equal(t, []string{"staging", "production", "qa"}, trimmedValues(result.Candidates))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 }
 
-func candidateValues(candidates []shell.Candidate) []string {
+func trimmedValues(candidates []shell.Candidate) []string {
 	values := make([]string, 0, len(candidates))
 
 	for _, candidate := range candidates {

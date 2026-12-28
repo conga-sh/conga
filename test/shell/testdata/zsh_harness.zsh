@@ -86,7 +86,7 @@ _describe() {
     print "TAG:${tag}:${group_desc}"
     for disp in "${_captured_displays[@]}"; do
         if [[ -n "$disp" ]]; then
-            print "ITEM:${disp}"
+            print -r -- "ITEM:${disp}"
         fi
     done
 
@@ -130,7 +130,7 @@ compadd() {
 
     for m in "${matches[@]}"; do
         if [[ -n "$m" ]]; then
-            print "RAW_ITEM:${m}"
+            print -r -- "RAW_ITEM:${m}"
             _all_captured_candidates+=("$m")
         fi
     done
