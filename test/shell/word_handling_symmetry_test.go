@@ -147,7 +147,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "wordtool", `wordtool --kubeconfig My\ D`)
 
-		assert.Equal(t, []string{"My Dir/"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"My Dir/"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -156,7 +156,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "wordtool", `wordtool --kubeconfig My`)
 
-		assert.Equal(t, []string{"My Dir/", "My File.yaml"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"My Dir/", "My File.yaml"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -165,7 +165,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "wordtool", `wordtool --kubeconfig "My D`)
 
-		assert.Equal(t, []string{"My Dir/"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"My Dir/"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -174,7 +174,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "wordtool", `wordtool --kubeconfig back\`)
 
-		assert.Equal(t, []string{`back\slash.yaml`}, candidateValues(result.Items))
+		assert.Equal(t, []string{`back\slash.yaml`}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -183,7 +183,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "wordtool", `wordtool --env 'my`)
 
-		assert.Equal(t, []string{"my env"}, candidateValues(result.Items))
+		assert.Equal(t, []string{"my env"}, trimmedValues(result.Items))
 		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	})
 
@@ -219,7 +219,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig "My Dir/i`)
 
-		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, trimmedValues(result.Candidates))
 		assert.Equal(t, `wordtool --kubeconfig "My Dir/inner.yaml" `, result.BufferTab1)
 		assert.Equal(t, "", result.Stderr)
 	})
@@ -229,7 +229,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig 'My Dir/i`)
 
-		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, []string{`"My Dir/inner.yaml"`}, trimmedValues(result.Candidates))
 		assert.Equal(t, `wordtool --kubeconfig "My Dir/inner.yaml" `, result.BufferTab1)
 		assert.Equal(t, "", result.Stderr)
 	})
@@ -239,7 +239,7 @@ func TestWordHandlingSymmetry(t *testing.T) {
 
 		result := workspace.RunNushellCompletion(t, "wordtool", `wordtool --kubeconfig="My Dir/i`)
 
-		assert.Equal(t, []string{`"--kubeconfig=My Dir/inner.yaml"`}, candidateValues(result.Candidates))
+		assert.Equal(t, []string{`"--kubeconfig=My Dir/inner.yaml"`}, trimmedValues(result.Candidates))
 		assert.Equal(t, `wordtool "--kubeconfig=My Dir/inner.yaml" `, result.BufferTab1)
 		assert.Equal(t, "", result.Stderr)
 	})

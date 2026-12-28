@@ -125,6 +125,6 @@ func TestBash_MenuAndNoSpace(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=")
 
-		assert.True(t, result.HasItem("core") || result.HasItem(`"core"`))
+		assert.Equal(t, []string{"core", "frontend", "infra", "security"}, result.Items)
 	})
 }

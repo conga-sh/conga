@@ -102,10 +102,7 @@ func TestElvish_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --manifest nested/")
 
-		assert.True(t, result.HasItem("manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("child/") || result.HasItem("nested/child/"), "expected child/ directory candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		assert.Equal(t, []string{"nested/child/", "nested/manifest.yaml "}, exactValues(result.Candidates))
 	})
 
 	t.Run("attached flag completion in root dir", func(t *testing.T) {
@@ -113,13 +110,8 @@ func TestElvish_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --manifest=")
 
-		assert.True(t, result.HasItem("--manifest=app.yaml") || result.HasItem("app.yaml"), "expected app.yaml candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("--manifest=config.yml") || result.HasItem("config.yml"), "expected config.yml candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("--manifest=nested/") || result.HasItem("nested/"), "expected nested/ directory candidate, got %v", result.Candidates)
-		assert.False(t, result.HasItem("readme.md"), "did not expect readme.md candidate")
-		assert.False(t, result.HasItem("data.json"), "did not expect data.json candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
-		assert.False(t, result.HasItem("*.yml"), "did not expect literal glob *.yml")
+		expected := []string{"--manifest=app.yaml ", "--manifest=config.yml ", "--manifest=nested/"}
+		assert.Equal(t, expected, exactValues(result.Candidates))
 	})
 
 	t.Run("nested directory traversal with attached flag", func(t *testing.T) {
@@ -127,10 +119,8 @@ func TestElvish_FileExtensionFiltering(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --manifest=nested/")
 
-		assert.True(t, result.HasItem("--manifest=nested/manifest.yaml") || result.HasItem("nested/manifest.yaml"), "expected manifest.yaml candidate")
-		assert.True(t, result.HasItem("--manifest=nested/child/") || result.HasItem("nested/child/"), "expected child/ candidate")
-		assert.False(t, result.HasItem("ignore.txt") || result.HasItem("nested/ignore.txt"), "did not expect ignore.txt candidate")
-		assert.False(t, result.HasItem("*.yaml"), "did not expect literal glob *.yaml")
+		expected := []string{"--manifest=nested/child/", "--manifest=nested/manifest.yaml "}
+		assert.Equal(t, expected, exactValues(result.Candidates))
 	})
 }
 
@@ -159,9 +149,7 @@ func TestElvish_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --out-dir=")
 
-		assert.True(t, result.HasItem("--out-dir=build/") || result.HasItem("build/"), "expected build/ candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("--out-dir=dist/") || result.HasItem("dist/"), "expected dist/ candidate, got %v", result.Candidates)
-		assert.False(t, result.HasItem("app.go"), "did not expect app.go candidate")
+		assert.Equal(t, []string{"--out-dir=build/", "--out-dir=dist/"}, exactValues(result.Candidates))
 	})
 
 	t.Run("nested directory traversal", func(t *testing.T) {
@@ -169,8 +157,7 @@ func TestElvish_DirectoryFiltering(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --out-dir build/")
 
-		assert.True(t, result.HasItem("sub/") || result.HasItem("build/sub/"), "expected sub/ candidate")
-		assert.False(t, result.HasItem("app.go"), "did not expect app.go candidate")
+		assert.Equal(t, []string{"build/sub/"}, exactValues(result.Candidates))
 	})
 }
 
@@ -271,9 +258,7 @@ func TestElvish_AttachedFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --env=")
 
-		assert.True(t, result.HasItem("--env=staging") || result.HasItem("staging"), "expected --env=staging candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("--env=production") || result.HasItem("production"), "expected --env=production candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("--env=qa") || result.HasItem("qa"), "expected --env=qa candidate, got %v", result.Candidates)
+		assert.Equal(t, []string{"--env=staging ", "--env=production ", "--env=qa "}, exactValues(result.Candidates))
 	})
 
 	t.Run("attached flag value prefix", func(t *testing.T) {
@@ -281,7 +266,7 @@ func TestElvish_AttachedFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --env=p")
 
-		assert.True(t, result.HasItem("--env=production") || result.HasItem("production"), "expected --env=production candidate, got %v", result.Candidates)
+		assert.Equal(t, []string{"--env=production "}, exactValues(result.Candidates))
 	})
 }
 
@@ -315,8 +300,7 @@ func TestElvish_ShortFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy -e=")
 
-		assert.True(t, result.HasItem("-e=staging") || result.HasItem("staging"), "expected -e=staging candidate, got %v", result.Candidates)
-		assert.True(t, result.HasItem("-e=production") || result.HasItem("production"), "expected -e=production candidate, got %v", result.Candidates)
+		assert.Equal(t, []string{"-e=staging ", "-e=production ", "-e=qa "}, exactValues(result.Candidates))
 	})
 
 	t.Run("short flag context-aware prediction", func(t *testing.T) {
@@ -341,9 +325,7 @@ func TestElvish_MultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --labels ")
 
-		assert.True(t, result.HasItem("team") || result.HasItem("team="))
-		assert.True(t, result.HasItem("tier") || result.HasItem("tier="))
-		assert.True(t, result.HasItem("owner") || result.HasItem("owner="))
+		assert.Equal(t, []string{"owner=", "team=", "tier="}, exactValues(result.Candidates))
 	})
 
 	t.Run("nested tag values", func(t *testing.T) {
@@ -351,9 +333,8 @@ func TestElvish_MultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --labels team=")
 
-		assert.True(t, result.HasItem("team=core") || result.HasItem("core"), "expected team=core candidate")
-		assert.True(t, result.HasItem("team=frontend") || result.HasItem("frontend"), "expected team=frontend candidate")
-		assert.True(t, result.HasItem("team=infra") || result.HasItem("infra"), "expected team=infra candidate")
+		expected := []string{"team=core ", "team=frontend ", "team=infra ", "team=security "}
+		assert.Equal(t, expected, exactValues(result.Candidates))
 	})
 
 	t.Run("map key deduplication across flags", func(t *testing.T) {
@@ -361,9 +342,7 @@ func TestElvish_MultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --labels team=core --labels ")
 
-		assert.False(t, result.HasItem("team="), "team= must be excluded as it is already assigned")
-		assert.True(t, result.HasItem("tier="), "expected tier= candidate")
-		assert.True(t, result.HasItem("owner="), "expected owner= candidate")
+		assert.Equal(t, []string{"owner=", "tier="}, exactValues(result.Candidates))
 	})
 
 	t.Run("map value deduplication", func(t *testing.T) {
@@ -371,10 +350,7 @@ func TestElvish_MultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --labels owner=alice --labels owner=")
 
-		assert.False(t, result.HasItem("owner=alice"), "alice must be excluded as it is already assigned")
-		assert.False(t, result.HasItem("alice"), "bare alice must not be suggested either")
-		assert.True(t, result.HasItem("owner=bob") || result.HasItem("bob"), "expected bob candidate")
-		assert.True(t, result.HasItem("owner=carol") || result.HasItem("carol"), "expected carol candidate")
+		assert.Equal(t, []string{"owner=bob ", "owner=carol ", "owner=david "}, exactValues(result.Candidates))
 	})
 
 	t.Run("delimited slice flag deduplication", func(t *testing.T) {
@@ -382,8 +358,8 @@ func TestElvish_MultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --features canary,")
 
-		assert.False(t, result.HasItem("canary,canary"), "canary must not be suggested again")
-		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"), "expected tracing candidate")
+		expected := []string{"canary,tracing ", "canary,metrics ", "canary,debug ", "canary,profiling "}
+		assert.Equal(t, expected, exactValues(result.Candidates))
 	})
 }
 
@@ -811,8 +787,7 @@ func TestElvish_DomainFilesystemTypes(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "domain-types", "domain-types --output-dir ")
 
-		assert.True(t, result.HasItem("output_dir/") || result.HasItem("output_dir"))
-		assert.False(t, result.HasItem("sample.txt"))
+		assert.Equal(t, []string{"output_dir/"}, exactValues(result.Candidates))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
@@ -850,8 +825,8 @@ func TestElvish_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:")
 
-		assert.True(t, result.HasItem("v3.1.0") || result.HasItem("api-gateway:v3.1.0"))
-		assert.True(t, result.HasItem("latest") || result.HasItem("api-gateway:latest"))
+		expected := []string{"api-gateway:v3.1.0 ", "api-gateway:v3.2.0 ", "api-gateway:v3.2.1-rc1 ", "api-gateway:latest "}
+		assert.Equal(t, expected, exactValues(result.Candidates))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 
@@ -860,7 +835,7 @@ func TestElvish_ColonMultiParts(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
-		assert.True(t, result.HasItem("v3.2.1-rc1") || result.HasItem("api-gateway:v3.2.1-rc1"))
+		assert.Equal(t, []string{"api-gateway:v3.2.1-rc1 "}, exactValues(result.Candidates))
 		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferTab1)
 
 		codeSuffix, found := result.ItemCodeSuffix("api-gateway:v3.2.1-rc1")
@@ -963,10 +938,7 @@ func TestElvish_PredictorSDK_Combinators(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --mute api,")
 
-		assert.False(t, result.HasItem("api,api"))
-		assert.True(t, result.HasItem("api,auth") || result.HasItem("auth"))
-		assert.True(t, result.HasItem("api,billing") || result.HasItem("billing"))
-		assert.True(t, result.HasItem("api,frontend") || result.HasItem("frontend"))
+		assert.Equal(t, []string{"api,auth ", "api,billing ", "api,frontend "}, exactValues(result.Candidates))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
@@ -992,8 +964,12 @@ func TestElvish_ModularPredictors(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "modular-predictors", "modular-predictors system kill --signal ")
 
-		assert.True(t, result.HasItem("SIGTERM") || result.HasItem("15"))
-		assert.True(t, result.HasItem("SIGKILL") || result.HasItem("9"))
+		assert.True(t, result.HasItem("SIGTERM"))
+		assert.True(t, result.HasItem("TERM"))
+		assert.True(t, result.HasItem("15"))
+		assert.True(t, result.HasItem("SIGKILL"))
+		assert.True(t, result.HasItem("KILL"))
+		assert.True(t, result.HasItem("9"))
 		assert.Equal(t, "", result.StdoutLeak)
 	})
 

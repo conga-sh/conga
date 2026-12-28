@@ -68,8 +68,11 @@ func TestBashUserVisible_Suite2_PositionalArguments(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy -")
 
 		// Typing '-' allows flag discovery
-		assert.True(t, result.HasItem("--env") || result.HasItem("-e"))
-		assert.True(t, result.HasItem("--cluster") || result.HasItem("-c"))
+		expected := []string{
+			"--env", "--region", "--failover", "--zones", "--cluster", "--image", "--base-image", "--features", "--manifest", "--out-dir", "--dry-run", "--no-dry-run", "--profile", "--kubeconfig", "--help",
+			"-e", "-r", "-c", "-i", "-p", "-k",
+		}
+		assert.Equal(t, expected, result.Items)
 		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout/newlines in bash")
 	})
 
@@ -193,12 +196,10 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		t.Parallel()
 
 		keyResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels ")
-		assert.True(t, keyResult.HasItem("team=") || keyResult.HasItem(`"team="`))
-		assert.True(t, keyResult.HasItem("tier=") || keyResult.HasItem(`"tier="`))
+		assert.Equal(t, []string{"owner=", "team=", "tier="}, keyResult.Items)
 
 		valueResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=")
-		assert.True(t, valueResult.HasItem("core") || valueResult.HasItem(`"core"`))
-		assert.True(t, valueResult.HasItem("frontend") || valueResult.HasItem(`"frontend"`))
+		assert.Equal(t, []string{"core", "frontend", "infra", "security"}, valueResult.Items)
 	})
 
 	t.Run("documented_exception_map_key_deduplication_across_flags", func(t *testing.T) {
@@ -207,9 +208,7 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=core --labels ")
 
 		// team has already been specified in prior flag invocation
-		assert.False(t, result.HasItem("team=") || result.HasItem(`"team="`), "team key must be excluded")
-		assert.True(t, result.HasItem("tier=") || result.HasItem(`"tier="`))
-		assert.True(t, result.HasItem("owner=") || result.HasItem(`"owner="`))
+		assert.Equal(t, []string{"owner=", "tier="}, result.Items)
 	})
 
 	t.Run("map_value_keeps_key_in_buffer", func(t *testing.T) {
@@ -228,21 +227,7 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels owner=alice --labels owner=")
 
 		// The bash driver strips the repeated prefix because of '=' wordbreak handling.
-		assert.False(t, result.HasItem("alice") || result.HasItem(`"owner=alice,owner=alice"`) || result.HasItem("owner=alice,owner=alice"), "alice must be excluded as it is already assigned")
-
-		for _, expected := range []string{"bob", "carol"} {
-			found := false
-
-			for _, item := range result.Items {
-				if item == expected || item == `"`+expected+`"` || strings.HasSuffix(item, expected) {
-					found = true
-
-					break
-				}
-			}
-
-			assert.True(t, found, "expected value %s in bash completion output %v", expected, result.Items)
-		}
+		assert.Equal(t, []string{"bob", "carol", "david"}, result.Items)
 	})
 
 	t.Run("delimited_slice_flags_deduplication", func(t *testing.T) {
@@ -250,8 +235,8 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --features canary,")
 
-		assert.NotSliceContains(t, result.Items, "canary,canary", "canary must not be suggested again")
-		assert.True(t, result.HasItem("canary,tracing") || result.HasItem("tracing"))
+		expected := []string{"canary,tracing", "canary,metrics", "canary,debug", "canary,profiling"}
+		assert.Equal(t, expected, result.Items)
 	})
 }
 
