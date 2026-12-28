@@ -50,7 +50,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -116,8 +115,9 @@ func wrapDecodeError(data []byte, err error) error {
 	}
 }
 
-// runeColumn converts the byte column on a line to a rune column. A line or
-// column outside the data is returned as it is.
+// runeColumn converts the byte column on a line to a rune column. A byte inside
+// a character gives that character's column. A line or column outside the data
+// is returned as it is.
 func runeColumn(data []byte, line, column int) int {
 	lines := bytes.Split(data, []byte("\n"))
 	if line < 1 || line > len(lines) || column < 1 {
@@ -129,7 +129,16 @@ func runeColumn(data []byte, line, column int) int {
 		return column
 	}
 
-	return utf8.RuneCount(text[:column-1]) + 1
+	runes := 0
+
+	// The newline is the position after the last character.
+	for start := range string(text) + "\n" {
+		if start < column {
+			runes++
+		}
+	}
+
+	return runes
 }
 
 // convertTable converts a decoded table in sorted key order.
