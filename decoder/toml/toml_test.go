@@ -319,4 +319,64 @@ func TestDecode_ColumnCountsRunes(t *testing.T) {
 		assert.Equal(t, 1, row)
 		assert.Equal(t, 12, column)
 	})
+
+	t.Run("unclosed string ending in a two-byte rune", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("name = \"café"))
+
+		assert.EqualError(t, err, "line 1, column 12: unterminated basic string")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 1, row)
+		assert.Equal(t, 13, column)
+	})
+
+	t.Run("unclosed string ending in a three-byte rune", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("a = 1\nname = '東京"))
+
+		assert.EqualError(t, err, "line 2, column 10: unterminated literal string")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 2, row)
+		assert.Equal(t, 14, column)
+	})
+
+	t.Run("unclosed array ending in a comment", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("a = [1, # é"))
+
+		assert.EqualError(t, err, "line 1, column 11: array is incomplete")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 1, row)
+		assert.Equal(t, 12, column)
+	})
+
+	t.Run("invalid byte after a value", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := toml.Decode([]byte("a = 1 \x80"))
+
+		assert.EqualError(t, err, "line 1, column 7: expected newline but got U+0080")
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+
+		decodeErr := assertx.ErrorAs[*gotoml.DecodeError](t, err)
+		row, column := decodeErr.Position()
+		assert.Equal(t, 1, row)
+		assert.Equal(t, 7, column)
+	})
 }
