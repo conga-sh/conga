@@ -136,6 +136,11 @@ func TestParseInt_Rejected(t *testing.T) {
 		{raw: "0x80000000", bitSize: 32, message: `integer "0x80000000" is out of range`, cause: strconv.ErrRange},
 		{raw: "9223372036854775808", bitSize: 64, message: `integer "9223372036854775808" is out of range`, cause: strconv.ErrRange},
 		{raw: "-0x8000000000000001", bitSize: 64, message: `integer "-0x8000000000000001" is out of range`, cause: strconv.ErrRange},
+		{raw: "270A", bitSize: 8, message: `invalid integer "270A"`, cause: strconv.ErrSyntax},
+		{raw: "-270A", bitSize: 8, message: `invalid integer "-270A"`, cause: strconv.ErrSyntax},
+		{raw: "1000_", bitSize: 8, message: `invalid integer "1000_"`, cause: strconv.ErrSyntax},
+		{raw: "0x100g", bitSize: 8, message: `invalid integer "0x100g"`, cause: strconv.ErrSyntax},
+		{raw: "99999999999999999999x", bitSize: 64, message: `invalid integer "99999999999999999999x"`, cause: strconv.ErrSyntax},
 	}
 
 	for _, testCase := range cases {
@@ -177,6 +182,7 @@ func TestParseUint_Rejected(t *testing.T) {
 		{raw: "0o200000", bitSize: 16, message: `integer "0o200000" is out of range`, cause: strconv.ErrRange},
 		{raw: "0b100000000000000000000000000000000", bitSize: 32, message: `integer "0b100000000000000000000000000000000" is out of range`, cause: strconv.ErrRange},
 		{raw: "18446744073709551616", bitSize: 64, message: `integer "18446744073709551616" is out of range`, cause: strconv.ErrRange},
+		{raw: "300x", bitSize: 8, message: `invalid integer "300x"`, cause: strconv.ErrSyntax},
 	}
 
 	for _, testCase := range cases {

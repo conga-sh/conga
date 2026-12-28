@@ -1543,3 +1543,187 @@ func TestIntegerSyntax_EnumSlicePositionalKeepsSpelling(t *testing.T) {
 		assert.False(t, result.usageShown)
 	})
 }
+
+type integerSyntaxMalformedRangeCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `help:"Level" range:"1..5"`
+}
+
+type integerSyntaxMalformedDefaultCLI struct {
+	noopRunner
+
+	Level conga.OptionalFlag[int8] `default:"270A" help:"Level"`
+}
+
+type integerSyntaxMalformedEnumCLI struct {
+	noopRunner
+
+	Pick conga.OptionalFlag[int8] `enum:"1,2" help:"Pick"`
+}
+
+// assertMalformedOverflow checks that err reports a malformed literal, not a
+// range failure, with the given line 1 and origins.
+func assertMalformedOverflow(t *testing.T, err error, message string, origins []string) {
+	t.Helper()
+
+	assert.Error(t, err)
+	assert.Equal(t, message, err.Error())
+	assert.IsError(t, err, strconv.ErrSyntax)
+	assertValueErrorSource(t, err, origins)
+}
+
+// A literal whose leading digits overflow the type and that has a stray
+// character after them is invalid, not out of range. The dimensions are the
+// shape (signed and unsigned scalar, slice element, map value, positional,
+// Counter, feature level, a field with a range or an enum) and the source
+// (command line, JSON string, default value and, in the sequential test,
+// environment). A Counter takes no value on the command line and no default,
+// and a pointer to an integer is not a supported field type. The positional,
+// default, feature, range and enum rows use one source each, because the
+// conversion and the choice of its message don't depend on the source. The
+// other decoders pass the same text to that conversion.
+func TestIntegerSyntax_MalformedOverflowIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	for _, source := range []string{"cli", "config"} {
+		t.Run(source+"/int8 flag", func(t *testing.T) {
+			t.Parallel()
+
+			origins, err := outOfTypeFlag[int8](t, source, "270A")
+
+			assertMalformedOverflow(t, err, `invalid integer value "270A" for flag --level`, origins)
+		})
+
+		t.Run(source+"/uint8 flag", func(t *testing.T) {
+			t.Parallel()
+
+			origins, err := outOfTypeFlag[uint8](t, source, "300x")
+
+			assertMalformedOverflow(t, err, `invalid unsigned integer value "300x" for flag --level`, origins)
+		})
+
+		t.Run(source+"/slice element", func(t *testing.T) {
+			t.Parallel()
+
+			origins, err := outOfTypeSlice[int8](t, source, "1,300x")
+
+			assertMalformedOverflow(t, err, `invalid integer value "300x" for flag --levels`, origins)
+		})
+
+		t.Run(source+"/map value", func(t *testing.T) {
+			t.Parallel()
+
+			origins, err := outOfTypeMap[int8](t, source, "300x")
+
+			assertMalformedOverflow(t, err, `value for key "key": invalid integer value "300x" for flag --levels`, origins)
+		})
+	}
+
+	t.Run("field with a range", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[integerSyntaxMalformedRangeCLI]().Args([]string{"--level", "999z"})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err, `invalid integer value "999z" for flag --level`, nil)
+	})
+
+	t.Run("field with an enum", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[integerSyntaxMalformedEnumCLI]().Args([]string{"--pick", "270A"})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err, `invalid integer value "270A" for flag --pick`, nil)
+	})
+
+	t.Run("config/counter", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := writeConfigFile(t, `{"verbose": "99999999999999999999x"}`)
+		app := conga.New[integerSyntaxCounterEnvCLI]().
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err,
+			`invalid unsigned integer value "99999999999999999999x" for flag --verbose`,
+			[]string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)},
+		)
+	})
+
+	t.Run("positional", func(t *testing.T) {
+		t.Parallel()
+
+		origins, err := outOfTypeArg[int8](t, "cli", "270A")
+
+		assertMalformedOverflow(t, err, `invalid integer value "270A" for argument <level>`, origins)
+	})
+
+	t.Run("default value", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[integerSyntaxMalformedDefaultCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err, `invalid integer value "270A" for flag --level`, []string{"default value"})
+	})
+
+	t.Run("feature level", func(t *testing.T) {
+		t.Parallel()
+
+		app := conga.New[integerSyntaxFeatureCLI]().
+			EnableFeatures().
+			Args([]string{"--feature", "depth=99999999999999999999x"})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err, `invalid integer value "99999999999999999999x" for feature "depth"`, nil)
+	})
+}
+
+//nolint:paralleltest // t.Setenv cannot be used with t.Parallel
+func TestIntegerSyntax_MalformedOverflowIsInvalid_Sequential(t *testing.T) {
+	t.Run("env/int8 flag", func(t *testing.T) {
+		origins, err := outOfTypeFlag[int8](t, "env", "270A")
+
+		assertMalformedOverflow(t, err, `invalid integer value "270A" for flag --level`, origins)
+	})
+
+	t.Run("env/uint8 flag", func(t *testing.T) {
+		origins, err := outOfTypeFlag[uint8](t, "env", "300x")
+
+		assertMalformedOverflow(t, err, `invalid unsigned integer value "300x" for flag --level`, origins)
+	})
+
+	t.Run("env/slice element", func(t *testing.T) {
+		origins, err := outOfTypeSlice[int8](t, "env", "1,300x")
+
+		assertMalformedOverflow(t, err, `invalid integer value "300x" for flag --levels`, origins)
+	})
+
+	t.Run("env/map value", func(t *testing.T) {
+		origins, err := outOfTypeMap[int8](t, "env", "300x")
+
+		assertMalformedOverflow(t, err, `value for key "key": invalid integer value "300x" for flag --levels`, origins)
+	})
+
+	t.Run("env/counter", func(t *testing.T) {
+		t.Setenv("CONGA_TEST_INTEGER_SYNTAX_VERBOSE", "99999999999999999999x")
+
+		app := conga.New[integerSyntaxCounterEnvCLI]().Args([]string{})
+
+		err := app.RunContext(t.Context())
+
+		assertMalformedOverflow(t, err,
+			`invalid unsigned integer value "99999999999999999999x" for flag --verbose`,
+			[]string{`environment variable CONGA_TEST_INTEGER_SYNTAX_VERBOSE`},
+		)
+	})
+}

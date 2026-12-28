@@ -186,7 +186,9 @@ func digitValue(character byte) int {
 }
 
 func newError(raw string, err error) error {
-	if errors.Is(err, strconv.ErrRange) {
+	// strconv reports a range error at the digit that overflows, before it reads
+	// the rest, so the literal can still be malformed.
+	if errors.Is(err, strconv.ErrRange) && IsSignedLiteral(raw) {
 		return &Error{Raw: raw, Kind: KindRange}
 	}
 
