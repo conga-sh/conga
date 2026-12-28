@@ -13,6 +13,7 @@ import (
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/slicex"
 	"github.com/conga-sh/conga/internal/spec"
+	"github.com/conga-sh/conga/internal/tokenizer"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -361,7 +362,7 @@ func TestCompletion_FlagNames(t *testing.T) {
 
 // TestCompletion_BuiltinShortFlags verifies that the runes assigned to the
 // built-in --help/--version flags through app.HelpShortFlag/app.VersionShortFlag join
-// the shorthand candidates, matching the runes the binder parses.
+// the shorthand candidates, matching the runes the parser accepts.
 func TestCompletion_BuiltinShortFlags(t *testing.T) {
 	t.Parallel()
 
@@ -1743,7 +1744,7 @@ func analysisFlagValues(t *testing.T, values map[*spec.Flag][]string, name strin
 	return nil
 }
 
-func TestAnalyzeCompletion(t *testing.T) {
+func TestParseTokens(t *testing.T) {
 	t.Parallel()
 
 	t.Run("short cluster attached value", func(t *testing.T) {
@@ -1754,40 +1755,12 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-vd./service", "deploy", ""})
+		route, line := parseTyped(cmdSpec, []string{"-vd./service", "deploy", ""})
 
-		assert.Equal(t, []string{"1"}, analysisFlagValues(t, analysis.FlagValues, "verbose"))
-		assert.Equal(t, []string{"./service"}, analysisFlagValues(t, analysis.FlagValues, "dir"))
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-		assert.Zero(t, analysis.PositionalArgs)
-	})
-
-	t.Run("counter attached value counts as one occurrence", func(t *testing.T) {
-		t.Parallel()
-
-		var cli analysisCLI
-
-		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
-		assert.NoError(t, err)
-
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--verbose=2", "deploy", ""})
-
-		assert.Equal(t, []string{"1"}, analysisFlagValues(t, analysis.FlagValues, "verbose"))
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-	})
-
-	t.Run("counter cluster with attached value counts each rune once", func(t *testing.T) {
-		t.Parallel()
-
-		var cli analysisCLI
-
-		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
-		assert.NoError(t, err)
-
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-vv=2", "deploy", ""})
-
-		assert.Equal(t, []string{"1", "1"}, analysisFlagValues(t, analysis.FlagValues, "verbose"))
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
+		assert.Equal(t, []string{"1"}, analysisFlagValues(t, line.Flags, "verbose"))
+		assert.Equal(t, []string{"./service"}, analysisFlagValues(t, line.Flags, "dir"))
+		assert.Equal(t, "deploy", route.Chain[len(route.Chain)-1].Name)
+		assert.Zero(t, line.Positionals)
 	})
 
 	t.Run("bool does not consume positional", func(t *testing.T) {
@@ -1798,11 +1771,11 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-a", "deploy", "--env", "dev", ""})
+		route, line := parseTyped(cmdSpec, []string{"-a", "deploy", "--env", "dev", ""})
 
-		assert.Equal(t, []string{"true"}, analysisFlagValues(t, analysis.FlagValues, "alpha"))
-		assert.Equal(t, []string{"dev"}, analysisFlagValues(t, analysis.FlagValues, "env"))
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
+		assert.Equal(t, []string{"true"}, analysisFlagValues(t, line.Flags, "alpha"))
+		assert.Equal(t, []string{"dev"}, analysisFlagValues(t, line.Flags, "env"))
+		assert.Equal(t, "deploy", route.Chain[len(route.Chain)-1].Name)
 	})
 
 	t.Run("unknown flag is ignored", func(t *testing.T) {
@@ -1813,10 +1786,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--no-aliases", "deploy", ""})
+		route, line := parseTyped(cmdSpec, []string{"--no-aliases", "deploy", ""})
 
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-		assert.Zero(t, analysis.FlagValues)
+		assert.Equal(t, "deploy", route.Chain[len(route.Chain)-1].Name)
+		assert.Zero(t, line.Flags)
 	})
 
 	t.Run("terminator separates dash args", func(t *testing.T) {
@@ -1827,11 +1800,11 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--dir", "/tmp", "build", "--", "one", "two", ""})
+		_, line := parseTyped(cmdSpec, []string{"--dir", "/tmp", "build", "--", "one", "two", ""})
 
-		assert.Equal(t, []string{"build"}, analysis.PositionalArgs)
-		assert.Equal(t, []string{"one", "two"}, analysis.DashArgs)
-		assert.Equal(t, []string{"/tmp"}, analysisFlagValues(t, analysis.FlagValues, "dir"))
+		assert.Equal(t, []string{"build"}, line.Positionals)
+		assert.Equal(t, []string{"one", "two"}, line.Dash)
+		assert.Equal(t, []string{"/tmp"}, analysisFlagValues(t, line.Flags, "dir"))
 	})
 
 	t.Run("terminator with no words after it leaves dash args empty", func(t *testing.T) {
@@ -1842,10 +1815,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"build", "--", ""})
+		_, line := parseTyped(cmdSpec, []string{"build", "--", ""})
 
-		assert.Equal(t, []string{"build"}, analysis.PositionalArgs)
-		assert.Equal(t, []string{}, analysis.DashArgs)
+		assert.Equal(t, []string{"build"}, line.Positionals)
+		assert.Equal(t, []string{}, line.Dash)
 	})
 
 	t.Run("raw args absorb positional overflow", func(t *testing.T) {
@@ -1856,10 +1829,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"run", "extra", ""})
+		_, line := parseTyped(cmdSpec, []string{"run", "extra", ""})
 
-		assert.Zero(t, analysis.PositionalArgs)
-		assert.Equal(t, []string{"run", "extra"}, analysis.RawArgs)
+		assert.Zero(t, line.Positionals)
+		assert.Equal(t, []string{"run", "extra"}, line.Raw)
 	})
 
 	t.Run("raw fallback captures later flags", func(t *testing.T) {
@@ -1870,9 +1843,9 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"run", "--verbose", ""})
+		_, line := parseTyped(cmdSpec, []string{"run", "--verbose", ""})
 
-		assert.Equal(t, []string{"run", "--verbose"}, analysis.RawArgs)
+		assert.Equal(t, []string{"run", "--verbose"}, line.Raw)
 	})
 
 	t.Run("declared arguments fill before raw overflow", func(t *testing.T) {
@@ -1883,10 +1856,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"one", "two", "three", ""})
+		_, line := parseTyped(cmdSpec, []string{"one", "two", "three", ""})
 
-		assert.Equal(t, []string{"one"}, analysis.PositionalArgs)
-		assert.Equal(t, []string{"two", "three"}, analysis.RawArgs)
+		assert.Equal(t, []string{"one"}, line.Positionals)
+		assert.Equal(t, []string{"two", "three"}, line.Raw)
 	})
 
 	t.Run("terminator fills declared arguments before raw overflow", func(t *testing.T) {
@@ -1897,10 +1870,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--", "one", "two", "three", ""})
+		_, line := parseTyped(cmdSpec, []string{"--", "one", "two", "three", ""})
 
-		assert.Equal(t, []string{"one"}, analysis.PositionalArgs)
-		assert.Equal(t, []string{"two", "three"}, analysis.RawArgs)
+		assert.Equal(t, []string{"one"}, line.Positionals)
+		assert.Equal(t, []string{"two", "three"}, line.Raw)
 	})
 
 	t.Run("negative number binds as positional value", func(t *testing.T) {
@@ -1911,10 +1884,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-10", ""})
+		_, line := parseTyped(cmdSpec, []string{"-10", ""})
 
-		assert.Equal(t, []string{"-10"}, analysis.PositionalArgs)
-		assert.Zero(t, analysis.RawArgs)
+		assert.Equal(t, []string{"-10"}, line.Positionals)
+		assert.Zero(t, line.Raw)
 	})
 
 	t.Run("negative number overflows to raw args", func(t *testing.T) {
@@ -1925,10 +1898,10 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-10", ""})
+		_, line := parseTyped(cmdSpec, []string{"-10", ""})
 
-		assert.Zero(t, analysis.PositionalArgs)
-		assert.Equal(t, []string{"-10"}, analysis.RawArgs)
+		assert.Zero(t, line.Positionals)
+		assert.Equal(t, []string{"-10"}, line.Raw)
 	})
 
 	t.Run("unknown shorthand overflows to raw args", func(t *testing.T) {
@@ -1939,9 +1912,9 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-x", ""})
+		_, line := parseTyped(cmdSpec, []string{"-x", ""})
 
-		assert.Equal(t, []string{"-x"}, analysis.RawArgs)
+		assert.Equal(t, []string{"-x"}, line.Raw)
 	})
 
 	t.Run("configured built-in shorthands resolve as flags", func(t *testing.T) {
@@ -1952,14 +1925,14 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{HelpShort: 'h', VersionShort: 'V'})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"-h", "-V", ""})
+		_, line := parseTyped(cmdSpec, []string{"-h", "-V", ""})
 
-		assert.Zero(t, analysis.RawArgs)
-		assert.Equal(t, []string{"true"}, analysisFlagValues(t, analysis.FlagValues, "help"))
-		assert.Equal(t, []string{"true"}, analysisFlagValues(t, analysis.FlagValues, "version"))
+		assert.Zero(t, line.Raw)
+		assert.Equal(t, []string{"true"}, analysisFlagValues(t, line.Flags, "help"))
+		assert.Equal(t, []string{"true"}, analysisFlagValues(t, line.Flags, "version"))
 	})
 
-	t.Run("raw fallback uses routed leaf", func(t *testing.T) {
+	t.Run("undeclared flag before the leaf is not raw", func(t *testing.T) {
 		t.Parallel()
 
 		var cli analysisLeafRawCLI
@@ -1967,20 +1940,22 @@ func TestAnalyzeCompletion(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--unknown-flag", "deploy", ""})
+		route, line := parseTyped(cmdSpec, []string{"--unknown-flag", "deploy", ""})
 
-		assert.Equal(t, "deploy", analysis.CommandChain[len(analysis.CommandChain)-1].Name)
-		assert.Equal(t, []string{"--unknown-flag"}, analysis.RawArgs)
-		assert.Zero(t, analysis.PositionalArgs)
+		assert.Equal(t, "deploy", route.Chain[len(route.Chain)-1].Name)
+		assert.Zero(t, line.Raw)
+		unresolved := slicex.Map(line.Unresolved, func(tok tokenizer.Token) string { return tok.Raw })
+		assert.Equal(t, []string{"--unknown-flag"}, unresolved)
+		assert.Zero(t, line.Positionals)
 	})
 }
 
-// TestAnalyzeCompletion_ShadowedBuiltinShorts pins that a declared --help or
+// TestParseTokens_ShadowedBuiltinShorts pins that a declared --help or
 // --version flag keeps the configured built-in rune unregistered, so the
-// completion walker routes -h/-V into RawArgs exactly like the binder. The
+// parser routes -h/-V into RawArgs. The
 // commands are built directly because schema build rejects a shadow while the
 // corresponding built-in remains enabled.
-func TestAnalyzeCompletion_ShadowedBuiltinShorts(t *testing.T) {
+func TestParseTokens_ShadowedBuiltinShorts(t *testing.T) {
 	t.Parallel()
 
 	t.Run("help short", func(t *testing.T) {
@@ -1993,10 +1968,10 @@ func TestAnalyzeCompletion_ShadowedBuiltinShorts(t *testing.T) {
 			RawArgs:   &spec.RawArgs{Name: "raw"},
 		}
 
-		analysis := spec.AnalyzeCompletion(rootCmd, []string{"-h", ""})
+		_, line := parseTyped(rootCmd, []string{"-h", ""})
 
-		assert.Equal(t, []string{"-h"}, analysis.RawArgs)
-		assert.Zero(t, analysis.FlagValues)
+		assert.Equal(t, []string{"-h"}, line.Raw)
+		assert.Zero(t, line.Flags)
 	})
 
 	t.Run("version short", func(t *testing.T) {
@@ -2009,10 +1984,10 @@ func TestAnalyzeCompletion_ShadowedBuiltinShorts(t *testing.T) {
 			RawArgs:      &spec.RawArgs{Name: "raw"},
 		}
 
-		analysis := spec.AnalyzeCompletion(rootCmd, []string{"-V", ""})
+		_, line := parseTyped(rootCmd, []string{"-V", ""})
 
-		assert.Equal(t, []string{"-V"}, analysis.RawArgs)
-		assert.Zero(t, analysis.FlagValues)
+		assert.Equal(t, []string{"-V"}, line.Raw)
+		assert.Zero(t, line.Flags)
 	})
 }
 
@@ -2366,14 +2341,14 @@ func TestCompletion_PendingFlagValueBoundary(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{RegisteredPredictors: trailingPredictors()})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"target", "--tag", "--", "forwarded", ""})
+		_, line := parseTyped(cmdSpec, []string{"target", "--tag", "--", "forwarded", ""})
 
-		assert.Zero(t, analysisFlagValues(t, analysis.FlagValues, "tag"))
-		assert.Equal(t, []string{"forwarded"}, analysis.DashArgs)
-		assert.Equal(t, []string{"target"}, analysis.PositionalArgs)
+		assert.Zero(t, analysisFlagValues(t, line.Flags, "tag"))
+		assert.Equal(t, []string{"forwarded"}, line.Dash)
+		assert.Equal(t, []string{"target"}, line.Positionals)
 	})
 
-	t.Run("built-in completion flag records an empty value in the analysis", func(t *testing.T) {
+	t.Run("built-in completion flag records an empty value in the parsed line", func(t *testing.T) {
 		t.Parallel()
 
 		var cli trailingPendingValueCLI
@@ -2381,10 +2356,10 @@ func TestCompletion_PendingFlagValueBoundary(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{RegisteredPredictors: trailingPredictors()})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--completion", "--", "forwarded", ""})
+		_, line := parseTyped(cmdSpec, []string{"--completion", "--", "forwarded", ""})
 
-		assert.Equal(t, []string{""}, analysisFlagValues(t, analysis.FlagValues, "completion"))
-		assert.Equal(t, []string{"forwarded"}, analysis.DashArgs)
+		assert.Equal(t, []string{""}, analysisFlagValues(t, line.Flags, "completion"))
+		assert.Equal(t, []string{"forwarded"}, line.Dash)
 	})
 
 	t.Run("negative number still binds as the flag value", func(t *testing.T) {
@@ -2395,10 +2370,10 @@ func TestCompletion_PendingFlagValueBoundary(t *testing.T) {
 		cmdSpec, err := buildSchema(&cli, "app", spec.Options{RegisteredPredictors: trailingPredictors()})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(cmdSpec, []string{"target", "--tag", "-5", ""})
+		_, line := parseTyped(cmdSpec, []string{"target", "--tag", "-5", ""})
 
-		assert.Equal(t, []string{"-5"}, analysisFlagValues(t, analysis.FlagValues, "tag"))
-		assert.Equal(t, []string{"target"}, analysis.PositionalArgs)
+		assert.Equal(t, []string{"-5"}, analysisFlagValues(t, line.Flags, "tag"))
+		assert.Equal(t, []string{"target"}, line.Positionals)
 	})
 }
 
@@ -2505,25 +2480,25 @@ func TestCompletion_FlagPredictorUsageOutranksHelp(t *testing.T) {
 	})
 }
 
-type deferredFlagDeployCmd struct {
+type flagPlacementDeployCmd struct {
 	Env   mockFlag[string] `enum:"prod,dev" short:"e"`
 	Force mockFlag[bool]   `short:"f"`
 }
 
-type deferredFlagExecCmd struct {
+type flagPlacementExecCmd struct {
 	Env   mockFlag[string]   `enum:"prod,dev" short:"e"`
 	Force mockFlag[bool]     `short:"f"`
 	Cmd   mockReqArg[string] `name:"cmd"`
 	Rest  mockRawArgs
 }
 
-type deferredFlagExec0Cmd struct {
+type flagPlacementExec0Cmd struct {
 	Env   mockFlag[string] `enum:"prod,dev" short:"e"`
 	Force mockFlag[bool]   `short:"f"`
 	Rest  mockRawArgs
 }
 
-type deferredFlagLeafCmd struct {
+type flagPlacementLeafCmd struct {
 	Debug   mockFlag[bool]   `short:"d"`
 	Group   mockFlag[string] `enum:"x,y"  short:"g"`
 	Verbose mockCounter      `short:"v"`
@@ -2533,24 +2508,24 @@ type deferredFlagLeafCmd struct {
 	Raw     mockRawArgs
 }
 
-type deferredFlagNestedLeaf struct {
+type flagPlacementNestedLeaf struct {
 	LeafFlag mockFlag[bool] `name:"leaf-flag"`
 	Other    mockFlag[bool] `name:"other"`
 }
 
-type deferredFlagParentCmd struct {
-	Child mockCmd[deferredFlagNestedLeaf] `name:"child"`
+type flagPlacementParentCmd struct {
+	Child mockCmd[flagPlacementNestedLeaf] `name:"child"`
 }
 
-type deferredFlagRoot struct {
-	Deploy mockCmd[deferredFlagDeployCmd] `name:"deploy"`
-	Exec   mockCmd[deferredFlagExecCmd]   `name:"exec"`
-	Exec0  mockCmd[deferredFlagExec0Cmd]  `name:"exec0"`
-	Leaf   mockCmd[deferredFlagLeafCmd]   `name:"leaf"`
-	Parent mockCmd[deferredFlagParentCmd] `name:"parent"`
+type flagPlacementRoot struct {
+	Deploy mockCmd[flagPlacementDeployCmd] `name:"deploy"`
+	Exec   mockCmd[flagPlacementExecCmd]   `name:"exec"`
+	Exec0  mockCmd[flagPlacementExec0Cmd]  `name:"exec0"`
+	Leaf   mockCmd[flagPlacementLeafCmd]   `name:"leaf"`
+	Parent mockCmd[flagPlacementParentCmd] `name:"parent"`
 }
 
-func completeDeferredFlag(t *testing.T, root any, words []string) []string {
+func completeFlagPlacement(t *testing.T, root any, words []string) []string {
 	t.Helper()
 
 	cmdSpec, err := buildSchema(root, "app", spec.Options{})
@@ -2582,8 +2557,8 @@ func TestComplete_LeafFlagBeforeLeafNameCountsAsGiven(t *testing.T) {
 		{name: "short flag before the leaf name", words: []string{"-f", "deploy", "-"}, expected: remainingAfterForce},
 		{name: "short flag with attached cluster value before the leaf name", words: []string{"-eprod", "deploy", "-"}, expected: remainingAfterEnv},
 		{name: "short flag with attached equals value before the leaf name", words: []string{"-e=prod", "deploy", "-"}, expected: remainingAfterEnv},
-		{name: "zero positional raw leaf binds its deferred flag", words: []string{"--env=prod", "exec0", "-"}, expected: remainingAfterEnv},
-		{name: "one positional raw leaf binds its deferred flag", words: []string{"--env=prod", "exec", "ls", "-"}, expected: remainingAfterEnv},
+		{name: "zero positional raw leaf binds a flag typed before its name", words: []string{"--env=prod", "exec0", "-"}, expected: remainingAfterEnv},
+		{name: "one positional raw leaf binds a flag typed before its name", words: []string{"--env=prod", "exec", "ls", "-"}, expected: remainingAfterEnv},
 		{name: "nested leaf flag before both names", words: []string{"--leaf-flag", "parent", "child", "-"}, expected: append([]string{"--other"}, builtins...)},
 		{
 			name:  "oneof partner before the leaf name hides its siblings",
@@ -2600,7 +2575,7 @@ func TestComplete_LeafFlagBeforeLeafNameCountsAsGiven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.expected, completeDeferredFlag(t, &deferredFlagRoot{}, tc.words))
+			assert.Equal(t, tc.expected, completeFlagPlacement(t, &flagPlacementRoot{}, tc.words))
 		})
 	}
 }
@@ -2624,7 +2599,7 @@ func TestComplete_ShortClusterAttachedValue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.expected, completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", tc.toComplete}))
+			assert.Equal(t, tc.expected, completeFlagPlacement(t, &flagPlacementRoot{}, []string{"leaf", tc.toComplete}))
 		})
 	}
 }
@@ -2696,7 +2671,7 @@ func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
 	t.Run("attached form", func(t *testing.T) {
 		t.Parallel()
 
-		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--group=x", "--group="})
+		values := completeFlagPlacement(t, &flagPlacementRoot{}, []string{"leaf", "--group=x", "--group="})
 
 		assert.Equal(t, []string{"--group=x", "--group=y"}, values)
 	})
@@ -2704,7 +2679,7 @@ func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
 	t.Run("separate form", func(t *testing.T) {
 		t.Parallel()
 
-		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--group", "x", "--group", ""})
+		values := completeFlagPlacement(t, &flagPlacementRoot{}, []string{"leaf", "--group", "x", "--group", ""})
 
 		assert.Equal(t, []string{"x", "y"}, values)
 	})
@@ -2712,7 +2687,7 @@ func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
 	t.Run("given scalar flag name stays hidden", func(t *testing.T) {
 		t.Parallel()
 
-		values := completeDeferredFlag(t, &deferredFlagRoot{}, []string{"leaf", "--port", "1", "--"})
+		values := completeFlagPlacement(t, &flagPlacementRoot{}, []string{"leaf", "--port", "1", "--"})
 
 		assert.Equal(t, []string{
 			"--debug", "--group", "--verbose", "--json", "--yaml",
@@ -2721,31 +2696,30 @@ func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {
 	})
 }
 
-type deferredChainDeployCmd struct {
+type flagChainDeployCmd struct {
 	Env     mockFlag[string] `enum:"prod,dev" short:"e"`
 	Cluster mockFlag[string] `name:"cluster"`
 }
 
-type deferredChainRoot struct {
-	Tags   mockFlag[[]string]              `name:"tags"`
-	Deploy mockCmd[deferredChainDeployCmd] `name:"deploy"`
+type flagChainRoot struct {
+	Tags   mockFlag[[]string]          `name:"tags"`
+	Deploy mockCmd[flagChainDeployCmd] `name:"deploy"`
 }
 
-// A chain flag typed between a deferred leaf flag and the subcommand name
-// binds once at the current level; replaying the deferred segment at the
-// leaf must not bind it a second time.
-func TestAnalyzeCompletion_ChainFlagAfterDeferredLeafFlagNotDuplicated(t *testing.T) {
+// A chain flag typed between a flag of the leaf and the subcommand name binds
+// once.
+func TestParseTokens_ChainFlagAfterLeafFlagNotDuplicated(t *testing.T) {
 	t.Parallel()
 
-	var cli deferredChainRoot
+	var cli flagChainRoot
 
 	cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
 	assert.NoError(t, err)
 
-	analysis := spec.AnalyzeCompletion(cmdSpec, []string{"--env", "prod", "--tags", "a", "--tags", "b", "deploy", "--cluster", ""})
+	_, line := parseTyped(cmdSpec, []string{"--env", "prod", "--tags", "a", "--tags", "b", "deploy", "--cluster", ""})
 
-	assert.Equal(t, []string{"a", "b"}, analysisFlagValues(t, analysis.FlagValues, "tags"))
-	assert.Equal(t, []string{"prod"}, analysisFlagValues(t, analysis.FlagValues, "env"))
+	assert.Equal(t, []string{"a", "b"}, analysisFlagValues(t, line.Flags, "tags"))
+	assert.Equal(t, []string{"prod"}, analysisFlagValues(t, line.Flags, "env"))
 }
 
 type descendantFlagDeployCmd struct {
@@ -2788,7 +2762,7 @@ func TestComplete_DescendantOnlyFlagValueOffersNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.expected, completeDeferredFlag(t, &descendantFlagRoot{}, tc.words))
+			assert.Equal(t, tc.expected, completeFlagPlacement(t, &descendantFlagRoot{}, tc.words))
 		})
 	}
 }

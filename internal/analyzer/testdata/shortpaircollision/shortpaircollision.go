@@ -1,6 +1,6 @@
 // Package shortpaircollision pins the analyzer's mirror of the runtime guard
-// against assigning the same rune to both built-in flags: the binder registers
-// --help first, so the --version registration would be dropped while both help
+// against assigning the same rune to both built-in flags: the rune resolves
+// to --help first, so the --version rune would be dropped while both help
 // rows still advertise the rune.
 package shortpaircollision
 

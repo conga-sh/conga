@@ -92,8 +92,8 @@ type completionAgreementTagsCLI struct {
 	Deploy conga.Command[completionAgreementTagsDeployCmd] `name:"deploy"`
 }
 
-// A root slice flag typed after a deferred leaf flag and before the
-// subcommand name reaches predictors exactly once, as the run binds it.
+// A root slice flag typed after a leaf flag, both before the subcommand name,
+// reaches predictors exactly once, as the run binds it.
 func TestCompletionAgreement_ChainSliceFlagNotDuplicatedForPredictor(t *testing.T) {
 	t.Parallel()
 

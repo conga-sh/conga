@@ -1018,7 +1018,7 @@ type appCore struct {
 	completionHelp             func(app *appCore, cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error)
 	renderCompletionScript     func(app *appCore, cmdChain []*spec.Command, shell string) (bool, error)
 	featurePreparer            func(app *appCore, ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
-	dropGatedSuggestion        func(app *appCore, err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error
+	dropGatedSuggestion        func(app *appCore, err error, flagValues map[*spec.Flag][]string) error
 	processFeatures            func(builder any, structField reflect.StructField, fieldHandle any, classification container.Classification) error
 	validateFeatures           func(root *spec.Command) error
 	parseFeatureTag            func(feature string, required bool) (string, error)
@@ -1314,21 +1314,16 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 		normArgs = []string{""}
 	}
 
-	analysis := spec.AnalyzeCompletion(cmd, normArgs)
-	leaf := cmd
-
-	if len(analysis.CommandChain) > 0 {
-		leaf = analysis.CommandChain[len(analysis.CommandChain)-1]
-	}
+	route, line := spec.ParseTokens(cmd, tokenizer.Tokenize(normArgs[:len(normArgs)-1]))
 
 	invocation := parsedInvocation{
 		root:       cmd,
-		leaf:       leaf,
-		cmdChain:   analysis.CommandChain,
-		flagValues: analysis.FlagValues,
-		posTokens:  analysis.PositionalArgs,
-		dashTokens: analysis.DashArgs,
-		rawTokens:  analysis.RawArgs,
+		leaf:       route.Leaf(),
+		cmdChain:   route.Chain,
+		flagValues: line.Flags,
+		posTokens:  line.Positionals,
+		dashTokens: line.Dash,
+		rawTokens:  line.Raw,
 	}
 
 	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
@@ -1346,7 +1341,7 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
 			configData := a.configDataForCompletion(invocation, bootResult, cmd)
 
-			featureBinding.pruneForCompletion(cmd, analysis.FlagValues, &bindingState{
+			featureBinding.pruneForCompletion(cmd, line.Flags, &bindingState{
 				ConfigData:            configData,
 				TypeParsers:           a.collectTypeParsers(),
 				TolerateFeatureErrors: true,
@@ -1753,12 +1748,9 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 // the hint never points at a member the run would reject (#161). The parser
 // and router suggest before features resolve, so the gates are resolved here
 // leniently, as completion does: defaults, environment, configuration, and the
-// command-line flags. A parse error passes the flags parsed before it; a
-// routing error, which fails before flags are parsed, passes its tokens, and
-// their flags are parsed here for the routed chain. Bootstrap does not run on
-// this path. When configuration fails to resolve, the original error and its
-// hint are kept.
-func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]string, tokens []tokenizer.Token) error {
+// command-line flags in flagValues. Bootstrap does not run on this path. When
+// configuration fails to resolve, the original error and its hint are kept.
+func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]string) error {
 	unknown, ok := errors.AsType[*UsageError](err)
 	if !ok || unknown.suggestion == "" || len(unknown.cmdChain) == 0 {
 		return err
@@ -1771,13 +1763,6 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 
 	if unknown.suggestionFeature == "" {
 		return err
-	}
-
-	if tokens != nil {
-		// The partial flag values are wanted even when a later token fails to
-		// parse, so the parse error itself is irrelevant here.
-		parsed, _, _, _, _ := parseTokens(unknown.cmdChain, tokens, newParseFlagIndex(unknown.cmdChain), 0) //nolint:errcheck // only the flags parsed before a failure are wanted; the routing error is what gets reported
-		flagValues = parsed.values
 	}
 
 	var configData *configdata.Data
@@ -1909,28 +1894,24 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 
 	tokens := tokenizer.Tokenize(a.args)
 
-	cmdChain, remainingTokens, commandTokenIndex, err := routeSubcommands(cmd, tokens)
-	if err != nil {
-		if a.dropGatedSuggestion != nil {
-			err = a.dropGatedSuggestion(a, err, nil, tokens)
-		}
+	route, line := spec.ParseTokens(cmd, tokens)
+	cmdChain, leaf := route.Chain, route.Leaf()
+	markChainSelected(cmdChain)
 
-		return nil, false, err
+	if helpCommand, ok := getCmdTarget(leaf).(*HelpCommand); ok && route.Help {
+		helpCommand.path = route.HelpPath
 	}
 
-	leaf := cmdChain[len(cmdChain)-1]
-	index := newParseFlagIndex(cmdChain)
-
-	parsedFlags, posTokens, dashArgs, rawTokens, err := parseTokens(cmdChain, remainingTokens, index, commandTokenIndex)
-	if leaf.IsCompletionCmd && parsedFlags.leadingOperands <= len(posTokens) {
-		bindCompletionCommandShell(leaf, posTokens[parsedFlags.leadingOperands:])
+	err = checkLine(&route, &line)
+	if leaf.IsCompletionCmd {
+		bindCompletionCommandShell(leaf, line.Positionals[line.LeadingOperands:])
 	}
 
 	if err != nil {
 		err = commandLineError(cmdChain, err)
 
 		if a.dropGatedSuggestion != nil {
-			err = a.dropGatedSuggestion(a, err, parsedFlags.values, nil)
+			err = a.dropGatedSuggestion(a, err, line.Flags)
 		}
 
 		return nil, false, err
@@ -1958,12 +1939,12 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 		root:            cmd,
 		leaf:            leaf,
 		cmdChain:        cmdChain,
-		flagValues:      parsedFlags.values,
-		flagSpellings:   parsedFlags.spellings,
-		posTokens:       posTokens,
-		leadingOperands: parsedFlags.leadingOperands,
-		dashTokens:      dashArgs,
-		rawTokens:       rawTokens,
+		flagValues:      line.Flags,
+		flagSpellings:   line.Spellings,
+		posTokens:       line.Positionals,
+		leadingOperands: line.LeadingOperands,
+		dashTokens:      line.Dash,
+		rawTokens:       line.Raw,
 	}
 
 	handled, err := a.bindInvocation(ctx, session, invocation)
@@ -1998,6 +1979,12 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 	// configuration and surfaces resolution, coercion, and feature errors.
 	if handled, err := a.handleBuiltinRequest(session, request, invocation.flagValues); handled || err != nil {
 		return handled, err
+	}
+
+	// A branch declares no arguments, so an operand typed before the command name
+	// belongs to no command.
+	if invocation.leadingOperands > 0 {
+		return false, handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
 	}
 
 	if a.shouldPrepareNonBuiltinExecution(invocation.leaf, request) {
@@ -2674,19 +2661,7 @@ func (a *App[T]) buildSpec() (*spec.Command, error) {
 }
 
 func validateBuiltinCommandOperands(invocation parsedInvocation) error {
-	if invocation.leaf.IsHelpCmd {
-		if len(invocation.posTokens) > 0 {
-			return handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
-		}
-
-		return nil
-	}
-
-	if invocation.leadingOperands > 0 {
-		return handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
-	}
-
-	operands := invocation.posTokens[invocation.leadingOperands:]
+	operands := invocation.posTokens
 	if len(operands) > 1 && (invocation.leaf.Shell != "" || operands[0] == "") {
 		return handleUnexpectedPositional(invocation.cmdChain, operands[1])
 	}

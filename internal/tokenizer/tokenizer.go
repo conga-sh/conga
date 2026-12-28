@@ -120,8 +120,8 @@ func (t Token) IsNegativeNumber() bool {
 // CanBindAsFlagValue reports whether the token may be consumed as the next
 // value of a flag. A flag-shaped token (long flag, short flag, or the "--"
 // terminator) never binds as a value unless it is a negative number, which the
-// parser treats as an operand. The runtime parser and the completion walker
-// share this rule so their value attribution cannot drift.
+// parser treats as an operand. Command routing and the token parser share this
+// rule, for the run and completion alike.
 func (t Token) CanBindAsFlagValue() bool {
 	if t.Type == TokenTypeLongFlag || t.Type == TokenTypeShortFlag || t.Type == TokenTypeTerminator {
 		return t.IsNegativeNumber()

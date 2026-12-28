@@ -100,8 +100,8 @@ func TestFormatConstraintHints(t *testing.T) {
 }
 
 // TestWithBuiltinShort pins the rule that the configured built-in rune only
-// adorns engine-built-in rows: the binder registers it on the injected --help
-// and --version flags alone, so a user-declared shadow advertising the same
+// adorns engine-built-in rows: it resolves to the injected --help and --version
+// flags alone, so a user-declared shadow advertising the same
 // rune would promise a short the parser rejects.
 func TestWithBuiltinShort(t *testing.T) {
 	t.Parallel()

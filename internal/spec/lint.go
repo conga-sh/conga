@@ -379,9 +379,9 @@ func fixedPredictor(predictor predict.Predictor) func() predict.Predictor {
 // inferMapPredictorSpec resolves the predictor of a map field without an
 // explicit predictor tag: the map type's own predictor, then the value type's
 // registered predictor, then the value type's own. A value-type predictor is
-// marked MapValue, so the walker completes it after the entry's '='. Steps
+// marked MapValue, so completion completes it after the entry's '='. Steps
 // that infer from a type's methods need the completion inference hook. The
-// walker supplies true/false for a bool value without a predictor.
+// completion engine supplies true/false for a bool value without a predictor.
 func inferMapPredictorSpec(mapType reflect.Type, tags FieldTags, opts *Options) *PredictorSpec {
 	if opts.InferPredictor != nil {
 		if spec := opts.InferPredictor(mapType, tags); spec != nil {

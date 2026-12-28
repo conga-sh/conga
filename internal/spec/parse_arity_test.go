@@ -1,4 +1,4 @@
-package conga
+package spec_test
 
 import (
 	"slices"
@@ -10,7 +10,7 @@ import (
 	"github.com/conga-sh/conga/internal/tokenizer"
 )
 
-func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
+func TestRoutingFlagConsumesNext_MatchesParserArity(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -19,11 +19,13 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 		versionShort rune
 		flags        []*spec.Flag
 		args         []string
+		consumesNext bool
 	}{
 		{
-			name:  "long value flag",
-			flags: []*spec.Flag{{Name: "output", Short: 'o'}},
-			args:  []string{"--output", "value"},
+			name:         "long value flag",
+			flags:        []*spec.Flag{{Name: "output", Short: 'o'}},
+			args:         []string{"--output", "value"},
+			consumesNext: true,
 		},
 		{
 			name:  "long attached value",
@@ -31,9 +33,10 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 			args:  []string{"--output=value", "next"},
 		},
 		{
-			name:  "short value flag",
-			flags: []*spec.Flag{{Name: "output", Short: 'o'}},
-			args:  []string{"-o", "value"},
+			name:         "short value flag",
+			flags:        []*spec.Flag{{Name: "output", Short: 'o'}},
+			args:         []string{"-o", "value"},
+			consumesNext: true,
 		},
 		{
 			name: "short cluster with value last",
@@ -41,7 +44,8 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 				{Name: "verbose", Short: 'v', IsBool: true},
 				{Name: "output", Short: 'o'},
 			},
-			args: []string{"-vo", "value"},
+			args:         []string{"-vo", "value"},
+			consumesNext: true,
 		},
 		{
 			name: "short cluster with value first",
@@ -52,16 +56,18 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 			args: []string{"-ov", "value"},
 		},
 		{
-			name:      "builtin help before value shorthand",
-			helpShort: 'h',
-			flags:     []*spec.Flag{{Name: "output", Short: 'o'}},
-			args:      []string{"-ho", "value"},
+			name:         "builtin help before value shorthand",
+			helpShort:    'h',
+			flags:        []*spec.Flag{{Name: "output", Short: 'o'}},
+			args:         []string{"-ho", "value"},
+			consumesNext: true,
 		},
 		{
 			name:         "builtin version before value shorthand",
 			versionShort: 'V',
 			flags:        []*spec.Flag{{Name: "output", Short: 'o'}},
 			args:         []string{"-Vo", "value"},
+			consumesNext: true,
 		},
 		{
 			name:      "builtin help short",
@@ -74,8 +80,9 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 			args:         []string{"-V", "value"},
 		},
 		{
-			name: "builtin long completion",
-			args: []string{"--completion", "bash"},
+			name:         "builtin long completion",
+			args:         []string{"--completion", "bash"},
+			consumesNext: true,
 		},
 		{
 			name: "builtin long help",
@@ -96,18 +103,19 @@ func TestSkipFlagValue_MatchesParserArity(t *testing.T) {
 			chain := []*spec.Command{root}
 			tokens := tokenizer.Tokenize(test.args)
 
-			_, posTokens, _, _, err := parseTokens(chain, tokens, newParseFlagIndex(chain), 0)
-			assert.NoError(t, err)
+			_, line := spec.ParseTokens(root, tokens)
+			assert.Zero(t, line.Failure)
 
-			skipped, _ := skipFlagValue(tokens, 0, chain)
-			parserConsumedNext := len(tokens) > 1 && !slices.Contains(posTokens, tokens[1].Raw)
+			consumesNext := spec.RoutingFlagConsumesNext(chain, tokens[0])
+			parserConsumedNext := len(tokens) > 1 && !slices.Contains(line.Positionals, tokens[1].Raw)
 
-			assert.Equal(t, parserConsumedNext, skipped)
+			assert.Equal(t, test.consumesNext, consumesNext)
+			assert.Equal(t, test.consumesNext, parserConsumedNext)
 		})
 	}
 }
 
-func TestRoutesAsImplicitOperand_BuiltinShortRune(t *testing.T) {
+func TestParseTokens_BuiltinShortRuneStaysAtRoot(t *testing.T) {
 	t.Parallel()
 
 	root := &spec.Command{
@@ -115,8 +123,10 @@ func TestRoutesAsImplicitOperand_BuiltinShortRune(t *testing.T) {
 		HelpShort:   '5',
 		Subcommands: []*spec.Command{{Name: "run", Implicit: true}},
 	}
-	chain := []*spec.Command{root}
-	tokens := tokenizer.Tokenize([]string{"-5"})
 
-	assert.False(t, routesAsImplicitOperand(root, tokens[0], chain))
+	route, line := spec.ParseTokens(root, tokenizer.Tokenize([]string{"-5"}))
+
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinHelpFlag])
+	assert.Zero(t, line.Positionals)
 }

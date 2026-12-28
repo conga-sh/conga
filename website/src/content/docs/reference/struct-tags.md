@@ -288,7 +288,7 @@ Routing reads tokens left to right, but a subcommand's value-taking flag may app
 
 #### `--version` after selection
 
-`--version` is a root-only built-in. Once an invocation resolves to a subcommand, implicitly or by name, the token is not a built-in. Until the subcommand's declared positionals are full it is an unknown flag. After that, a subcommand that declares `RawArgs` receives it as a trailing argument.
+`--version` is a root-only built-in. Once an invocation resolves to a subcommand, implicitly or by name, the token is not a built-in. Until the subcommand's declared positionals are full it is an unknown flag. After that, a subcommand that declares `RawArgs` receives it as a trailing argument. A word typed before the subcommand's name never starts `RawArgs`, so `--version` typed there is an unknown flag.
 
 | Invocation | Result |
 |------------|--------|
@@ -425,9 +425,9 @@ Only environment variables that bind *gated flags* are ignored when inactive, so
 | `help` | Description of the collected words, listed under Arguments by the `name` placeholder. No help variable applies. |
 | `predictor` | Completion candidates for the collected words, using the same vocabulary as flags and positional arguments (`file`, `file:*.yml`, `dir`, `exec`, `symlink`, `none`, or a registered custom name). |
 
-An untagged collector offers no completion candidates, because the collected words are opaque forwarded arguments. `DashArgs` candidates cover the words after `--`, and `RawArgs` candidates cover the words captured once raw mode begins (the first overflowing positional or unknown flag after every declared required positional is filled). Forwarded words never reuse a declared positional argument's predictor, and they do not suppress previously forwarded values.
+An untagged collector offers no completion candidates, because the collected words are opaque forwarded arguments. `DashArgs` candidates cover the words after `--`, and `RawArgs` candidates cover the words captured once raw mode begins (the first overflowing positional or unknown flag after every declared required positional is filled). A word typed before the command's name never starts `RawArgs`. Forwarded words never reuse a declared positional argument's predictor, and they do not suppress previously forwarded values.
 
-`RawArgs` starts collecting once every declared positional argument is filled, at the first word that is a further positional word or a flag the command doesn't declare. From that word on it collects every word as typed, flags included. Words before it are parsed normally, so a declared flag right after the required arguments still binds.
+`RawArgs` starts collecting once every declared positional argument is filled, at the first word that is a further positional word or a flag the command doesn't declare. From that word on it collects every word as typed, flags included. Words before it are parsed normally, so a declared flag right after the required arguments still binds. A subcommand's flags can come before its name, but a word typed before the last command name on the line never starts collection. When the line names no command, an implicit command can collect from the first word that qualifies.
 
 `RawArgs` is a leaf-only collector. It cannot be combined with subcommands, and every positional argument declared before it must be required and scalar. Use `DashArgs` when the command also declares subcommands. No word after `--` selects a subcommand, whether or not the command declares `DashArgs`. On a branch without one, `tool -- deploy` fails with `unexpected argument "deploy"` (exit 2). Completion follows the same boundary and offers no subcommand names after `--`. A non-runnable branch cannot execute, so its `DashArgs` only binds on an invocation that then fails the runner contract. When the branch has an implicit child, terminal routing forwards `--` operands to that child instead. Schema build and `conga-lint` reject the ambiguous combinations.
 

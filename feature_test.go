@@ -2147,6 +2147,38 @@ func TestFeature_Why_RejectedValueErrors(t *testing.T) {
 	})
 }
 
+type featureLaterFlagCLI struct {
+	Features conga.Features[featureExperiments] `flag:"feature-gates"`
+
+	Package conga.Command[featurePackageSubcommand] `feature:"packages"`
+	Deploy  conga.Command[featureLaterFlagDeploy]
+}
+
+type featureLaterFlagDeploy struct {
+	Force conga.OptionalFlag[bool]
+}
+
+func (c *featureLaterFlagDeploy) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+// The gate is typed after a flag that only the later command declares, and the
+// unknown-command hint still sees it.
+func TestFeature_UnknownCommandKeepsHintForGateTypedAfterCommandFlag(t *testing.T) {
+	t.Parallel()
+
+	app := conga.New[featureLaterFlagCLI]().
+		Name("task").
+		EnableFeatures().
+		Args([]string{"packag", "deploy", "--force", "--feature-gates=packages=true"})
+
+	err := app.Run()
+
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `unknown command "packag"`, err.Error())
+	assert.Equal(t, `did you mean "package"?`, errlines.Hint(err))
+}
+
 func TestFeature_CLI_UnknownFeature(t *testing.T) {
 	t.Parallel()
 

@@ -72,7 +72,7 @@ type Command struct {
 	// HelpShort and VersionShort carry the optional short runes assigned to the
 	// injected built-in --help and --version flags through app.HelpShortFlag and
 	// app.VersionShortFlag. They are populated on the root command during schema
-	// build and read by the binder (short-flag registration) and the help
+	// build and read by short flag lookup (FindShortFlagInChain) and the help
 	// renderer (flag rows). Zero keeps the built-in long-only.
 	HelpShort    rune
 	VersionShort rune
@@ -107,7 +107,7 @@ type Command struct {
 	DisableWhy        bool
 	// WhyJSONEnabled reports whether the app enabled the machine-readable
 	// JSON output format for the built-in --why flag via
-	// app.EnableWhy(conga.WhyOptionJSON()). When false, the binder rejects any
+	// app.EnableWhy(conga.WhyOptionJSON()). When false, the token parser rejects any
 	// attached value on --why, help renders it as a plain toggle, and
 	// completion offers no value candidates; when true, --why accepts text and
 	// json and help and completion advertise both.
@@ -177,16 +177,17 @@ func (c *Command) HasCompletionCommand() bool {
 // VersionFlagVisible reports whether the built-in --version flag is offered for
 // this command: version information describes the whole application, so the
 // flag exists only on the root command unless explicitly disabled. It is the
-// single authority used by the binder, help renderer, and completion engine so
-// --version handling stays consistent.
+// single authority used by flag lookup, the help renderer, and the completion
+// engine so --version handling stays consistent.
 func (c *Command) VersionFlagVisible(isRoot bool) bool {
 	return isRoot && !c.DisableVersion
 }
 
 // CompletionFlagVisible reports whether the built-in --completion flag is
 // offered for this command: only on the root command of a flat CLI without a
-// completion subcommand. It is the single authority used by the binder, help
-// renderer, and completion engine so --completion handling stays consistent.
+// completion subcommand. It is the single authority used by flag lookup, the
+// help renderer, and the completion engine so --completion handling stays
+// consistent.
 func (c *Command) CompletionFlagVisible(isRoot bool) bool {
 	return isRoot && !c.DisableCompletion && !c.HasUserSubcommands() && !c.HasCompletionCommand()
 }
@@ -194,8 +195,8 @@ func (c *Command) CompletionFlagVisible(isRoot bool) bool {
 // WhyFlagVisible reports whether the built-in --why flag is offered for this
 // command: like --help, the flag is available on every command, and the
 // provenance report it renders describes the whole invocation. It is the
-// single authority used by the binder, help renderer, and completion engine
-// so --why handling stays consistent.
+// single authority used by flag lookup, the help renderer, and the completion
+// engine so --why handling stays consistent.
 func (c *Command) WhyFlagVisible() bool {
 	return !c.DisableWhy
 }
@@ -220,7 +221,7 @@ func (c *Command) WhyFormats() []string {
 // propagated to user-declared subcommands by the schema builder; synthesized
 // commands (help, version, completion, and the ephemeral per-shell completion
 // help screens) are not built through that path, so they inherit explicitly
-// here. Leaf-level visibility checks (binder, help renderer, completion
+// here. Leaf-level visibility checks (flag lookup, help renderer, completion
 // engine) then agree with the root schema options.
 func (c *Command) InheritBuiltinVisibilityFrom(src *Command) {
 	c.DisableHelp = src.DisableHelp
@@ -317,12 +318,12 @@ type PredictorKind int
 // positional argument, or trailing-argument collector.
 //
 // Build supplies the predictor of a PredictorKindPredictable spec. The
-// completion walker calls it only when it resolves candidates for that
+// completion engine calls it only when it resolves candidates for that
 // field, so runs, help, and --why never call a type's Predict.
 //
 // MapValue marks a map field's predictor that completes the value: one
 // inferred from the map's value type, or a path predictor tag (file, dir,
-// exec, symlink). The walker runs it on the text after the entry's first '='
+// exec, symlink). Completion runs it on the text after the entry's first '='
 // and offers nothing before.
 type PredictorSpec struct {
 	Kind     PredictorKind
@@ -770,8 +771,8 @@ func FindShortFlagInChain(chain []*Command, r rune) *Flag {
 }
 
 // CanNegate reports whether flagSpec may be re-bound by a `no-`-prefixed
-// token: only boolean negatable flags qualify. Every `no-` retry path (binder
-// token parsing, flag-index lookup, and completion consumption) funnels
+// token: only boolean negatable flags qualify. Every `no-` retry path (the token
+// parser, implicit-depth scanning, and the "did you mean" candidates) funnels
 // through this guard so a `no-` token can never consume an unrelated flag.
 func CanNegate(flagSpec *Flag) bool {
 	return flagSpec != nil && flagSpec.IsBool && flagSpec.IsNegatable

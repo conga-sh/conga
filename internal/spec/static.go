@@ -363,7 +363,7 @@ func XorAndOverlapError(xorGroup, andGroup, firstFlag, secondFlag string) error 
 
 // BuiltinShortConflictError builds the schema error for a user-declared short
 // flag rune that claims the rune assigned to a built-in flag the command
-// offers: the binder would keep the user flag while the help screen still
+// offers: the parser would keep the user flag while the help screen still
 // advertises the rune for the built-in. The runtime schema builder and the
 // static analyzer share it as the single source of truth.
 func BuiltinShortConflictError(builtin string, short rune, flagName string) error {
@@ -372,7 +372,7 @@ func BuiltinShortConflictError(builtin string, short rune, flagName string) erro
 
 // BuiltinShortPairError builds the schema error for app.HelpShortFlag and
 // app.VersionShortFlag claiming the same rune while both built-ins are offered:
-// the binder registers --help first, so the --version rune would be dropped
+// the rune resolves to --help first, so the --version rune would be dropped
 // while both flag rows still advertise it. The runtime schema builder and the
 // static analyzer share it as the single source of truth.
 func BuiltinShortPairError(short rune) error {
