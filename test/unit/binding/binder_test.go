@@ -400,7 +400,7 @@ func TestDashArgs(t *testing.T) {
 	})
 }
 
-func TestRouteSubcommands_TerminatorStopsRouting(t *testing.T) {
+func TestRouting_TerminatorStopsRouting(t *testing.T) {
 	t.Parallel()
 
 	type SubCLI struct {
@@ -424,7 +424,7 @@ func TestRouteSubcommands_TerminatorStopsRouting(t *testing.T) {
 	assert.Equal(t, []string{"deploy"}, cli.Extra.Get())
 }
 
-func TestRouteSubcommands_TerminatorStopsPlainBranchRouting(t *testing.T) {
+func TestRouting_TerminatorStopsPlainBranchRouting(t *testing.T) {
 	t.Parallel()
 
 	t.Run("user branch", func(t *testing.T) {
@@ -1949,7 +1949,7 @@ type unknownCommandBranchCLI struct {
 	Deploy  conga.Command[unknownCommandDeployCmd] `name:"deploy"`
 }
 
-func TestRouteSubcommands_UnknownCommandAfterShorthandCluster(t *testing.T) {
+func TestRouting_UnknownCommandAfterShorthandCluster(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1975,7 +1975,7 @@ func TestRouteSubcommands_UnknownCommandAfterShorthandCluster(t *testing.T) {
 	}
 }
 
-func TestRouteSubcommands_UnknownShorthandInClusterReportsUnknownFlag(t *testing.T) {
+func TestRouting_UnknownShorthandInClusterReportsUnknownFlag(t *testing.T) {
 	t.Parallel()
 
 	app := conga.New[unknownCommandBranchCLI]().Name("tool").Args([]string{"-vx", "deplo"})
@@ -1986,7 +1986,7 @@ func TestRouteSubcommands_UnknownShorthandInClusterReportsUnknownFlag(t *testing
 	assert.Equal(t, `unknown shorthand flag 'x' in "-vx"`, err.Error())
 }
 
-func TestRouteSubcommands_HelpRequestBeforeUnknownCommandRendersHelp(t *testing.T) {
+func TestRouting_HelpRequestBeforeUnknownCommandRendersHelp(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -2997,6 +2997,13 @@ type suggestionNoPrefixedCLI struct {
 	Color conga.OptionalFlag[bool] `name:"no-color" negatable:"true"`
 }
 
+type suggestionNoPrefixSuffixCLI struct {
+	noopRunner
+
+	NoCache conga.OptionalFlag[bool] `name:"no-cache"`
+	Cached  conga.OptionalFlag[bool]
+}
+
 type suggestionNoPrefixDistanceCLI struct {
 	noopRunner
 
@@ -3072,6 +3079,9 @@ func TestBinder_FlagSuggestionOrderHiddenAndNoPrefix(t *testing.T) {
 		{name: "negated literal no- flag", args: []string{"--no-colr"}, message: `unknown flag "--no-colr"`, hint: `did you mean "--no-color"?`},
 		{name: "double negated literal no- flag", args: []string{"--no-no-colr"}, message: `unknown flag "--no-no-colr"`, hint: `did you mean "--no-no-color"?`},
 		{name: "uppercase no- prefix on literal no- flag", args: []string{"--NO-COLR"}, message: `unknown flag "--NO-COLR"`, hint: `did you mean "--no-color"?`},
+	})
+	runSuggestions[suggestionNoPrefixSuffixCLI](t, []suggestionCase{
+		{name: "suffix of a literal no- flag is no candidate for a plain token", args: []string{"--cache"}, message: `unknown flag "--cache"`, hint: `did you mean "--cached"?`},
 	})
 	runSuggestions[suggestionNoPrefixDistanceCLI](t, []suggestionCase{
 		{name: "closer literal no- flag beats negatable", args: []string{"--no-shrt"}, message: `unknown flag "--no-shrt"`, hint: `did you mean "--no-short"?`},

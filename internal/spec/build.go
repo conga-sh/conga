@@ -1573,7 +1573,7 @@ func guardSubcommandMethods(target any, cmd *Command, structName string) error {
 }
 
 // validateAncestorFlagUniqueness rejects flags whose name, alias, or short rune
-// collides with a flag declared on an ancestor command. Because the binder
+// collides with a flag declared on an ancestor command. Because the parser
 // resolves each flag to a single spec across the full command chain
 // (leaf wins), a shadowed ancestor flag would silently keep its default, so
 // the collision is a developer setup mistake rather than a runtime choice.
@@ -1586,8 +1586,8 @@ func validateAncestorFlagUniqueness(root *Command) error {
 	return checkDescendantFlags(root, nil)
 }
 
-// validateBuiltinShortPair rejects two equal built-in runes: the binder
-// registers --help first, so the --version rune would be dropped while both
+// validateBuiltinShortPair rejects two equal built-in runes: the rune resolves
+// to --help first, so the --version rune would be dropped while both
 // flag rows still advertise it. User-declared collisions are reported with
 // struct/field context by schemaBuilder.checkBuiltinShortConflict.
 func validateBuiltinShortPair(root *Command) error {

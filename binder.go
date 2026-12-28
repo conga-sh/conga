@@ -211,505 +211,6 @@ func (b *bindingState) decodeContext(tags spec.FieldTags) coerce.DecodeContext {
 	}
 }
 
-// flagTokens carries the per-flag values, typed spellings, and count of
-// positional operands parsed before the last entered command word.
-type flagTokens struct {
-	values          map[*spec.Flag][]string
-	spellings       map[*spec.Flag]string
-	leadingOperands int
-}
-
-type tokenParser struct {
-	cmdChain      []*spec.Command
-	leaf          *spec.Command
-	flagMap       map[string]*spec.Flag
-	shortMap      map[rune]*spec.Flag
-	scanner       *tokenizer.Scanner
-	flagValues    map[*spec.Flag][]string
-	flagSpellings map[*spec.Flag]string
-	posTokens     []string
-	dashTokens    []string
-	rawTokens     []string
-}
-
-func newTokenParser(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flagIndex) *tokenParser {
-	leaf := cmdChain[len(cmdChain)-1]
-
-	if _, hasHelp := index.long["help"]; !hasHelp && !leaf.DisableHelp {
-		index.long["help"] = spec.BuiltinHelpFlag
-	}
-
-	if index.long["help"] == spec.BuiltinHelpFlag {
-		registerBuiltinShort(index, cmdChain[0].HelpShort, spec.BuiltinHelpFlag)
-	}
-
-	isRoot := len(cmdChain) == 1
-
-	// The built-in --version flag only exists on the root command. Version
-	// information describes the whole application, so accepting --version on
-	// subcommands would diverge from every major framework (cobra, clap,
-	// click, etc.) and force each help screen to repeat it. An implicitly
-	// selected command is still a subcommand: once an operand or child-only
-	// flag routes into it, --version is rejected like any unknown flag.
-	if _, hasVersion := index.long["version"]; !hasVersion && leaf.VersionFlagVisible(isRoot) {
-		index.long["version"] = spec.BuiltinVersionFlag
-	}
-
-	if index.long["version"] == spec.BuiltinVersionFlag {
-		registerBuiltinShort(index, cmdChain[0].VersionShort, spec.BuiltinVersionFlag)
-	}
-
-	// The built-in --why flag is available on every command, like --help: the
-	// value-provenance report it renders describes the whole invocation.
-	if _, hasWhy := index.long["why"]; !hasWhy && leaf.WhyFlagVisible() {
-		index.long["why"] = spec.BuiltinWhyFlag
-	}
-
-	// The built-in --completion flag only exists on the root command when no
-	// completion subcommand is present on the command hierarchy and the command
-	// has no user subcommands (i.e. flat CLI).
-	if _, hasCompletion := index.long["completion"]; !hasCompletion && leaf.CompletionFlagVisible(isRoot) {
-		index.long["completion"] = spec.BuiltinCompletionFlag
-	}
-
-	return &tokenParser{
-		cmdChain:      cmdChain,
-		leaf:          leaf,
-		flagMap:       index.long,
-		shortMap:      index.short,
-		scanner:       tokenizer.NewScanner(tokens),
-		flagValues:    make(map[*spec.Flag][]string),
-		flagSpellings: make(map[*spec.Flag]string),
-		posTokens:     make([]string, 0),
-		dashTokens:    nil,
-		rawTokens:     make([]string, 0),
-	}
-}
-
-// recordFlagSpelling remembers the spelling the user typed for a command-line
-// flag (an alias, a negation, or a short rune), so group errors name the token
-// rather than the declared flag name. The last occurrence wins.
-func (parser *tokenParser) recordFlagSpelling(flagSpec *spec.Flag, spelling string) {
-	parser.flagSpellings[flagSpec] = spelling
-}
-
-func (parser *tokenParser) canFallbackToRaw() bool {
-	return parser.leaf.RawArgs != nil && len(parser.posTokens) >= len(parser.leaf.Args)
-}
-
-func (parser *tokenParser) consumeRemainingToRaw(firstToken string) {
-	parser.rawTokens = append(parser.rawTokens, firstToken)
-	for parser.scanner.HasNext() {
-		t, _ := parser.scanner.Next()
-		parser.rawTokens = append(parser.rawTokens, t.Raw)
-	}
-}
-
-func (parser *tokenParser) isShortRegistered(tok tokenizer.Token) bool {
-	if len(tok.ShortRunes) == 0 {
-		return false
-	}
-
-	_, exists := parser.shortMap[tok.ShortRunes[0]]
-
-	return exists
-}
-
-func (parser *tokenParser) findFlagSuggestion(name string) (string, string) {
-	const negatedPrefix = "no-"
-
-	target := name
-
-	isNegated := len(name) >= len(negatedPrefix) && strings.EqualFold(name[:len(negatedPrefix)], negatedPrefix)
-	if isNegated {
-		target = name[len(negatedPrefix):]
-	}
-
-	var candidates []string
-
-	for flagName, flagSpec := range parser.flagMap {
-		if flagSpec.Name != flagName || flagSpec.Hidden {
-			continue
-		}
-
-		if !isNegated {
-			candidates = append(candidates, flagName)
-
-			continue
-		}
-
-		if spec.CanNegate(flagSpec) {
-			candidates = append(candidates, flagName)
-		}
-
-		if suffix, ok := strings.CutPrefix(flagName, negatedPrefix); ok {
-			candidates = append(candidates, suffix)
-		}
-	}
-
-	slices.Sort(candidates)
-
-	suggestion := levenshtein.SuggestFor(target, candidates)
-	if suggestion == "" {
-		return "", ""
-	}
-
-	if isNegated {
-		suggestion = negatedPrefix + suggestion
-	}
-
-	// Resolve the winning candidate through lookupLongFlag so a hidden flag or
-	// alias shadowing a negation never leaks a hint, and read its feature gate
-	// directly from the resolved flag.
-	flagSpec, resolvedNegated := parser.lookupLongFlag(suggestion)
-	if flagSpec == nil || flagSpec.Hidden || (!resolvedNegated && flagSpec.Name != suggestion) {
-		return "", ""
-	}
-
-	return "--" + suggestion, flagSpec.Feature
-}
-
-func (parser *tokenParser) lookupLongFlag(name string) (*spec.Flag, bool) {
-	if flagSpec, ok := parser.flagMap[name]; ok {
-		return flagSpec, false
-	}
-
-	if flagSpec := spec.ResolveNegatedFlag(name, func(candidate string) *spec.Flag { return parser.flagMap[candidate] }); flagSpec != nil {
-		return flagSpec, true
-	}
-
-	return nil, false
-}
-
-func (parser *tokenParser) parseLongFlag(tok tokenizer.Token) error {
-	name := tok.Name
-
-	flagSpec, isNegated := parser.lookupLongFlag(name)
-	if flagSpec == nil {
-		if parser.canFallbackToRaw() {
-			parser.consumeRemainingToRaw(tok.Raw)
-
-			return nil
-		}
-
-		suggestion, feature := parser.findFlagSuggestion(name)
-
-		return unknownFlagError(parser.cmdChain, "--"+truncateForDisplay(name), suggestion, feature)
-	}
-
-	parser.recordFlagSpelling(flagSpec, "--"+name)
-
-	if flagSpec.IsCounter {
-		// A counter counts occurrences and takes no value on the command line.
-		if tok.HasAttachedValue {
-			return flagDoesNotTakeValueError(parser.cmdChain, "--"+name)
-		}
-
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "1")
-
-		return nil
-	}
-
-	if flagSpec == spec.BuiltinWhyFlag {
-		return parser.parseWhyFlag(tok)
-	}
-
-	if flagSpec.IsBool {
-		if isNegated && tok.HasAttachedValue {
-			return flagDoesNotTakeValueError(parser.cmdChain, "--"+name)
-		}
-
-		if isNegated {
-			parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "false")
-
-			return nil
-		}
-
-		if tok.HasAttachedValue {
-			parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], tok.Value)
-
-			return nil
-		}
-
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "true")
-
-		return nil
-	}
-
-	if tok.HasAttachedValue {
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], tok.Value)
-
-		return nil
-	}
-
-	if flagSpec == spec.BuiltinCompletionFlag {
-		return parser.handleCompletionFlag(flagSpec)
-	}
-
-	return parser.consumeNextValue(flagSpec, "--"+name)
-}
-
-func (parser *tokenParser) parseWhyFlag(tok tokenizer.Token) error {
-	if !tok.HasAttachedValue {
-		parser.flagValues[spec.BuiltinWhyFlag] = append(parser.flagValues[spec.BuiltinWhyFlag], spec.WhyFormatText)
-
-		return nil
-	}
-
-	if !parser.cmdChain[0].WhyJSONEnabled {
-		return flagDoesNotTakeValueError(parser.cmdChain, "--"+tok.Name)
-	}
-
-	if tok.Value == spec.WhyFormatText || tok.Value == spec.WhyFormatJSON {
-		parser.flagValues[spec.BuiltinWhyFlag] = append(parser.flagValues[spec.BuiltinWhyFlag], tok.Value)
-
-		return nil
-	}
-
-	shown := truncateForDisplay(tok.Value)
-	invalid := &inputError{
-		msg:  fmt.Sprintf("invalid value %q for flag --why", shown),
-		note: "accepted values: text, json",
-	}
-
-	return usageErrorFrom(parser.cmdChain, invalid).withShape(usageShapeLineOnly)
-}
-
-func (parser *tokenParser) handleCompletionFlag(flagSpec *spec.Flag) error {
-	if !parser.scanner.HasNext() {
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "")
-
-		return nil
-	}
-
-	nextTok, ok := parser.scanner.Peek()
-	if !ok {
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "")
-
-		return nil
-	}
-
-	if !nextTok.CanBindAsFlagValue() {
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "")
-
-		return nil
-	}
-
-	consumedTok, _ := parser.scanner.Next()
-	parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], consumedTok.Raw)
-
-	return nil
-}
-
-func (parser *tokenParser) consumeNextValue(flagSpec *spec.Flag, flagName string) error {
-	// The next token is consumed only when it binds as the value, so a
-	// flag-shaped token such as --help stays in the stream for the parser.
-	nextTok, ok := parser.scanner.Peek()
-	if !ok || !nextTok.CanBindAsFlagValue() {
-		return missingFlagValueError(parser.cmdChain, flagSpec, flagName, nextTok, ok)
-	}
-
-	parser.scanner.Next()
-	parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], nextTok.Raw)
-
-	return nil
-}
-
-// parseShortFlagCluster binds a shorthand cluster classified by
-// spec.WalkShorthand. Runes before an unknown rune are bound before the unknown
-// flag is reported; the walk never yields a value-start step together with an
-// unresolved rune.
-func (parser *tokenParser) parseShortFlagCluster(tok tokenizer.Token) error {
-	runes := tok.ShortRunes
-
-	walk := spec.WalkShorthand(runes, tok.HasAttachedValue, func(r rune) (*spec.Flag, int) {
-		return parser.shortMap[r], 0
-	})
-
-	for i, step := range walk.Steps {
-		done, err := parser.bindClusterRune(tok, i, step.Flag)
-		if err != nil || done {
-			return err
-		}
-	}
-
-	if walk.UnresolvedAt >= 0 {
-		return parser.unknownShorthandError(tok, runes[walk.UnresolvedAt])
-	}
-
-	return nil
-}
-
-// bindClusterRune binds flagSpec, named by the cluster's rune at index. It
-// reports done when the flag took the rest of the cluster, the attached value,
-// or the next token as its value, which ends the walk.
-func (parser *tokenParser) bindClusterRune(tok tokenizer.Token, index int, flagSpec *spec.Flag) (bool, error) {
-	runes := tok.ShortRunes
-	last := index == len(runes)-1
-
-	parser.recordFlagSpelling(flagSpec, "-"+string(runes[index]))
-
-	if flagSpec.IsCounter {
-		// A counter takes no value (see the long-flag path), so a cluster
-		// cannot end in one with an attached value.
-		if tok.HasAttachedValue && last {
-			return true, flagDoesNotTakeValueError(parser.cmdChain, "-"+string(runes[index]))
-		}
-
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], "1")
-
-		return false, nil
-	}
-
-	if flagSpec.IsBool {
-		value := "true"
-		if tok.HasAttachedValue && last {
-			value = tok.Value
-		}
-
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], value)
-
-		return false, nil
-	}
-
-	if !last {
-		value := string(runes[index+1:])
-		if tok.HasAttachedValue {
-			value = value + "=" + tok.Value
-		}
-
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], value)
-
-		return true, nil
-	}
-
-	if tok.HasAttachedValue {
-		parser.flagValues[flagSpec] = append(parser.flagValues[flagSpec], tok.Value)
-
-		return true, nil
-	}
-
-	return true, parser.consumeNextValue(flagSpec, "-"+string(runes[index]))
-}
-
-// unknownShorthandError reports the cluster rune r that names no flag.
-func (parser *tokenParser) unknownShorthandError(tok tokenizer.Token, r rune) error {
-	runes := tok.ShortRunes
-	if len(runes) > 1 {
-		cluster := "-" + truncateForDisplay(string(runes))
-
-		return usageErrorf(parser.cmdChain, "unknown shorthand flag %q in %q", r, cluster)
-	}
-
-	// A single letter has no meaningful near miss, except that -h is the
-	// conventional help spelling: point it at the built-in --help.
-	var suggestion string
-	if r == 'h' && parser.flagMap["help"] == spec.BuiltinHelpFlag {
-		suggestion = "--help"
-	}
-
-	return unknownFlagError(parser.cmdChain, "-"+string(r), suggestion, "")
-}
-
-func (parser *tokenParser) parseShortFlag(tok tokenizer.Token) error {
-	if tok.IsNegativeNumber() && !parser.isShortRegistered(tok) {
-		if parser.canFallbackToRaw() {
-			parser.consumeRemainingToRaw(tok.Raw)
-
-			return nil
-		}
-
-		parser.posTokens = append(parser.posTokens, tok.Raw)
-
-		return nil
-	}
-
-	runes := tok.ShortRunes
-	if len(runes) > 0 {
-		if _, ok := parser.shortMap[runes[0]]; !ok && parser.canFallbackToRaw() {
-			parser.consumeRemainingToRaw(tok.Raw)
-
-			return nil
-		}
-	}
-
-	return parser.parseShortFlagCluster(tok)
-}
-
-func (parser *tokenParser) parsePositional(tok tokenizer.Token) {
-	if parser.canFallbackToRaw() {
-		parser.consumeRemainingToRaw(tok.Raw)
-
-		return
-	}
-
-	parser.posTokens = append(parser.posTokens, tok.Raw)
-}
-
-func (parser *tokenParser) parseTerminator() {
-	if parser.leaf.DashArgs != nil {
-		parser.dashTokens = make([]string, 0)
-		for parser.scanner.HasNext() {
-			t, _ := parser.scanner.Next()
-			parser.dashTokens = append(parser.dashTokens, t.Raw)
-		}
-
-		return
-	}
-
-	for parser.scanner.HasNext() {
-		tok, _ := parser.scanner.Next()
-		if parser.canFallbackToRaw() {
-			parser.consumeRemainingToRaw(tok.Raw)
-
-			return
-		}
-
-		parser.posTokens = append(parser.posTokens, tok.Raw)
-	}
-}
-
-// flagIndex provides O(1) flag lookups for the token parser over the final
-// routed chain.
-type flagIndex struct {
-	long  map[string]*spec.Flag
-	short map[rune]*spec.Flag
-}
-
-// newParseFlagIndex builds the flag index used by the token parser. It contains
-// only commands on the final routed chain, so an implicit command's flags never
-// bind when an explicit sibling was selected. Subcommand routing resolves flags
-// through the spec routing helpers instead (spec.RoutingFlagConsumesNext).
-func newParseFlagIndex(cmdChain []*spec.Command) *flagIndex {
-	index := &flagIndex{
-		long:  make(map[string]*spec.Flag),
-		short: make(map[rune]*spec.Flag),
-	}
-
-	for _, cmd := range cmdChain {
-		index.addCommand(cmd)
-	}
-
-	return index
-}
-
-func (index *flagIndex) addCommand(cmd *spec.Command) {
-	for _, flagSpec := range cmd.Flags {
-		if flagSpec.NoCLI {
-			continue
-		}
-
-		index.long[flagSpec.Name] = flagSpec
-		for _, alias := range flagSpec.Aliases {
-			index.long[alias] = flagSpec
-		}
-
-		if flagSpec.Short != 0 {
-			index.short[flagSpec.Short] = flagSpec
-		}
-	}
-}
-
 type constraintSet struct {
 	enum []string
 	// parseEnum reads one enum value as an input of the field, or of its element
@@ -1297,18 +798,6 @@ type orderedFlagGroups struct {
 	order   []string
 }
 
-// positionalRoute is the outcome of routing one operand-shaped token.
-type positionalRoute struct {
-	command *spec.Command
-	chain   []*spec.Command
-	// reprocess reports the token must be reprocessed at the new current
-	// level after entering an implicit child. Every other path is finished
-	// with the token: it named a command, or the parser owns it.
-	reprocess bool
-	// helpRequested reports routing must stop so the help command can render.
-	helpRequested bool
-}
-
 // flagGroupNaming names supplied group members in group errors.
 type flagGroupNaming struct {
 	// spellings holds the token typed for each command-line flag.
@@ -1852,25 +1341,19 @@ func newStdinReadTwiceError(first, second string, source ValueSource) error {
 	}
 }
 
-// flagDoesNotTakeValueError reports a value attached to a flag that takes none
-// on the command line (such as a counter --verbose=2, -v=2, -vv=2, or --why=foo
-// when JSON output is disabled). flagName is the flag as typed, with its dashes.
-func flagDoesNotTakeValueError(cmdChain []*spec.Command, flagName string) error {
-	return usageErrorf(cmdChain, "flag %s does not take a value", flagName)
-}
-
 // missingFlagValueError reports a value-taking flag with no value. flagName is
 // the flag as typed, with its dashes, and the message shows the flag's
 // placeholder in the form the usage line uses: --name=PLACEHOLDER for a long
 // flag, -n PLACEHOLDER for a short one. When nextTok looks like a dash-led
 // value (starts with a single "-" whose first rune is not any short flag in
 // the schema tree), it attaches a note and a --<long>=... hint.
-func missingFlagValueError(cmdChain []*spec.Command, flagSpec *spec.Flag, flagName string, nextTok tokenizer.Token, hasNext bool) error {
-	separator := cond.If(strings.HasPrefix(flagName, "--"), "=", " ")
+func missingFlagValueError(cmdChain []*spec.Command, failure *spec.ParseFailure) error {
+	flagSpec, nextTok := failure.Flag, failure.Next
+	separator := cond.If(strings.HasPrefix(failure.Spelling, "--"), "=", " ")
 
-	msg := fmt.Sprintf("flag %s%s%s requires a value", flagName, separator, spec.FlagMetavar(flagSpec))
+	msg := fmt.Sprintf("flag %s%s%s requires a value", failure.Spelling, separator, spec.FlagMetavar(flagSpec))
 
-	if !hasNext || nextTok.Type != tokenizer.TokenTypeShortFlag {
+	if nextTok == nil || nextTok.Type != tokenizer.TokenTypeShortFlag {
 		return usageError(cmdChain, msg)
 	}
 
@@ -1935,20 +1418,128 @@ func commandTreeHasShortFlag(cmd *spec.Command, r rune) bool {
 	return false
 }
 
-// registerBuiltinShort maps a configured built-in short rune onto its shared
-// built-in flag so -h/-V parse without a per-app flag copy. A rune already
-// claimed by a user flag is left untouched: schema build rejects that collision
-// first, so this only guards a user-declared shadow from being shadowed back.
-func registerBuiltinShort(index *flagIndex, short rune, flagSpec *spec.Flag) {
-	if short == 0 {
-		return
+// checkLine returns the error of a parsed line and settles its built-in --help
+// and --version flags. A --help or --version request renders instead of failing
+// the line, though an invalid value of either flag still fails it. Otherwise an
+// unknown command fails first, and keeps every bound flag so that a later
+// feature gate still decides its hint. A flag token that did not bind fails
+// next, and keeps only the flags bound before it.
+func checkLine(route *spec.Route, line *spec.Line) error {
+	builtinErr := resolveBuiltinBoolFlags(line.Flags)
+	if requestsHelpOrVersion(line.Flags) {
+		return builtinErr
 	}
 
-	if _, taken := index.short[short]; taken {
-		return
+	if unknown := route.UnknownCommand(line); unknown != nil {
+		return newUnknownCommandError(unknown.Chain[len(unknown.Chain)-1], unknown.Chain, unknown.Token.Raw)
 	}
 
-	index.short[short] = flagSpec
+	if line.Failure != nil {
+		line.Flags = line.Failure.FlagsBefore
+
+		return parseFailureError(route.Chain, line.Failure)
+	}
+
+	return builtinErr
+}
+
+// parseFailureError words the failure of a flag token.
+func parseFailureError(cmdChain []*spec.Command, failure *spec.ParseFailure) error {
+	switch failure.Kind {
+	case spec.FailureUnknownFlag:
+		suggestion, feature := suggestFlag(cmdChain, failure.Token.Name)
+
+		return unknownFlagError(cmdChain, "--"+truncateForDisplay(failure.Token.Name), suggestion, feature)
+	case spec.FailureUnknownShorthand:
+		return unknownShorthandError(cmdChain, failure)
+	case spec.FailureMissingValue:
+		return missingFlagValueError(cmdChain, failure)
+	case spec.FailureWhyFormat:
+		invalid := &inputError{
+			msg:  fmt.Sprintf("invalid value %q for flag --why", truncateForDisplay(failure.Token.Value)),
+			note: "accepted values: text, json",
+		}
+
+		return usageErrorFrom(cmdChain, invalid).withShape(usageShapeLineOnly)
+	default:
+		return usageErrorf(cmdChain, "flag %s does not take a value", failure.Spelling)
+	}
+}
+
+// unknownShorthandError reports a cluster rune that names no flag.
+func unknownShorthandError(cmdChain []*spec.Command, failure *spec.ParseFailure) error {
+	runes := failure.Token.ShortRunes
+	if len(runes) > 1 {
+		cluster := "-" + truncateForDisplay(string(runes))
+
+		return usageErrorf(cmdChain, "unknown shorthand flag %q in %q", failure.Rune, cluster)
+	}
+
+	// A single letter has no meaningful near miss, except that -h is the
+	// conventional help spelling: point it at the built-in --help.
+	var suggestion string
+	if failure.Rune == 'h' && spec.FindFlagInChain(cmdChain, "help") == spec.BuiltinHelpFlag {
+		suggestion = "--help"
+	}
+
+	return unknownFlagError(cmdChain, "-"+string(failure.Rune), suggestion, "")
+}
+
+// suggestFlag returns the visible long flag closest to name, with its dashes and
+// feature gate, or two empty strings.
+func suggestFlag(cmdChain []*spec.Command, name string) (string, string) {
+	const negatedPrefix = "no-"
+
+	target := name
+
+	isNegated := len(name) >= len(negatedPrefix) && strings.EqualFold(name[:len(negatedPrefix)], negatedPrefix)
+	if isNegated {
+		target = name[len(negatedPrefix):]
+	}
+
+	var candidates []string
+
+	for _, flagSpec := range spec.LongFlagsInChain(cmdChain) {
+		if flagSpec.Hidden {
+			continue
+		}
+
+		if !isNegated || spec.CanNegate(flagSpec) {
+			candidates = append(candidates, flagSpec.Name)
+		}
+
+		if suffix, ok := strings.CutPrefix(flagSpec.Name, negatedPrefix); ok && isNegated {
+			candidates = append(candidates, suffix)
+		}
+	}
+
+	slices.Sort(candidates)
+
+	suggestion := levenshtein.SuggestFor(target, candidates)
+	if suggestion == "" {
+		return "", ""
+	}
+
+	if isNegated {
+		suggestion = negatedPrefix + suggestion
+	}
+
+	// Resolve the winning candidate again so a hidden flag or alias shadowing a
+	// negation never leaks a hint.
+	lookup := func(candidate string) *spec.Flag { return spec.FindFlagInChain(cmdChain, candidate) }
+
+	flagSpec := lookup(suggestion)
+	if flagSpec == nil {
+		flagSpec = spec.ResolveNegatedFlag(suggestion, lookup)
+	} else if flagSpec.Name != suggestion {
+		return "", ""
+	}
+
+	if flagSpec == nil || flagSpec.Hidden {
+		return "", ""
+	}
+
+	return "--" + suggestion, flagSpec.Feature
 }
 
 func bindSpecialArgs(leaf *spec.Command, dashArgs, rawTokens []string) {
@@ -2001,41 +1592,6 @@ func runValidators(ctx context.Context, session *Session, cmdChain []*spec.Comma
 	}
 
 	return nil
-}
-
-// defersUnknownCommand reports whether an unmatched operand on a branch command
-// leaves the error to the token parser: a flag token that does not resolve on
-// chain reports an unknown flag first, and a built-in rendering request (such as
-// --help) renders instead of failing.
-func defersUnknownCommand(chain []*spec.Command, tokens []tokenizer.Token) bool {
-	if spec.BuiltinRequested(chain, tokens) {
-		return true
-	}
-
-	for _, tok := range tokens {
-		if tok.Type == tokenizer.TokenTypeLongFlag || tok.Type == tokenizer.TokenTypeShortFlag {
-			if !spec.FlagTokenResolves(chain, tok) {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-func populateHelpCommandPath(helpCmd *spec.Command, tokens []tokenizer.Token, startIndex int) {
-	target := getCmdTarget(helpCmd)
-	if helpCommand, ok := target.(*HelpCommand); ok {
-		var helpPath []string
-
-		for j := startIndex; j < len(tokens); j++ {
-			if tokens[j].Type == tokenizer.TokenTypePositional {
-				helpPath = append(helpPath, tokens[j].Raw)
-			}
-		}
-
-		helpCommand.path = helpPath
-	}
 }
 
 // bindCompletionCommandShell records the first operand after a completion
@@ -2102,290 +1658,16 @@ func bindVersionCommandJSON(versionCmd *spec.Command, flagValues map[*spec.Flag]
 	return nil
 }
 
-// handlePositionalRouting routes an operand-shaped token: a positional word, or
-// a negative-number value the token parser binds as a positional. The returned
-// route reports the resulting command and chain, whether the token must be
-// reprocessed after entering an implicit child, and whether a help request
-// ended routing.
-func handlePositionalRouting(
-	current *spec.Command,
-	chain []*spec.Command,
-	tokens []tokenizer.Token,
-	position int,
-) (positionalRoute, error) {
-	tok := tokens[position]
-	matched := current.FindSubcommand(tok.Raw)
-
-	if matched != nil {
-		if matched.IsHelpCmd {
-			populateHelpCommandPath(matched, tokens, position+1)
-
-			return positionalRoute{
-				command:       matched,
-				chain:         append(chain, matched),
-				helpRequested: true,
-			}, nil
-		}
-
-		return positionalRoute{command: matched, chain: append(chain, matched)}, nil
-	}
-
-	if current.IsHelpCmd {
-		populateHelpCommandPath(current, tokens, position)
-
-		return positionalRoute{
-			command:       current,
-			chain:         chain,
-			helpRequested: true,
-		}, nil
-	}
-
-	if implicit := current.ImplicitCommand(); implicit != nil {
-		return positionalRoute{
-			command:   implicit,
-			chain:     append(chain, implicit),
-			reprocess: true,
-		}, nil
-	}
-
-	if current.HasUserSubcommands() && len(current.Args) == 0 && current.RawArgs == nil {
-		if defersUnknownCommand(chain, tokens) {
-			return positionalRoute{command: current, chain: chain}, nil
-		}
-
-		return positionalRoute{}, newUnknownCommandError(current, chain, tok.Raw)
-	}
-
-	return positionalRoute{command: current, chain: chain}, nil
-}
-
 // markChainSelected records the routed chain on the command containers. The
 // root is not a subcommand, so it is skipped. Built-in commands carry no
-// Command[T] handle and are skipped too. Selection is recorded only after
-// routing succeeds: a routing error returns before this helper runs, so no
-// partial chain is marked.
+// Command[T] handle and are skipped too. Selection is recorded before
+// the line is checked, so a line that fails still marks the commands it named.
 func markChainSelected(chain []*spec.Command) {
 	for _, cmd := range chain[1:] {
 		if cmd.Handle != nil {
 			commandStateOf(cmd.Handle).markSelected()
 		}
 	}
-}
-
-// routeSubcommands walks the token stream and selects the command chain. It
-// also returns the token index of the last command word it entered (0 when
-// none).
-func routeSubcommands(cmd *spec.Command, tokens []tokenizer.Token) ([]*spec.Command, []tokenizer.Token, int, error) {
-	current := cmd
-	chain := []*spec.Command{current}
-
-	var (
-		remaining         []tokenizer.Token
-		commandTokenIndex int
-	)
-
-	for i := 0; i < len(tokens); i++ {
-		tok := tokens[i]
-
-		// The -- terminator ends option parsing for the rest of the invocation.
-		// No token after it may route into a subcommand, matching the
-		// completion walker's matchSubcommand guard. A command with DashArgs
-		// owns everything after the delimiter; otherwise the tokens are
-		// operands, which a branch command rejects because it declares no
-		// positionals.
-		if tok.Type == tokenizer.TokenTypeTerminator {
-			remaining = append(remaining, tokens[i:]...)
-
-			break
-		}
-
-		if skipped, next := skipFlagValue(tokens, i, chain); skipped {
-			remaining = append(remaining, tok)
-
-			if next != i {
-				i = next
-				remaining = append(remaining, tokens[i])
-			}
-
-			continue
-		}
-
-		if tok.Type != tokenizer.TokenTypePositional && !routesAsImplicitOperand(current, tok, chain) {
-			remaining = append(remaining, tok)
-
-			continue
-		}
-
-		route, err := handlePositionalRouting(current, chain, tokens, i)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-
-		changed := route.command != current
-		if changed {
-			current = route.command
-			chain = route.chain
-		}
-
-		if route.helpRequested {
-			markChainSelected(route.chain)
-
-			return route.chain, remaining, tok.Index, nil
-		}
-
-		if route.reprocess {
-			i--
-
-			continue
-		}
-
-		if changed {
-			commandTokenIndex = tok.Index
-
-			continue
-		}
-
-		remaining = append(remaining, tok)
-	}
-
-	chain = applyTerminalImplicitRoute(chain, remaining)
-	markChainSelected(chain)
-
-	return chain, remaining, commandTokenIndex, nil
-}
-
-// applyTerminalImplicitRoute selects implicit commands when the invocation
-// ends without an explicitly named subcommand. The terminal rule is shared with
-// completion through spec.TerminalImplicitLevels: a runnable command runs
-// itself unless operands after the -- terminator are owned by an implicit child
-// or the flags select a deeper implicit command. A built-in rendering request
-// keeps the command active only where that built-in is visible. The caller
-// records selection for the appended commands.
-func applyTerminalImplicitRoute(chain []*spec.Command, remaining []tokenizer.Token) []*spec.Command {
-	levels := spec.TerminalImplicitLevels(chain, remaining, hasOperandsAfterTerminator(remaining))
-
-	current := chain[len(chain)-1]
-
-	for range levels {
-		implicit := current.ImplicitCommand()
-		if implicit == nil {
-			break
-		}
-
-		chain = append(chain, implicit)
-		current = implicit
-	}
-
-	return chain
-}
-
-// hasOperandsAfterTerminator reports whether any token follows the -- terminator.
-func hasOperandsAfterTerminator(tokens []tokenizer.Token) bool {
-	for position, tok := range tokens {
-		if tok.Type == tokenizer.TokenTypeTerminator {
-			return position+1 < len(tokens)
-		}
-	}
-
-	return false
-}
-
-// routesAsImplicitOperand reports whether tok is a negative-number value that
-// the token parser binds as a positional, so it may enter an implicit command.
-// A registered leading shorthand makes the token a flag cluster and keeps the
-// existing flag path.
-func routesAsImplicitOperand(current *spec.Command, tok tokenizer.Token, chain []*spec.Command) bool {
-	return tok.Type == tokenizer.TokenTypeShortFlag && tok.IsNegativeNumber() &&
-		current.ImplicitCommand() != nil && !spec.RoutingLeadingShortRegistered(chain, tok)
-}
-
-// skipFlagValue reports whether the flag token at position takes the following
-// token as its value during routing, and the position of the last token the
-// flag consumes. Arity follows spec.RoutingFlagConsumesNext, the precedence
-// shared with terminal implicit selection.
-func skipFlagValue(tokens []tokenizer.Token, position int, chain []*spec.Command) (bool, int) {
-	tok := tokens[position]
-	if (tok.Type != tokenizer.TokenTypeLongFlag && tok.Type != tokenizer.TokenTypeShortFlag) ||
-		!spec.RoutingFlagConsumesNext(chain, tok) {
-		return false, position
-	}
-
-	if position+1 < len(tokens) && tokens[position+1].CanBindAsFlagValue() {
-		return true, position + 1
-	}
-
-	return true, position
-}
-
-// parseTokens binds the routed tokens to flags, positionals, dash arguments,
-// and raw arguments. A token-level parse error does not stop parsing: the bad
-// token is skipped (a flag missing its value stays unset) and parsing goes on,
-// so a built-in --help or --version request anywhere before the -- terminator
-// and the raw-args boundary renders instead of failing. Without such a
-// request the first error is returned, together with the flag values parsed
-// before it, the positional operands, and the count parsed from tokens before
-// commandTokenIndex.
-func parseTokens(cmdChain []*spec.Command, tokens []tokenizer.Token, index *flagIndex, commandTokenIndex int) (flagTokens, []string, []string, []string, error) {
-	parser := newTokenParser(cmdChain, tokens, index)
-
-	var (
-		firstErr         error
-		valuesAtFirstErr map[*spec.Flag][]string
-		leadingOperands  int
-	)
-
-	for parser.scanner.HasNext() {
-		tok, _ := parser.scanner.Next()
-		beforePos := len(parser.posTokens)
-
-		var err error
-
-		switch tok.Type {
-		case tokenizer.TokenTypeLongFlag:
-			err = parser.parseLongFlag(tok)
-		case tokenizer.TokenTypeShortFlag:
-			err = parser.parseShortFlag(tok)
-		case tokenizer.TokenTypePositional:
-			parser.parsePositional(tok)
-		case tokenizer.TokenTypeTerminator:
-			parser.parseTerminator()
-		case tokenizer.TokenTypeUnknown:
-			// No-op for unknown token type
-		}
-
-		if tok.Index < commandTokenIndex {
-			leadingOperands += len(parser.posTokens) - beforePos
-		}
-
-		if err != nil && firstErr == nil {
-			// The flags parsed before the error let an unknown-flag hint be
-			// checked against the feature gates they set, so later tokens
-			// (a --feature-gates after the bad token) must not change them.
-			// A shallow clone is a safe snapshot: the parser only appends to
-			// a flag's value slice, so later appends never change the
-			// elements this copy sees.
-			firstErr = err
-			valuesAtFirstErr = maps.Clone(parser.flagValues)
-		}
-	}
-
-	builtinErr := resolveBuiltinBoolFlags(parser.flagValues)
-
-	if firstErr != nil && !requestsHelpOrVersion(parser.flagValues) {
-		return flagTokens{values: valuesAtFirstErr, leadingOperands: leadingOperands}, parser.posTokens, nil, nil, firstErr
-	}
-
-	if builtinErr != nil {
-		return flagTokens{values: parser.flagValues}, nil, nil, nil, builtinErr
-	}
-
-	parsed := flagTokens{
-		values:          parser.flagValues,
-		spellings:       parser.flagSpellings,
-		leadingOperands: leadingOperands,
-	}
-
-	return parsed, parser.posTokens, parser.dashTokens, parser.rawTokens, nil
 }
 
 // resolveBuiltinBoolFlags applies the values of the built-in --help and

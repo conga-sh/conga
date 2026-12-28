@@ -1034,8 +1034,8 @@ func isEngineBuiltinFlag(flagSpec *spec.Flag) bool {
 // withBuiltinShort returns flagSpec with the configured built-in short rune
 // applied when it carries none, so a shared built-in flag row (the completion
 // subcommand's --help, for example) renders the same short as the synthesized
-// fallback rows. A user-declared shadow never inherits the rune: the binder
-// registers it on the injected built-in alone, so advertising it on a shadow
+// fallback rows. A user-declared shadow never inherits the rune: it resolves to
+// the injected built-in alone, so advertising it on a shadow
 // would promise a short the parser rejects.
 func withBuiltinShort(flagSpec *spec.Flag, short rune) *spec.Flag {
 	if short == 0 || flagSpec.Short != 0 || !inheritsBuiltinShort(flagSpec) {
@@ -1214,7 +1214,7 @@ func formatGroupHint(label string, names []string) string {
 // formatGlobalFlags renders the "Global Flags" section listing non-hidden flags
 // inherited from ancestor commands. It only appears on subcommand help screens
 // (chains longer than one command), excludes the shared built-in --help/--version
-// definitions (injected into the binder lookup map rather than cmd.Flags, while
+// definitions (resolved by name on the chain rather than listed in cmd.Flags, while
 // user-declared shadows stay regular flags), and is suppressed entirely for
 // built-in infrastructure commands (completion, help, version), whose operation
 // never uses the root flags.

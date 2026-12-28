@@ -674,6 +674,10 @@ func (raw *DashArgs) String() string {
 // Parsing stops at the first unrecognized flag or argument, forwarding all remaining
 // tokens into the container. This container supports proxy commands and CLI wrappers.
 //
+// A subcommand's flags can come before its name, but a word typed before the last
+// command name on the line never starts collection. When the line names no
+// command, an implicit command can collect from the first word that qualifies.
+//
 // RawArgs is a leaf-only collector: a command declaring it cannot also declare
 // subcommands, including declared built-in help, version, and completion command
 // fields, and every positional argument before the collector must be a required

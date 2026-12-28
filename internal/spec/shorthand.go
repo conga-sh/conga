@@ -16,7 +16,7 @@ type ShorthandStep struct {
 
 // ShorthandWalk is the arity classification of one shorthand cluster. It is the
 // single source of the cluster arity rules shared by the token parser, routing
-// lookahead, implicit-depth scanning, and the completion walker.
+// lookahead, implicit-depth scanning, and completion.
 type ShorthandWalk struct {
 	// Steps holds one entry per resolved rune, in rune order, up to and
 	// including the first value-taking rune.
@@ -35,7 +35,7 @@ type ShorthandWalk struct {
 // rune is not registered. hasAttachedValue mirrors the parser's arity rule: a
 // final value-taking rune consumes the next token only when no value is
 // attached. Runes after a value-taking rune are part of its value and are never
-// resolved. The walker classifies only; callers bind values themselves.
+// resolved. The walk classifies only; callers bind values themselves.
 func WalkShorthand(runes []rune, hasAttachedValue bool, resolve func(rune) (*Flag, int)) ShorthandWalk {
 	walk := ShorthandWalk{
 		Steps:        make([]ShorthandStep, 0, len(runes)),

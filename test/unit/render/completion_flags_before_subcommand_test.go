@@ -8,6 +8,8 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -539,9 +541,9 @@ func (c *clusterDigitFlagDeploy) Run(_ context.Context, _ *conga.Session) error 
 	return nil
 }
 
-// TestCompletion_ClusterPreservesRawForDigitFlag guards that consumeShortFlag
-// keeps the original Raw token on the deferred remainder so -q5 is not re-read
-// as the negative-number operand -5.
+// TestCompletion_ClusterPreservesRawForDigitFlag guards that -q5 typed before
+// the command name stays one shorthand cluster and is not re-read as the
+// negative-number operand -5.
 func TestCompletion_ClusterPreservesRawForDigitFlag(t *testing.T) {
 	t.Parallel()
 
@@ -680,4 +682,188 @@ func TestCompletion_ClusterWithImplicitSiblingConflictingArity(t *testing.T) {
 	assert.True(t, runCLI.Other.IsSelected())
 	assert.True(t, runCLI.Other.Get().Force.Get())
 	assert.True(t, runCLI.Other.Get().Good.Get())
+}
+
+type afterCommandWordsCLI struct {
+	Quiet  conga.OptionalFlag[bool] `short:"q"`
+	Loud   conga.OptionalFlag[bool] `short:"l"`
+	Deploy conga.Command[afterCommandWordsDeploy]
+	Store  conga.Command[afterCommandWordsStore]
+}
+
+type afterCommandWordsDeploy struct {
+	Env  conga.OptionalFlag[string] `enum:"dev,prod" short:"e"`
+	File conga.OptionalArg[string]  `enum:"f1,f2"`
+}
+
+func (c *afterCommandWordsDeploy) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+type afterCommandWordsStore struct {
+	Mid conga.OptionalFlag[string] `bootstrap:"true" enum:"m1,m2" short:"m"`
+	Get conga.Command[afterCommandWordsGet]
+}
+
+func (c *afterCommandWordsStore) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	return nil
+}
+
+type afterCommandWordsGet struct {
+	Dir  conga.OptionalFlag[string]
+	Item conga.OptionalArg[string] `enum:"f1,f2"`
+
+	mid     *conga.OptionalFlag[string]
+	seenMid []string
+}
+
+func (c *afterCommandWordsGet) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.seenMid = append(c.seenMid, c.mid.Get())
+
+	return nil
+}
+
+func (c *afterCommandWordsGet) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func newAfterCommandWordsCLI() *afterCommandWordsCLI {
+	cli := &afterCommandWordsCLI{}
+	cli.Store.Get().Get.Get().mid = &cli.Store.Get().Mid
+
+	return cli
+}
+
+func TestCompletion_FlagValueAfterCommandWords(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flag waits for its value", func(t *testing.T) {
+		t.Parallel()
+
+		got := runCompleteExport(t, newAfterCommandWordsCLI(), "-m", "store", "get", "")
+
+		assert.Equal(t, `{"candidates":[{"value":"m1","display":"m1","tag":"values"},{"value":"m2","display":"m2","tag":"values"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+	})
+
+	t.Run("argument after the value", func(t *testing.T) {
+		t.Parallel()
+
+		completeCLI := newAfterCommandWordsCLI()
+
+		got := runCompleteExport(t, completeCLI, "-m", "store", "get", "m1", "")
+
+		assert.Equal(t, `{"candidates":[{"value":"f1","display":"f1","tag":"arguments"},{"value":"f2","display":"f2","tag":"arguments"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+		assert.Equal(t, []string{"m1"}, completeCLI.Store.Get().Get.Get().seenMid)
+
+		runCLI := newAfterCommandWordsCLI()
+
+		app := conga.New(runCLI).Name("app").Args([]string{"-m", "store", "get", "m1"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "m1", runCLI.Store.Get().Mid.Get())
+		assert.Equal(t, []string{"m1"}, runCLI.Store.Get().Get.Get().seenMid)
+	})
+
+	t.Run("flag names after the value", func(t *testing.T) {
+		t.Parallel()
+
+		got := runCompleteExport(t, newAfterCommandWordsCLI(), "-m", "store", "get", "m1", "-")
+
+		assert.Equal(t, `{"candidates":[{"value":"--dir","display":"--dir","style":"blue","tag":"longhand flags"},{"value":"--quiet","display":"--quiet","tag":"longhand flags"},{"value":"--loud","display":"--loud","tag":"longhand flags"},{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"},{"value":"-q","display":"-q","tag":"shorthand flags"},{"value":"-l","display":"-l","tag":"shorthand flags"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+	})
+}
+
+func TestCompletion_LineTheRunRejects(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stray word fills the argument", func(t *testing.T) {
+		t.Parallel()
+
+		got := runCompleteExport(t, newAfterCommandWordsCLI(), "x", "deploy", "")
+
+		assert.Equal(t, `{"candidates":[],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+
+		app := conga.New(newAfterCommandWordsCLI()).Name("app").Args([]string{"x", "deploy"})
+
+		err := app.RunContext(t.Context())
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `unknown command "x"`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "", errlines.Note(err))
+	})
+
+	t.Run("earlier flag without its value", func(t *testing.T) {
+		t.Parallel()
+
+		got := runCompleteExport(t, newAfterCommandWordsCLI(), "--env", "--loud", "")
+
+		assert.Equal(t, `{"candidates":[{"value":"deploy","display":"deploy","tag":"commands"},{"value":"store","display":"store","tag":"commands"},{"value":"completion","display":"completion","description":"Generate shell completion scripts","tag":"commands"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+
+		app := conga.New(newAfterCommandWordsCLI()).Name("app").Args([]string{"--env", "--loud", "deploy"})
+
+		err := app.RunContext(t.Context())
+
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, `flag --env=STRING requires a value`, err.Error())
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "", errlines.Note(err))
+	})
+}
+
+type sharedWithImplicitSiblingCLI struct {
+	Serve  conga.Command[sharedWithImplicitSiblingServe] `implicit:"true"`
+	Deploy conga.Command[sharedWithImplicitSiblingDeploy]
+}
+
+type sharedWithImplicitSiblingServe struct {
+	Env conga.OptionalFlag[string]
+}
+
+func (c *sharedWithImplicitSiblingServe) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+type sharedWithImplicitSiblingDeploy struct {
+	Env conga.OptionalFlag[string] `bootstrap:"true"`
+
+	seenEnv []string
+}
+
+func (c *sharedWithImplicitSiblingDeploy) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.seenEnv = append(c.seenEnv, c.Env.Get())
+
+	return nil
+}
+
+func (c *sharedWithImplicitSiblingDeploy) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func TestCompletion_FlagSharedWithImplicitSibling(t *testing.T) {
+	t.Parallel()
+
+	t.Run("attached value", func(t *testing.T) {
+		t.Parallel()
+
+		var cli sharedWithImplicitSiblingCLI
+
+		got := runCompleteExport(t, &cli, "--env=prod", "deploy", "-")
+
+		assert.Equal(t, `{"candidates":[{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+		assert.Equal(t, []string{"prod"}, cli.Deploy.Get().seenEnv)
+	})
+
+	t.Run("separate value", func(t *testing.T) {
+		t.Parallel()
+
+		var cli sharedWithImplicitSiblingCLI
+
+		got := runCompleteExport(t, &cli, "--env", "prod", "deploy", "-")
+
+		assert.Equal(t, `{"candidates":[{"value":"--help","display":"--help","description":"Show help","tag":"longhand flags"}],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+		assert.Equal(t, []string{"prod"}, cli.Deploy.Get().seenEnv)
+	})
 }

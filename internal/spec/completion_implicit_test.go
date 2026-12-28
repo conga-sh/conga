@@ -6,6 +6,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga/internal/spec"
+	"github.com/conga-sh/conga/internal/tokenizer"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -308,67 +309,67 @@ func TestComplete_ImplicitCommandFlagBeforeOperand(t *testing.T) {
 	assert.SliceContains(t, values, "--dry-run")
 }
 
-func TestAnalyzeCompletion_ImplicitCommandChain(t *testing.T) {
+func TestParseTokens_ImplicitCommandChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{""})
+	route, _ := parseTyped(root, []string{""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_RunnableParentKeepsChain(t *testing.T) {
+func TestParseTokens_RunnableParentKeepsChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{""})
+	route, _ := parseTyped(root, []string{""})
 
-	assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_FlagSelectsRunnableImplicit(t *testing.T) {
+func TestParseTokens_FlagSelectsRunnableImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"-n", ""})
+	route, _ := parseTyped(root, []string{"-n", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_ChildFlagBeforeHelpSelectsImplicit(t *testing.T) {
+func TestParseTokens_ChildFlagBeforeHelpSelectsImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"-n", "--help", ""})
+	route, _ := parseTyped(root, []string{"-n", "--help", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_SiblingFlagDoesNotSelectImplicit(t *testing.T) {
+func TestParseTokens_SiblingFlagDoesNotSelectImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableSiblingRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--frozen", ""})
+	route, _ := parseTyped(root, []string{"--frozen", ""})
 
-	assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_SiblingValueFlagBeforeNameRoutesToImplicit(t *testing.T) {
+func TestParseTokens_SiblingValueFlagBeforeNameRoutesToImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionSiblingValueRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--env", "prod", "deploy", ""})
+	route, _ := parseTyped(root, []string{"--env", "prod", "deploy", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_DeepChainFlagSelectsNeededDepth(t *testing.T) {
+func TestParseTokens_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 	t.Parallel()
 
 	t.Run("mid flag stops at the runnable intermediate", func(t *testing.T) {
@@ -376,9 +377,9 @@ func TestAnalyzeCompletion_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 
 		root := buildCompletionDeepRunnableRoot(t)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--mid-flag", ""})
+		route, _ := parseTyped(root, []string{"--mid-flag", ""})
 
-		assert.Equal(t, []string{"tool", "mid"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool", "mid"}, commandNames(route.Chain))
 	})
 
 	t.Run("leaf flag descends to the implicit leaf", func(t *testing.T) {
@@ -386,20 +387,20 @@ func TestAnalyzeCompletion_DeepChainFlagSelectsNeededDepth(t *testing.T) {
 
 		root := buildCompletionDeepRunnableRoot(t)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--deep", ""})
+		route, _ := parseTyped(root, []string{"--deep", ""})
 
-		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
 	})
 }
 
-func TestAnalyzeCompletion_FlagBeforeExplicitNameRoutesToChild(t *testing.T) {
+func TestParseTokens_FlagBeforeExplicitNameRoutesToChild(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionExplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--deep", "mid", ""})
+	route, _ := parseTyped(root, []string{"--deep", "mid", ""})
 
-	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
 }
 
 func TestComplete_FlagBeforeExplicitNameSelectsChild(t *testing.T) {
@@ -415,66 +416,66 @@ func TestComplete_FlagBeforeExplicitNameSelectsChild(t *testing.T) {
 	assert.NotSliceContains(t, values, "run")
 }
 
-func TestAnalyzeCompletion_PendingFlagBeforeTerminatorRoutesToChild(t *testing.T) {
+func TestParseTokens_PendingFlagBeforeTerminatorRoutesToChild(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionDeepRunnableRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--deep", "--", ""})
+	route, _ := parseTyped(root, []string{"--deep", "--", ""})
 
-	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_BuiltinShortInClusterSelectsImplicit(t *testing.T) {
+func TestParseTokens_BuiltinShortInClusterSelectsImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"-hn", ""})
+	route, _ := parseTyped(root, []string{"-hn", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_ChildFlagBeforeVersionRoutesToChild(t *testing.T) {
+func TestParseTokens_ChildFlagBeforeVersionRoutesToChild(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"-n", "--version", ""})
+	route, _ := parseTyped(root, []string{"-n", "--version", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_TerminatorOperandsFollowFlagSelectedChain(t *testing.T) {
+func TestParseTokens_TerminatorOperandsFollowFlagSelectedChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionDashRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--mid-flag", "--", "x", ""})
+	route, line := parseTyped(root, []string{"--mid-flag", "--", "x", ""})
 
-	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
-	assert.Equal(t, []string{"x"}, analysis.DashArgs)
+	assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"x"}, line.Dash)
 }
 
-func TestAnalyzeCompletion_BuiltinRequestKeepsChain(t *testing.T) {
+func TestParseTokens_BuiltinRequestKeepsChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--help", ""})
+	route, _ := parseTyped(root, []string{"--help", ""})
 
-	assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 }
 
-func TestAnalyzeCompletion_ImplicitCommandPositionals(t *testing.T) {
+func TestParseTokens_ImplicitCommandPositionals(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"script.ts", ""})
+	route, line := parseTyped(root, []string{"script.ts", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
-	assert.Equal(t, []string{"script.ts"}, analysis.PositionalArgs)
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"script.ts"}, line.Positionals)
 }
 
 func TestComplete_ImplicitCommandTerminatorCandidates(t *testing.T) {
@@ -487,18 +488,18 @@ func TestComplete_ImplicitCommandTerminatorCandidates(t *testing.T) {
 	assert.Equal(t, []string{"a.ts", "b.ts"}, itemValues(result.Items))
 }
 
-func TestAnalyzeCompletion_ImplicitTerminatorChain(t *testing.T) {
+func TestParseTokens_ImplicitTerminatorChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--", "script.ts", ""})
+	route, line := parseTyped(root, []string{"--", "script.ts", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
-	assert.Equal(t, []string{"script.ts"}, analysis.PositionalArgs)
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"script.ts"}, line.Positionals)
 }
 
-func TestAnalyzeCompletion_BuiltinVersionKeepsRootChain(t *testing.T) {
+func TestParseTokens_BuiltinVersionKeepsRootChain(t *testing.T) {
 	t.Parallel()
 
 	t.Run("long flag", func(t *testing.T) {
@@ -506,9 +507,9 @@ func TestAnalyzeCompletion_BuiltinVersionKeepsRootChain(t *testing.T) {
 
 		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--version", ""})
+		route, _ := parseTyped(root, []string{"--version", ""})
 
-		assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 	})
 
 	t.Run("short flag", func(t *testing.T) {
@@ -517,24 +518,24 @@ func TestAnalyzeCompletion_BuiltinVersionKeepsRootChain(t *testing.T) {
 		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 		root.VersionShort = 'V'
 
-		analysis := spec.AnalyzeCompletion(root, []string{"-V", ""})
+		route, _ := parseTyped(root, []string{"-V", ""})
 
-		assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 	})
 }
 
-func TestAnalyzeCompletion_HelpBeforeTerminatorStopsAtRequiredDepth(t *testing.T) {
+func TestParseTokens_HelpBeforeTerminatorStopsAtRequiredDepth(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionDeepRunnableRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--mid-flag", "--help", "--", "x", ""})
+	route, line := parseTyped(root, []string{"--mid-flag", "--help", "--", "x", ""})
 
-	assert.Equal(t, []string{"tool", "mid"}, commandNames(analysis.CommandChain))
-	assert.Equal(t, []string{"x"}, analysis.PositionalArgs)
+	assert.Equal(t, []string{"tool", "mid"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"x"}, line.Positionals)
 }
 
-func TestAnalyzeCompletion_RootOnlyVersionDoesNotStopAtRequiredDepth(t *testing.T) {
+func TestParseTokens_RootOnlyVersionDoesNotStopAtRequiredDepth(t *testing.T) {
 	t.Parallel()
 
 	t.Run("long flag", func(t *testing.T) {
@@ -542,10 +543,10 @@ func TestAnalyzeCompletion_RootOnlyVersionDoesNotStopAtRequiredDepth(t *testing.
 
 		root := buildCompletionDeepRunnableRoot(t)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--mid-flag", "--version", "--", "x", ""})
+		route, line := parseTyped(root, []string{"--mid-flag", "--version", "--", "x", ""})
 
-		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
-		assert.Equal(t, []string{"x"}, analysis.PositionalArgs)
+		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"x"}, line.Positionals)
 	})
 
 	t.Run("short flag", func(t *testing.T) {
@@ -554,14 +555,14 @@ func TestAnalyzeCompletion_RootOnlyVersionDoesNotStopAtRequiredDepth(t *testing.
 		root := buildCompletionDeepRunnableRoot(t)
 		root.VersionShort = 'V'
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--mid-flag", "-V", "--", "x", ""})
+		route, line := parseTyped(root, []string{"--mid-flag", "-V", "--", "x", ""})
 
-		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(analysis.CommandChain))
-		assert.Equal(t, []string{"x"}, analysis.PositionalArgs)
+		assert.Equal(t, []string{"tool", "mid", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"x"}, line.Positionals)
 	})
 }
 
-func TestAnalyzeCompletion_VersionBuiltinNotShadowedByImplicitCommand(t *testing.T) {
+func TestParseTokens_VersionBuiltinNotShadowedByImplicitCommand(t *testing.T) {
 	t.Parallel()
 
 	t.Run("short flag", func(t *testing.T) {
@@ -573,9 +574,9 @@ func TestAnalyzeCompletion_VersionBuiltinNotShadowedByImplicitCommand(t *testing
 		})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"-V", ""})
+		route, _ := parseTyped(root, []string{"-V", ""})
 
-		assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 	})
 
 	t.Run("long flag", func(t *testing.T) {
@@ -586,9 +587,9 @@ func TestAnalyzeCompletion_VersionBuiltinNotShadowedByImplicitCommand(t *testing
 		})
 		assert.NoError(t, err)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--version", ""})
+		route, _ := parseTyped(root, []string{"--version", ""})
 
-		assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 	})
 }
 
@@ -688,26 +689,26 @@ func TestComplete_FlagSelectedDeprecatedImplicitOffersOperands(t *testing.T) {
 	})
 }
 
-func TestAnalyzeCompletion_BuiltinBeforeTerminatorKeepsChain(t *testing.T) {
+func TestParseTokens_BuiltinBeforeTerminatorKeepsChain(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--help", "--", ""})
+	route, _ := parseTyped(root, []string{"--help", "--", ""})
 
-	assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 }
 
-// A false --help is no built-in request, so the walker follows the implicit
+// A false --help is no built-in request, so routing follows the implicit
 // child into the operands after -- as it does without the flag.
-func TestAnalyzeCompletion_FalseBuiltinBeforeTerminatorFollowsImplicit(t *testing.T) {
+func TestParseTokens_FalseBuiltinBeforeTerminatorFollowsImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--help=false", "--", ""})
+	route, _ := parseTyped(root, []string{"--help=false", "--", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 }
 
 func TestComplete_BuiltinBeforeTerminatorOmitsImplicitOperands(t *testing.T) {
@@ -720,7 +721,7 @@ func TestComplete_BuiltinBeforeTerminatorOmitsImplicitOperands(t *testing.T) {
 	assert.Zero(t, result.Items)
 }
 
-func TestAnalyzeCompletion_BareTerminatorKeepsRunnableChain(t *testing.T) {
+func TestParseTokens_BareTerminatorKeepsRunnableChain(t *testing.T) {
 	t.Parallel()
 
 	t.Run("no operand follows", func(t *testing.T) {
@@ -728,9 +729,9 @@ func TestAnalyzeCompletion_BareTerminatorKeepsRunnableChain(t *testing.T) {
 
 		root := buildCompletionRunnableImplicitRoot(t)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--", ""})
+		route, _ := parseTyped(root, []string{"--", ""})
 
-		assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 	})
 
 	t.Run("operand follows", func(t *testing.T) {
@@ -738,9 +739,9 @@ func TestAnalyzeCompletion_BareTerminatorKeepsRunnableChain(t *testing.T) {
 
 		root := buildCompletionRunnableImplicitRoot(t)
 
-		analysis := spec.AnalyzeCompletion(root, []string{"--", "x", ""})
+		route, _ := parseTyped(root, []string{"--", "x", ""})
 
-		assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
 	})
 }
 
@@ -754,18 +755,18 @@ func TestComplete_BareTerminatorTreatsFragmentAsOperand(t *testing.T) {
 	assert.Equal(t, []string{"a.ts", "b.ts"}, itemValues(result.Items))
 }
 
-func TestAnalyzeCompletion_NegativeNumberRoutesToImplicit(t *testing.T) {
+func TestParseTokens_NegativeNumberRoutesToImplicit(t *testing.T) {
 	t.Parallel()
 
 	root := buildCompletionRunnableImplicitRoot(t)
 
-	analysis := spec.AnalyzeCompletion(root, []string{"-5", ""})
+	route, line := parseTyped(root, []string{"-5", ""})
 
-	assert.Equal(t, []string{"tool", "run"}, commandNames(analysis.CommandChain))
-	assert.Equal(t, []string{"-5"}, analysis.PositionalArgs)
+	assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+	assert.Equal(t, []string{"-5"}, line.Positionals)
 }
 
-func TestAnalyzeCompletion_NoCLIHelpShadowDoesNotEnterImplicit(t *testing.T) {
+func TestParseTokens_NoCLIHelpShadowDoesNotEnterImplicit(t *testing.T) {
 	t.Parallel()
 
 	leaf := &spec.Command{Name: "run", Implicit: true, IsRunnable: true}
@@ -777,9 +778,9 @@ func TestAnalyzeCompletion_NoCLIHelpShadowDoesNotEnterImplicit(t *testing.T) {
 		Subcommands: []*spec.Command{leaf},
 	}
 
-	analysis := spec.AnalyzeCompletion(root, []string{"--help", ""})
+	route, _ := parseTyped(root, []string{"--help", ""})
 
-	assert.Equal(t, []string{"tool"}, commandNames(analysis.CommandChain))
+	assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
 }
 
 func TestComplete_HiddenImplicitCommandSurfaceSuppressed(t *testing.T) {
@@ -967,12 +968,14 @@ func TestComplete_UnknownFlagWithoutSelectionKeepsSiblingCandidates(t *testing.T
 	assert.Equal(t, []string{"install"}, values)
 }
 
-func TestComplete_UnknownFlagBeforeExplicitRawSiblingEntersRawMode(t *testing.T) {
+// A flag typed before the command name never starts its RawArgs, so the word
+// offers the sibling's flags beside the raw candidates a dash word may start.
+func TestComplete_UnknownFlagBeforeExplicitRawSiblingDoesNotStartRawMode(t *testing.T) {
 	t.Parallel()
 
 	values := completeRawImplicit(t, []string{"--unknown-flag", "install", "-"})
 
-	assert.Equal(t, []string{"-SIBLING-RAW"}, values)
+	assert.Equal(t, []string{"--help", "--why", "-SIBLING-RAW"}, values)
 }
 
 func commandNames(commands []*spec.Command) []string {
@@ -991,4 +994,10 @@ func itemValues(items []predict.Item) []string {
 	}
 
 	return values
+}
+
+// parseTyped reads every word but the last, the word at the cursor, as the run
+// reads a command line.
+func parseTyped(root *spec.Command, words []string) (spec.Route, spec.Line) {
+	return spec.ParseTokens(root, tokenizer.Tokenize(words[:len(words)-1]))
 }

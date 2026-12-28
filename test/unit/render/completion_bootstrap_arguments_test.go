@@ -11,6 +11,8 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -471,9 +473,9 @@ func (c *rawBesideImplicitSiblingExec) Run(_ context.Context, _ *conga.Session) 
 	return nil
 }
 
-// The run resolves --env through the implicit deploy and then routes to exec,
-// which does not declare it, so exec receives the flag and its value.
-func TestCompletion_BootstrapRawArgsKeepsImplicitSiblingFlag(t *testing.T) {
+// --env is typed before exec, which does not declare it, so the run rejects the
+// line and exec's RawArgs never receive the flag or its value.
+func TestCompletion_ImplicitSiblingFlagBeforeRawCommand(t *testing.T) {
 	t.Parallel()
 
 	var completeCLI rawBesideImplicitSiblingCLI
@@ -481,7 +483,7 @@ func TestCompletion_BootstrapRawArgsKeepsImplicitSiblingFlag(t *testing.T) {
 	got := runCompleteExport(t, &completeCLI, "--env", "x", "exec", "y", "")
 
 	assert.Equal(t, `{"candidates":[],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
-	assert.Equal(t, []string{"--env", "x", "y"}, completeCLI.Exec.Get().words)
+	assert.Equal(t, []string{"y"}, completeCLI.Exec.Get().words)
 
 	var runCLI rawBesideImplicitSiblingCLI
 
@@ -496,9 +498,10 @@ func TestCompletion_BootstrapRawArgsKeepsImplicitSiblingFlag(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"--env", "x", "y"}, runCLI.Exec.Get().Words.Get())
-	assert.Equal(t, []string{"--env", "x", "y"}, runCLI.Exec.Get().words)
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, `unknown flag "--env"`, err.Error())
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, "", errlines.Note(err))
 }
 
 type dashManifestCLI struct {

@@ -172,7 +172,7 @@ func (c *featureVersionShadowCLI) Run(_ context.Context, session *conga.Session)
 
 // TestBuiltinShort_UserShadows pins the rule that a configured built-in rune
 // never leaks onto a user-declared flag reusing the freed help/version name or
-// alias: the binder registers the rune on the injected built-in alone, so a
+// alias: the rune resolves to the injected built-in alone, so a
 // shadow row advertising it would promise a short the parser rejects.
 func TestBuiltinShort_UserShadows(t *testing.T) {
 	t.Parallel()
@@ -246,8 +246,8 @@ func TestBuiltinShort_UserShadows(t *testing.T) {
 }
 
 // TestBuiltinShort_EngineOwnedShadows pins that an engine-owned Features map
-// flag reusing a freed built-in name renders long-only: the binder registers
-// the configured rune on the injected built-in alone, so the synthesized flag
+// flag reusing a freed built-in name renders long-only: the configured rune
+// resolves to the injected built-in alone, so the synthesized flag
 // must not advertise a short the parser rejects.
 func TestBuiltinShort_EngineOwnedShadows(t *testing.T) {
 	t.Parallel()

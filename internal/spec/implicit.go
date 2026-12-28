@@ -9,10 +9,10 @@ import (
 
 // ImplicitFlagDepth returns the number of implicit descendant levels required
 // to resolve the flag tokens in tokens. The chain's leaf is the current command.
-// It is the completion walker's entry point; the binder's terminal implicit
-// selection computes the same depth through flagDepthInLevels inside
-// TerminalImplicitLevels. Both surfaces therefore share one scan and cannot
-// drift: flags already declared by the routed chain, built-ins, and flags
+// Completion reads it to pick the command the typed flags select;
+// TerminalImplicitLevels, which routing applies for the run and completion,
+// computes the same depth through flagDepthInLevels. The two therefore share one
+// scan and cannot drift: flags already declared by the routed chain, built-ins, and flags
 // declared nowhere contribute nothing, and tokens after the -- terminator are
 // operands that never select a command.
 func ImplicitFlagDepth(chain []*Command, tokens []tokenizer.Token) int {
@@ -56,37 +56,6 @@ func RoutingLeadingShortRegistered(chain []*Command, tok tokenizer.Token) bool {
 	}
 
 	return shortFlagRegistered(chain, routingLevelChains(chain), tok.ShortRunes[0])
-}
-
-// FlagTokenResolves reports whether every flag a flag token names resolves on
-// chain, built-ins visible on chain included. A long flag honors the no-
-// negation form; a shorthand cluster resolves when WalkShorthand visits no
-// unresolved rune, so runes consumed as a value are never resolved.
-func FlagTokenResolves(chain []*Command, tok tokenizer.Token) bool {
-	switch tok.Type {
-	case tokenizer.TokenTypeLongFlag:
-		if FindFlagInChain(chain, tok.Name) != nil {
-			return true
-		}
-
-		return ResolveNegatedFlag(tok.Name, func(candidate string) *Flag {
-			return FindFlagInChain(chain, candidate)
-		}) != nil
-	case tokenizer.TokenTypeShortFlag:
-		walk := WalkShorthand(tok.ShortRunes, tok.HasAttachedValue, func(r rune) (*Flag, int) {
-			return FindShortFlagInChain(chain, r), 0
-		})
-
-		return walk.UnresolvedAt == -1
-	default:
-		return false
-	}
-}
-
-// BuiltinRequested reports whether tokens request a built-in rendering flag
-// visible on chain before the -- terminator.
-func BuiltinRequested(chain []*Command, tokens []tokenizer.Token) bool {
-	return builtinRequestedAt(chain, nil, tokens)
 }
 
 // TerminalImplicitLevels returns the number of implicit descendant levels the
@@ -221,9 +190,9 @@ func flagDepthInLevels(chain []*Command, levelChains [][]*Command, tokens []toke
 // holds the implicit levels strictly below chain; it supplies the arity of
 // shorthands declared only there, so a value-taking rune ends the cluster
 // exactly as the parser does. The bool --help and --version flags honor their
-// value as the binder does: the last occurrence of each decides, and a false
+// value as the run does: the last occurrence of each decides, and a false
 // or unparseable value (--help=false, -h=0, --help=maybe) is no request. The
-// binder reports an unparseable value as a bad bool later.
+// run reports an unparseable value as a bad bool later.
 func builtinRequestedAt(chain []*Command, levelChains [][]*Command, tokens []tokenizer.Token) bool {
 	var request builtinBoolRequest
 
