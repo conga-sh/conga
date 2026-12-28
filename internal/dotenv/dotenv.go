@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
 
 	"github.com/conga-sh/conga/internal/builderx"
 	"github.com/conga-sh/conga/internal/filex"
@@ -498,7 +499,9 @@ func parse(data []byte, loadedKeys map[string]string) (map[string]string, error)
 		}
 
 		lineNum++
-		trimmed := strings.TrimSpace(line)
+		// The right side stays untrimmed: in a quoted value that spans lines,
+		// the spaces before the first line break belong to the value.
+		trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
 
 		// Skip empty lines and full comment lines
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -667,7 +670,7 @@ func parseLine(line string, reader *bufio.Reader, lineNum *int, lookup func(stri
 func stripExport(line string) string {
 	// Strip the optional "export" prefix only when whitespace follows it.
 	if strings.HasPrefix(line, "export") && len(line) > len("export") && (line[len("export")] == ' ' || line[len("export")] == '\t') {
-		return strings.TrimSpace(line[len("export"):])
+		return line[len("export"):]
 	}
 
 	return line

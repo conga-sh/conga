@@ -84,6 +84,13 @@ var (
 	//go:embed testdata/multiline_no_trailing_newline_single.env
 	fixtureMultilineNoTrailingNewlineSingle []byte
 
+	// Multi-line quoted values with spaces or tabs before a line break, with
+	// LF and CRLF line endings.
+	//go:embed testdata/multiline_trailing_space.env
+	fixtureMultilineTrailingSpace []byte
+	//go:embed testdata/multiline_trailing_space_crlf.env
+	fixtureMultilineTrailingSpaceCRLF []byte
+
 	//go:embed testdata/operator_local_override.env
 	fixtureOperatorLocalOverride []byte
 
@@ -206,6 +213,38 @@ func TestDotenv_MultilineClosesOnLastLineWithoutNewline(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----", result["CERT"])
+	})
+}
+
+func TestDotenv_MultilineKeepsSpaceBeforeLineBreak(t *testing.T) {
+	t.Parallel()
+
+	t.Run("LF", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse(fixtureMultilineTrailingSpace)
+
+		assert.NoError(t, err)
+		assert.Equal(t, "one  \ntwo", result["DOUBLE_SPACES"])
+		assert.Equal(t, "one\t\ntwo", result["DOUBLE_TAB"])
+		assert.Equal(t, "one  \ntwo", result["SINGLE_SPACES"])
+		assert.Equal(t, "one\t\ntwo", result["SINGLE_TAB"])
+		assert.Equal(t, "one  \ntwo", result["EXPORT_DOUBLE_SPACES"])
+		assert.Equal(t, "one\t\ntwo", result["EXPORT_DOUBLE_TAB"])
+		assert.Equal(t, "one  \ntwo", result["EXPORT_SINGLE_SPACES"])
+		assert.Equal(t, "one\t\ntwo", result["EXPORT_SINGLE_TAB"])
+		assert.Equal(t, "one\ntwo  \nthree", result["DOUBLE_MIDDLE_LINE"])
+		assert.Equal(t, "one\ntwo  \nthree", result["SINGLE_MIDDLE_LINE"])
+	})
+
+	t.Run("CRLF", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := dotenv.Parse(fixtureMultilineTrailingSpaceCRLF)
+
+		assert.NoError(t, err)
+		assert.Equal(t, "one  \ntwo", result["DOUBLE"])
+		assert.Equal(t, "one  \ntwo", result["SINGLE"])
 	})
 }
 
@@ -1192,6 +1231,11 @@ func TestDotenv_Expansion_RejectedForms(t *testing.T) {
 			"line 1: unsupported expansion ${V:0:2...",
 		},
 		{
+			"multi-line token keeps the spaces before the newline",
+			"OUT=\"${V:0:2  \n}\"\n",
+			"line 1: unsupported expansion ${V:0:2  ...",
+		},
+		{
 			"multi-line double-quoted error uses the real newline line",
 			"OUT=\"first\n${V:0:2}\"\n",
 			"line 2: unsupported expansion ${V:0:2}",
@@ -1405,6 +1449,28 @@ func TestDotenv_LexerRules(t *testing.T) {
 
 			assert.NoError(t, err)
 			assert.Equal(t, test.want, result["A"])
+		})
+	}
+
+	unquotedSpaceTests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"trailing spaces after an unquoted value", "A=v  \n", "v"},
+		{"trailing whitespace after an exported unquoted value", "export A=v \t\r\n", "v"},
+		{"whitespace only value is empty", "A=  \r\n", ""},
+		{"trailing spaces after an inline comment", "A=v  # c  \r\n", "v"},
+	}
+
+	for _, test := range unquotedSpaceTests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := dotenv.Parse([]byte(test.content))
+
+			assert.NoError(t, err)
+			assert.Equal(t, map[string]string{"A": test.want}, result)
 		})
 	}
 
