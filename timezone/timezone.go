@@ -18,6 +18,14 @@
 //
 //	app := conga.New[CLI]().Use(timezone.RegisterLocation)
 //
+// [RegisterLocation] reads the system's zone files on Linux and macOS. On
+// Windows the package embeds Go's copy of the time zone database, which adds
+// about 400 KB to the program. A minimal Linux container may have no zone
+// files, and every zone except UTC and Local then fails as unknown time zone.
+// For such an image, embed the database in your program with this import:
+//
+//	import _ "time/tzdata"
+//
 // See https://docs.conga.sh/reference/domain-types/ for the domain type
 // reference.
 package timezone

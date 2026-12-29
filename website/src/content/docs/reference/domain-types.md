@@ -145,6 +145,8 @@ The domain packages (`network`, `system`, `timezone`, `uri`) bundle value types,
 
 The `network`, `system`, and `timezone` packages also export their predictors as standalone constructors, `network.Hosts()`, `network.NetInterfaces()`, `network.Ports()`, `network.HTTPMethods()`, `network.HTTPStatusCodes()`, `network.MIMETypes()`, `system.Signals()`, `system.Users()`, `system.Groups()`, `system.ProcessIDs()` (alias `system.PIDs()`), `system.ProcessNames()` (alias `system.Processes()`), `system.Locales()`, `system.EnvVars()`, and `timezone.Timezones()`.
 
+On Windows the `timezone` package embeds Go's copy of the time zone database. In a Linux container with no zone files, zones other than `UTC` and `Local` load only if the program [embeds the database itself](/how-to/use-domain-packages/#bind-standard-library-types).
+
 Domain types in `network` and `system` implement `encoding.TextMarshaler` with value receivers, supporting canonical text formatting and serialization.
 
 ```go

@@ -212,6 +212,10 @@ $ restart --host api.internal --zone Mars/Base
 restart: error: unknown time zone "Mars/Base" for flag --zone
 ```
 
+:::note
+`timezone.RegisterLocation` reads the system's zone files on Linux and macOS. On Windows the package embeds Go's copy of the time zone database, which adds about 400 KB to the program. A minimal Linux container may have no zone files, and every zone except `UTC` and `Local` then fails as `unknown time zone`. For such an image, embed the database in your program with `import _ "time/tzdata"`.
+:::
+
 Standard library types carry no help text of their own, so give these flags a `help` tag. `system.RegisterGroup`, `system.RegisterSignal`, `network.RegisterInterface`, and `uri.RegisterURL` bind `*user.Group`, `syscall.Signal`, `*net.Interface`, and `*url.URL` the same way.
 
 :::caution[Register these standard library types]
