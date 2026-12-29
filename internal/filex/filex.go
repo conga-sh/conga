@@ -9,12 +9,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"syscall"
 )
 
 // ErrFileSizeLimitExceeded indicates a file or stream exceeded the maximum allowed size limit.
 var ErrFileSizeLimitExceeded = errors.New("file size limit exceeded")
 
 // ReadLimited reads the file at path up to maxBytes, returning ErrFileSizeLimitExceeded if exceeded.
+// Reading a directory fails with syscall.EISDIR on every system.
 func ReadLimited(path string, maxBytes int64) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -25,8 +27,19 @@ func ReadLimited(path string, maxBytes int64) ([]byte, error) {
 		_ = file.Close() //nolint:errcheck // Best-effort file close on return.
 	}()
 
-	if st, err := file.Stat(); err == nil && st.Mode().IsRegular() && st.Size() > maxBytes {
-		return nil, fmt.Errorf("%w: file size %d bytes exceeds maximum limit of %d bytes", ErrFileSizeLimitExceeded, st.Size(), maxBytes)
+	if fileInfo, err := file.Stat(); err == nil {
+		// Windows opens a directory without error and fails the read with a generic system error.
+		if fileInfo.IsDir() {
+			return nil, &fs.PathError{
+				Op:   "read",
+				Path: path,
+				Err:  syscall.EISDIR,
+			}
+		}
+
+		if fileInfo.Mode().IsRegular() && fileInfo.Size() > maxBytes {
+			return nil, fmt.Errorf("%w: file size %d bytes exceeds maximum limit of %d bytes", ErrFileSizeLimitExceeded, fileInfo.Size(), maxBytes)
+		}
 	}
 
 	data, err := ReadLimitedReader(file, maxBytes)
