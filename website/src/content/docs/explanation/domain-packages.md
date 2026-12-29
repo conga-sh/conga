@@ -13,6 +13,8 @@ If the root package registered handlers for these domains, every CLI built with 
 
 These packages isolate external domain dependencies behind explicit imports, so applications link only the packages they import.
 
+On Windows, importing `timezone` also links Go's copy of the time zone database (about 400 KB), even in a program that uses only `timezone.Timezones()`.
+
 ## Two ways to declare a domain field
 
 Each domain package provides value types, standard library bindings, or both for its domain.
