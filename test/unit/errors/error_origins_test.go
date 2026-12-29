@@ -452,7 +452,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: %s", path, decodeErr.Error()), err.Error())
+		assert.Equal(t, fmt.Sprintf("cannot parse config file %s: %s", `"`+path+`"`, decodeErr.Error()), err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -469,7 +469,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, `config file "`+missingPath+`" does not exist`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -488,7 +488,7 @@ func TestErrorOrigins_WholeFileErrors(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(`unsupported config file format ".ini" for %q`, path), err.Error())
+		assert.Equal(t, `unsupported config file format ".ini" for "`+path+`"`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -515,7 +515,7 @@ func TestErrorOrigins_WholeFileErrors_Sequential(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, tool.json", filepath.Join(directory, "tool")), err.Error())
+		assert.Equal(t, `multiple conflicting config files found in directory "`+filepath.Join(directory, "tool")+`": config.json, tool.json`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -727,7 +727,7 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+		assert.Equal(t, `.env file "`+missing+`" does not exist`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -745,7 +745,7 @@ func TestErrorOrigins_Dotenv(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: empty key name", broken), err.Error())
+		assert.Equal(t, `.env file "`+broken+`", line 1: empty key name`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))

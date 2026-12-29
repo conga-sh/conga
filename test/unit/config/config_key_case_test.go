@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestConfigKeyCase_CamelCaseRejectsKebabKey(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "api-endpoint" in command "app"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + cfgPath + `", line 1, column 2`}, errlines.Origins(err))
 	assert.Equal(t, `did you mean "apiEndpoint"?`, errlines.Hint(err))
 	assert.Equal(t, conga.SourceNone, cli.APIEndpoint.Source())
 	assert.Equal(t, "", cli.APIEndpoint.Get())
@@ -87,7 +86,7 @@ func TestConfigKeyCase_CoercionErrorNamesCasedKey(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value "many" for flag --max-conns`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy_app.max_conns" in config file %q, line 1, column 30`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "deploy_app.max_conns" in config file "` + cfgPath + `", line 1, column 30`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, 1, app.ExitCode(err))

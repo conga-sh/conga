@@ -162,3 +162,36 @@ func TestExpandTilde_UnresolvableHome(t *testing.T) {
 
 	assert.Equal(t, "~/docs", pathx.ExpandTilde("~/docs", getenv))
 }
+
+func TestQuote(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "windows path", path: `C:\Users\me`, want: `"C:\Users\me"`},
+		{name: "UNC path", path: `\\srv\share`, want: `"\\srv\share"`},
+		{name: "unix path", path: "/etc/app.json", want: `"/etc/app.json"`},
+		{name: "empty path", path: "", want: `""`},
+		{name: "embedded double quote", path: `C:\My Dir"`, want: `"C:\My Dir\""`},
+		{name: "drive root trailing backslash", path: `C:\`, want: `"C:\"`},
+		{name: "trailing backslash", path: `C:\data\`, want: `"C:\data\"`},
+		{name: "newline", path: "a\nb", want: `"a\nb"`},
+		{name: "escape code", path: "a\x1bb", want: `"a\x1bb"`},
+		{name: "narrow no-break space", path: "a\u202fb", want: `"a\u202fb"`},
+		{name: "invalid UTF-8 byte", path: "a\xffb", want: `"a\xffb"`},
+		{name: "literal backslash n", path: `C:\new`, want: `"C:\new"`},
+		{name: "backslash before double quote", path: `a\"b`, want: `"a\\"b"`},
+		{name: "backslash before newline", path: "a\\\nb", want: `"a\\nb"`},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.want, pathx.Quote(testCase.path))
+		})
+	}
+}

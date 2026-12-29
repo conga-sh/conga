@@ -7,6 +7,8 @@ package configdata
 import (
 	"maps"
 	"strconv"
+
+	"github.com/conga-sh/conga/internal/pathx"
 )
 
 // ScopeSeparator separates an origin from its optional scope in rendered
@@ -87,7 +89,7 @@ func (v Value) OriginText() string {
 		line, column = v.Line, v.Column
 	}
 
-	return "config file " + strconv.Quote(detail) + positionText(line, column)
+	return "config file " + pathx.Quote(detail) + positionText(line, column)
 }
 
 // KeyOriginText renders the value's origin for an error "from:" line that
@@ -104,7 +106,7 @@ func (v Value) KeyOriginText(keyPath string) string {
 	case v.Document:
 		return "config key " + strconv.Quote(keyPath) + " set by " + detail
 	default:
-		return "config key " + strconv.Quote(keyPath) + " in config file " + strconv.Quote(detail) + positionText(v.Line, v.Column)
+		return "config key " + strconv.Quote(keyPath) + " in config file " + pathx.Quote(detail) + positionText(v.Line, v.Column)
 	}
 }
 

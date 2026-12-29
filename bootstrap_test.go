@@ -3,7 +3,6 @@ package conga_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -491,7 +490,7 @@ func TestBootstrapper_Dotenv(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed), err.Error())
+		assert.Equal(t, `.env file "`+malformed+`", line 1: missing '=' in statement`, err.Error())
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 	})
 
@@ -506,7 +505,7 @@ func TestBootstrapper_Dotenv(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+		assert.Equal(t, `.env file "`+missing+`" does not exist`, err.Error())
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
 	})

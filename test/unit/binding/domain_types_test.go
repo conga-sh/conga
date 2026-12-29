@@ -201,7 +201,7 @@ func TestEmptyPathConfig(t *testing.T) {
 			t.Parallel()
 
 			configPath := writeConfigFile(t, `{"`+value.key+`": "`+value.value+`"}`)
-			origin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, value.key, configPath, len(value.key)+6)
+			origin := fmt.Sprintf(`config key %q in config file %s, line 1, column %d`, value.key, `"`+configPath+`"`, len(value.key)+6)
 
 			cli := new(emptyPathCLI)
 			app := conga.New(cli).
@@ -233,7 +233,7 @@ func TestEmptyPathConfigEmptyStringReachesTheParser(t *testing.T) {
 			t.Parallel()
 
 			configPath := writeConfigFile(t, `{"`+key+`": ""}`)
-			origin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, key, configPath, len(key)+6)
+			origin := fmt.Sprintf(`config key %q in config file %s, line 1, column %d`, key, `"`+configPath+`"`, len(key)+6)
 
 			cli := new(emptyPathCLI)
 			app := conga.New(cli).

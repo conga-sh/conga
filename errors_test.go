@@ -260,7 +260,7 @@ func TestErrorTypesByFailure(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
+		assert.Equal(t, `config file "`+missing+`" does not exist`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -307,7 +307,7 @@ func TestErrorPathWrongKind(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, fmt.Sprintf("%q is a directory, but a file was expected", tmpDir), err.Error())
+	assert.Equal(t, `"`+tmpDir+`" is a directory, but a file was expected`, err.Error())
 }
 
 func TestValidationErrorPathKindRender(t *testing.T) {
@@ -320,7 +320,7 @@ func TestValidationErrorPathKindRender(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, fmt.Sprintf("%q is a directory, but a file was expected for flag --file", tmpDir), err.Error())
+	assert.Equal(t, `"`+tmpDir+`" is a directory, but a file was expected for flag --file`, err.Error())
 }
 
 func TestValidationErrorExecutableRender(t *testing.T) {
@@ -338,7 +338,7 @@ func TestValidationErrorExecutableRender(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, fmt.Sprintf("%q is not executable for flag --prog", progPath), err.Error())
+	assert.Equal(t, `"`+progPath+`" is not executable for flag --prog`, err.Error())
 }
 
 func TestValidationErrorSymlinkRender(t *testing.T) {
@@ -352,7 +352,7 @@ func TestValidationErrorSymlinkRender(t *testing.T) {
 
 	assert.Error(t, err)
 	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, fmt.Sprintf("%q is not a symbolic link for flag --hook", hookPath), err.Error())
+	assert.Equal(t, `"`+hookPath+`" is not a symbolic link for flag --hook`, err.Error())
 }
 
 func TestSchemaErrorFileTagExclusionExistingExecutable(t *testing.T) {
@@ -723,7 +723,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		{
 			name:       "command-line wrong path kind",
 			args:       []string{"--in", dirPath},
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
+			message:    `"` + dirPath + `" is a directory, but a file was expected for flag --in`,
 			causeType:  "*conga.pathKindError",
 			usage:      true,
 			exitCode:   2,
@@ -732,7 +732,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		{
 			name:       "configuration wrong path kind",
 			config:     `{"in": "` + dirPath + `"}`,
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --in", dirPath),
+			message:    `"` + dirPath + `" is a directory, but a file was expected for flag --in`,
 			from:       []string{`config key "in"`},
 			causeType:  "*conga.pathKindError",
 			usage:      false,
@@ -742,7 +742,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		{
 			name:       "command-line existing path missing",
 			args:       []string{"--in", missingPath},
-			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
+			message:    `file "` + missingPath + `" does not exist for flag --in`,
 			cause:      fs.ErrNotExist,
 			usage:      true,
 			exitCode:   2,
@@ -752,7 +752,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 			name:          "command-line executable bit missing",
 			skipOnWindows: true,
 			args:          []string{"--exe", noExecPath},
-			message:       fmt.Sprintf("%q is not executable for flag --exe", noExecPath),
+			message:       `"` + noExecPath + `" is not executable for flag --exe`,
 			causeType:     "*conga.executableError",
 			usage:         true,
 			exitCode:      2,
@@ -772,7 +772,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 			name:          "command-line executable absolute path missing",
 			skipOnWindows: true,
 			args:          []string{"--exe", missingPath},
-			message:       fmt.Sprintf("executable %q does not exist for flag --exe", missingPath),
+			message:       `executable "` + missingPath + `" does not exist for flag --exe`,
 			cause:         fs.ErrNotExist,
 			usage:         true,
 			exitCode:      2,
@@ -781,7 +781,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		{
 			name:       "command-line file content missing",
 			args:       []string{"--body", missingPath},
-			message:    fmt.Sprintf("file %q does not exist for flag --body", missingPath),
+			message:    `file "` + missingPath + `" does not exist for flag --body`,
 			cause:      fs.ErrNotExist,
 			usage:      true,
 			exitCode:   2,
@@ -790,7 +790,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		{
 			name:       "command-line file content wrong kind",
 			args:       []string{"--body", dirPath},
-			message:    fmt.Sprintf("%q is a directory, but a file was expected for flag --body", dirPath),
+			message:    `"` + dirPath + `" is a directory, but a file was expected for flag --body`,
 			causeType:  "*conga.pathKindError",
 			usage:      true,
 			exitCode:   2,
@@ -961,7 +961,7 @@ func TestErrorClassificationBySource_Sequential(t *testing.T) {
 		{
 			name:       "environment existing path missing",
 			environ:    map[string]string{"APP_IN": missingPath},
-			message:    fmt.Sprintf("file %q does not exist for flag --in", missingPath),
+			message:    `file "` + missingPath + `" does not exist for flag --in`,
 			from:       []string{`environment variable APP_IN`},
 			cause:      fs.ErrNotExist,
 			usage:      false,
@@ -1126,7 +1126,7 @@ func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
 
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "port" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
 	})
 
 	t.Run("self validation", func(t *testing.T) {
@@ -1136,8 +1136,8 @@ func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
 		err := app.Run()
 
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --in", missing), err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "in" in config file %q, line 1, column 8`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --in`, err.Error())
+		assert.Equal(t, []string{`config key "in" in config file "` + configPath + `", line 1, column 8`}, errlines.Origins(err))
 	})
 
 	t.Run("map entry", func(t *testing.T) {
@@ -1148,7 +1148,7 @@ func TestConfigKeyPath_AncestorFlagOnSubcommand(t *testing.T) {
 
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value for key "a": invalid integer value "abc" for flag --counts`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "counts" in config file %q, line 1, column 18`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "counts" in config file "` + configPath + `", line 1, column 18`}, errlines.Origins(err))
 	})
 }
 
@@ -1287,7 +1287,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 			Args([]string{}))
 
 		assert.Error(t, result.err)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --in", missing), result.err.Error())
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --in`, result.err.Error())
 		assert.Equal(t, []string{`config key "in" in config file "` + path + `", line 1, column 8`}, errlines.Origins(result.err))
 		assert.Equal(t, "", errlines.Note(result.err))
 		assert.Equal(t, "", errlines.Hint(result.err))
@@ -1957,7 +1957,7 @@ func TestExit_ValueErrorsRenderWithoutUsage(t *testing.T) {
 		app.Exit(err)
 
 		assert.Equal(t, 2, exitCode)
-		assert.Equal(t, fmt.Sprintf("app: error: %q is a directory, but a file was expected for flag --file\n", tmpDir), buffer.String())
+		assert.Equal(t, "app: error: \""+tmpDir+"\" is a directory, but a file was expected for flag --file\n", buffer.String())
 	})
 
 	t.Run("domain-type validation error renders message only in full usage mode", func(t *testing.T) {
@@ -1985,7 +1985,7 @@ func TestExit_ValueErrorsRenderWithoutUsage(t *testing.T) {
 		app.Exit(err)
 
 		assert.Equal(t, 2, exitCode)
-		assert.Equal(t, fmt.Sprintf("app: error: %q is a directory, but a file was expected for flag --file\n", tmpDir), buffer.String())
+		assert.Equal(t, "app: error: \""+tmpDir+"\" is a directory, but a file was expected for flag --file\n", buffer.String())
 	})
 
 	t.Run("custom validatable constraint error renders message only", func(t *testing.T) {
@@ -2934,7 +2934,7 @@ func TestErrFileSizeLimitExceeded(t *testing.T) {
 		err = app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read .env file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", envFile), err.Error())
+		assert.Equal(t, `cannot read .env file "`+envFile+`": file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))

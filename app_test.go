@@ -446,7 +446,7 @@ func TestApp_SecondRunPanics(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", envPath), err.Error())
+		assert.Equal(t, `.env file "`+envPath+`" does not exist`, err.Error())
 		assertSecondRunPanics(t, app)
 	})
 }

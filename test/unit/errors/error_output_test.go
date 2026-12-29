@@ -1093,7 +1093,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 		err := app.RunContext(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+		assert.Equal(t, `.env file "`+missing+`" does not exist`, err.Error())
 	})
 
 	t.Run("a dotenv parse failure exits 1 without a usage block", func(t *testing.T) {
@@ -1107,7 +1107,7 @@ func TestError_RunReturnsRawError(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", path), err.Error())
+		assert.Equal(t, `.env file "`+path+`", line 1: missing '=' in statement`, err.Error())
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
@@ -2145,7 +2145,7 @@ func TestErrorOutput_CausePiecesShowThrough(t *testing.T) {
 		assert.NotZero(t, first.Summary)
 		assert.NotZero(t, first.Detail)
 
-		wantLines := fmt.Sprintf("app: error: cannot parse config file %q: line 1, column 11: %s\n  note: %s\n", path, first.Summary, first.Detail)
+		wantLines := fmt.Sprintf("app: error: cannot parse config file %s: line 1, column 11: %s\n  note: %s\n", `"`+path+`"`, first.Summary, first.Detail)
 		assertCauseDiagnostic(t, result.err, result.output, result.exitCode, wantLines, first.Detail, "")
 	})
 }

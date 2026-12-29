@@ -1571,7 +1571,7 @@ func TestValidation_OutOfTypeIntegerDefersToTheFieldsTag(t *testing.T) {
 			err := app.RunContext(t.Context())
 
 			column := len(`{"`+test.field+`": `) + 1
-			wantOrigin := fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, test.field, configPath, column)
+			wantOrigin := fmt.Sprintf(`config key %q in config file %s, line 1, column %d`, test.field, `"`+configPath+`"`, column)
 
 			wantRender := test.message + "\n  from: " + wantOrigin
 			if test.note != "" {
@@ -1885,7 +1885,7 @@ func runCounterOverflow[C any](t *testing.T, source, raw string) ([]string, erro
 		origins = []string{"environment variable CONGA_TEST_COUNTER_VERBOSE"}
 	} else {
 		configPath := writeConfigFile(t, `{"verbose": "`+raw+`"}`)
-		origins = []string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)}
+		origins = []string{`config key "verbose" in config file "` + configPath + `", line 1, column 13`}
 
 		app.ConfigOptions(conga.ConfigExplicit(configPath))
 	}

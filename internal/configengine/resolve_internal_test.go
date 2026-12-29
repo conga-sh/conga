@@ -535,7 +535,7 @@ func TestResolver_Resolve(t *testing.T) {
 		assert.Equal(t, []configdata.File{{Path: explicit, SearchPath: explicit}}, loaded)
 		assert.Equal(t, container.SourceCLI, source)
 		assert.EqualError(t, err, `unknown key "unknown" in command "app"`)
-		assert.Equal(t, []string{fmt.Sprintf(`config file %q`, bad)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + bad + `"`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 
@@ -674,7 +674,7 @@ func TestResolver_Resolve(t *testing.T) {
 		_, _, source, err := conflictResolver.Resolve(nil, cmd)
 
 		assert.Equal(t, container.SourceConfig, source)
-		assert.EqualError(t, err, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir))
+		assert.EqualError(t, err, `multiple conflicting config files found in directory "`+conflictDir+`": config.json, demo.json`)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -716,7 +716,7 @@ func TestResolver_Resolve(t *testing.T) {
 		_, _, _, err := cascadingErr.Resolve(nil, cmd)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", conflictDir), err.Error())
+		assert.Equal(t, `multiple conflicting config files found in directory "`+conflictDir+`": config.json, demo.json`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -740,7 +740,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 		_, _, _, err := resolver.Resolve([]string{unsupported}, cmd)
 
-		assert.EqualError(t, err, fmt.Sprintf("unsupported config file format %q for %q", ".xml", unsupported))
+		assert.EqualError(t, err, fmt.Sprintf("unsupported config file format %q for %s", ".xml", `"`+unsupported+`"`))
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -755,7 +755,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 		_, _, _, err := resolver.Resolve([]string{invalid}, cmd)
 
-		assert.EqualError(t, err, fmt.Sprintf("cannot parse config file %q: bad syntax", invalid))
+		assert.EqualError(t, err, `cannot parse config file "`+invalid+`": bad syntax`)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -769,7 +769,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 		_, _, _, err := resolver.Resolve([]string{dir}, cmd)
 
-		assert.EqualError(t, err, fmt.Sprintf("cannot read config file %q", dir))
+		assert.EqualError(t, err, `cannot read config file "`+dir+`"`)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "is a directory", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -795,7 +795,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 		_, _, _, err := resolver.Resolve([]string{oversized}, cmd)
 
-		assert.EqualError(t, err, fmt.Sprintf("cannot read config file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", oversized))
+		assert.EqualError(t, err, `cannot read config file "`+oversized+`": file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -868,7 +868,7 @@ func TestResolver_Resolve_Sequential(t *testing.T) {
 
 		assert.Equal(t, []configdata.File(nil), loaded)
 		assert.Equal(t, container.SourceEnv, source)
-		assert.EqualError(t, err, fmt.Sprintf("config file %q does not exist", missing))
+		assert.EqualError(t, err, `config file "`+missing+`" does not exist`)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -918,7 +918,7 @@ func TestResolver_Resolve_Sequential(t *testing.T) {
 		_, _, _, err := resolver.Resolve([]string{"$SUB/bad.json"}, cmd)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: bad syntax", badPath), err.Error())
+		assert.Equal(t, `cannot parse config file "`+badPath+`": bad syntax`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -991,7 +991,7 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 		_, _, _, err := resolver.Resolve(nil, cmd)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", bothDir), err.Error())
+		assert.Equal(t, `multiple conflicting config files found in directory "`+bothDir+`": config.json, demo.json`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -1037,7 +1037,7 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 		_, _, _, err := resolver.Resolve(nil, cmd)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("read dir %q: %v", unreadableDir, readErr), err.Error())
+		assert.Equal(t, fmt.Sprintf("read dir %s: %v", `"`+unreadableDir+`"`, readErr), err.Error())
 		assert.IsError(t, err, os.ErrPermission)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
@@ -1083,7 +1083,7 @@ func TestResolver_CascadingTierErrors(t *testing.T) {
 		_, _, _, err := resolver.Resolve(nil, cmd)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, demo.json", bothDir), err.Error())
+		assert.Equal(t, `multiple conflicting config files found in directory "`+bothDir+`": config.json, demo.json`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -1124,6 +1124,22 @@ func TestProbeStemConfigFile_UnregisteredDirectoryFilterAndMissingStem(t *testin
 
 		_, err := probeDirectoryConfigFile(filepath.Join(dir, "missing-dir"), "demo", []string{".json"})
 
+		assert.IsError(t, err, os.ErrNotExist)
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("read dir", func(t *testing.T) {
+		t.Parallel()
+
+		missing := filepath.Join(t.TempDir(), `conf\d`) //nolint:gocritic // literal backslash name
+		_, readErr := os.ReadDir(missing)
+		assert.Error(t, readErr)
+
+		_, err := probeDirectoryConfigFile(missing, "demo", []string{".json"})
+
+		assert.EqualError(t, err, `read dir "`+missing+`": `+readErr.Error())
 		assert.IsError(t, err, os.ErrNotExist)
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))

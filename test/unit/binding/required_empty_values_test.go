@@ -109,13 +109,13 @@ func checkRequiredEmptyField[T any](t *testing.T, typeName string) {
 
 			switch source.ext {
 			case ".json":
-				origin = fmt.Sprintf("config key %q in config file %q, line 1, column 7", "x", cfgPath)
+				origin = fmt.Sprintf("config key %q in config file %s, line 1, column 7", "x", `"`+cfgPath+`"`)
 			case ".yaml":
-				origin = fmt.Sprintf("config key %q in config file %q, line 1, column 4", "x", cfgPath)
+				origin = fmt.Sprintf("config key %q in config file %s, line 1, column 4", "x", `"`+cfgPath+`"`)
 			case ".toml":
-				origin = fmt.Sprintf("config key %q in config file %q", "x", cfgPath)
+				origin = fmt.Sprintf("config key %q in config file %s", "x", `"`+cfgPath+`"`)
 			case ".hcl":
-				origin = fmt.Sprintf("config key %q in config file %q, line 1, column 5", "x", cfgPath)
+				origin = fmt.Sprintf("config key %q in config file %s, line 1, column 5", "x", `"`+cfgPath+`"`)
 			}
 
 			checkEmptyError(t, err, msg, []string{origin}, false, 1, app.ExitCode)
@@ -458,7 +458,7 @@ func TestRequiredEmptyValue_Constraints(t *testing.T) {
 			Args([]string{})
 		err := app.RunContext(t.Context())
 
-		wantOrigin := fmt.Sprintf("config key %q in config file %q, line 1, column 7", "tags", cfgPath)
+		wantOrigin := fmt.Sprintf("config key %q in config file %s, line 1, column 7", "tags", `"`+cfgPath+`"`)
 		checkEmptyError(t, err, `item count 0 must be >= 1 for flag --tags`, []string{wantOrigin}, false, 1, app.ExitCode)
 	})
 }
@@ -1258,7 +1258,7 @@ func TestOptionalEmptyValue_Groups(t *testing.T) {
 // listEmptyOrigin returns the "from:" origin of an empty `tags` list in a
 // config file with ext, as that decoder records it.
 func listEmptyOrigin(cfgPath, ext string) string {
-	prefix := "config key \"tags\" in config file " + fmt.Sprintf("%q", cfgPath)
+	prefix := `config key "tags" in config file "` + cfgPath + `"`
 
 	switch ext {
 	case ".json":

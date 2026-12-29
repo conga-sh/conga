@@ -394,7 +394,7 @@ func TestFeature_MergesSourcesPerKey(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `unknown feature "GNTLE_FORCCE" in section "experiments"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	})
@@ -618,7 +618,7 @@ func TestFeature_CascadingConfigRestrictsPrunedConfigKey(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 44", localPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + localPath + `", line 1, column 44`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -1808,7 +1808,7 @@ func TestFeature_Config_TypoRejection(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `unknown feature "GNTLE_FORCCE" in section "experiments"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 }
@@ -1938,7 +1938,7 @@ func TestFeature_ConfigTypo_ReportedBeforeLaterUnknownKey(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 18", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 18`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 }
@@ -2001,7 +2001,7 @@ func TestFeature_ConfigTypo_FileErrorBeatsCommandLineUnknownFeature(t *testing.T
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `unknown feature "gntle-force" in section "experiments"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 18", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 18`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 }
@@ -2976,7 +2976,7 @@ func TestFeature_ConfigFile_InactiveFlagRejection(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 1", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 1`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3031,7 +3031,7 @@ func TestFeature_ConfigFile_InactiveScopedFlagRejection(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --beta requires feature "syntax"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3059,7 +3059,7 @@ func TestFeature_ConfigFile_InactiveSubcommandSubtreeRejection(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --name requires feature "packages"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3222,7 +3222,7 @@ func TestFeature_ConfigFile_PrunedSubcommandScopedConfigKeyRejection(t *testing.
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --beta requires feature "packages"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3337,7 +3337,7 @@ func TestFeature_ConfigErrorPrecedenceOverFeatureGate(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 
-	wantMessage := fmt.Sprintf("cannot parse config file %q: %s", configPath, decodeErr.Error())
+	wantMessage := fmt.Sprintf("cannot parse config file %s: %s", `"`+configPath+`"`, decodeErr.Error())
 	assert.Equal(t, wantMessage, err.Error())
 	assert.NotContains(t, err.Error(), `requires feature`)
 }
@@ -3431,7 +3431,7 @@ func TestFeature_ConfigOtherSpellingRejected(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, fmt.Sprintf(`unknown key %q in section "experiments"`, testCase.key), err.Error())
-			assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 			assert.False(t, cli.Ran)
@@ -3462,7 +3462,7 @@ func TestFeature_ConfigOtherSpellingRejectedDeterministically(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `unknown key "gentle_force" in section "experiments"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 18", cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + cfgPath + `", line 1, column 18`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 	}
@@ -3539,7 +3539,7 @@ func TestFeature_ConfigFile_PrunedCommandLocalKeyRejection(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `flag --wait requires feature "experimental"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 3, column 5", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 3, column 5`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 }
@@ -3608,7 +3608,7 @@ func TestFeature_ConfigUnknownNameSuggestsConfigKeyCase(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, `unknown feature "gntle_force" in section "experiments"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, `did you mean "gentle_force"?`, errlines.Hint(err))
 	assert.False(t, cli.Ran)
@@ -3751,7 +3751,7 @@ func TestFeature_GateDescribedForConfigKey(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column %d", configPath, testCase.column)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf("config file %s, line 1, column %d", `"`+configPath+`"`, testCase.column)}, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 			assert.False(t, cli.Ran)
@@ -4702,7 +4702,7 @@ func TestFeature_ValueErrorMatrix(t *testing.T) {
 		t.Run(testCase.name+"/config", func(t *testing.T) {
 			configPath := writeConfigFile(t, fmt.Sprintf(`{"features": {%q: %s}}`, testCase.feature, testCase.jsonValue))
 			// The value starts after `{"features": {"<feature>": `, on line 1.
-			origin := fmt.Sprintf(`config key "features.%s" in config file %q, line 1, column %d`, testCase.feature, configPath, 19+len(testCase.feature))
+			origin := fmt.Sprintf(`config key "features.%s" in config file %s, line 1, column %d`, testCase.feature, `"`+configPath+`"`, 19+len(testCase.feature))
 
 			app := conga.New[featureErrorMatrixCombinedCLI]().
 				Name("task").
@@ -4821,7 +4821,7 @@ func TestFeature_MalformedMapInput(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q, line 1, column %d`, configPath, testCase.column)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %s, line 1, column %d`, `"`+configPath+`"`, testCase.column)}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 		})
@@ -5430,7 +5430,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, `invalid value "3" for feature "quota"`, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.quota" in config file %q%s`, configPath, testCase.invalidPos)}, errlines.Origins(err))
+			assert.Equal(t, []string{`config key "experiments.quota" in config file "` + configPath + `"` + testCase.invalidPos}, errlines.Origins(err))
 			assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 		})
@@ -5456,7 +5456,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
 			assert.Equal(t, `unknown feature "gentl-force" in section "experiments"`, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config file %q%s`, configPath, testCase.typoPos)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config file %s%s`, `"`+configPath+`"`, testCase.typoPos)}, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, `did you mean "gentle-force"?`, errlines.Hint(err))
 		})
@@ -5483,7 +5483,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid value "3" for feature "syntax"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.syntax" in config file %q`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "experiments.syntax" in config file "` + configPath + `"`}, errlines.Origins(err))
 		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5509,7 +5509,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid value "3" for feature "syntax"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.syntax" in config file %q, line 2, column 12`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "experiments.syntax" in config file "` + configPath + `", line 2, column 12`}, errlines.Origins(err))
 		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5535,7 +5535,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid boolean value "maybe" for feature "gentle-force"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.gentle-force" in config file %q`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "experiments.gentle-force" in config file "` + configPath + `"`}, errlines.Origins(err))
 		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5561,7 +5561,7 @@ func TestFeature_Decoders_TOMLAndHCL(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid boolean value "maybe" for feature "gentle-force"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "experiments.gentle-force" in config file %q, line 2, column 18`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "experiments.gentle-force" in config file "` + configPath + `", line 2, column 18`}, errlines.Origins(err))
 		assert.Equal(t, "expected true or false (or 1 or 0)", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5586,7 +5586,7 @@ func TestFeature_Dotenv_ErrorOrigins(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `invalid value "300" for feature "level"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("environment variable CONGA_TEST_UNSIGNED_LEVEL in .env file %q", envPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`environment variable CONGA_TEST_UNSIGNED_LEVEL in .env file "` + envPath + `"`}, errlines.Origins(err))
 		assert.Equal(t, "accepted values: 0, 1, 2", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5608,7 +5608,7 @@ func TestFeature_Dotenv_ErrorOrigins(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `unknown feature "leval"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("environment variable CONGA_TEST_UNSIGNED_FEATURES in .env file %q", envPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`environment variable CONGA_TEST_UNSIGNED_FEATURES in .env file "` + envPath + `"`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, `did you mean "level"?`, errlines.Hint(err))
 	})
@@ -5642,7 +5642,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `key "excluded" is excluded from config files in command "task"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 2`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.NotContains(t, err.Error(), "requires feature")
@@ -5704,7 +5704,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `flag --force-all requires feature "gentle-force"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 2", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 2`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5742,7 +5742,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `flag --beta requires feature "packages"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 2, column 3", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 2, column 3`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5784,7 +5784,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `flag --wait requires feature "packages"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 3, column 5", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 3, column 5`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5893,7 +5893,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `flag --max-wait requires feature "packages"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 13", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 13`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -5967,7 +5967,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `flag --wait requires feature "packages"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 21", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 21`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -6004,7 +6004,7 @@ func TestFeature_ConfigFile_PrunedConfigKeyShapes(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, `key "beta" is excluded from config files in command "admin"`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 11", configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config file "` + configPath + `", line 1, column 11`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -6343,8 +6343,8 @@ func TestFeature_BuiltinCommandsSurviveBrokenConfig(t *testing.T) {
 		wantUsage  bool
 		wantExit   int
 	}{
-		{name: "malformed file named by the flag", namedFile: `{`, wantError: `cannot parse config file %q: line 1, column 2: unexpected EOF`, wantExit: 1},
-		{name: "malformed file on the search path", searchFile: `{`, wantError: `cannot parse config file %q: line 1, column 2: unexpected EOF`, wantExit: 1},
+		{name: "malformed file named by the flag", namedFile: `{`, wantError: `cannot parse config file %s: line 1, column 2: unexpected EOF`, wantExit: 1},
+		{name: "malformed file on the search path", searchFile: `{`, wantError: `cannot parse config file %s: line 1, column 2: unexpected EOF`, wantExit: 1},
 		{name: "failing Bootstrap", args: []string{"--prof"}, wantError: "profiler unavailable", wantExit: 1},
 		{
 			name: "invalid bootstrap flag value", args: []string{"--prof=x"},
@@ -6395,7 +6395,7 @@ func TestFeature_BuiltinCommandsSurviveBrokenConfig(t *testing.T) {
 
 				wantError := breakage.wantError
 				if path != "" {
-					wantError = fmt.Sprintf(wantError, path)
+					wantError = fmt.Sprintf(wantError, `"`+path+`"`)
 				}
 
 				assert.Equal(t, wantError, err.Error())
@@ -6667,7 +6667,7 @@ func TestFeature_VersionCommandWhy_ConfigFails(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 2: unexpected EOF", configPath), err.Error())
+		assert.Equal(t, `cannot parse config file "`+configPath+`": line 1, column 2: unexpected EOF`, err.Error())
 		assert.Zero(t, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))

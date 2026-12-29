@@ -1627,7 +1627,7 @@ func TestConfig_SignalAndLocaleBounds(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid signal "99" for flag --sig`, err.Error())
 		assert.Equal(t, fmt.Sprintf("must be between 1 and %d", signals.Max()), errlines.Note(err))
-		assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "sig", cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %s", "sig", `"`+cfgPath+`"`)}, errlines.Origins(err))
 	})
 
 	for _, value := range []string{"5", "true"} {
@@ -1640,7 +1640,7 @@ func TestConfig_SignalAndLocaleBounds(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid locale "`+value+`" for flag --locale`, err.Error())
 			assert.Equal(t, "", errlines.Note(err))
-			assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q", "locale", cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %s", "locale", `"`+cfgPath+`"`)}, errlines.Origins(err))
 		})
 	}
 }

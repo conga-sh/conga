@@ -3,7 +3,6 @@ package lifecycle_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -734,7 +733,7 @@ func TestStdio_FileContentRequiresStdinTag(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 
-		origin := fmt.Sprintf(`config key "token" in config file %q, line 1, column 11`, path)
+		origin := `config key "token" in config file "` + path + `", line 1, column 11`
 		assert.Equal(t, []string{origin}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, "", app.UsageBlock(err))
