@@ -3,6 +3,7 @@
 package shell_test
 
 import (
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -548,6 +549,149 @@ func TestPtyPowerShell_SecondTabListsCandidates(t *testing.T) {
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
 	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
 	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
+}
+
+func TestPtyPowerShell_TabNeverInsertsListText(t *testing.T) {
+	t.Parallel()
+
+	type tabStep struct {
+		typed          string
+		expectedBuffer string
+		expectedCursor int
+		listed         []string
+	}
+
+	testCases := map[string]struct {
+		dir          string
+		files        []string
+		disableColor bool
+		steps        []tabStep
+	}{
+		"same color files leave line unchanged and list both": {
+			dir:   "noshare",
+			files: []string{"a.yaml", "b.yaml"},
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig ",
+					expectedBuffer: "wordtool --kubeconfig",
+					expectedCursor: len("CONGA> wordtool --kubeconfig "),
+					listed:         []string{"a.yaml", "b.yaml"},
+				},
+			},
+		},
+		"mixed quoting completes shared prefix": {
+			dir:   "mixed",
+			files: []string{"data.csv", "data set.csv"},
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig da",
+					expectedBuffer: "wordtool --kubeconfig data",
+					expectedCursor: len("CONGA> wordtool --kubeconfig data"),
+				},
+			},
+		},
+		"mixed quoting with equals keeps flag": {
+			dir:   "mixed-eq",
+			files: []string{"data.csv", "data set.csv"},
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig=da",
+					expectedBuffer: "wordtool --kubeconfig=data",
+					expectedCursor: len("CONGA> wordtool --kubeconfig=data"),
+				},
+			},
+		},
+		"continued plain value omits trailing space": {
+			dir:   "readme",
+			files: []string{"README", "README (copy)"},
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig RE",
+					expectedBuffer: "wordtool --kubeconfig README",
+					expectedCursor: len("CONGA> wordtool --kubeconfig README"),
+				},
+			},
+		},
+		"all quoted dir and file continue into directory": {
+			dir:   "dirfile",
+			files: []string{"My Dir/inner.yaml", "My File.yaml"},
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig My",
+					expectedBuffer: "wordtool --kubeconfig 'My",
+					expectedCursor: len("CONGA> wordtool --kubeconfig 'My "),
+				},
+				{
+					typed:          "D",
+					expectedBuffer: "wordtool --kubeconfig 'My Dir/'",
+					expectedCursor: len("CONGA> wordtool --kubeconfig 'My Dir/'"),
+				},
+			},
+		},
+		"mixed quoting with equals and color disabled": {
+			dir:          "mixed-eq-nocolor",
+			files:        []string{"data.csv", "data set.csv"},
+			disableColor: true,
+			steps: []tabStep{
+				{
+					typed:          "wordtool --kubeconfig=da",
+					expectedBuffer: "wordtool --kubeconfig=data",
+					expectedCursor: len("CONGA> wordtool --kubeconfig=data"),
+				},
+			},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			workspace := setupWordtool(t)
+			for _, relPath := range testCase.files {
+				workspace.WriteFile(t, filepath.Join(testCase.dir, relPath), []byte("data"))
+			}
+
+			session := workspace.StartPtySession(t, "wordtool", "powershell")
+
+			subDir := filepath.Join(workspace.WorkDir, testCase.dir)
+			escapedDir := strings.ReplaceAll(subDir, "'", "''")
+			setup := "cd '" + escapedDir + "'"
+
+			if testCase.disableColor {
+				setup += "; $env:CONGA_COLOR = '0'"
+			}
+
+			session.Type(setup + "; clear")
+			session.PressEnter()
+			session.Capture()
+
+			for _, step := range testCase.steps {
+				session.Type(step.typed)
+				session.Tab()
+
+				result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+					if candidate.BufferAfterPrompt() != step.expectedBuffer || candidate.CursorX != step.expectedCursor {
+						return false
+					}
+
+					for _, item := range step.listed {
+						if !strings.Contains(candidate.Screen, item) {
+							return false
+						}
+					}
+
+					return true
+				})
+
+				assert.Equal(t, step.expectedBuffer, result.BufferAfterPrompt())
+				assert.Equal(t, step.expectedCursor, result.CursorX)
+
+				for _, item := range step.listed {
+					assert.Contains(t, result.Screen, item)
+				}
+			}
+		})
+	}
 }
 
 func TestPtyNushell_TabCompletesSingleMatch(t *testing.T) {

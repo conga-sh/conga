@@ -28,6 +28,7 @@ const (
 	ptyStableInterval  = 120 * time.Millisecond
 	ptyStableRounds    = 3
 	ptyCaptureDeadline = 3 * time.Second
+	ptyReadyDeadline   = 15 * time.Second
 	// Deadlines only bound broken sessions. Each shell reads its startup
 	// config (the rc/init file written by writeRC) before the line editor
 	// starts, so a healthy session reaches the sentinel prompt before
@@ -110,6 +111,26 @@ func (s *PtySession) KillSession() {
 func (s *PtySession) Capture() *PtyResult {
 	s.awaitStable(ptyCaptureDeadline)
 
+	return s.captureNow()
+}
+
+// CaptureWhen captures the screen repeatedly until ready returns true or 15 s
+// pass, returning the last captured state. It avoids Capture returning during
+// a brief idle pause before a slow line editor finishes completing.
+func (s *PtySession) CaptureWhen(ready func(*PtyResult) bool) *PtyResult {
+	deadlineTime := time.Now().Add(ptyReadyDeadline)
+
+	for {
+		result := s.captureNow()
+		if ready(result) || time.Now().After(deadlineTime) {
+			return result
+		}
+
+		time.Sleep(ptyStableInterval)
+	}
+}
+
+func (s *PtySession) captureNow() *PtyResult {
 	screen := s.tmux("capture-pane", "-p", "-t", s.sessionName)
 	escaped := s.tmux("capture-pane", "-p", "-e", "-t", s.sessionName)
 	cursor := s.tmux("display-message", "-p", "-t", s.sessionName, "#{cursor_x} #{cursor_y}")

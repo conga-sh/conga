@@ -44,7 +44,7 @@ func TestLsColorsSymmetry(t *testing.T) {
 			}
 		}
 
-		assert.Equal(t, "\x1b[1;35mapp.yaml\x1b[0m", listItemText)
+		assert.Equal(t, " \x1b[1;35mapp.yaml\x1b[0m", listItemText)
 	})
 	t.Run("zsh list-colors carry the LS_COLORS directory style", func(t *testing.T) {
 		t.Parallel()

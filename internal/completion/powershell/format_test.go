@@ -271,6 +271,374 @@ func TestFormat_SgrVocabulary(t *testing.T) {
 	assert.NotContains(t, output, `"sgr":""`, "untranslatable styles must omit the sgr field")
 }
 
+func TestFormat_MixedSetTrailingSpaces(t *testing.T) {
+	t.Run("mixed plain and quoted", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "data.csv", Display: "data.csv"},
+			{Value: "data set.csv", Display: "data set.csv"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"data.csv ","display":"data.csv","description":" "},`+
+				`{"value":"'data set.csv'","display":"data set.csv","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("mixed plain and quoted with flag prefix", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "--file=data.csv", Display: "data.csv"},
+			{Value: "--file=data set.csv", Display: "data set.csv"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"--file=data.csv ","display":"data.csv","description":" "},`+
+				`{"value":"'--file=data set.csv'","display":"data set.csv","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("mixed case folding", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "Data set.csv", Display: "Data set.csv"},
+			{Value: "data.csv", Display: "data.csv"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"'Data set.csv'","display":"Data set.csv","description":" "},`+
+				`{"value":"data.csv ","display":"data.csv","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("plain value continued with space", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "README", Display: "README"},
+			{Value: "README (copy)", Display: "README (copy)"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"README","display":"README","description":" "},`+
+				`{"value":"'README (copy)'","display":"README (copy)","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("plain value continued with space and flag prefix", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "--file=README", Display: "README"},
+			{Value: "--file=README (copy)", Display: "README (copy)"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"--file=README","display":"README","description":" "},`+
+				`{"value":"'--file=README (copy)'","display":"README (copy)","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("plain value continued with space case folding", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "readme", Display: "readme"},
+			{Value: "README (copy)", Display: "README (copy)"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"readme","display":"readme","description":" "},`+
+				`{"value":"'README (copy)'","display":"README (copy)","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+}
+
+func TestFormat_AllQuotedSet(t *testing.T) {
+	t.Run("directory and file both quoted", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "My Dir/", Display: "My Dir/"},
+			{Value: "My File.yaml", Display: "My File.yaml"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"'My Dir/'","display":"My Dir/","description":" "},`+
+				`{"value":"'My File.yaml'","display":"My File.yaml","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("all quoted values that take a space keep it", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "My File.yaml", Display: "My File.yaml"},
+			{Value: "My Other.yaml", Display: "My Other.yaml"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"'My File.yaml' ","display":"My File.yaml","description":" "},`+
+				`{"value":"'My Other.yaml' ","display":"My Other.yaml","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("all quoted with nospace suffix directive", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		var directives wire.Directives
+		directives.NoSpace.Add(':')
+
+		candidates := []wire.Candidate{
+			{Value: "My Tag:", Display: "My Tag:"},
+			{Value: "My File.yaml", Display: "My File.yaml"},
+		}
+
+		output := powershell.Format("", directives, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"'My Tag:'","display":"My Tag:","description":" "},`+
+				`{"value":"'My File.yaml'","display":"My File.yaml","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":true},"usage":""}`,
+			output)
+	})
+}
+
+func TestFormat_OtherSetsKeepTheirValues(t *testing.T) {
+	t.Run("nothing quoted", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "datadir/", Display: "datadir/"},
+			{Value: "data.csv", Display: "data.csv"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"datadir/","display":"datadir/","description":" "},`+
+				`{"value":"data.csv ","display":"data.csv","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("no shared first character", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml"},
+			{Value: "c d.json", Display: "c d.json"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":"a.yaml","description":" "},`+
+				`{"value":"'c d.json' ","display":"c d.json","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("single quoted candidate", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "data set.csv", Display: "data set.csv"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"'data set.csv' ","display":"data set.csv","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+}
+
+func TestFormat_ListTextsNeverSharePrefix(t *testing.T) {
+	t.Run("color enabled shared escape prefix", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "1")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml", Style: "yellow"},
+			{Value: "b.yaml", Display: "b.yaml", Style: "yellow"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":" `+"`e[33ma.yaml`e[0m"+`","description":" ","style":"yellow","sgr":"33"},`+
+				`{"value":"b.yaml ","display":"`+"`e[33mb.yaml`e[0m"+`","description":" ","style":"yellow","sgr":"33"}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("tooltip mode with color enabled shared escape prefix", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "1")
+		t.Setenv("CONGA_TOOLTIP", "1")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml", Description: "First", Style: "yellow"},
+			{Value: "b.yaml", Display: "b.yaml", Description: "Second", Style: "yellow"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":" `+"`e[33ma.yaml`e[0m"+`","description":"`+"`e[2mFirst`e[0m"+`","style":"yellow","sgr":"33"},`+
+				`{"value":"b.yaml ","display":"`+"`e[33mb.yaml`e[0m"+`","description":"`+"`e[2mSecond`e[0m"+`","style":"yellow","sgr":"33"}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("color enabled styled and unstyled distinct prefixes", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "1")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml", Style: "yellow"},
+			{Value: "b.yaml", Display: "b.yaml"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":"`+"`e[33ma.yaml`e[0m"+`","description":" ","style":"yellow","sgr":"33"},`+
+				`{"value":"b.yaml ","display":"b.yaml","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("color disabled shared display prefix", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "eu", Display: "Region Europe"},
+			{Value: "us", Display: "Region US"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"eu ","display":" Region Europe","description":" "},`+
+				`{"value":"us ","display":"Region US","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("color disabled shared display prefix case folding", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "a", Display: "Region A"},
+			{Value: "b", Display: "region B"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a ","display":" Region A","description":" "},`+
+				`{"value":"b ","display":"region B","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("color disabled shared utf16 high surrogate", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "up", Display: "🟢 up"},
+			{Value: "down", Display: "🔴 down"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"up ","display":" 🟢 up","description":" "},`+
+				`{"value":"down ","display":"🔴 down","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("color disabled distinct display prefixes", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "0")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml"},
+			{Value: "b.yaml", Display: "b.yaml"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":"a.yaml","description":" "},`+
+				`{"value":"b.yaml ","display":"b.yaml","description":" "}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+
+	t.Run("single candidate unchanged with color", func(t *testing.T) {
+		t.Setenv("CONGA_COLOR", "1")
+
+		candidates := []wire.Candidate{
+			{Value: "a.yaml", Display: "a.yaml", Style: "yellow"},
+		}
+
+		output := powershell.Format("", wire.Directives{}, candidates)
+
+		assert.Equal(t,
+			`{"candidates":[`+
+				`{"value":"a.yaml ","display":"`+"`e[33ma.yaml`e[0m"+`","description":" ","style":"yellow","sgr":"33"}],`+
+				`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`,
+			output)
+	})
+}
+
 // extractCandidateField reports whether any candidate object in the payload
 // carries the named field.
 func extractCandidateField(t *testing.T, payload string, field string) (string, bool) {
