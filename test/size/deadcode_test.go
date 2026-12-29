@@ -3,51 +3,68 @@
 package size_test
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
-
-	"github.com/conga-sh/conga/internal/assertx"
 )
 
 const (
-	minimalExamplePath    = "../../_examples/01-minimal-hello"
-	versionExamplePath    = "../../_examples/10-builtins-help-version"
-	whyExamplePath        = "../../_examples/13-twelve-factor-precedence"
-	completionExamplePath = "../../_examples/19-shell-completion"
+	minimalExamplePath       = "../../_examples/01-minimal-hello"
+	validationExamplePath    = "../../_examples/07-dynamic-validation"
+	versionExamplePath       = "../../_examples/10-builtins-help-version"
+	whyExamplePath           = "../../_examples/13-twelve-factor-precedence"
+	dotenvExamplePath        = "../../_examples/14-multiformat-and-dotenv"
+	completionExamplePath    = "../../_examples/19-shell-completion"
+	featureExamplePath       = "../../_examples/29-feature-toggles"
+	bootstrapperExamplePath  = "../../_examples/30-bootstrapper"
+	kitchenSinkExamplePath   = "../../_examples/99-kitchen-sink"
+	bytesControlPath         = "./testdata/bytes"
+	diagnosticControlPath    = "./testdata/diagnostic"
+	dynamicMethodControlPath = "./testdata/dynamicmethod"
+)
+
+type symbolCacheEntry struct {
+	once    sync.Once
+	symbols map[string]bool
+	err     error
+}
+
+//nolint:gochecknoglobals // caches compiled symbol tables across parallel size tests
+var (
+	symbolCacheMu sync.Mutex
+	symbolCache   map[string]*symbolCacheEntry
 )
 
 func TestMinimalHello_DotenvPayloadEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		dotenvExamplePath,
 		"github.com/conga-sh/conga/internal/dotenv.LoadWithOrigins",
 		"github.com/conga-sh/conga/internal/dotenv.loadDefaultHierarchy",
 		"github.com/conga-sh/conga/internal/dotenv.loadSingleFile",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop the dotenv loader payload: "+symbol)
-	}
+	)
 }
 
 func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "internal/configengine.Resolver.", "linker must drop the config resolver: "+symbol)
-		assert.NotContains(t, symbol, "ConfigKeyOverlaps", "linker must drop the config key overlap check: "+symbol)
-		assert.NotContains(t, symbol, "commandConfigSections", "linker must drop the config key overlap check: "+symbol)
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		dotenvExamplePath,
+		"internal/configengine.Resolver.",
+		"ConfigKeyOverlaps",
+		"commandConfigSections",
+	)
 }
 
 // Every interface type compiles its own copy of reflect.TypeAssert, so linked
@@ -56,13 +73,7 @@ func TestMinimalHello_ConfigResolverEliminated(t *testing.T) {
 func TestMinimalHello_TypeAssertEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "reflect..dict.TypeAssert[", "linker must drop reflect.TypeAssert: "+symbol)
-	}
+	assertEliminated(t, minimalExamplePath, kitchenSinkExamplePath, "reflect..dict.TypeAssert[")
 }
 
 // url.URL support is opt-in through uri.RegisterURL, so the minimal example
@@ -70,15 +81,14 @@ func TestMinimalHello_TypeAssertEliminated(t *testing.T) {
 func TestMinimalHello_URLEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		for _, prefix := range []string{"net/url.", "net/netip.", "unique."} {
-			assertx.NotHasPrefix(t, symbol, prefix, "linker must drop URL support: %s", symbol)
-		}
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		kitchenSinkExamplePath,
+		"net/url.",
+		"net/netip.",
+		"unique.",
+	)
 }
 
 // The decoder package has no package-level initializers and the registry stores
@@ -86,160 +96,145 @@ func TestMinimalHello_URLEliminated(t *testing.T) {
 func TestMinimalHello_DecoderPackageEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assertx.NotHasPrefix(
-			t,
-			symbol,
-			"github.com/conga-sh/conga/decoder.",
-			"linker must drop the decoder package: %s",
-			symbol,
-		)
-	}
+	assertEliminated(t, minimalExamplePath, dotenvExamplePath, "github.com/conga-sh/conga/decoder.")
 }
 
 func TestMinimalHello_BootstrapDocumentEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "ConfigDocument).validate", "linker must drop bootstrap document validation: "+symbol)
-		assert.NotContains(t, symbol, "ConfigBuilder", "linker must drop the bootstrap document builder: "+symbol)
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		bootstrapperExamplePath,
+		"ConfigDocument).validate",
+		"ConfigBuilder",
+	)
 }
 
 func TestMinimalHello_WhyEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "internal/why.", "linker must drop the why report: "+symbol)
-		assert.NotContains(t, symbol, "lookupMapProvenance", "linker must drop the map provenance lookup: "+symbol)
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		whyExamplePath,
+		"internal/why.",
+		"github.com/conga-sh/conga/internal/why.Report.Format",
+	)
 }
 
 func TestMinimalHello_BytesAndEncodedEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "conga.Bytes.", "linker must drop conga.Bytes value methods: "+symbol)
-		assert.NotContains(t, symbol, "conga.(*Bytes).", "linker must drop conga.Bytes pointer methods: "+symbol)
-		assertx.NotHasPrefix(t, symbol, "encoding/hex.", "linker must drop encoding/hex: %s", symbol)
-		assertx.NotHasPrefix(t, symbol, "encoding/base64.", "linker must drop encoding/base64: %s", symbol)
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		bytesControlPath,
+		"conga.Bytes.",
+		"conga.(*Bytes).",
+		"encoding/hex.",
+		"encoding/base64.",
+	)
 }
 
 func TestMinimalHello_DiagnosticEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "conga.Diagnostic", "linker must drop the Diagnostic methods: "+symbol)
-		assert.NotContains(t, symbol, "errlines.Plain", "linker must drop the plain error renderer: "+symbol)
-		assert.NotContains(t, symbol, "errlines.AppendJSON", "linker must drop the JSON error marshaler: "+symbol)
-		assert.NotContains(t, symbol, "errlines.AppendText", "linker must drop the text error marshaler: "+symbol)
-	}
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		diagnosticControlPath,
+		"conga.Diagnostic",
+		"errlines.Plain",
+		"errlines.AppendJSON",
+		"errlines.AppendText",
+	)
 }
 
 func TestMinimalHello_ErrorBuilderEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	// lookupMapProvenance is guarded in TestMinimalHello_WhyEliminated above.
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "conga.ErrorBuilder", "linker must drop ErrorBuilder: "+symbol)
-		assert.NotContains(t, symbol, "inputValue", "linker must drop Input markers: "+symbol)
-	}
+	assertEliminated(t, minimalExamplePath, validationExamplePath, "conga.ErrorBuilder")
 }
 
 func TestMinimalHello_UnusedReachableMethodsEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
 	// Calling reflect.Type.MethodByName, reflect.Value.MethodByName, or Method
 	// with a non-constant name disables Go's linker method pruning across every
 	// reachable type (+~2 MB). Assert unused exported methods on reachable
 	// types (*Session and *App[main.CLI]) stay pruned.
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		dynamicMethodControlPath,
 		"github.com/conga-sh/conga.(*Session).Why",
 		"github.com/conga-sh/conga.(*Session).WhyJSON",
 		"github.com/conga-sh/conga.(*Session).UsageError",
 		"github.com/conga-sh/conga.(*Session).Error",
-	} {
-		assert.False(t, symbols[symbol], "linker must prune unused exported method on reachable type (check for dynamic reflect MethodByName/Method): "+symbol)
-	}
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, ").ConfigOptions", "linker must prune unused App.ConfigOptions: "+symbol)
-		assert.NotContains(t, symbol, ").EnableFeatures", "linker must prune unused App.EnableFeatures: "+symbol)
-	}
+		").ConfigOptions",
+		").EnableFeatures",
+	)
 }
 
 func TestMinimalHello_ScanBuiltinRequestInlined(t *testing.T) {
 	t.Parallel()
 
+	const symbolName = "github.com/conga-sh/conga.scanBuiltinRequest"
+
 	symbols := buildAndListSymbols(t, minimalExamplePath)
 
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
 	// scanBuiltinRequest must stay within the compiler's inlining budget (<= 80)
-	// so it inlines into App.execute and avoids emitting a standalone symbol.
-	assert.False(t, symbols["github.com/conga-sh/conga.scanBuiltinRequest"], "scanBuiltinRequest must stay inlined")
+	// so it inlines into appCore.bindInvocation and avoids emitting a standalone symbol.
+	assert.False(t, symbols[symbolName], "absence check failed: scanBuiltinRequest must stay inlined")
+
+	archivePath := packageArchivePath(t, "github.com/conga-sh/conga")
+	nmCommand := exec.CommandContext(t.Context(), "go", "tool", "nm", "-size", archivePath)
+
+	output, err := nmCommand.Output()
+	if err != nil {
+		t.Fatalf("go tool nm -size %s failed: %v\nStderr: %s", archivePath, err, commandStderr(err))
+	}
+
+	definedInArchive := false
+
+	for line := range strings.Lines(string(output)) {
+		fields := strings.Fields(line)
+		if len(fields) == 4 && fields[2] != "U" && fields[3] == symbolName {
+			definedInArchive = true
+
+			break
+		}
+	}
+
+	assert.True(t, definedInArchive, "control check failed: %s must be defined in root package archive", symbolName)
 }
 
 func TestMinimalHello_CompletionEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		completionExamplePath,
 		"github.com/conga-sh/conga/internal/completion.(*Session).Format",
-		"github.com/conga-sh/conga/internal/completion.(*Session).Patch",
 		"github.com/conga-sh/conga/internal/completion.Generate",
 		"github.com/conga-sh/conga/internal/completion.NewSession",
 		"github.com/conga-sh/conga/internal/completion.ParseShell",
-		"github.com/conga-sh/conga/internal/completion.ShellDescriptions",
-		"github.com/conga-sh/conga/internal/completion.SupportedShells",
 		"github.com/conga-sh/conga/internal/completion/bash.(*Session).Format",
 		"github.com/conga-sh/conga/internal/completion/bash.(*Session).Patch",
 		"github.com/conga-sh/conga/internal/completion/zsh.Format",
 		"github.com/conga-sh/conga/internal/spec.Complete",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop the completion payload: "+symbol)
-	}
+	)
 }
 
 func TestMinimalHello_PredictorInferenceEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		completionExamplePath,
 		"github.com/conga-sh/conga/internal/spec.InferPredictorFromType",
 		"github.com/conga-sh/conga/internal/spec.inferFilterablePredictor",
 		"github.com/conga-sh/conga/internal/spec.isDirectoryEntry",
@@ -251,37 +246,7 @@ func TestMinimalHello_PredictorInferenceEliminated(t *testing.T) {
 		"github.com/conga-sh/conga/internal/spec..dict.assertValueOrPointer[github.com/conga-sh/conga/predict.PathFilterable]",
 		"os.Stat",
 		"os.Lstat",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop completion-only predictor inference: "+symbol)
-	}
-}
-
-func TestMinimalHello_OptInInitializersEliminated(t *testing.T) {
-	t.Parallel()
-
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
-		"github.com/conga-sh/conga/internal/dotenv.init",
-		"github.com/conga-sh/conga/internal/configengine.init",
-		"github.com/conga-sh/conga/decoder.init",
-		"github.com/conga-sh/conga/internal/style.init",
-		"github.com/conga-sh/conga/internal/why.init",
-		"github.com/conga-sh/conga/internal/filex.init",
-		"github.com/conga-sh/conga/predict.init",
-		"github.com/conga-sh/conga/internal/completion.init",
-		"github.com/conga-sh/conga/internal/completion/wire.init",
-		"github.com/conga-sh/conga/internal/completion/bash.init",
-		"github.com/conga-sh/conga/internal/completion/elvish.init",
-		"github.com/conga-sh/conga/internal/completion/fish.init",
-		"github.com/conga-sh/conga/internal/completion/nushell.init",
-		"github.com/conga-sh/conga/internal/completion/powershell.init",
-		"github.com/conga-sh/conga/internal/completion/zsh.init",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop opt-in package initializers: "+symbol)
-	}
+	)
 }
 
 // A live DescribePathError would keep the os/exec error text in the minimal
@@ -290,28 +255,23 @@ func TestMinimalHello_OptInInitializersEliminated(t *testing.T) {
 func TestMinimalHello_FileErrorDescriptionEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		completionExamplePath,
 		"github.com/conga-sh/conga/internal/filex.DescribePathError",
 		"os/exec.ErrNotFound",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop the file error description: "+symbol)
-	}
+	)
 }
 
 func TestMinimalHello_FeatureResolutionPayloadEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, minimalExamplePath)
-
-	assert.True(t, symbols["main.main"], "sanity check: the analysis build must expose symbols")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		minimalExamplePath,
+		featureExamplePath,
 		"github.com/conga-sh/conga.featureValues",
-		"github.com/conga-sh/conga.featureValuesLenient",
 		"github.com/conga-sh/conga.collectFeatureValues",
 		"github.com/conga-sh/conga.bindFeatureValues",
 		"github.com/conga-sh/conga.bindFeatureMap",
@@ -320,25 +280,17 @@ func TestMinimalHello_FeatureResolutionPayloadEliminated(t *testing.T) {
 		"github.com/conga-sh/conga.pruneFeaturesForCompletion",
 		"github.com/conga-sh/conga.materializeFeatureValues",
 		"github.com/conga-sh/conga.unknownFeatureError",
-		"github.com/conga-sh/conga.invalidFeatureValueError",
 		"github.com/conga-sh/conga.pruneInactiveFeatures",
 		"github.com/conga-sh/conga.collectPrunedSubtree",
 		"github.com/conga-sh/conga.validateSubcommandFeatures",
 		"github.com/conga-sh/conga.checkFeatureFlagCLIRestrictions",
 		"github.com/conga-sh/conga.checkFeatureConfigRestrictions",
 		"github.com/conga-sh/conga/internal/spec.MatchFeature",
-		"github.com/conga-sh/conga.featureDefaults",
 		"github.com/conga-sh/conga/internal/help.RenderFeatures",
-		"github.com/conga-sh/conga/internal/spec.(*FeatureField).ListedInHelp",
-	} {
-		assert.False(t, symbols[symbol], "linker must drop feature runtime payload: "+symbol)
-	}
-
-	for symbol := range symbols {
-		assert.NotContains(t, symbol, "resolveFeatures", "linker must drop resolveFeatures: "+symbol)
-		assert.NotContains(t, symbol, "rejectPrunedConfig", "linker must drop rejectPrunedConfig: "+symbol)
-		assert.NotContains(t, symbol, "pruneForCompletion", "linker must drop pruneForCompletion: "+symbol)
-	}
+		"resolveFeatures",
+		"rejectPrunedConfig",
+		"pruneForCompletion",
+	)
 }
 
 func TestMinimalHello_VersionPayloadRetained(t *testing.T) {
@@ -367,76 +319,133 @@ func TestVersionExample_RetainsVersionPayload(t *testing.T) {
 	assert.True(t, symbols["runtime/debug.ReadBuildInfo"], "the version flag must link the build-info probe")
 }
 
-func TestOptedInWhyExample_RetainsReport(t *testing.T) {
+func TestOptedInWhyExample_FeaturePayloadEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, whyExamplePath)
-
-	assert.True(t, symbols["github.com/conga-sh/conga/internal/why.Report.Format"], "app.EnableWhy() must link the why report")
-
-	for _, symbol := range []string{
+	assertEliminated(
+		t,
+		whyExamplePath,
+		featureExamplePath,
 		"github.com/conga-sh/conga.collectFeatureValues",
-		"github.com/conga-sh/conga.featureDefaults",
-	} {
-		assert.False(t, symbols[symbol], "bare EnableWhy() must not link the feature resolution payload: "+symbol)
-	}
+	)
 }
 
 func TestOptedInWhyExample_JSONReportEliminated(t *testing.T) {
 	t.Parallel()
 
-	symbols := buildAndListSymbols(t, whyExamplePath)
-
-	assert.False(t, symbols["github.com/conga-sh/conga/internal/why.Report.FormatJSON"], "bare app.EnableWhy() must drop the JSON format payload")
+	assertEliminated(
+		t,
+		whyExamplePath,
+		kitchenSinkExamplePath,
+		"github.com/conga-sh/conga/internal/why.Report.FormatJSON",
+	)
 }
 
-func TestOptedInCompletionExample_RetainsDriver(t *testing.T) {
-	t.Parallel()
-
-	symbols := buildAndListSymbols(t, completionExamplePath)
-
-	assert.True(t, symbols["github.com/conga-sh/conga/internal/completion.Generate"], "app.EnableCompletion() must link the completion driver")
-	assert.True(t, symbols["github.com/conga-sh/conga/internal/completion/bash.(*Session).Format"], "app.EnableCompletion() must link the bash driver")
-}
-
-func TestOptedInCompletionExample_RetainsInference(t *testing.T) {
-	t.Parallel()
-
-	symbols := buildAndListSymbols(t, completionExamplePath)
-
-	assert.True(t, symbols["github.com/conga-sh/conga/internal/spec.InferPredictorFromType"], "app.EnableCompletion() must link predictor inference")
-	assert.True(t, symbols["os.Stat"], "app.EnableCompletion() must link the filesystem probes predictor inference composes")
-}
-
-// buildAndListSymbols compiles pkgPath without stripping flags and returns the
-// set of symbol names in the resulting executable. The linker eliminates
-// unreferenced builder methods and their package references, so absence of a
-// symbol here proves the subsystem was dead-code eliminated.
-func buildAndListSymbols(t *testing.T, pkgPath string) map[string]bool {
+// assertEliminated asserts that no symbol of the program at subjectPath contains any of the
+// patterns, and that the program at controlPath links a match for each one. The control keeps
+// a renamed or always-inlined symbol from passing as eliminated.
+func assertEliminated(t *testing.T, subjectPath, controlPath string, patterns ...string) {
 	t.Helper()
 
-	binaryPath := filepath.Join(t.TempDir(), "analysis-binary")
+	subjectSymbols := buildAndListSymbols(t, subjectPath)
+	controlSymbols := buildAndListSymbols(t, controlPath)
 
-	buildCommand := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binaryPath, pkgPath)
-	if output, err := buildCommand.CombinedOutput(); err != nil {
-		t.Fatalf("failed to build %s: %v\nOutput: %s", pkgPath, err, string(output))
-	}
+	var (
+		leakedPatterns  []string
+		missingPatterns []string
+	)
 
-	nmCommand := exec.CommandContext(t.Context(), "go", "tool", "nm", binaryPath)
+	for _, pattern := range patterns {
+		var leaked []string
 
-	output, err := nmCommand.Output()
-	if err != nil {
-		t.Fatalf("failed to list symbols for %s: %v", binaryPath, err)
-	}
+		for symbol := range subjectSymbols {
+			if strings.Contains(symbol, pattern) {
+				leaked = append(leaked, symbol)
+			}
+		}
 
-	symbols := make(map[string]bool)
+		if len(leaked) > 0 {
+			slices.Sort(leaked)
+			leakedPatterns = append(leakedPatterns, pattern+" ("+strings.Join(leaked, ", ")+")")
+		}
 
-	for line := range strings.Lines(string(output)) {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 {
-			symbols[fields[len(fields)-1]] = true
+		controlMatched := false
+
+		for symbol := range controlSymbols {
+			if strings.Contains(symbol, pattern) {
+				controlMatched = true
+
+				break
+			}
+		}
+
+		if !controlMatched {
+			missingPatterns = append(missingPatterns, pattern)
 		}
 	}
 
-	return symbols
+	if len(leakedPatterns) > 0 {
+		t.Errorf("absence check failed in %s: %s", subjectPath, strings.Join(leakedPatterns, "; "))
+	}
+
+	if len(missingPatterns) > 0 {
+		t.Errorf("control check failed in %s: %s", controlPath, strings.Join(missingPatterns, "; "))
+	}
+}
+
+// buildAndListSymbols compiles packagePath without stripping flags and returns the
+// set of symbol names in the resulting executable. The linker eliminates
+// unreferenced builder methods and their package references, so absence of a
+// symbol here proves the subsystem was dead-code eliminated.
+func buildAndListSymbols(t *testing.T, packagePath string) map[string]bool {
+	t.Helper()
+
+	symbolCacheMu.Lock()
+	if symbolCache == nil {
+		symbolCache = make(map[string]*symbolCacheEntry)
+	}
+
+	entry, ok := symbolCache[packagePath]
+	if !ok {
+		entry = &symbolCacheEntry{}
+		symbolCache[packagePath] = entry
+	}
+	symbolCacheMu.Unlock()
+
+	entry.once.Do(func() {
+		binaryPath := filepath.Join(t.TempDir(), "analysis-binary")
+
+		buildCommand := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binaryPath, packagePath)
+		if output, err := buildCommand.CombinedOutput(); err != nil {
+			entry.err = fmt.Errorf("failed to build %s: %w\nOutput: %s", packagePath, err, string(output))
+
+			return
+		}
+
+		nmCommand := exec.CommandContext(t.Context(), "go", "tool", "nm", binaryPath)
+
+		output, err := nmCommand.Output()
+		if err != nil {
+			entry.err = fmt.Errorf("failed to list symbols for %s: %w", binaryPath, err)
+
+			return
+		}
+
+		symbols := make(map[string]bool)
+
+		for line := range strings.Lines(string(output)) {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				symbols[fields[len(fields)-1]] = true
+			}
+		}
+
+		entry.symbols = symbols
+	})
+
+	if entry.err != nil {
+		t.Fatalf("%s", entry.err.Error())
+	}
+
+	return entry.symbols
 }

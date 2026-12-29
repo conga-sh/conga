@@ -3,33 +3,36 @@
 package size_test
 
 import (
-	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
+	"errors"
+	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/assert/v2"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
-// optInInitGuardPackages lists the packages that must stay free of dynamic
-// package-level initializers: for opt-in subsystems a dynamic initializer emits
-// a `..inittask` that keeps the package (and its subsystem) linked even when
-// the feature is disabled, and internal/builderx, internal/jsonwire and
-// internal/intx are always-linked, so their initializers would run at every
-// startup (internal/errlines is always linked too: root conga reads error lines
-// through it). Error sentinels for these packages
-// live in the always-linked internal/sentinel leaf instead. Packages not yet
-// converted (network, system, internal/filex, internal/signals, decoder/json, decoder/yaml, decoder/toml, decoder/hcl) are
-// intentionally absent until their sentinels move there; the network and system
-// kits additionally build static lookup tables at package scope.
+// initTaskHeaderSize is the size of a runtime initTask with no init functions.
+const initTaskHeaderSize = 8
+
+// optInInitGuardPackages lists the packages that must stay free of package-level
+// code that runs at startup. For opt-in subsystems, a dynamic initializer emits
+// an `..inittask` larger than initTaskHeaderSize that keeps the package (and
+// its subsystem) linked even when the feature is disabled, and the always-linked
+// leaves (internal/builderx, internal/errlines, internal/intx,
+// internal/jsonwire) would run their initializers on every startup.
+// Cross-package and shared error sentinels live in the always-linked
+// internal/sentinel leaf (on Go 1.27 a local errors.New compiles statically,
+// while cross-package re-exports do not). The guard measures each package's
+// compiled `..inittask` record size with go tool nm -size.
 //
 //nolint:gochecknoglobals // static package policy list shared by the guard subtests
 var optInInitGuardPackages = []string{
 	"decoder",
+	"decoder/hcl",
+	"decoder/json",
+	"decoder/toml",
+	"decoder/yaml",
 	"encoded",
 	"internal/builderx",
 	"internal/completion",
@@ -47,11 +50,15 @@ var optInInitGuardPackages = []string{
 	"internal/dotenv",
 	"internal/envx",
 	"internal/errlines",
+	"internal/filex",
 	"internal/intx",
 	"internal/jsonwire",
+	"internal/signals",
 	"internal/style",
 	"internal/why",
+	"network",
 	"predict",
+	"system",
 	"timezone",
 	"uri",
 }
@@ -63,104 +70,93 @@ func TestOptInPackages_HaveNoDynamicInitializers(t *testing.T) {
 		t.Run(packagePath, func(t *testing.T) {
 			t.Parallel()
 
-			violations := findDynamicInitializers(t, filepath.Join("..", "..", packagePath))
+			size := initTaskSize(t, "github.com/conga-sh/conga/"+packagePath)
 
-			assert.Zero(t, violations, "dynamic package-level initializers: "+strings.Join(violations, "; "))
+			assertx.LessOrEqual(
+				t,
+				size,
+				initTaskHeaderSize,
+				"package %s has ..inittask size %d (above %d): a package-level variable or func init() needs startup code; run with GODEBUG=inittrace=1 to inspect it",
+				packagePath,
+				size,
+				initTaskHeaderSize,
+			)
 		})
 	}
 }
 
-// findDynamicInitializers parses every non-test Go file in dir and reports the
-// package-level declarations that require a dynamic initializer: calls, map
-// literals, address-of-composite-literal values, and func init().
-func findDynamicInitializers(t *testing.T, dir string) []string {
-	t.Helper()
+func TestInitTaskSize(t *testing.T) {
+	t.Parallel()
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read package dir %s: %v", dir, err)
-	}
+	t.Run("reexported sentinel requires startup code", func(t *testing.T) {
+		t.Parallel()
 
-	var violations []string
+		size := initTaskSize(t, "./testdata/initdynamic")
 
-	fileSet := token.NewFileSet()
-
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-
-		filePath := filepath.Join(dir, name)
-
-		parsed, err := parser.ParseFile(fileSet, filePath, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", filePath, err)
-		}
-
-		for _, declaration := range parsed.Decls {
-			switch typed := declaration.(type) {
-			case *ast.FuncDecl:
-				if typed.Recv == nil && typed.Name.Name == "init" {
-					violations = append(violations, name+": func init()")
-				}
-			case *ast.GenDecl:
-				if typed.Tok != token.VAR {
-					continue
-				}
-
-				for _, spec := range typed.Specs {
-					valueSpec, ok := spec.(*ast.ValueSpec)
-					if !ok {
-						continue
-					}
-
-					for _, value := range valueSpec.Values {
-						if reason := dynamicValueReason(value); reason != "" {
-							violations = append(violations, fmt.Sprintf("%s: %s: %s", name, valueSpec.Names[0].Name, reason))
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return violations
-}
-
-// dynamicValueReason reports why a package-level initializer requires dynamic
-// initialization, or "" when the value is statically initialized.
-func dynamicValueReason(expression ast.Expr) string {
-	reason := ""
-
-	ast.Inspect(expression, func(node ast.Node) bool {
-		if reason != "" {
-			return false
-		}
-
-		switch typed := node.(type) {
-		case *ast.CallExpr:
-			reason = "call expression"
-
-			return false
-		case *ast.CompositeLit:
-			if _, isMap := typed.Type.(*ast.MapType); isMap {
-				reason = "map literal"
-
-				return false
-			}
-		case *ast.UnaryExpr:
-			if typed.Op == token.AND {
-				if _, isComposite := typed.X.(*ast.CompositeLit); isComposite {
-					reason = "address of composite literal"
-
-					return false
-				}
-			}
-		}
-
-		return true
+		assertx.Greater(t, size, initTaskHeaderSize, "initdynamic must have an ..inittask larger than the empty header")
 	})
 
-	return reason
+	t.Run("function-scoped sentinel needs no startup code", func(t *testing.T) {
+		t.Parallel()
+
+		size := initTaskSize(t, "./testdata/initstatic")
+
+		assertx.LessOrEqual(t, size, initTaskHeaderSize, "initstatic must not have an ..inittask larger than the empty header")
+	})
+}
+
+// packageArchivePath returns the compiled archive path for packagePattern,
+// failing the test if go list exits non-zero or prints an empty path.
+func packageArchivePath(t *testing.T, packagePattern string) string {
+	t.Helper()
+
+	listCommand := exec.CommandContext(t.Context(), "go", "list", "-export", "-f", "{{.Export}}", packagePattern)
+
+	output, err := listCommand.Output()
+	if err != nil {
+		t.Fatalf("go list -export %s failed: %v\nStderr: %s", packagePattern, err, commandStderr(err))
+	}
+
+	archivePath := strings.TrimSpace(string(output))
+	if archivePath == "" {
+		t.Fatalf("go list -export %s returned an empty archive path", packagePattern)
+	}
+
+	return archivePath
+}
+
+// initTaskSize returns the size of the inittask record in the compiled package at
+// packagePattern, or 0 when the package has none.
+func initTaskSize(t *testing.T, packagePattern string) int {
+	t.Helper()
+
+	archivePath := packageArchivePath(t, packagePattern)
+	nmCommand := exec.CommandContext(t.Context(), "go", "tool", "nm", "-size", archivePath)
+
+	output, err := nmCommand.Output()
+	if err != nil {
+		t.Fatalf("go tool nm -size %s failed: %v\nStderr: %s", archivePath, err, commandStderr(err))
+	}
+
+	for line := range strings.Lines(string(output)) {
+		fields := strings.Fields(line)
+		if len(fields) == 4 && fields[2] != "U" && strings.HasSuffix(fields[3], "..inittask") {
+			size, err := strconv.Atoi(fields[1])
+			if err != nil {
+				t.Fatalf("parse ..inittask size %q for %s: %v", fields[1], packagePattern, err)
+			}
+
+			return size
+		}
+	}
+
+	return 0
+}
+
+func commandStderr(err error) string {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return string(exitErr.Stderr)
+	}
+
+	return ""
 }
