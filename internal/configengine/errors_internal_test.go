@@ -117,6 +117,19 @@ func TestConfigError_Error(t *testing.T) {
 		assert.Equal(t, `config file "app.json": permission denied`, msg)
 	})
 
+	t.Run("formats backslash path and cause when msg is empty", func(t *testing.T) {
+		t.Parallel()
+
+		err := &configError{
+			path:  `C:\Users\me\app.json`,
+			cause: errors.New("permission denied"),
+		}
+
+		msg := err.Error()
+
+		assert.Equal(t, `config file "C:\Users\me\app.json": permission denied`, msg)
+	})
+
 	t.Run("formats path when only path provided", func(t *testing.T) {
 		t.Parallel()
 
@@ -127,6 +140,18 @@ func TestConfigError_Error(t *testing.T) {
 		msg := err.Error()
 
 		assert.Equal(t, `config file "app.json" error`, msg)
+	})
+
+	t.Run("formats backslash path when only path provided", func(t *testing.T) {
+		t.Parallel()
+
+		err := &configError{
+			path: `C:\Users\me\app.json`,
+		}
+
+		msg := err.Error()
+
+		assert.Equal(t, `config file "C:\Users\me\app.json" error`, msg)
 	})
 
 	t.Run("returns cause error when only cause provided", func(t *testing.T) {

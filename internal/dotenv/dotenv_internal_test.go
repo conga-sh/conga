@@ -14,8 +14,9 @@ import (
 func TestLoadSingleFile_SetFailureNamesTheFile(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), ".env.local")
+	path := filepath.Join(t.TempDir(), `conf\.env.local`) //nolint:gocritic // literal backslash name
 
+	assert.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	assert.NoError(t, os.WriteFile(path, []byte("KEY_FOR_SET_FAILURE=1\n"), 0o600))
 
 	err := loadSingleFile(func(string, string) error { return errors.New("denied") }, path, true, map[string]string{})

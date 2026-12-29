@@ -1377,7 +1377,7 @@ func TestWhy_ConfigPathsChecked_ExplicitPath(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, `config file "`+missingPath+`" does not exist`, err.Error())
 		assert.Zero(t, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
@@ -3501,7 +3501,7 @@ func TestWhy_ConfigPathsUnreadableDirectory(t *testing.T) {
 			err := app.Run()
 
 			assert.Error(t, err)
-			assert.Equal(t, fmt.Sprintf("read dir %q: %v", "locked", readErr), err.Error())
+			assert.Equal(t, fmt.Sprintf("read dir %s: %v", `"`+"locked"+`"`, readErr), err.Error())
 			assert.IsError(t, err, os.ErrPermission)
 			assertWhyConfigPathsError(t, err)
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -3527,7 +3527,7 @@ func TestWhy_ConfigPathsUnreadableDirectory(t *testing.T) {
 		err := app.Run()
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("read dir %q: %v", "locked", readErr), err.Error())
+		assert.Equal(t, fmt.Sprintf("read dir %s: %v", `"`+"locked"+`"`, readErr), err.Error())
 		assert.IsError(t, err, os.ErrPermission)
 		assertWhyConfigPathsError(t, err)
 		assert.Equal(t, 1, app.ExitCode(err))
@@ -3699,21 +3699,21 @@ func whyFailureErr(kind, path string) string {
 
 	switch kind {
 	case "missing":
-		return fmt.Sprintf("config file %q does not exist", path)
+		return `config file "` + path + `" does not exist`
 	case "malformed":
-		return fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", path)
+		return `cannot parse config file "` + path + `": line 1, column 9: unexpected EOF`
 	case "unknown":
 		return `unknown key "nope" in command "whyapp"`
 	case "duplicate":
-		return fmt.Sprintf("cannot parse config file %q: line 1, column 36: duplicate key \"port\", first declared at line 1, column 2", path)
+		return `cannot parse config file "` + path + `": line 1, column 36: duplicate key "port", first declared at line 1, column 2`
 	case "shape":
 		return "invalid integer value for flag --port"
 	case "unsupported":
-		return fmt.Sprintf("unsupported config file format %q for %q", ".txt", path)
+		return fmt.Sprintf("unsupported config file format %q for %s", ".txt", `"`+path+`"`)
 	case "size":
-		return fmt.Sprintf("cannot read config file %q: file size limit exceeded: file size %d bytes exceeds maximum limit of %d bytes", path, maxSize+1, maxSize)
+		return fmt.Sprintf("cannot read config file %s: file size limit exceeded: file size %d bytes exceeds maximum limit of %d bytes", `"`+path+`"`, maxSize+1, maxSize)
 	case "conflict":
-		return fmt.Sprintf("multiple conflicting config files found in directory %q: config.json, whyapp.json", path)
+		return `multiple conflicting config files found in directory "` + path + `": config.json, whyapp.json`
 	default:
 		return ""
 	}
@@ -4384,7 +4384,7 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 
 		err := app.Run()
 
-		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
+		assert.Equal(t, `config file "`+missing+`" does not exist`, err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 
 		want := []whyJSONConfigPath{
@@ -4411,7 +4411,7 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 
 		err := app.Run()
 
-		assert.Equal(t, fmt.Sprintf("config file %q does not exist", missing), err.Error())
+		assert.Equal(t, `config file "`+missing+`" does not exist`, err.Error())
 		assert.Equal(t, 1, app.ExitCode(err))
 		assert.Equal(t, whyConfigPathLines(
 			[2]string{good, "skipped"},
@@ -4436,7 +4436,7 @@ func TestWhy_ConfigFailurePartialNamedFiles(t *testing.T) {
 
 		err := app.Run()
 
-		assert.Equal(t, fmt.Sprintf("cannot parse config file %q: line 1, column 9: unexpected EOF", bad), err.Error())
+		assert.Equal(t, `cannot parse config file "`+bad+`": line 1, column 9: unexpected EOF`, err.Error())
 		assert.Equal(t, whyConfigPathLines(
 			[2]string{good, "loaded"},
 			[2]string{bad, "invalid (named by --config-file)"},

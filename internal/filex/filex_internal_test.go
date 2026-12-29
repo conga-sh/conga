@@ -48,6 +48,14 @@ func TestDescribePathError(t *testing.T) {
 			note:  "permission denied",
 		},
 		{
+			name:  "permission denied with backslash path",
+			noun:  "file",
+			typed: `C:\Users\me\secret`,
+			err:   &fs.PathError{Op: "open", Path: `C:\Users\me\secret`, Err: fs.ErrPermission},
+			line:  `cannot read file "C:\Users\me\secret"`,
+			note:  "permission denied",
+		},
+		{
 			name:  "permission denied on stat",
 			noun:  "file",
 			typed: "secret",
@@ -131,6 +139,14 @@ func TestDescribePathError(t *testing.T) {
 			typed: "x",
 			err:   errors.New("boom"),
 			line:  `cannot access file "x"`,
+			note:  "boom",
+		},
+		{
+			name:  "plain error with backslash path",
+			noun:  "file",
+			typed: `C:\Users\me\x`,
+			err:   errors.New("boom"),
+			line:  `cannot access file "C:\Users\me\x"`,
 			note:  "boom",
 		},
 	}

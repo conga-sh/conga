@@ -50,7 +50,7 @@ type DotenvError struct {
 
 func (e *DotenvError) Error() string {
 	if e.Msg != "" && e.Line > 0 && e.Path != "" {
-		return fmt.Sprintf(".env file %q, line %d: %s", e.Path, e.Line, e.Msg)
+		return fmt.Sprintf(".env file %s, line %d: %s", pathx.Quote(e.Path), e.Line, e.Msg)
 	}
 
 	if e.Msg != "" {
@@ -58,7 +58,7 @@ func (e *DotenvError) Error() string {
 	}
 
 	if e.Path != "" && e.Cause != nil {
-		return fmt.Sprintf("dotenv file %q: %v", e.Path, e.Cause)
+		return fmt.Sprintf("dotenv file %s: %v", pathx.Quote(e.Path), e.Cause)
 	}
 
 	return "dotenv error"
@@ -72,7 +72,7 @@ func (e *DotenvError) Origins() []string {
 		return nil
 	}
 
-	return []string{fmt.Sprintf(".env file %q", e.Path)}
+	return []string{".env file " + pathx.Quote(e.Path)}
 }
 
 func (e *DotenvError) Unwrap() error {
@@ -576,7 +576,7 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 		if errors.Is(err, filex.ErrFileSizeLimitExceeded) {
 			return &DotenvError{
 				Path:  path,
-				Msg:   fmt.Sprintf("cannot read .env file %q: %v", path, err),
+				Msg:   fmt.Sprintf("cannot read .env file %s: %v", pathx.Quote(path), err),
 				Cause: err,
 			}
 		}
@@ -603,7 +603,7 @@ func loadSingleFile(set func(key, value string) error, path string, mustExist bo
 
 		return &DotenvError{
 			Path: path,
-			Msg:  fmt.Sprintf(".env file %q: %v", path, err),
+			Msg:  fmt.Sprintf(".env file %s: %v", pathx.Quote(path), err),
 		}
 	}
 

@@ -1,7 +1,6 @@
 package validation_test
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/conga-sh/conga"
@@ -118,7 +117,7 @@ func TestEnum_QuotesTypedValue(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		origin := fmt.Sprintf(`config key "method" in config file %q, line 1, column 12`, configPath)
+		origin := `config key "method" in config file "` + configPath + `", line 1, column 12`
 		assertRejection(t, result, rejection{
 			message:  `invalid value "patch" for flag --method`,
 			from:     origin,
@@ -222,7 +221,7 @@ func TestEnum_QuotesTypedItem(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		origin := fmt.Sprintf(`config key "allowed" in config file %q, line 1, column 13`, configPath)
+		origin := `config key "allowed" in config file "` + configPath + `", line 1, column 13`
 		assertRejection(t, result, rejection{
 			message:  `invalid value " patch " for flag --allowed`,
 			from:     origin,
@@ -278,7 +277,7 @@ func TestEnum_QuotesTypedBuiltin(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		origin := fmt.Sprintf(`config key "ratio" in config file %q, line 1, column 10`, configPath)
+		origin := `config key "ratio" in config file "` + configPath + `", line 1, column 10`
 		assertRejection(t, result, rejection{
 			message:  `invalid value "1.50" for flag --ratio`,
 			from:     origin,

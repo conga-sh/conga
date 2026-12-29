@@ -3,7 +3,6 @@ package validation_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -639,7 +638,7 @@ func TestOneOf_CounterZeroConflictsWithSibling(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	wantOrigin := fmt.Sprintf(`--json: config key "json" in config file %q, line 1, column 10`, configPath)
+	wantOrigin := `--json: config key "json" in config file "` + configPath + `", line 1, column 10`
 
 	assert.Error(t, err)
 	assert.Equal(t, `flags --json and --yaml are mutually exclusive`, err.Error())

@@ -359,7 +359,7 @@ func assertConstraintRow[T any](t *testing.T, testCase matrixCase) {
 			ConfigOptions(conga.ConfigExplicit(configPath))
 
 		if testCase.origin.col > 0 {
-			dynamicOrigin = fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, testCase.origin.key, configPath, testCase.origin.col)
+			dynamicOrigin = fmt.Sprintf(`config key %q in config file %s, line 1, column %d`, testCase.origin.key, `"`+configPath+`"`, testCase.origin.col)
 		}
 	}
 

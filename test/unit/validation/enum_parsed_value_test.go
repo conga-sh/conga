@@ -2108,7 +2108,7 @@ func TestEnum_Canonical_Sources(t *testing.T) {
 
 			err := app.Run()
 
-			origin := fmt.Sprintf("config key %q in config file %q, %s", rejected.flagName, path, rejected.position)
+			origin := fmt.Sprintf("config key %q in config file %s, %s", rejected.flagName, `"`+path+`"`, rejected.position)
 			assertEnumSourceRejected(t, app, err, rejected.flagName, origin)
 		})
 	}

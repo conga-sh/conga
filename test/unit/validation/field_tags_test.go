@@ -151,7 +151,7 @@ func TestFileExistingValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --input`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Zero(t, errlines.Origins(err))
@@ -241,8 +241,8 @@ func TestFileExistingValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --input`, err.Error())
+		assert.Equal(t, []string{`config key "input" in config file "` + configPath + `", line 1, column 11`}, errlines.Origins(err))
 	})
 
 	t.Run("slice elements validated with index context", func(t *testing.T) {
@@ -258,7 +258,7 @@ func TestFileExistingValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --input`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Zero(t, errlines.Origins(err))
@@ -292,7 +292,7 @@ func TestFileArgExistingValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for argument <input>", missing), err.Error())
+		assert.Equal(t, `file "`+missing+`" does not exist for argument <input>`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Zero(t, errlines.Origins(err))
@@ -322,7 +322,7 @@ func TestDirExistingValidation(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("%q is a file, but a directory was expected for flag --workdir", regularFile), err.Error())
+		assert.Equal(t, `"`+regularFile+`" is a file, but a directory was expected for flag --workdir`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Zero(t, errlines.Origins(err))
@@ -510,8 +510,8 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.IsError(t, err, fs.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist for flag --input", missing), err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "input" in config file %q, line 1, column 11`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, `file "`+missing+`" does not exist for flag --input`, err.Error())
+		assert.Equal(t, []string{`config key "input" in config file "` + configPath + `", line 1, column 11`}, errlines.Origins(err))
 	})
 }
 

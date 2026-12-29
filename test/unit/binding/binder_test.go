@@ -256,11 +256,11 @@ func TestBinder_ValidationAttribution_ConfigEnum(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "qa" for flag --mode`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "mode" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "mode" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
 	assert.Equal(t, `accepted values: dev, prod`, errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t,
-		fmt.Sprintf("invalid value \"qa\" for flag --mode\n  from: config key \"mode\" in config file %q, line 1, column 10\n  note: accepted values: dev, prod", configPath),
+		"invalid value \"qa\" for flag --mode\n  from: config key \"mode\" in config file \""+configPath+"\", line 1, column 10\n  note: accepted values: dev, prod",
 		conga.DiagnosticOf(err).Render(),
 	)
 }
@@ -279,11 +279,11 @@ func TestBinder_ValidationAttribution_ConfigRange(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `value 12 is out of range [1..8] for flag --workers`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "workers" in config file %q, line 1, column 13`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "workers" in config file "` + configPath + `", line 1, column 13`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t,
-		fmt.Sprintf("value 12 is out of range [1..8] for flag --workers\n  from: config key \"workers\" in config file %q, line 1, column 13", configPath),
+		"value 12 is out of range [1..8] for flag --workers\n  from: config key \"workers\" in config file \""+configPath+"\", line 1, column 13",
 		conga.DiagnosticOf(err).Render(),
 	)
 }
@@ -677,7 +677,7 @@ func TestBinder_MapFlagMergesTiers(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `value for key "small": invalid integer value "notanint" for flag --sizes`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "sizes" in config file "` + configPath + `", line 1, column 21`}, errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -873,7 +873,7 @@ func TestBinder_MapFlagReplacedEntry(t *testing.T) {
 		t.Parallel()
 
 		configPath := writeConfigFile(t, `{"sizes": {"small": "notanint"}}`)
-		expectedOrigin := fmt.Sprintf(`config key "sizes" in config file %q, line 1, column 21`, configPath)
+		expectedOrigin := `config key "sizes" in config file "` + configPath + `", line 1, column 21`
 
 		app := conga.New[replacedSizesCLI]().
 			RegisterDecoder(".json", json.Decode).
@@ -1518,7 +1518,7 @@ func TestBinder_MapFlagMergesCascadingFiles(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid key-value pair "novalue" for flag --tags`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q, line 1, column 10`, configPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "tags" in config file "` + configPath + `", line 1, column 10`}, errlines.Origins(err))
 		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -1860,11 +1860,11 @@ func TestBinder_CounterNegativeConfigRejected(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid unsigned integer value "-2" for flag --verbose`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "verbose" in config file "` + configPath + `", line 1, column 13`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t,
-		fmt.Sprintf("invalid unsigned integer value \"-2\" for flag --verbose\n  from: config key \"verbose\" in config file %q, line 1, column 13", configPath),
+		"invalid unsigned integer value \"-2\" for flag --verbose\n  from: config key \"verbose\" in config file \""+configPath+"\", line 1, column 13",
 		conga.DiagnosticOf(err).Render(),
 	)
 	assert.Equal(t, conga.SourceNone, cli.Verbose.Source())
@@ -2773,11 +2773,11 @@ func TestBinder_CounterCoercionError(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid unsigned integer value "not-a-number" for flag --v`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "v" in config file %q, line 1, column 7`, configPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "v" in config file "` + configPath + `", line 1, column 7`}, errlines.Origins(err))
 	assert.Equal(t, "", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t,
-		fmt.Sprintf("invalid unsigned integer value \"not-a-number\" for flag --v\n  from: config key \"v\" in config file %q, line 1, column 7", configPath),
+		"invalid unsigned integer value \"not-a-number\" for flag --v\n  from: config key \"v\" in config file \""+configPath+"\", line 1, column 7",
 		conga.DiagnosticOf(err).Render(),
 	)
 }
@@ -3511,7 +3511,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 					ConfigOptions(conga.ConfigExplicit(path)).
 					Args([]string{})
 
-				assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+				assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 			})
 		}
 
@@ -3608,7 +3608,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 						ConfigOptions(conga.ConfigExplicit(path)).
 						Args([]string{})
 
-					assertDuplicateKeyError(t, app, "get", "GET", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+					assertDuplicateKeyError(t, app, "get", "GET", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 				})
 			}
 		})
@@ -3656,7 +3656,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 						ConfigOptions(conga.ConfigExplicit(path)).
 						Args([]string{})
 
-					assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+					assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 				})
 			}
 		})
@@ -3714,7 +3714,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 						ConfigOptions(conga.ConfigExplicit(path)).
 						Args([]string{})
 
-					assertDuplicateKeyError(t, app, pair.wantKey, pair.wantFirst, fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+					assertDuplicateKeyError(t, app, pair.wantKey, pair.wantFirst, fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 				})
 			}
 		})
@@ -3914,7 +3914,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 			assert.Error(t, result.err)
 			assertx.NotErrorAs[*conga.UsageError](t, result.err)
 			assert.Equal(t, `score 999 must be between 0 and 100 for flag --limits entry "cpu"`, result.err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 20`, nearPath)}, errlines.Origins(result.err))
+			assert.Equal(t, []string{`config key "limits" in config file "` + nearPath + `", line 1, column 20`}, errlines.Origins(result.err))
 			assert.Equal(t, 1, result.exitCode)
 		})
 	})
@@ -4012,7 +4012,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 						ConfigOptions(conga.ConfigExplicit(path)).
 						Args([]string{})
 
-					wantOrigin := fmt.Sprintf(`config key "limits" in config file %q%s`, path, format.wantOrigins(order.name))
+					wantOrigin := `config key "limits" in config file "` + path + `"` + format.wantOrigins(order.name)
 					assertDuplicateKeyError(t, app, "cpu", "CPU", wantOrigin)
 				})
 			}
@@ -4071,7 +4071,7 @@ func TestBinder_ConfigMapKeySpellings_Matrix(t *testing.T) {
 						ConfigOptions(conga.ConfigExplicit(path)).
 						Args([]string{})
 
-					wantOrigin := fmt.Sprintf(`config key "limits" in config file %q%s`, path, form.wantOrigins(order.name))
+					wantOrigin := `config key "limits" in config file "` + path + `"` + form.wantOrigins(order.name)
 					assertDuplicateKeyError(t, app, "cpu", "CPU", wantOrigin)
 				})
 			}
@@ -4260,7 +4260,7 @@ func TestBinder_ConfigMapKeySpellings_Scenarios(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(bothPath)).
 			Args([]string{"sub"})
 
-		assertDuplicateKeyError(t, appBoth, "cpu", "CPU", fmt.Sprintf(`config key "sub.res.limits" in config file %q, line 1, column 36`, bothPath))
+		assertDuplicateKeyError(t, appBoth, "cpu", "CPU", `config key "sub.res.limits" in config file "`+bothPath+`", line 1, column 36`)
 	})
 
 	t.Run("items constraint counts one key across spellings", func(t *testing.T) {
@@ -4379,7 +4379,7 @@ func TestBinder_ConfigMapKeySpellings_Scenarios(t *testing.T) {
 		assert.Error(t, result.err)
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, `value for key "z": invalid integer value "bad-near" for flag --limits`, result.err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 18`, nearPath)}, errlines.Origins(result.err))
+		assert.Equal(t, []string{`config key "limits" in config file "` + nearPath + `", line 1, column 18`}, errlines.Origins(result.err))
 		assert.Equal(t, 1, result.exitCode)
 	})
 
@@ -4405,7 +4405,7 @@ func TestBinder_ConfigMapKeySpellings_Scenarios(t *testing.T) {
 		assert.Error(t, result.err)
 		assertx.NotErrorAs[*conga.UsageError](t, result.err)
 		assert.Equal(t, `key "BOGUS": unrecognized HTTP method "BOGUS" for flag --limits`, result.err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 22`, farPath)}, errlines.Origins(result.err))
+		assert.Equal(t, []string{`config key "limits" in config file "` + farPath + `", line 1, column 22`}, errlines.Origins(result.err))
 		assert.Equal(t, 1, result.exitCode)
 	})
 }
@@ -4483,7 +4483,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		assertDuplicateKeyError(t, app, "Cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+		assertDuplicateKeyError(t, app, "Cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 	})
 
 	t.Run("two spellings with same value still fail", func(t *testing.T) {
@@ -4497,7 +4497,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 	})
 
 	t.Run("plain string map quotes both keys untrimmed", func(t *testing.T) {
@@ -4517,7 +4517,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{})
 
-		assertDuplicateKeyError(t, app, "a ", "a", fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, col))
+		assertDuplicateKeyError(t, app, "a ", "a", fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, col))
 	})
 
 	t.Run("duplicate in far file waived by nearer file", func(t *testing.T) {
@@ -4587,7 +4587,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigPaths(nearOtherPath, bothPath), conga.ConfigCascading()).
 			Args([]string{})
 
-		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 30`, bothPath))
+		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" in config file "`+bothPath+`", line 1, column 30`)
 	})
 
 	t.Run("same spelling twice in list binds last", func(t *testing.T) {
@@ -4630,7 +4630,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 				assert.Error(t, result.err)
 				assertx.NotErrorAs[*conga.UsageError](t, result.err)
 				assert.Equal(t, fmt.Sprintf(`value for key %q: invalid integer value %q for flag --limits`, testCase.wantKey, testCase.wantVal), result.err.Error())
-				assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column %d`, path, testCase.wantCol)}, errlines.Origins(result.err))
+				assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %s, line 1, column %d`, `"`+path+`"`, testCase.wantCol)}, errlines.Origins(result.err))
 				assert.Equal(t, 1, result.exitCode)
 			})
 		}
@@ -4709,7 +4709,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(diffPath)).
 			Args([]string{})
 
-		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 10`, diffPath))
+		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" in config file "`+diffPath+`", line 1, column 10`)
 	})
 
 	t.Run("YAML merge key overridden with same spelling binds", func(t *testing.T) {
@@ -4745,7 +4745,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			ConfigOptions(conga.ConfigExplicit(path)).
 			Args([]string{"--why"})
 
-		assertDuplicateKeyError(t, app, "cpu", "CPU", fmt.Sprintf(`config key "limits" in config file %q, line 1, column 30`, path))
+		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" in config file "`+path+`", line 1, column 30`)
 		assert.Equal(t, "", stdoutBuffer.String())
 	})
 

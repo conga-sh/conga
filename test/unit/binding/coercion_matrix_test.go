@@ -189,7 +189,7 @@ func assertCoercionCase(t *testing.T, testCase coercionCase, configPath string, 
 
 	expectedOrigin := testCase.origin
 	if configPath != "" {
-		expectedOrigin = fmt.Sprintf(`%s in config file %q%s`, testCase.origin, configPath, testCase.position)
+		expectedOrigin = fmt.Sprintf(`%s in config file %s%s`, testCase.origin, `"`+configPath+`"`, testCase.position)
 	}
 
 	assert.Equal(t, []string{expectedOrigin}, errlines.Origins(result.err))

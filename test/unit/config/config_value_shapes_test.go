@@ -130,9 +130,9 @@ func TestConfigValueShapes_RejectedShapes(t *testing.T) {
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
 
-			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			want := fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)
 			if testCase.key == "" {
-				want = fmt.Sprintf(`config file %q%s`, cfgPath, testCase.line)
+				want = fmt.Sprintf(`config file %s%s`, `"`+cfgPath+`"`, testCase.line)
 			}
 
 			assert.Equal(t, []string{want}, errlines.Origins(err))
@@ -163,7 +163,7 @@ func TestConfigValueShapes_ShapeErrorFailsEveryRunButHelp(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --replicas`, err.Error())
 	assert.Equal(t, "got a list", errlines.Note(err))
-	assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.replicas" in config file %q, line 1, column 20`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "deploy.replicas" in config file "` + cfgPath + `", line 1, column 20`}, errlines.Origins(err))
 
 	for _, args := range [][]string{{"--help"}, {"status", "--help"}} {
 		_, _, err := runShape(t, "shop.yaml", content, args...)
@@ -202,7 +202,7 @@ func TestConfigValueShapes_ListItemsAreNotTrimmed(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value " 80 " for flag --counts`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "counts" in config file %q, line 1, column 9`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "counts" in config file "` + cfgPath + `", line 1, column 9`}, errlines.Origins(err))
 }
 
 func TestConfigValueShapes_StringForSliceIsSplitAndTrimmed(t *testing.T) {
@@ -226,7 +226,7 @@ func TestConfigValueShapes_EmptyStringItemIsAValue(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid port "" for flag --ports`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "ports" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "ports" in config file "` + cfgPath + `", line 1, column 8`}, errlines.Origins(err))
 }
 
 func TestConfigValueShapes_EmptyListIsAValue(t *testing.T) {
@@ -270,7 +270,7 @@ func TestConfigValueShapes_NullItemFailsInEveryFormat(t *testing.T) {
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid string value for flag --tags`, err.Error(), name)
 		assert.Equal(t, "item 2 is null", errlines.Note(err), name)
-		assert.Equal(t, []string{fmt.Sprintf(`config key "tags" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err), name)
+		assert.Equal(t, []string{`config key "tags" in config file "` + cfgPath + `"` + testCase.line}, errlines.Origins(err), name)
 	}
 }
 
@@ -321,7 +321,7 @@ func TestConfigValueShapes_SnakeCaseKeyPaths(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, testCase.message, err.Error(), key)
-		assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.from, cfgPath, testCase.line)}, errlines.Origins(err), key)
+		assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %s%s`, testCase.from, `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err), key)
 		assert.Equal(t, testCase.note, errlines.Note(err), key)
 		assert.Equal(t, "", errlines.Hint(err), key)
 		assert.Equal(t, 1, app.ExitCode(err), key)
@@ -391,7 +391,7 @@ func TestConfigValueShapes_FeatureEntries(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err))
 		})
 	}
 }
@@ -411,7 +411,7 @@ func TestConfigValueShapes_UnknownFeatureWithListReportsUnknownFeature(t *testin
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown feature "bogus" in section "features"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf("config file %q, line 1, column 12", cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + cfgPath + `", line 1, column 12`}, errlines.Origins(err))
 }
 
 type shapeRequiredCLI struct {
@@ -434,7 +434,7 @@ func TestConfigValueShapes_EmptyListRejectsRequiredFlag(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, "empty value for flag --tags", err.Error())
 	diagnostic := conga.DiagnosticOf(err)
-	assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %q, line 1, column 7", "tags", cfgPath)}, diagnostic.Origins())
+	assert.Equal(t, []string{fmt.Sprintf("config key %q in config file %s, line 1, column 7", "tags", `"`+cfgPath+`"`)}, diagnostic.Origins())
 	assert.Equal(t, "", diagnostic.Note())
 	assert.Equal(t, "", diagnostic.Hint())
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -467,8 +467,8 @@ func TestConfigValueShapes_EmptyListCountsAsSuppliedInGroups(t *testing.T) {
 
 	assert.Equal(t, "flags --tags and --name are mutually exclusive", err.Error())
 	assert.Equal(t, []string{
-		fmt.Sprintf(`--tags: config key "tags" in config file %q, line 1, column 7`, cfgPath),
-		fmt.Sprintf(`--name: config key "name" in config file %q, line 2, column 7`, cfgPath),
+		`--tags: config key "tags" in config file "` + cfgPath + `", line 1, column 7`,
+		`--name: config key "name" in config file "` + cfgPath + `", line 2, column 7`,
 	}, errlines.Origins(err))
 
 	oneOfPath := writeConfigFixture(t, "shop.yaml", []byte("tags: []\n"))
@@ -590,7 +590,7 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid level value for flag --level`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "level" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "level" in config file "` + cfgPath + `", line 1, column 8`}, errlines.Origins(err))
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -605,7 +605,7 @@ func TestConfigValueShapes_RegisteredParserNamesItsType(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --level`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "level" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "level" in config file "` + cfgPath + `", line 1, column 8`}, errlines.Origins(err))
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, 1, plainApp.ExitCode(err))
@@ -626,7 +626,7 @@ func TestConfigValueShapes_RegisteredPredeclaredTypeKeepsItsKindWord(t *testing.
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid integer value for flag --count`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "count" in config file %q, line 1, column 8`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "count" in config file "` + cfgPath + `", line 1, column 8`}, errlines.Origins(err))
 	assert.Equal(t, "got a list", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, 1, app.ExitCode(err))
@@ -689,7 +689,7 @@ func TestConfigValueShapes_IntegerEnumSliceFromList(t *testing.T) {
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid value "4" for flag --picks`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "picks" in config file %q, line 1, column 8`, badPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "picks" in config file "` + badPath + `", line 1, column 8`}, errlines.Origins(err))
 	assert.Equal(t, "accepted values: 1, 2, 3", errlines.Note(err))
 	assert.Equal(t, "", errlines.Hint(err))
 	assert.Equal(t, 1, badApp.ExitCode(err))
@@ -727,7 +727,7 @@ func TestConfigValueShapes_CamelCaseKeyPaths(t *testing.T) {
 			assert.Error(t, err)
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 			assert.Equal(t, 1, app.ExitCode(err))
@@ -791,7 +791,7 @@ func TestConfigValueShapes_TargetKinds(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err))
 		})
 	}
 }
@@ -904,7 +904,7 @@ func TestConfigMapString_Errors(t *testing.T) {
 				assert.Error(t, err)
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, testCase.message, err.Error())
-				assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, fixture.position)}, errlines.Origins(err))
+				assert.Equal(t, []string{`config key "labels" in config file "` + cfgPath + `"` + fixture.position}, errlines.Origins(err))
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
 				assert.Equal(t, 1, conga.New[struct{}]().ExitCode(err))
@@ -952,7 +952,7 @@ func TestConfigMapString_ListItems(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
-			assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q%s`, cfgPath, testCase.column)}, errlines.Origins(err))
+			assert.Equal(t, []string{`config key "labels" in config file "` + cfgPath + `"` + testCase.column}, errlines.Origins(err))
 		})
 	}
 }
@@ -966,19 +966,19 @@ func TestConfigMapString_NestedKeys(t *testing.T) {
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `invalid string key for flag --labels`, err.Error())
 	assert.Equal(t, "key is empty", errlines.Note(err))
-	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 3, column 5`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "labels" in config file "` + cfgPath + `", line 3, column 5`}, errlines.Origins(err))
 
 	_, cfgPath, err = runShape(t, "shop.json", `{"labels": {"   ": "x"}}`, "status")
 
 	assert.Equal(t, `invalid string key for flag --labels`, err.Error())
 	assert.Equal(t, "key is empty", errlines.Note(err))
-	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "labels" in config file "` + cfgPath + `", line 1, column 13`}, errlines.Origins(err))
 
 	_, cfgPath, err = runShape(t, "shop.json", `{"limits": {"   ": "1"}}`, "status")
 
 	assert.Equal(t, `invalid string key for flag --limits`, err.Error())
 	assert.Equal(t, "key is empty", errlines.Note(err))
-	assert.Equal(t, []string{fmt.Sprintf(`config key "limits" in config file %q, line 1, column 13`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "limits" in config file "` + cfgPath + `", line 1, column 13`}, errlines.Origins(err))
 }
 
 func TestConfigMapString_Null(t *testing.T) {
@@ -993,7 +993,7 @@ func TestConfigMapString_Null(t *testing.T) {
 		assert.Equal(t, "got null", errlines.Note(err))
 
 		if file == "shop.json" {
-			assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 12`, cfgPath)}, errlines.Origins(err))
+			assert.Equal(t, []string{`config key "labels" in config file "` + cfgPath + `", line 1, column 12`}, errlines.Origins(err))
 		}
 	}
 }
@@ -1013,7 +1013,7 @@ func TestConfigMapString_CascadeReportsTheBadFile(t *testing.T) {
 	err := app.Run()
 
 	assert.Equal(t, `empty item in "b=2," for flag --labels`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config key "labels" in config file %q, line 1, column 12`, bad)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config key "labels" in config file "` + bad + `", line 1, column 12`}, errlines.Origins(err))
 }
 
 type cascadeShapeCLI struct {
@@ -1097,7 +1097,7 @@ func TestConfigMapString_DeclarationOrder(t *testing.T) {
 
 			err := app.Run()
 
-			assertCollectionExit1(t, err, testCase.message, fmt.Sprintf("config key %q in config file %q", testCase.key, path)+testCase.origin)
+			assertCollectionExit1(t, err, testCase.message, fmt.Sprintf("config key %q in config file %s", testCase.key, `"`+path+`"`)+testCase.origin)
 		})
 	}
 
@@ -1120,7 +1120,7 @@ func TestConfigMapString_DeclarationOrder(t *testing.T) {
 			// An empty structured key reports "key is empty".
 			assert.Equal(t, `invalid string key for flag --labels`, err.Error())
 			assert.Equal(t, "key is empty", errlines.Note(err))
-			assert.Equal(t, fmt.Sprintf(`config key "labels" in config file %q, `, cfgPath)+row.origin, errlines.Origins(err)[0])
+			assert.Equal(t, `config key "labels" in config file "`+cfgPath+`", `+row.origin, errlines.Origins(err)[0])
 		})
 	}
 }
@@ -1155,7 +1155,7 @@ func TestConfigMapString_InactiveSubcommandSectionFailsAtLoad(t *testing.T) {
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `invalid key-value pair "x" for flag --dlabels`, err.Error())
-		assert.Equal(t, []string{fmt.Sprintf(`config key "deploy.dlabels" in config file %q, line 1, column 24`, path)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "deploy.dlabels" in config file "` + path + `", line 1, column 24`}, errlines.Origins(err))
 		assert.Equal(t, "expected KEY=VALUE", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assert.Equal(t, 1, app.ExitCode(err))
@@ -1370,7 +1370,7 @@ func TestConfigValueShapes_NumberForTextFieldFails(t *testing.T) {
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, testCase.hint, errlines.Hint(err))
 
-			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			want := fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)
 			assert.Equal(t, []string{want}, errlines.Origins(err))
 		})
 	}
@@ -1455,7 +1455,7 @@ func TestConfigValueShapes_NumberForRegisteredStructTypeFails(t *testing.T) {
 			assert.Equal(t, testCase.message, err.Error())
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "quote the value", errlines.Hint(err))
-			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, []string{fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err))
 			assert.Equal(t, 1, app.ExitCode(err))
 		})
 	}
@@ -1619,7 +1619,7 @@ func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 
-			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			want := fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)
 			assert.Equal(t, []string{want}, errlines.Origins(err))
 		})
 	}
@@ -1680,7 +1680,7 @@ func TestConfigValueShapes_TrustedScalarReachesTheTypesParser(t *testing.T) {
 			assert.Equal(t, testCase.note, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 
-			want := fmt.Sprintf(`config key %q in config file %q%s`, testCase.key, cfgPath, testCase.line)
+			want := fmt.Sprintf(`config key %q in config file %s%s`, testCase.key, `"`+cfgPath+`"`, testCase.line)
 			assert.Equal(t, []string{want}, errlines.Origins(err))
 		})
 	}
@@ -1862,7 +1862,7 @@ func TestConfigValueShapes_NullSpellingsFailPerDecoder(t *testing.T) {
 			assertx.NotErrorAs[*conga.UsageError](t, err)
 			assert.Equal(t, `invalid integer value for flag --port`, err.Error())
 			assert.Equal(t, "got null", errlines.Note(err))
-			assert.Equal(t, []string{fmt.Sprintf(`config key "port" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
+			assert.Equal(t, []string{`config key "port" in config file "` + cfgPath + `"` + testCase.line}, errlines.Origins(err))
 		})
 	}
 }
@@ -1915,7 +1915,7 @@ func TestConfigValueShapes_MisspeltEmptySectionStaysUnknown(t *testing.T) {
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown section "deplyo" in command "shop"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config file %q`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + cfgPath + `"`}, errlines.Origins(err))
 	assert.Equal(t, `did you mean "deploy"?`, errlines.Hint(err))
 }
 
@@ -1926,7 +1926,7 @@ func TestConfigValueShapes_NullNamespaceKeyKeepsSiblingKeysValidated(t *testing.
 
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, `unknown key "bogus" in namespace "db"`, err.Error())
-	assert.Equal(t, []string{fmt.Sprintf(`config file %q, line 1, column 18`, cfgPath)}, errlines.Origins(err))
+	assert.Equal(t, []string{`config file "` + cfgPath + `", line 1, column 18`}, errlines.Origins(err))
 }
 
 func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
@@ -1972,7 +1972,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 		assert.Equal(t, `empty value for section "features"`, err.Error())
 		assert.Equal(t, "got null", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
-		assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q, line 1, column 10`, cfgPath)}, errlines.Origins(err))
+		assert.Equal(t, []string{`config key "features" in config file "` + cfgPath + `", line 1, column 10`}, errlines.Origins(err))
 		assert.Equal(t, 1, app.ExitCode(err))
 	})
 
@@ -2008,7 +2008,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 				assert.Equal(t, `empty value for section "features"`, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
-				assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q%s`, cfgPath, testCase.line)}, errlines.Origins(err))
+				assert.Equal(t, []string{`config key "features" in config file "` + cfgPath + `"` + testCase.line}, errlines.Origins(err))
 			})
 		}
 	})
@@ -2036,7 +2036,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 				assertx.NotErrorAs[*conga.UsageError](t, err)
 				assert.Equal(t, 1, app.ExitCode(err))
 				assert.Equal(t, `unknown feature "typo" in section "features"`, err.Error())
-				assert.Equal(t, []string{fmt.Sprintf("config file %q%s", cfgPath, testCase.line)}, errlines.Origins(err))
+				assert.Equal(t, []string{fmt.Sprintf("config file %s%s", `"`+cfgPath+`"`, testCase.line)}, errlines.Origins(err))
 				assert.Equal(t, "", errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
 			})
@@ -2093,7 +2093,7 @@ func TestConfigValueShapes_FeatureSectionEmptyAndNull(t *testing.T) {
 				assert.Equal(t, `invalid key-value pair for section "features"`, err.Error())
 				assert.Equal(t, testCase.note, errlines.Note(err))
 				assert.Equal(t, "", errlines.Hint(err))
-				assert.Equal(t, []string{fmt.Sprintf(`config key "features" in config file %q`, cfgPath)}, errlines.Origins(err))
+				assert.Equal(t, []string{`config key "features" in config file "` + cfgPath + `"`}, errlines.Origins(err))
 			})
 		}
 	})

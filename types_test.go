@@ -275,7 +275,7 @@ func TestDomainTypes(t *testing.T) {
 			err := file.Validate(t.Context())
 
 			assert.Error(t, err)
-			assert.Equal(t, fmt.Sprintf("%q is a directory, but a file was expected", tmpDir), err.Error())
+			assert.Equal(t, `"`+tmpDir+`" is a directory, but a file was expected`, err.Error())
 		})
 
 		t.Run("existing tag absent skips stat", func(t *testing.T) {
@@ -353,7 +353,7 @@ func TestDomainTypes(t *testing.T) {
 			err := dir.Validate(t.Context())
 
 			assert.Error(t, err)
-			assert.Equal(t, fmt.Sprintf("%q is a file, but a directory was expected", testFile), err.Error())
+			assert.Equal(t, `"`+testFile+`" is a file, but a directory was expected`, err.Error())
 		})
 
 		t.Run("existing tag absent skips stat", func(t *testing.T) {
@@ -526,7 +526,7 @@ func TestDomainTypes(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("%q is a directory, but an executable file was expected", tmpDir), err.Error())
+		assert.Equal(t, `"`+tmpDir+`" is a directory, but an executable file was expected`, err.Error())
 	})
 
 	t.Run("File with symlink tag unmarshal stores expanded paths without probing", func(t *testing.T) {
@@ -586,7 +586,7 @@ func TestDomainTypes(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("%q is not a symbolic link", target), err.Error())
+		assert.Equal(t, `"`+target+`" is not a symbolic link`, err.Error())
 	})
 
 	t.Run("ByteSize table-driven test cases", func(t *testing.T) {
@@ -830,7 +830,7 @@ func TestFileExecutableTagValidateNotExecutable(t *testing.T) {
 	err := prog.Validate(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, fmt.Sprintf("%q is not executable", progPath), err.Error())
+	assert.Equal(t, `"`+progPath+`" is not executable`, err.Error())
 	assertx.NotErrorAs[*conga.UsageError](t, err)
 }
 
@@ -1262,7 +1262,7 @@ func TestFileContent(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.IsError(t, err, os.ErrNotExist)
-		assert.Equal(t, fmt.Sprintf("file %q does not exist", missingPath), err.Error())
+		assert.Equal(t, `file "`+missingPath+`" does not exist`, err.Error())
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 	})
@@ -1276,7 +1276,7 @@ func TestFileContent(t *testing.T) {
 
 		assert.Error(t, err)
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, fmt.Sprintf("%q is a directory, but a file was expected", tmpDir), err.Error())
+		assert.Equal(t, `"`+tmpDir+`" is a directory, but a file was expected`, err.Error())
 	})
 }
 
@@ -2359,7 +2359,7 @@ func TestDomainTypePermissionMessages(t *testing.T) {
 		err := file.Validate(t.Context())
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot access file %q", path), err.Error())
+		assert.Equal(t, `cannot access file "`+path+`"`, err.Error())
 		assert.Equal(t, "permission denied", conga.DiagnosticOf(err).Note())
 	})
 
@@ -2379,7 +2379,7 @@ func TestDomainTypePermissionMessages(t *testing.T) {
 		err := content.UnmarshalText([]byte(path))
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read file %q", path), err.Error())
+		assert.Equal(t, `cannot read file "`+path+`"`, err.Error())
 		assert.Equal(t, "permission denied", conga.DiagnosticOf(err).Note())
 	})
 }
@@ -2538,7 +2538,7 @@ func TestDomainTypeDirPermissionMessage(t *testing.T) {
 	err := dir.Validate(t.Context())
 
 	assert.Error(t, err)
-	assert.Equal(t, fmt.Sprintf("cannot access directory %q", path), err.Error())
+	assert.Equal(t, `cannot access directory "`+path+`"`, err.Error())
 	assert.Equal(t, "permission denied", errlines.Note(err))
 }
 

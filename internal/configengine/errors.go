@@ -6,6 +6,7 @@ import (
 
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/pathx"
 )
 
 const (
@@ -133,11 +134,11 @@ func (e *configError) Error() string {
 	}
 
 	if e.path != "" && e.cause != nil {
-		return fmt.Sprintf("config file %q: %v", e.path, e.cause)
+		return fmt.Sprintf("config file %s: %v", pathx.Quote(e.path), e.cause)
 	}
 
 	if e.path != "" {
-		return fmt.Sprintf("config file %q error", e.path)
+		return fmt.Sprintf("config file %s error", pathx.Quote(e.path))
 	}
 
 	if e.cause != nil {

@@ -2,7 +2,6 @@ package dotenv_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -328,6 +327,17 @@ func TestDotenvError_Contract(t *testing.T) {
 		assertx.ErrorCause(t, err, cause)
 	})
 
+	t.Run("backslash path and cause fallback format", func(t *testing.T) {
+		t.Parallel()
+
+		cause := errors.New("bad line")
+		err := &dotenv.DotenvError{Path: `C:\Users\me\a.env`, Cause: cause}
+
+		assert.Equal(t, `dotenv file "C:\Users\me\a.env": bad line`, err.Error())
+		assert.IsError(t, err, cause)
+		assertx.ErrorCause(t, err, cause)
+	})
+
 	t.Run("bare error fallback has no cause", func(t *testing.T) {
 		t.Parallel()
 
@@ -375,7 +385,7 @@ func TestDotenv_LoadExplicitMissingFile(t *testing.T) {
 	err := dotenv.LoadWithOrigins(nil, nil, true, missing)
 
 	assert.Error(t, err)
-	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), err.Error())
+	assert.Equal(t, `.env file "`+missing+`" does not exist`, err.Error())
 	assert.IsError(t, err, os.ErrNotExist)
 }
 
@@ -417,7 +427,7 @@ func TestDotenv_LoadWithOrigins_MissingToleratedMalformedFails(t *testing.T) {
 
 	err = dotenv.LoadWithOrigins(t.Setenv, make(map[string]string), false, malformed)
 	assert.Error(t, err)
-	assert.Equal(t, fmt.Sprintf(".env file %q, line 1: missing '=' in statement", malformed), err.Error())
+	assert.Equal(t, `.env file "`+malformed+`", line 1: missing '=' in statement`, err.Error())
 }
 
 //nolint:paralleltest // dotenv.LoadWithOrigins(t.Setenv, ...) mutates the process-global environment
@@ -669,7 +679,7 @@ func TestDotenv_FileSizeLimitExceeded(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.IsError(t, err, filex.ErrFileSizeLimitExceeded)
-	assert.Equal(t, fmt.Sprintf("cannot read .env file %q: file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes", largeFile), err.Error())
+	assert.Equal(t, `cannot read .env file "`+largeFile+`": file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`, err.Error())
 	assert.Zero(t, errlines.Origins(err))
 }
 
@@ -769,11 +779,11 @@ func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
 	readErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, missing)
 	parseErr := dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, broken)
 
-	assert.Equal(t, fmt.Sprintf(".env file %q does not exist", missing), readErr.Error())
+	assert.Equal(t, `.env file "`+missing+`" does not exist`, readErr.Error())
 	assert.Zero(t, errlines.Origins(readErr))
 	assert.Equal(t, "", errlines.Note(readErr))
 	assert.Equal(t, "", errlines.Hint(readErr))
-	assert.Equal(t, fmt.Sprintf(".env file %q, line 1: empty key name", broken), parseErr.Error())
+	assert.Equal(t, `.env file "`+broken+`", line 1: empty key name`, parseErr.Error())
 	assert.Zero(t, errlines.Origins(parseErr))
 }
 
@@ -807,7 +817,7 @@ func TestDotenv_ReadErrors(t *testing.T) {
 		err := load(path)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", path), err.Error())
+		assert.Equal(t, `cannot read .env file "`+path+`"`, err.Error())
 		assert.Equal(t, "permission denied", errlines.Note(err))
 	})
 
@@ -825,7 +835,7 @@ func TestDotenv_ReadErrors(t *testing.T) {
 		err := load(path)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", path), err.Error())
+		assert.Equal(t, `cannot read .env file "`+path+`"`, err.Error())
 		assert.Equal(t, "permission denied", errlines.Note(err))
 	})
 
@@ -837,7 +847,7 @@ func TestDotenv_ReadErrors(t *testing.T) {
 		err := load(dir)
 
 		assert.Error(t, err)
-		assert.Equal(t, fmt.Sprintf("cannot read .env file %q", dir), err.Error())
+		assert.Equal(t, `cannot read .env file "`+dir+`"`, err.Error())
 		assert.Equal(t, "is a directory", errlines.Note(err))
 	})
 }

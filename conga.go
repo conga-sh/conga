@@ -2436,7 +2436,7 @@ func (a *appCore) envTargetsError(cmd *spec.Command, envKey string, err error) e
 
 	failure := &inputError{msg: err.Error() + " for environment variable " + envKey, cause: err}
 	if dotenvFile != "" {
-		failure.origins = []string{fmt.Sprintf(".env file %q", dotenvFile)}
+		failure.origins = []string{".env file " + pathx.Quote(dotenvFile)}
 	}
 
 	return failure

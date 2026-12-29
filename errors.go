@@ -12,6 +12,7 @@ import (
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/internal/levenshtein"
+	"github.com/conga-sh/conga/internal/pathx"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -728,7 +729,7 @@ func (origin valueOrigin) describe() string {
 		}
 
 		if origin.dotenv != "" {
-			return fmt.Sprintf("environment variable %s in .env file %q", origin.name, origin.dotenv)
+			return fmt.Sprintf("environment variable %s in .env file %s", origin.name, pathx.Quote(origin.dotenv))
 		}
 
 		return "environment variable " + origin.name

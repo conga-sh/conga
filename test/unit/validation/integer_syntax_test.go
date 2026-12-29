@@ -295,7 +295,7 @@ func TestIntegerSyntax_ConfigStringLeadingZero(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	wantOrigin := fmt.Sprintf(`config key "mode" in config file %q, line 1, column 10`, configPath)
+	wantOrigin := `config key "mode" in config file "` + configPath + `", line 1, column 10`
 
 	assert.Error(t, err)
 	assert.Equal(t, `invalid unsigned integer value "0755" for flag --mode`, err.Error())
@@ -1109,7 +1109,7 @@ func outOfTypeRun[C any](t *testing.T, source, cliArgs string, envName, configKe
 	case "config":
 		prefix := `{"` + configKey + `": `
 		configPath := writeConfigFile(t, prefix+strconv.Quote(raw)+`}`)
-		origins = []string{fmt.Sprintf(`config key %q in config file %q, line 1, column %d`, configKey, configPath, len(prefix)+1)}
+		origins = []string{fmt.Sprintf(`config key %q in config file %s, line 1, column %d`, configKey, `"`+configPath+`"`, len(prefix)+1)}
 
 		app.ConfigOptions(conga.ConfigExplicit(configPath))
 		app.Args([]string{})
@@ -1151,7 +1151,7 @@ func outOfTypeMap[T any](t *testing.T, source, raw string) ([]string, error) {
 	case "config":
 		prefix := `{"levels": {"key": `
 		configPath := writeConfigFile(t, prefix+strconv.Quote(raw)+`}}`)
-		origins = []string{fmt.Sprintf(`config key "levels" in config file %q, line 1, column %d`, configPath, len(prefix)+1)}
+		origins = []string{fmt.Sprintf(`config key "levels" in config file %s, line 1, column %d`, `"`+configPath+`"`, len(prefix)+1)}
 
 		app.ConfigOptions(conga.ConfigExplicit(configPath))
 		app.Args([]string{})
@@ -1357,7 +1357,7 @@ func TestIntegerSyntax_OutOfTypeNumericConfigLiteral(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	wantOrigin := fmt.Sprintf(`config key "level" in config file %q, line 1, column 11`, configPath)
+	wantOrigin := `config key "level" in config file "` + configPath + `", line 1, column 11`
 
 	assert.Error(t, err)
 	assertx.NotErrorAs[*conga.UsageError](t, err)
@@ -1653,7 +1653,7 @@ func TestIntegerSyntax_MalformedOverflowIsInvalid(t *testing.T) {
 
 		assertMalformedOverflow(t, err,
 			`invalid unsigned integer value "99999999999999999999x" for flag --verbose`,
-			[]string{fmt.Sprintf(`config key "verbose" in config file %q, line 1, column 13`, configPath)},
+			[]string{`config key "verbose" in config file "` + configPath + `", line 1, column 13`},
 		)
 	})
 

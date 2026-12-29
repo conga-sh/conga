@@ -1,7 +1,6 @@
 package validation_test
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,7 +131,7 @@ func TestEnum_PointerField(t *testing.T) {
 
 		result := runClassification(t, app)
 
-		origin := fmt.Sprintf(`config key "env" in config file %q, line 1, column 9`, configPath)
+		origin := `config key "env" in config file "` + configPath + `", line 1, column 9`
 		assertRejection(t, result, rejection{
 			message:  `invalid value "qa" for flag --env`,
 			from:     origin,

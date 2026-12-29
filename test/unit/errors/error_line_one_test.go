@@ -1,9 +1,10 @@
 package errors_test
 
 import (
-	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
+	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/system"
 	"github.com/conga-sh/conga/uri"
@@ -123,7 +126,7 @@ func TestErrorLineOne_EveryTypeWithPieces(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertLineOne(t, err, fmt.Sprintf(".env file %q does not exist", missingEnv), false)
+		assertLineOne(t, err, `.env file "`+missingEnv+`" does not exist`, false)
 	})
 
 	t.Run("a missing config decoder", func(t *testing.T) {
@@ -258,4 +261,423 @@ func assertLineOne(t *testing.T, err error, expected string, expectPieces bool) 
 	hasPieces := resolved.Note() != "" || resolved.Hint() != "" || len(resolved.Origins()) > 0
 
 	assert.Equal(t, expectPieces, hasPieces)
+}
+
+type pathMessagesCLI struct {
+	noopRunner
+
+	Config conga.ConfigFile               `name:"config-file"`
+	Port   conga.OptionalFlag[int]        `env:"APP_PORT"     name:"port"`
+	File   conga.OptionalFlag[conga.File] `existing:"true"    name:"file"`
+	Dir    conga.OptionalFlag[conga.Dir]  `existing:"true"    name:"dir"`
+	Exec   conga.OptionalFlag[conga.File] `executable:"true"  name:"exec"`
+	Link   conga.OptionalFlag[conga.File] `name:"link"        symlink:"true"`
+}
+
+func backslashPath(t *testing.T, name string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), name)
+
+	assert.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+
+	return path
+}
+
+func writeBackslashFile(t *testing.T, name, content string) string {
+	t.Helper()
+
+	path := backslashPath(t, name)
+
+	assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
+func TestPathMessages_SingleBackslashes(t *testing.T) {
+	t.Parallel()
+
+	newApp := func(args ...string) *conga.App[pathMessagesCLI] {
+		return conga.New[pathMessagesCLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			RegisterDecoder(".yaml", json.Decode).
+			Args(args)
+	}
+
+	t.Run("missing config file", func(t *testing.T) {
+		t.Parallel()
+
+		path := backslashPath(t, `conf\missing.json`)
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `config file "`+path+`" does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("unparsable config file", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\bad.json`, "{bad")
+		_, decodeErr := json.Decode([]byte("{bad"))
+		assert.Error(t, decodeErr)
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot parse config file "`+path+`": `+decodeErr.Error(), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, errlines.Note(decodeErr), errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("unsupported config extension", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\app.ini`, "x=1")
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `unsupported config file format ".ini" for "`+path+`"`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("oversized config file", func(t *testing.T) {
+		t.Parallel()
+
+		path := backslashPath(t, `conf\huge.json`)
+		file, createErr := os.Create(path)
+		assert.NoError(t, createErr)
+		assert.NoError(t, file.Truncate(16*1024*1024+1))
+		assert.NoError(t, file.Close())
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot read config file "`+path+`": file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("two config candidates in search directory", func(t *testing.T) {
+		t.Parallel()
+
+		dir := backslashPath(t, `conf\tier`)
+		assert.NoError(t, os.MkdirAll(dir, 0o700))
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, "app.json"), []byte("{}"), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte("{}"), 0o600))
+
+		app := newApp().ConfigOptions(conga.ConfigPaths(dir))
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found in directory "`+dir+`": app.json, config.json`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("two config candidates for stem", func(t *testing.T) {
+		t.Parallel()
+
+		stem := backslashPath(t, `conf\app`)
+		first := stem + ".json"
+		second := stem + ".yaml"
+
+		assert.NoError(t, os.WriteFile(first, []byte("{}"), 0o600))
+		assert.NoError(t, os.WriteFile(second, []byte("{}"), 0o600))
+
+		app := newApp().ConfigOptions(conga.ConfigPaths(stem))
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `multiple conflicting config files found for stem "`+stem+`": `+filepath.Base(first)+", "+filepath.Base(second), err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("bad config value origin", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\port.json`, `{"port": "x"}`)
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "x" for flag --port`, err.Error())
+		assert.Equal(t, []string{`config key "port" in config file "` + path + `", line 1, column 10`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("unknown config key origin", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\unknown.json`, `{"prot": 1}`)
+
+		app := newApp("--config-file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `unknown key "prot" in command "app"`, err.Error())
+		assert.Equal(t, []string{`config file "` + path + `", line 1, column 2`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, `did you mean "port"?`, errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("missing .env file", func(t *testing.T) {
+		t.Parallel()
+
+		path := backslashPath(t, `conf\missing.env`)
+
+		app := newApp().Dotenv(path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `.env file "`+path+`" does not exist`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run(".env file syntax error", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\bad.env`, "BROKEN\n")
+
+		app := newApp().Dotenv(path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `.env file "`+path+`", line 1: missing '=' in statement`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("oversized .env file", func(t *testing.T) {
+		t.Parallel()
+
+		path := backslashPath(t, `conf\huge.env`)
+		file, createErr := os.Create(path)
+		assert.NoError(t, createErr)
+		assert.NoError(t, file.Truncate(16*1024*1024+1))
+		assert.NoError(t, file.Close())
+
+		app := newApp().Dotenv(path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `cannot read .env file "`+path+`": file size limit exceeded: file size 16777217 bytes exceeds maximum limit of 16777216 bytes`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("missing file flag", func(t *testing.T) {
+		t.Parallel()
+
+		path := backslashPath(t, `conf\missing.txt`)
+
+		app := newApp("--file", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `file "`+path+`" does not exist for flag --file`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+
+	t.Run("directory given as file flag", func(t *testing.T) {
+		t.Parallel()
+
+		dir := backslashPath(t, `conf\dir`)
+		assert.NoError(t, os.MkdirAll(dir, 0o700))
+
+		app := newApp("--file", dir)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `"`+dir+`" is a directory, but a file was expected for flag --file`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+
+	t.Run("file given as directory flag", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\plain.txt`, "hi")
+
+		app := newApp("--dir", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `"`+path+`" is a file, but a directory was expected for flag --dir`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+
+	t.Run("directory given as executable flag", func(t *testing.T) {
+		t.Parallel()
+
+		dir := backslashPath(t, `conf\bin`)
+		assert.NoError(t, os.MkdirAll(dir, 0o700))
+
+		app := newApp("--exec", dir)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `"`+dir+`" is a directory, but an executable file was expected for flag --exec`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+
+	t.Run("not executable flag", func(t *testing.T) {
+		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("execute bit is not checked on Windows")
+		}
+
+		path := writeBackslashFile(t, `conf\tool`, "#!/bin/sh\n")
+
+		app := newApp("--exec", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `"`+path+`" is not executable for flag --exec`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+
+	t.Run("not a symbolic link flag", func(t *testing.T) {
+		t.Parallel()
+
+		path := writeBackslashFile(t, `conf\target`, "hi")
+
+		app := newApp("--link", path)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `"`+path+`" is not a symbolic link for flag --link`, err.Error())
+		assert.Equal(t, []string(nil), errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		usage := assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, usage.ExitCode())
+	})
+}
+
+//nolint:paralleltest // uses SetenvFunc(t.Setenv)
+func TestPathMessages_SingleBackslashes_Sequential(t *testing.T) {
+	t.Run("bad value from .env file", func(t *testing.T) {
+		path := writeBackslashFile(t, `conf\values.env`, "APP_PORT=nope\n")
+
+		app := conga.New[pathMessagesCLI]().
+			Name("app").
+			RegisterDecoder(".json", json.Decode).
+			Dotenv(path).
+			SetenvFunc(t.Setenv).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, `invalid integer value "nope" for flag --port`, err.Error())
+		assert.Equal(t, []string{`environment variable APP_PORT in .env file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
+
+	t.Run("bad config-file variable from .env file", func(t *testing.T) {
+		path := writeBackslashFile(t, `conf\cfg.env`, "APP_CONFIG=\" \"\n")
+
+		app := conga.New[lineOneConfigCLI]().
+			Name("app").
+			EnvPrefix("APP").
+			RegisterDecoder(".json", json.Decode).
+			Dotenv(path).
+			SetenvFunc(t.Setenv).
+			Args(nil)
+
+		err := app.RunContext(t.Context())
+
+		assert.Error(t, err)
+		assert.Equal(t, "empty value for environment variable APP_CONFIG", err.Error())
+		assert.Equal(t, []string{`.env file "` + path + `"`}, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assertx.NotErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 1, app.ExitCode(err))
+	})
 }

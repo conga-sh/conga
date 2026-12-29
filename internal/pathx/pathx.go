@@ -1,9 +1,11 @@
-// Package pathx expands environment variables and tilde prefixes in paths.
+// Package pathx expands environment variables and tilde prefixes in paths,
+// and quotes them for messages.
 package pathx
 
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -72,4 +74,12 @@ func ExpandTilde(path string, getenv func(string) string) string {
 	}
 
 	return filepath.Join(home, path[2:])
+}
+
+// Quote returns path in double quotes for a message. It escapes what
+// strconv.Quote escapes, except that a backslash stays single, so a Windows
+// path reads as the user typed it. The result is for reading, not for
+// strconv.Unquote.
+func Quote(path string) string {
+	return strings.ReplaceAll(strconv.Quote(path), `\\`, `\`)
 }

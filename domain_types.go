@@ -907,15 +907,15 @@ type pathKindError struct {
 func (e *pathKindError) Error() string {
 	switch e.kind {
 	case pathKindExpectFile:
-		return fmt.Sprintf("%q is a directory, but a file was expected", e.path)
+		return pathx.Quote(e.path) + " is a directory, but a file was expected"
 	case pathKindExpectDir:
-		return fmt.Sprintf("%q is a file, but a directory was expected", e.path)
+		return pathx.Quote(e.path) + " is a file, but a directory was expected"
 	case pathKindExpectExecutableFile:
-		return fmt.Sprintf("%q is a directory, but an executable file was expected", e.path)
+		return pathx.Quote(e.path) + " is a directory, but an executable file was expected"
 	case pathKindExpectSymlink:
-		return fmt.Sprintf("%q is not a symbolic link", e.path)
+		return pathx.Quote(e.path) + " is not a symbolic link"
 	default:
-		return fmt.Sprintf("invalid path %q", e.path)
+		return "invalid path " + pathx.Quote(e.path)
 	}
 }
 
@@ -940,7 +940,7 @@ type executableError struct {
 }
 
 func (e *executableError) Error() string {
-	return fmt.Sprintf("%q is not executable", e.path)
+	return pathx.Quote(e.path) + " is not executable"
 }
 
 // byteSizeFamily identifies the unit family a ByteSize renders in: the family

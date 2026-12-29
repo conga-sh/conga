@@ -336,7 +336,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 		if errors.Is(err, filex.ErrFileSizeLimitExceeded) {
 			return &configError{
 				path:  path,
-				msg:   fmt.Sprintf("cannot read config file %q: %v", path, err),
+				msg:   fmt.Sprintf("cannot read config file %s: %v", pathx.Quote(path), err),
 				cause: err,
 				kind:  FailureUnreadable,
 			}
@@ -358,7 +358,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 	if decode == nil {
 		return &configError{
 			path: path,
-			msg:  fmt.Sprintf("unsupported config file format %q for %q", extension, path),
+			msg:  fmt.Sprintf("unsupported config file format %q for %s", extension, pathx.Quote(path)),
 			kind: FailureInvalid,
 		}
 	}
@@ -367,7 +367,7 @@ func (r Resolver) loadAndValidateFile(path string, cmd *spec.Command, dest *conf
 	if err != nil {
 		return &configError{
 			path:  path,
-			msg:   fmt.Sprintf("cannot parse config file %q: %v", path, err),
+			msg:   fmt.Sprintf("cannot parse config file %s: %v", pathx.Quote(path), err),
 			cause: err,
 			kind:  FailureInvalid,
 		}
@@ -610,7 +610,7 @@ func probeDirectoryConfigFile(dirPath string, appName string, decoders []string)
 		readErr := &configError{
 			path:       dirPath,
 			searchPath: dirPath,
-			msg:        fmt.Sprintf("read dir %q: %v", dirPath, err),
+			msg:        fmt.Sprintf("read dir %s: %v", pathx.Quote(dirPath), err),
 			cause:      err,
 			kind:       FailureUnreadableDirectory,
 		}
@@ -638,7 +638,7 @@ func probeDirectoryConfigFile(dirPath string, appName string, decoders []string)
 		}
 	}
 
-	return resolveMatchedConfigCandidates(matched, dirPath, fmt.Sprintf("in directory %q", dirPath))
+	return resolveMatchedConfigCandidates(matched, dirPath, "in directory "+pathx.Quote(dirPath))
 }
 
 func probeStemConfigFile(stemPath string, decoders []string) (configdata.File, error) {
@@ -651,7 +651,7 @@ func probeStemConfigFile(stemPath string, decoders []string) (configdata.File, e
 		}
 	}
 
-	return resolveMatchedConfigCandidates(matched, stemPath, fmt.Sprintf("for stem %q", stemPath))
+	return resolveMatchedConfigCandidates(matched, stemPath, "for stem "+pathx.Quote(stemPath))
 }
 
 // resolveMatchedConfigCandidates reduces a set of matched config file

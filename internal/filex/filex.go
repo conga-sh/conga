@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/conga-sh/conga/internal/pathx"
 )
 
 // ErrFileSizeLimitExceeded indicates a file or stream exceeded the maximum allowed size limit.
@@ -102,14 +104,14 @@ func DescribePathError(noun, typed string, err error) error {
 
 	switch {
 	case (isPathError || isExecError) && errors.Is(err, fs.ErrNotExist):
-		described.line = fmt.Sprintf("%s %q does not exist", noun, typed)
+		described.line = fmt.Sprintf("%s %s does not exist", noun, pathx.Quote(typed))
 	case (isPathError || isExecError) && errors.Is(err, fs.ErrPermission):
-		described.line = fmt.Sprintf("cannot %s %s %q", verb, noun, typed)
+		described.line = fmt.Sprintf("cannot %s %s %s", verb, noun, pathx.Quote(typed))
 		described.note = "permission denied"
 	case isExecError && errors.Is(err, exec.ErrNotFound):
-		described.line = fmt.Sprintf("executable %q not found in $PATH", typed)
+		described.line = fmt.Sprintf("executable %s not found in $PATH", pathx.Quote(typed))
 	default:
-		described.line = fmt.Sprintf("cannot %s %s %q", verb, noun, typed)
+		described.line = fmt.Sprintf("cannot %s %s %s", verb, noun, pathx.Quote(typed))
 
 		if isPathError {
 			described.note = pathErr.Err.Error()
