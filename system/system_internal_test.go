@@ -2,8 +2,11 @@ package system
 
 import (
 	"bytes"
+	"io/fs"
 	"os/user"
+	"runtime"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -11,6 +14,7 @@ import (
 	_ "embed"
 
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -137,7 +141,13 @@ func TestUserAndGroup_Lookup(t *testing.T) {
 		_, err := missing.Lookup()
 
 		assert.Error(t, err)
-		assert.Equal(t, "user lookup: "+user.UnknownUserError("no-such-user-conga-test").Error(), err.Error())
+		want := "user lookup: " + user.UnknownUserError("no-such-user-conga-test").Error()
+		// Windows also gives the system's reason, ERROR_NONE_MAPPED.
+		if runtime.GOOS == "windows" {
+			want += ": " + syscall.Errno(1332).Error()
+		}
+
+		assert.Equal(t, want, err.Error())
 		assertx.ErrorAs[user.UnknownUserError](t, err)
 	})
 
@@ -172,7 +182,47 @@ func TestUserAndGroup_Lookup(t *testing.T) {
 		_, err := missing.Lookup()
 
 		assert.Error(t, err)
-		assert.Equal(t, "group lookup: "+user.UnknownGroupError("no-such-group-conga-test").Error(), err.Error())
+		want := "group lookup: " + user.UnknownGroupError("no-such-group-conga-test").Error()
+		// Windows also gives the system's reason, ERROR_NONE_MAPPED.
+		if runtime.GOOS == "windows" {
+			want += ": " + syscall.Errno(1332).Error()
+		}
+
+		assert.Equal(t, want, err.Error())
 		assertx.ErrorAs[user.UnknownGroupError](t, err)
+	})
+}
+
+func TestAccountLookupError(t *testing.T) {
+	t.Parallel()
+
+	t.Run("user lookup that fails for another reason", func(t *testing.T) {
+		t.Parallel()
+
+		cause := &fs.PathError{Op: "open", Path: "/etc/passwd", Err: fs.ErrPermission}
+
+		err := accountLookupError("user", "bob", false, cause)
+
+		assert.Equal(t, `cannot look up user "bob"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "open /etc/passwd: permission denied", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.IsError(t, err, cause)
+		assertx.ErrorAs[*lookupError](t, err)
+	})
+
+	t.Run("group lookup that fails for another reason", func(t *testing.T) {
+		t.Parallel()
+
+		cause := &fs.PathError{Op: "open", Path: "/etc/group", Err: fs.ErrPermission}
+
+		err := accountLookupError("group", "wheel", false, cause)
+
+		assert.Equal(t, `cannot look up group "wheel"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "open /etc/group: permission denied", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.IsError(t, err, cause)
+		assertx.ErrorAs[*lookupError](t, err)
 	})
 }
