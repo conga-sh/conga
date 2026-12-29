@@ -34,7 +34,8 @@
 // to a Float value when they have a fraction. HCL keeps a number's value but
 // not its spelling, so a whole number outside both 64-bit integer ranges is rejected whether it
 // was written in full or with an exponent (1e30), as is a number that
-// overflows float64. A boolean for a field whose type has its own parser
+// overflows float64. A number written with an exponent beyond ±1000 is rejected
+// wherever it appears in an expression. A boolean for a field whose type has its own parser
 // (UnmarshalText or a registered type) reaches that parser as
 // written. A number for such a field is an error with the note "but this
 // setting takes a string", because name = 1.10 and name = 1.1 both arrive as
@@ -62,6 +63,8 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -80,6 +83,11 @@ const (
 	structureObjectFor                              // an object is built with a for expression
 	structureDuplicateKey                           // an object literal repeats a key
 )
+
+// maxExponent bounds the exponent of a number written in the file, in either
+// direction. Writing a number out in decimal takes time that grows faster than
+// its exponent.
+const maxExponent = 1000
 
 // Decode decodes HCL bytes into the object the configuration engine matches
 // against flag bindings. Every key and value carries
@@ -164,7 +172,8 @@ func (e *diagnosticsError) first() (*hcl.Diagnostic, int) {
 }
 
 // numberRangeError reports an HCL number that no int64, uint64, or float64
-// holds, matching the JSON decoder's wording.
+// holds, or one written with an exponent beyond maxExponent, matching the JSON
+// decoder's wording.
 type numberRangeError struct {
 	literal string
 }
@@ -313,6 +322,11 @@ func bodyItems(body *hclsyntax.Body) []*bodyItem {
 
 // decodeAttribute evaluates one attribute and records it in result.
 func decodeAttribute(result *decoder.Object, attr *hclsyntax.Attribute, data []byte) error {
+	// This runs first, because every check below evaluates expressions.
+	if err := checkExponents(attr, data); err != nil {
+		return err
+	}
+
 	if err := checkObjectKeys(attr.Expr, data); err != nil {
 		return err
 	}
@@ -326,7 +340,7 @@ func decodeAttribute(result *decoder.Object, attr *hclsyntax.Attribute, data []b
 	converted, err := convertExpression(attr.Expr)
 	if err != nil {
 		if _, isRange := errors.AsType[*numberRangeError](err); isRange {
-			return fmt.Errorf("%s: attribute %q: %w", position(attr.SrcRange), attr.Name, err)
+			return attributeError(attr, err)
 		}
 
 		return err
@@ -335,6 +349,42 @@ func decodeAttribute(result *decoder.Object, attr *hclsyntax.Attribute, data []b
 	result.At(toPos(attr.NameRange.Start)).Set(attr.Name).Value(converted)
 
 	return nil
+}
+
+// checkExponents returns a numberRangeError for the first number in the
+// attribute whose written exponent is beyond maxExponent. HCL writes such a
+// number out in decimal while evaluating templates, conditionals, comparisons,
+// and indexes, so the check reads the source tokens before evaluation. Strings
+// and comments hold no number tokens.
+func checkExponents(attr *hclsyntax.Attribute, data []byte) error {
+	source := attr.SrcRange.SliceBytes(data)
+	tokens, _ := hclsyntax.LexConfig(source, "", attr.SrcRange.Start) //nolint:errcheck // the attribute has already parsed
+
+	for _, token := range tokens {
+		if token.Type != hclsyntax.TokenNumberLit {
+			continue
+		}
+
+		literal := string(token.Bytes)
+
+		_, exponentText, hasExponent := strings.Cut(strings.ToLower(literal), "e")
+		if !hasExponent {
+			continue
+		}
+
+		// HCL already rejects an exponent that is not an int while parsing.
+		exponent, err := strconv.Atoi(exponentText)
+		if err != nil || exponent > maxExponent || exponent < -maxExponent {
+			return attributeError(attr, &numberRangeError{literal: literal})
+		}
+	}
+
+	return nil
+}
+
+// attributeError names the attribute, and where it starts, in front of err.
+func attributeError(attr *hclsyntax.Attribute, err error) error {
+	return fmt.Errorf("%s: attribute %q: %w", position(attr.SrcRange), attr.Name, err)
 }
 
 // convertExpression converts an expression to a value with positions. A

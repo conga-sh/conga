@@ -162,6 +162,108 @@ func TestDecode_FloatOverflowRejected(t *testing.T) {
 	assert.Equal(t, `line 1, column 1: attribute "ratio": number 1.5e+400 out of range`, err.Error())
 }
 
+func TestDecode_LargeExponentRejected(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"large", "m = 1e8888888\n", `line 1, column 1: attribute "m": number 1e8888888 out of range`},
+		{"beyond big.Float", "m = 1e888888888\n", `line 1, column 1: attribute "m": number 1e888888888 out of range`},
+		{"negative", "m = -1e100000\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"fraction", "m = 1.5e100000\n", `line 1, column 1: attribute "m": number 1.5e100000 out of range`},
+		{"upper-case signed exponent", "m = 1E+100000\n", `line 1, column 1: attribute "m": number 1E+100000 out of range`},
+		{"list item", "m = [1, 1e100000]\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"object value", "m = { a = 1e100000 }\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"nested block", "b {\n  m = 1e100000\n}\n", `line 2, column 3: attribute "m": number 1e100000 out of range`},
+		{"expression", "m = 88*8888E88881\n", `line 1, column 1: attribute "m": number 8888E88881 out of range`},
+		{"template", "m = \"a${1e100000}\"\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"heredoc", "m = <<EOT\n${1e100000}\nEOT\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"template object key", "m = { (\"a${1e100000}\") = 1 }\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"number object key", "m = { 1e100000 = 1 }\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"mixed conditional", "m = true ? 1e100000 : \"x\"\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"object index", "m = {a=1}[1e100000]\n", `line 1, column 1: attribute "m": number 1e100000 out of range`},
+		{"fraction comparison", "m = 1.5e-5000 == 2.5\n", `line 1, column 1: attribute "m": number 1.5e-5000 out of range`},
+		{"close to zero", "m = 1e-100000\n", `line 1, column 1: attribute "m": number 1e-100000 out of range`},
+	}
+
+	for _, testCase := range testCases {
+		_, err := hcl.Decode([]byte(testCase.input))
+
+		assert.EqualError(t, err, testCase.want, testCase.name)
+	}
+}
+
+func TestDecode_ExponentLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("largest positive exponent is converted", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := hcl.Decode([]byte("m = 1e1000\n"))
+
+		assert.EqualError(t, err, `line 1, column 1: attribute "m": number 1e+1000 out of range`)
+	})
+
+	t.Run("positive exponent beyond the limit", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := hcl.Decode([]byte("m = 1e1001\n"))
+
+		assert.EqualError(t, err, `line 1, column 1: attribute "m": number 1e1001 out of range`)
+	})
+
+	t.Run("smallest negative exponent is converted", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := hcl.Decode([]byte("m = 1e-1000\n"))
+
+		want := decoder.NewObject()
+		want.At(at(1, 1)).Set("m").At(at(1, 5)).Float(float64(0))
+
+		assert.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+
+	t.Run("negative exponent beyond the limit", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := hcl.Decode([]byte("m = 1e-1001\n"))
+
+		assert.EqualError(t, err, `line 1, column 1: attribute "m": number 1e-1001 out of range`)
+	})
+}
+
+func TestDecode_LargeExponentInText(t *testing.T) {
+	t.Parallel()
+
+	t.Run("in a string", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := hcl.Decode([]byte("m = \"1e100000\"\n"))
+
+		want := decoder.NewObject()
+		want.At(at(1, 1)).Set("m").At(at(1, 5)).String("1e100000")
+
+		assert.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+
+	t.Run("in a comment", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := hcl.Decode([]byte("m = [\n  1, # 1e100000\n  /* 1e100000 */ 2,\n]\n"))
+
+		want := decoder.NewObject()
+		want.At(at(1, 1)).Set("m").At(at(1, 5)).List(decoder.Int(int64(1)).At(at(2, 3)), decoder.Int(int64(2)).At(at(3, 18)))
+
+		assert.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+}
+
 func TestDecode_LabeledBlockRejected(t *testing.T) {
 	t.Parallel()
 
