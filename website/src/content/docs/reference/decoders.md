@@ -152,7 +152,7 @@ invalid time value for flag --when
   hint: quote an RFC 3339 time, e.g. "2006-01-02T15:04:05Z"
 ```
 
-TOML rejects every integer outside the `int64` range, and HCL rejects a number that overflows `float64` or a whole number outside both 64-bit integer ranges (it stores a number's value without its spelling, so `1e30` is rejected like a 30-digit integer). These fail to load the file with a decoder error (exit 1).
+TOML rejects every integer outside the `int64` range, and HCL rejects a number that overflows `float64` or a whole number outside both 64-bit integer ranges (it stores a number's value without its spelling, so `1e30` is rejected like a 30-digit integer). HCL also rejects a number written with an exponent beyond ±1000 wherever it appears in an expression. These fail to load the file with a decoder error (exit 1).
 
 ## Lists and maps
 
