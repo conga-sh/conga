@@ -7,6 +7,8 @@ package powershell
 import (
 	"cmp"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/conga-sh/conga/internal/completion/export"
@@ -40,20 +42,58 @@ const (
 // presentation fields pre-composed for the snippet's CompletionResult
 // mapping. "value" carries the insertion text (quoted when it contains
 // whitespace or metacharacters, with a trailing space unless the nospace
-// rules apply); "display" carries the ListItemText content ("display
-// (description)" normally, the bare display in tooltip mode); "description"
-// carries the ToolTip content (the clamped description in tooltip mode, a
-// single space otherwise). Styled segments are wrapped in backtick-escaped
-// SGR sequences when color is enabled. Candidates with an empty value never
-// reach the framing (wire.FromResult drops them). toComplete is accepted for
-// seam symmetry and ignored: the framing is position-independent.
+// rules apply, or unless all sanitized values share their first case-folded
+// UTF-16 code unit, at least one value needs quotes, and not all values are
+// quoted with a trailing space, in which case quoted values and plain values
+// continued with a space by another candidate omit their trailing space);
+// "display" carries the ListItemText content ("display (description)"
+// normally, the bare display in tooltip mode, with a leading space on the
+// first item when values do not share a first unit and all list texts do
+// so PSReadLine shows the list instead of inserting shared list text); "description" carries the ToolTip content (the clamped description
+// in tooltip mode, a single space otherwise). Styled segments are wrapped in
+// backtick-escaped SGR sequences when color is enabled. Candidates with an
+// empty value never reach the framing (wire.FromResult drops them).
+// toComplete is accepted for seam symmetry and ignored: the framing is
+// position-independent.
 func Format(toComplete string, directives wire.Directives, candidates []wire.Candidate) string {
 	colorOn := !wire.ColorDisabled()
 	tooltip := wire.Tooltip()
 
+	sanitizedValues := make([]string, len(candidates))
+	for i, candidate := range candidates {
+		sanitizedValues[i] = sanitizeField(candidate.Value)
+	}
+
+	valuesShareFirst, dropQuotedSpace := valueAlignment(directives, sanitizedValues)
+
+	var spacePrefixes map[string]struct{}
+	if dropQuotedSpace {
+		spacePrefixes = collectSpacePrefixes(sanitizedValues)
+	}
+
 	prepared := make([]wire.Candidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		prepared = append(prepared, composeCandidate(candidate, directives, colorOn, tooltip))
+	for i, candidate := range candidates {
+		dropSpace := false
+
+		if dropQuotedSpace {
+			if quoteNeeded(sanitizedValues[i]) {
+				dropSpace = true
+			} else if len(spacePrefixes) > 0 {
+				_, dropSpace = spacePrefixes[strings.ToLower(sanitizedValues[i])]
+			}
+		}
+
+		prepared = append(prepared, composeCandidate(candidate, directives, colorOn, tooltip, dropSpace))
+	}
+
+	// When values do not all share a first UTF-16 unit, PSReadLine's
+	// GetUnambiguousPrefix falls back to the shared prefix of ListItemText
+	// and inserts it into the command line (including SGR escapes and UTF-16
+	// high surrogates). A leading space on the first item breaks that shared
+	// prefix so PSReadLine shows the list instead. PSReadLine trims each
+	// ListItemText before drawing, so the space never appears on screen.
+	if len(prepared) > 1 && !valuesShareFirst && shareFirstUTF16Unit(prepared, func(candidate wire.Candidate) string { return candidate.Display }) {
+		prepared[0].Display = " " + prepared[0].Display
 	}
 
 	return export.Marshal(directives, prepared, sgrResolver(colorOn))
@@ -61,8 +101,9 @@ func Format(toComplete string, directives wire.Directives, candidates []wire.Can
 
 // composeCandidate renders one candidate's wire fields into their final
 // presentation content: the quoted insertion value, the ListItemText, and
-// the ToolTip.
-func composeCandidate(candidate wire.Candidate, directives wire.Directives, colorOn bool, tooltip bool) wire.Candidate {
+// the ToolTip. dropTrailingSpace omits the trailing space on the insertion
+// value in addition to the nospace rules.
+func composeCandidate(candidate wire.Candidate, directives wire.Directives, colorOn bool, tooltip bool, dropTrailingSpace bool) wire.Candidate {
 	value := sanitizeField(candidate.Value)
 	noSpace := directives.NoSpaceFor(value)
 
@@ -70,7 +111,7 @@ func composeCandidate(candidate wire.Candidate, directives wire.Directives, colo
 		value = wire.QuotePowerShell(value)
 	}
 
-	if !noSpace {
+	if !noSpace && !dropTrailingSpace {
 		value += " "
 	}
 
@@ -190,4 +231,71 @@ func ensureNotEmpty(s string) string {
 
 func sanitizeField(s string) string {
 	return wire.FlattenControl(s, controlCutset)
+}
+
+func valueAlignment(directives wire.Directives, sanitizedValues []string) (bool, bool) {
+	if !shareFirstUTF16Unit(sanitizedValues, func(value string) string { return value }) {
+		return false, false
+	}
+
+	anyQuoted := false
+	allQuotedWithSpace := true
+
+	for _, value := range sanitizedValues {
+		quoted := quoteNeeded(value)
+		anyQuoted = anyQuoted || quoted
+		allQuotedWithSpace = allQuotedWithSpace && quoted && !directives.NoSpaceFor(value)
+	}
+
+	return true, anyQuoted && !allQuotedWithSpace
+}
+
+func collectSpacePrefixes(sanitizedValues []string) map[string]struct{} {
+	var prefixes map[string]struct{}
+
+	for _, value := range sanitizedValues {
+		before, _, ok := strings.Cut(value, " ")
+		if !ok {
+			continue
+		}
+
+		if prefixes == nil {
+			prefixes = make(map[string]struct{})
+		}
+
+		prefixes[strings.ToLower(before)] = struct{}{}
+	}
+
+	return prefixes
+}
+
+func firstUTF16Unit(text string) (uint16, bool) {
+	if text == "" {
+		return 0, false
+	}
+
+	first, _ := utf8.DecodeRuneInString(text)
+	encoded := utf16.Encode([]rune{unicode.ToLower(first)})
+
+	return encoded[0], true
+}
+
+func shareFirstUTF16Unit[T any](items []T, text func(T) string) bool {
+	if len(items) < 2 {
+		return false
+	}
+
+	first, ok := firstUTF16Unit(text(items[0]))
+	if !ok {
+		return false
+	}
+
+	for _, item := range items[1:] {
+		unit, valid := firstUTF16Unit(text(item))
+		if !valid || unit != first {
+			return false
+		}
+	}
+
+	return true
 }
