@@ -171,7 +171,7 @@ func (g Group) Lookup() (*user.Group, error) {
 		return nil, errEmptyGroup
 	}
 
-	grp, err := user.LookupGroup(string(g))
+	grp, err := lookupGroup(string(g))
 	if err != nil {
 		return nil, fmt.Errorf("group lookup: %w", err)
 	}
@@ -418,7 +418,7 @@ func (u User) Lookup() (*user.User, error) {
 		return nil, errEmptyUser
 	}
 
-	usr, err := user.Lookup(string(u))
+	usr, err := lookupUser(string(u))
 	if err != nil {
 		return nil, fmt.Errorf("user lookup: %w", err)
 	}
@@ -446,8 +446,9 @@ func (u *User) UnmarshalText(text []byte) error {
 // RegisterGroup mounts *user.Group support onto the app builder: the parser
 // trims input, rejects empty values, and resolves group names with
 // os/user.LookupGroup (unknown-group failures name the group and keep the
-// os/user error as the cause), while completion offers the host's groups. Apply
-// with app.Use.
+// os/user error as the cause; a lookup that fails for another reason reports
+// cannot look up group "..." with that reason as the note), while completion
+// offers the host's groups. Apply with app.Use.
 func RegisterGroup[T any](app *conga.App[T]) {
 	app.RegisterType(parseGroup, conga.WithPredictor(Groups()))
 }
@@ -464,7 +465,9 @@ func RegisterSignal[T any](app *conga.App[T]) {
 // RegisterUser mounts *user.User support onto the app builder: the parser
 // trims input, rejects empty values, and resolves usernames with os/user.Lookup
 // (unknown-user failures name the user and keep the os/user error as the
-// cause), while completion offers the host's users. Apply with app.Use.
+// cause; a lookup that fails for another reason reports cannot look up user
+// "..." with that reason as the note), while completion offers the host's
+// users. Apply with app.Use.
 func RegisterUser[T any](app *conga.App[T]) {
 	app.RegisterType(parseUser, conga.WithPredictor(Users()))
 }
@@ -540,6 +543,7 @@ func (e rejectedError) Note() string {
 // underlying lookup error as its cause.
 type lookupError struct {
 	message string
+	note    string
 	cause   error
 }
 
@@ -547,8 +551,31 @@ func (e *lookupError) Error() string {
 	return e.message
 }
 
+// Note returns the system's reason when the message doesn't give it, or "".
+func (e *lookupError) Note() string {
+	return e.note
+}
+
 func (e *lookupError) Unwrap() error {
 	return e.cause
+}
+
+// accountLookupError reports a failed user or group lookup; noun is "user" or
+// "group". unknown says that no such account exists, which the message states by
+// itself; any other failure carries the system's reason as the note.
+func accountLookupError(noun, raw string, unknown bool, err error) error {
+	if unknown {
+		return &lookupError{
+			message: fmt.Sprintf("unknown %s %q", noun, raw),
+			cause:   err,
+		}
+	}
+
+	return &lookupError{
+		message: fmt.Sprintf("cannot look up %s %q", noun, raw),
+		note:    err.Error(),
+		cause:   err,
+	}
 }
 
 func emptyValueError(noun string) error {
@@ -716,16 +743,11 @@ func parseGroup(raw string) (*user.Group, error) {
 		return nil, emptyValueError("group")
 	}
 
-	group, err := user.LookupGroup(raw)
+	group, err := lookupGroup(raw)
 	if err != nil {
-		if _, ok := errors.AsType[user.UnknownGroupError](err); ok {
-			return nil, &lookupError{
-				message: fmt.Sprintf("unknown group %q", raw),
-				cause:   err,
-			}
-		}
+		_, unknown := errors.AsType[user.UnknownGroupError](err)
 
-		return nil, err
+		return nil, accountLookupError("group", raw, unknown, err)
 	}
 
 	return group, nil
@@ -771,16 +793,11 @@ func parseUser(raw string) (*user.User, error) {
 		return nil, emptyValueError("user")
 	}
 
-	account, err := user.Lookup(raw)
+	account, err := lookupUser(raw)
 	if err != nil {
-		if _, ok := errors.AsType[user.UnknownUserError](err); ok {
-			return nil, &lookupError{
-				message: fmt.Sprintf("unknown user %q", raw),
-				cause:   err,
-			}
-		}
+		_, unknown := errors.AsType[user.UnknownUserError](err)
 
-		return nil, err
+		return nil, accountLookupError("user", raw, unknown, err)
 	}
 
 	return account, nil
