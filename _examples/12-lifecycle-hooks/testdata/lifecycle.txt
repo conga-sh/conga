@@ -1,33 +1,50 @@
 # TestScript for 12-lifecycle-hooks
-# Asserts execution order: PreRun (top-down) -> Run (leaf) -> PostRun (bottom-up) -> Finally (bottom-up),
-# plus CONGA's exit-code contract (exit 1 for runtime failures)
+# Compares whole transcripts, so a hook that runs early, late, twice or not at
+# all fails the scenario.
 
 # 1. Successful run executes full lifecycle pipeline
 exec lifecycle-hooks migrate -d
-stdout '1\. Root\.PreRun: Initializing global logger'
-stdout '2\. MigrateCmd\.PreRun: Opening database connection'
-stdout '3\. MigrateCmd\.Run: Executing migration \(dry_run=true\)'
-stdout '3\.5\. MigrateCmd\.PostRun: Committing transaction log'
-stdout '4\. Root\.PostRun: Flushing telemetry & metrics'
-stdout '4\.5\. MigrateCmd\.Finally: Closing database connection pool'
-stdout '5\. Root\.Finally: Global teardown completed successfully'
+cmp stdout migrate.golden
 
 # 2. Failed Run skips PostRun but executes Finally teardown handlers (exit 1)
 exit-status 1 lifecycle-hooks abort
-stdout '1\. Root\.PreRun: Initializing global logger'
-stdout '2\. AbortCmd\.PreRun: Allocating temporary resources'
-stdout '3\. AbortCmd\.Run: Encountered fatal simulation error'
-! stdout 'Should NOT be printed'
-stdout '4\. AbortCmd\.Finally: Rolling back temporary resources'
-stdout '5\. Root\.Finally: Global teardown executed'
+cmp stdout abort.golden
 stderr 'simulated fatal transaction failure'
 
 # 3. Failed PreRun skips Run/PostRun entirely and never initializes the failed command
 exit-status 1 lifecycle-hooks deploy
-stdout '1\. Root\.PreRun: Initializing global logger'
-stdout '2\. DeployCmd\.PreRun: Pulling container image'
-! stdout 'DeployCmd\.Run'
-! stdout 'DeployCmd\.PostRun'
-! stdout 'DeployCmd\.Finally'
-stdout '5\. Root\.Finally: Global teardown executed'
+cmp stdout deploy.golden
 stderr 'unable to reach container registry'
+
+-- migrate.golden --
+[HOOK] 1. Root.PreRun: Initializing global logger & telemetry
+[HOOK] 2. MigrateCmd.PreRun: Opening database connection pool
+╭───────────────────────────────────────────────────────────╮
+│  ⚙  lifecycle-hooks migrate                               │
+╰───────────────────────────────────────────────────────────╯
+
+    FIELD               TYPE      VALUE     SOURCE
+
+  lifecycle-hooks · root
+    -e, --environment   string    staging   · default
+    migrate             command   —         ▸ selected
+    abort               command   —         —
+    deploy              command   —         —
+
+  migrate · active
+    -d, --dry-run       bool      true      ● cli --dry-run
+[HOOK] 3. MigrateCmd.Run: Executing migration (dry_run=true)
+[HOOK] 3.5. MigrateCmd.PostRun: Committing transaction log
+[HOOK] 4. Root.PostRun: Flushing telemetry & metrics
+[HOOK] 4.5. MigrateCmd.Finally: Closing database connection pool
+[HOOK] 5. Root.Finally: Global teardown completed successfully for "migrate"
+-- abort.golden --
+[HOOK] 1. Root.PreRun: Initializing global logger & telemetry
+[HOOK] 2. AbortCmd.PreRun: Allocating temporary resources
+[HOOK] 3. AbortCmd.Run: Encountered fatal simulation error!
+[HOOK] 4. AbortCmd.Finally: Rolling back temporary resources (error: simulated fatal transaction failure)
+[HOOK] 5. Root.Finally: Global teardown executed for "abort" (handling error: simulated fatal transaction failure)
+-- deploy.golden --
+[HOOK] 1. Root.PreRun: Initializing global logger & telemetry
+[HOOK] 2. DeployCmd.PreRun: Pulling container image
+[HOOK] 5. Root.Finally: Global teardown executed for "deploy" (handling error: unable to reach container registry)

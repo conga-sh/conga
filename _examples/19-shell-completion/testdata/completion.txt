@@ -458,7 +458,19 @@ stdout '--dry-run\tSimulate deployment'
 stdout '--profile\tGlobal cloud profile'
 stdout '--kubeconfig\tPath to a file'
 
-# 23. Interactive TAB simulation via COMP_LINE with mismatched executable name
+# 23. CompletionEnvPrefix("DEPLOY") names the toggles; the name derived from
+#     the application (SHELL_COMPLETION) is ignored
+env DEPLOY_COMPLETION_DESCRIPTIONS=0
+exec shell-completion __complete export deploy --region us
+stdout '"value":"us-east-1","display":"us-east-1","tag":"values"'
+env DEPLOY_COMPLETION_DESCRIPTIONS=
+
+env SHELL_COMPLETION_COMPLETION_DESCRIPTIONS=0
+exec shell-completion __complete export deploy --region us
+stdout '"value":"us-east-1","display":"us-east-1","description":"North America \(N\. Virginia\)"'
+env SHELL_COMPLETION_COMPLETION_DESCRIPTIONS=
+
+# 24. Interactive TAB simulation via COMP_LINE with mismatched executable name
 env 'COMP_LINE=./custom-named-binary deploy --'
 env COMP_POINT=31
 exec shell-completion __complete bash

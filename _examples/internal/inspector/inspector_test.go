@@ -9,6 +9,7 @@ import (
 
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/_examples/internal/inspector"
+	"github.com/conga-sh/conga/internal/assertx"
 )
 
 type SampleCLI struct {
@@ -174,4 +175,86 @@ func TestInspectorColorUnparseableDefersToWriter(t *testing.T) {
 	assert.NotContains(t, output, "\033[")
 	assert.Contains(t, output, "⚙  app")
 	assert.Contains(t, output, "● cli --name")
+}
+
+type defaultFlagNamesCLI struct {
+	Settings  conga.ConfigFile           `short:"c"`
+	Profile   conga.OptionalFlag[string] `help:"Profile"          name:"as"`
+	OutputDir conga.OptionalFlag[string] `help:"Output directory"`
+	Toggles   conga.Features[toggles]    `flag:" feature-gates "`
+}
+
+type explicitConfigNameCLI struct {
+	Settings conga.ConfigFile `name:"config" short:"c"`
+}
+
+type hiddenFeatureFlagCLI struct {
+	Toggles conga.Features[toggles] `flag:"-"`
+}
+
+type blankFeatureFlagCLI struct {
+	Toggles conga.Features[toggles] `flag:"   "`
+}
+
+type toggles struct {
+	Preview bool
+}
+
+func (d *defaultFlagNamesCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func (e *explicitConfigNameCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func (h *hiddenFeatureFlagCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func (b *blankFeatureFlagCLI) Run(_ context.Context, _ *conga.Session) error {
+	return nil
+}
+
+func TestInspect_FlagNames(t *testing.T) {
+	t.Parallel()
+
+	t.Run("default config, name override, kebab fallback, and trimmed flag tag", func(t *testing.T) {
+		t.Parallel()
+
+		rows := inspector.Inspect(new(defaultFlagNamesCLI))
+
+		assertx.Len(t, rows, 4)
+		assert.Equal(t, "-c, --config-file", rows[0].DisplayName)
+		assert.Equal(t, "--as", rows[1].DisplayName)
+		assert.Equal(t, "--output-dir", rows[2].DisplayName)
+		assert.Equal(t, "--feature-gates", rows[3].DisplayName)
+	})
+
+	t.Run("explicit name tag overrides ConfigFile default", func(t *testing.T) {
+		t.Parallel()
+
+		rows := inspector.Inspect(new(explicitConfigNameCLI))
+
+		assertx.Len(t, rows, 1)
+		assert.Equal(t, "-c, --config", rows[0].DisplayName)
+	})
+
+	t.Run("flag dash falls back to field name", func(t *testing.T) {
+		t.Parallel()
+
+		rows := inspector.Inspect(new(hiddenFeatureFlagCLI))
+
+		assertx.Len(t, rows, 1)
+		assert.Equal(t, "--toggles", rows[0].DisplayName)
+	})
+
+	t.Run("whitespace-only flag tag falls back to field name", func(t *testing.T) {
+		t.Parallel()
+
+		rows := inspector.Inspect(new(blankFeatureFlagCLI))
+
+		assertx.Len(t, rows, 1)
+		assert.Equal(t, "--toggles", rows[0].DisplayName)
+	})
 }

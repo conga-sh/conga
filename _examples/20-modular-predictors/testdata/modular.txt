@@ -9,12 +9,13 @@ stdout '<target>\s+system\.PID\s+1234\s+● cli'
 stdout '-s, --signal\s+system\.Signal\s+SIGTERM\s+● cli --signal'
 stdout 'Signaling PID 1234 with SIGTERM \(signal 15\)'
 
-exec modular-predictors system service worker-daemon --pass-env PATH --env-var PATH
+env MODULAR_DEMO=on
+exec modular-predictors system service worker-daemon --pass-env MODULAR_DEMO --env-var MODULAR_DEMO
 stdout '⚙  modular-predictors system service'
 stdout '<name>\s+string\s+worker-daemon\s+● cli'
-stdout '--pass-env\s+system\.EnvVar\s+PATH\s+● cli --pass-env'
-stdout 'env PATH: set=true value='
-stdout 'pass-env PATH='
+stdout '--pass-env\s+system\.EnvVar\s+MODULAR_DEMO\s+● cli --pass-env'
+stdout '^env MODULAR_DEMO: set=true value=on$'
+stdout '^pass-env MODULAR_DEMO=on$'
 
 # Account lookups read the system databases: root exists on POSIX systems and
 # the root group is available on Linux.
@@ -36,8 +37,8 @@ stdout 'Probing localhost via GET \(expecting 200 OK\)'
 
 # Interface lookup reads the system interface table (loopback exists on Linux)
 [linux] exec modular-predictors network probe localhost --interface lo
-[linux] stdout 'interface lo: mtu='
-[linux] stdout 'interface lo addrs: [0-9]+'
+[linux] stdout 'interface lo: mtu=[1-9][0-9]*$'
+[linux] stdout 'interface lo addrs: [1-9][0-9]*$'
 
 exec modular-predictors network scan 127.0.0.1 --ports 80,443
 stdout '⚙  modular-predictors network scan'
@@ -160,3 +161,20 @@ stdout '"value":"5432"'
 exec modular-predictors __complete export network probe --content-type ''
 stdout '"value":"application/json"'
 stdout '"value":"text/html"'
+
+# 10. Command aliases run the same commands; "s" is service under system and
+#     scan under network
+exec modular-predictors system k -s SIGTERM 1234
+stdout '⚙  modular-predictors system kill'
+
+exec modular-predictors system s worker-daemon
+stdout '⚙  modular-predictors system service'
+
+exec modular-predictors system i 5678
+stdout '⚙  modular-predictors system inspect'
+
+exec modular-predictors network p localhost
+stdout '⚙  modular-predictors network probe'
+
+exec modular-predictors network s 127.0.0.1
+stdout '⚙  modular-predictors network scan'

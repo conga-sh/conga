@@ -4,6 +4,7 @@
 package inspector
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -519,6 +520,23 @@ func isArgField(structField reflect.StructField) bool {
 	return strings.Contains(typeName, ".OptionalArg[") || strings.Contains(typeName, ".RequiredArg[")
 }
 
+// fixedFlagName returns the name of a flag that isn't named after its field:
+// a ConfigFile is --config-file, and a Features container carries its flag's
+// name in the flag tag. It returns "" for every other field, and for a blank
+// or "-" flag tag (matching installFeatureFlag in internal/spec/feature.go).
+func fixedFlagName(structField reflect.StructField) string {
+	if structField.Type == reflect.TypeFor[conga.ConfigFile]() {
+		return "config-file"
+	}
+
+	tag := strings.TrimSpace(structField.Tag.Get("flag"))
+	if tag == "-" {
+		return ""
+	}
+
+	return tag
+}
+
 func formatFieldDisplayName(structField reflect.StructField, name, shortTag string) (string, string) {
 	if isArgField(structField) {
 		displayName := name
@@ -529,10 +547,7 @@ func formatFieldDisplayName(structField reflect.StructField, name, shortTag stri
 		return "arg", displayName
 	}
 
-	flagName := name
-	if flagName == "" {
-		flagName = casing.Kebab(structField.Name)
-	}
+	flagName := cmp.Or(name, fixedFlagName(structField), casing.Kebab(structField.Name))
 
 	var shortRune rune
 	if shortTag != "" {
