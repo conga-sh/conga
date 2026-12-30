@@ -323,8 +323,8 @@ stdout '"value":"tier"'
 ! stdout '"value":"junk-without-equals"'
 
 # Executables resolves binaries from $PATH
-exec shell-completion __complete export logs --editor go
-stdout '"value":"go"'
+exec shell-completion __complete export logs --editor fake-editor
+stdout '"value":"fake-editor\.exe"'
 stdout '"tag":"executables"'
 
 exec shell-completion __complete export logs --hook ''

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -1411,7 +1412,13 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "tool.sh"), []byte("#!/bin/sh\n"), 0o755))
+
+	toolName := "tool.sh"
+	if runtime.GOOS == "windows" {
+		toolName = "tool.exe"
+	}
+
+	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, toolName), []byte("#!/bin/sh\n"), 0o755))
 	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "plain.txt"), []byte("x"), 0o644))
 	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "deploy.yaml"), []byte("x"), 0o644))
 	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Makefile"), []byte("all:"), 0o644))
@@ -1432,7 +1439,7 @@ func TestCompletion_FileCapabilityTagsTailorPredictor(t *testing.T) {
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.SliceContains(t, values, dirPrefix+"tool.sh")
+		assert.SliceContains(t, values, dirPrefix+toolName)
 		assert.NotSliceContains(t, values, dirPrefix+"plain.txt")
 	})
 
@@ -1657,7 +1664,13 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors(t *testing.T) {
 func TestCompletion_FilteringInterfacesAndBuiltinPredictors_Sequential(t *testing.T) {
 	t.Run("predictor:exec completes executables from PATH", func(t *testing.T) {
 		tmpDir := t.TempDir()
-		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "runner.sh"), []byte("#!/bin/sh\n"), 0755))
+
+		runnerName := "runner.sh"
+		if runtime.GOOS == "windows" {
+			runnerName = "runner.exe"
+		}
+
+		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, runnerName), []byte("#!/bin/sh\n"), 0755))
 		assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "other.txt"), []byte("txt"), 0600))
 		t.Setenv("PATH", tmpDir)
 
@@ -1670,7 +1683,7 @@ func TestCompletion_FilteringInterfacesAndBuiltinPredictors_Sequential(t *testin
 
 		values := slicex.Map(invoked.Items, func(item predict.Item) string { return item.Value })
 
-		assert.Equal(t, []string{"runner.sh"}, values)
+		assert.Equal(t, []string{runnerName}, values)
 	})
 }
 

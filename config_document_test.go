@@ -1729,9 +1729,12 @@ func TestConfigDocument_Origins(t *testing.T) {
 
 		var stdoutBuffer bytes.Buffer
 
+		prodPath := filepath.FromSlash("/srv/prod/pipelines/pipeline.yaml")
+		devPath := filepath.FromSlash("/srv/dev/pipelines/pipeline.yaml")
+
 		document := &conga.ConfigDocument{}
-		document.From("/srv/prod/pipelines/pipeline.yaml").Scope("jobs/deploy").String("host", "prod.example.com")
-		document.From("/srv/dev/pipelines/pipeline.yaml").Scope("jobs/release").Int("port", 9200)
+		document.From(prodPath).Scope("jobs/deploy").String("host", "prod.example.com")
+		document.From(devPath).Scope("jobs/release").Int("port", 9200)
 
 		cli := &documentOriginsCLI{}
 		cli.document = document
@@ -1744,10 +1747,17 @@ func TestConfigDocument_Origins(t *testing.T) {
 
 		err := app.Run()
 
+		expected := strings.NewReplacer(
+			"/srv/prod/.../pipeline.yaml", filepath.FromSlash("/srv/prod/.../pipeline.yaml"),
+			"/srv/dev/.../pipeline.yaml", filepath.FromSlash("/srv/dev/.../pipeline.yaml"),
+			"/srv/prod/pipelines/pipeline.yaml", prodPath,
+			"/srv/dev/pipelines/pipeline.yaml", devPath,
+		).Replace(goldenWhyConfigDocumentScopedSlash)
+
 		assert.NoError(t, err)
-		assert.Equal(t, "/srv/prod/pipelines/pipeline.yaml › jobs/deploy", cli.Host.SourceDetail())
-		assert.Equal(t, "/srv/dev/pipelines/pipeline.yaml › jobs/release", cli.Port.SourceDetail())
-		assert.Equal(t, goldenWhyConfigDocumentScopedSlash, stdoutBuffer.String())
+		assert.Equal(t, prodPath+" › jobs/deploy", cli.Host.SourceDetail())
+		assert.Equal(t, devPath+" › jobs/release", cli.Port.SourceDetail())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 }
 
@@ -3224,8 +3234,10 @@ func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		expected := strings.ReplaceAll(goldenWhyDocumentFileInSecondTier, "far/app.json", filepath.FromSlash("far/app.json"))
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyDocumentFileInSecondTier, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 
 	t.Run("cascading files in both paths", func(t *testing.T) {
@@ -3252,8 +3264,10 @@ func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		expected := strings.ReplaceAll(goldenWhyDocumentCascading, "far/app.json", filepath.FromSlash("far/app.json"))
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyDocumentCascading, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 
 	t.Run("label inside a search path", func(t *testing.T) {
@@ -3278,8 +3292,13 @@ func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		expected := strings.NewReplacer(
+			"nofile/config.json", filepath.FromSlash("nofile/config.json"),
+			"nofile/app.json", filepath.FromSlash("nofile/app.json"),
+		).Replace(goldenWhyDocumentLabelInsideTier)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyDocumentLabelInsideTier, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 
 	t.Run("label extends a search path", func(t *testing.T) {
@@ -3304,8 +3323,13 @@ func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		expected := strings.NewReplacer(
+			"nofile/config.json", filepath.FromSlash("nofile/config.json"),
+			"nofile/app.json", filepath.FromSlash("nofile/app.json"),
+		).Replace(goldenWhyDocumentLabelExtendsTier)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyDocumentLabelExtendsTier, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 
 	t.Run("label equals a search path", func(t *testing.T) {
@@ -3330,8 +3354,13 @@ func TestConfigDocument_WhyConfigPaths_Sequential(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
+		expected := strings.NewReplacer(
+			"nofile/config.json", filepath.FromSlash("nofile/config.json"),
+			"nofile/app.json", filepath.FromSlash("nofile/app.json"),
+		).Replace(goldenWhyDocumentLabelEqualsTier)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyDocumentLabelEqualsTier, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 
 	t.Run("config-file names a missing file", func(t *testing.T) {

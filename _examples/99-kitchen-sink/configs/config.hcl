@@ -36,11 +36,11 @@ types {
 
   # Filesystem subcommand
   filesystem {
-    input-file = "/etc/hostname"
-    output-dir = "/var/tmp"
+    input-file = "config.toml"
+    output-dir = "."
     log-file = "/var/log/hcl-demo.log"
     data-dir = "/var/lib/hcl-demo"
-    editor = "vi"
+    editor = "go"
     hook = "deploy-hook"
   }
 

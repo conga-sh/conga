@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -26,6 +27,9 @@ func TestMain(m *testing.M) {
 	}
 
 	congaLintBinary = filepath.Join(directory, "conga-lint")
+	if runtime.GOOS == "windows" {
+		congaLintBinary += ".exe"
+	}
 
 	buildCommand := exec.CommandContext(context.Background(), "go", "build", "-o", congaLintBinary, ".")
 	buildCommand.Dir = "."

@@ -34,12 +34,15 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go test ./predict/... ./internal/pathx/... ./system/...
-      - run: go test -trimpath ./timezone/...
-      - run: go test -run TestReadLimited ./internal/filex
+      - run: go test -trimpath ./...
+      - run: go test -trimpath ./_examples/[0-9]* ./_examples/internal/...
+        if: ${{ !cancelled() }}

@@ -190,21 +190,24 @@ func TestReport_Format_DeduplicatesMixedSeparatorOrigins(t *testing.T) {
 func TestReport_Format_DisambiguatesCollidingBasenames(t *testing.T) {
 	t.Parallel()
 
+	prodPath := filepath.FromSlash("/srv/prod/env/config.yaml")
+	devPath := filepath.FromSlash("/srv/dev/env/config.yaml")
+
 	report := Report{
 		Rows: []Row{
-			{Label: "--host", Value: "a", Source: "config", Detail: "/srv/prod/env/config.yaml", Env: "-", ConfigPath: "host"},
-			{Label: "--port", Value: "1", Source: "config", Detail: "/srv/dev/env/config.yaml", Env: "-", ConfigPath: "port"},
+			{Label: "--host", Value: "a", Source: "config", Detail: prodPath, Env: "-", ConfigPath: "host"},
+			{Label: "--port", Value: "1", Source: "config", Detail: devPath, Env: "-", ConfigPath: "port"},
 		},
 		ConfigPaths: []ConfigPath{
-			{Path: "/srv/prod/env/config.yaml", Status: "loaded"},
-			{Path: "/srv/dev/env/config.yaml", Status: "loaded"},
+			{Path: prodPath, Status: "loaded"},
+			{Path: devPath, Status: "loaded"},
 		},
 	}
 
 	output := report.Format()
 
-	assert.Contains(t, output, "config (/srv/prod/.../config.yaml)")
-	assert.Contains(t, output, "config (/srv/dev/.../config.yaml)")
+	assert.Contains(t, output, "config ("+filepath.FromSlash("/srv/prod/.../config.yaml")+")")
+	assert.Contains(t, output, "config ("+filepath.FromSlash("/srv/dev/.../config.yaml")+")")
 }
 
 func TestReport_Format_PreservesOriginScopeAnnotation(t *testing.T) {
@@ -848,13 +851,21 @@ func TestReport_Format_OriginDisambiguationBoundaries(t *testing.T) {
 	t.Run("shared prefix ending before separator stays verbatim", func(t *testing.T) {
 		t.Parallel()
 
+		prodPath := filepath.FromSlash("/srv/prod/a/config.yaml")
+		prod2Path := filepath.FromSlash("/srv/prod-2/a/config.yaml")
+
 		report := Report{
 			Rows: []Row{
-				{Label: "--host", Value: "a", Source: "config", Detail: "/srv/prod/a/config.yaml", Env: "-", ConfigPath: "host"},
-				{Label: "--port", Value: "1", Source: "config", Detail: "/srv/prod-2/a/config.yaml", Env: "-", ConfigPath: "port"},
+				{Label: "--host", Value: "a", Source: "config", Detail: prodPath, Env: "-", ConfigPath: "host"},
+				{Label: "--port", Value: "1", Source: "config", Detail: prod2Path, Env: "-", ConfigPath: "port"},
 			},
 		}
 
-		assert.Equal(t, goldenOriginDisambiguationSharedPrefix, report.Format())
+		expected := strings.NewReplacer(
+			"/srv/prod/a/config.yaml", prodPath,
+			"/srv/prod-2/.../config.yaml", filepath.FromSlash("/srv/prod-2/.../config.yaml"),
+		).Replace(goldenOriginDisambiguationSharedPrefix)
+
+		assert.Equal(t, expected, report.Format())
 	})
 }

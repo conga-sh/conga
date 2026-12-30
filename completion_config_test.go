@@ -43,7 +43,7 @@ func TestConfigFile_Completion_RestrictedToSingleDecoder(t *testing.T) {
 
 	assert.Equal(t, []string{
 		filepath.Join(tmpDir, "app.toml"),
-		filepath.Join(tmpDir, "subdir") + string(filepath.Separator),
+		filepath.Join(tmpDir, "subdir") + "/",
 	}, values)
 }
 

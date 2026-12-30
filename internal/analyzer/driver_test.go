@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -24,11 +26,20 @@ func TestDriverDiagnostics(t *testing.T) {
 	t.Parallel()
 
 	binary := filepath.Join(t.TempDir(), "conga-lint")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 
 	buildCommand := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "github.com/conga-sh/conga/cmd/conga-lint")
 	if output, err := buildCommand.CombinedOutput(); err != nil {
 		t.Fatalf("building conga-lint: %v\n%s", err, output)
 	}
+
+	sepPattern := regexp.QuoteMeta(string(filepath.Separator))
+	invalidFile := filepath.FromSlash("invalid/invalid.go")
+	earlierFile := filepath.FromSlash("earlierdeclaration/earlierdeclaration.go")
+	tagspecsFile := filepath.FromSlash("tagspecs/tagspecs.go")
+	tagspecsBrokenFile := filepath.FromSlash("tagspecsbrokenapp/tagspecsbrokenapp.go")
 
 	testCases := []struct {
 		name        string
@@ -40,20 +51,20 @@ func TestDriverDiagnostics(t *testing.T) {
 		// positions whose column depends on how the package was loaded.
 		wantPattern string
 	}{
-		{name: "invalid fixture reports a hint on its own line", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:13:6: struct MissingRunner: runner not implemented\ninvalid/invalid.go:13:6: \thint: implement conga.Runner: Run(context.Context, *conga.Session) error\n"},
-		{name: "invalid fixture reports value-receiver lifecycle hook", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:1060:6: struct ValueReceiverLeaf: lifecycle hook Run must use a pointer receiver\n"},
-		{name: "invalid fixture names the embedded type declaring a value-receiver hook", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:1126:6: struct ValueMixinCommand: lifecycle hook Validate must use a pointer receiver\ninvalid/invalid.go:1126:6: \tnote: declared on embedded ValueMixin\n"},
-		{name: "invalid fixture reports a note before its hint", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "invalid/invalid.go:40:2: struct CounterDefaultApp field Verbose: tag \"default\" is not supported on counter flags\ninvalid/invalid.go:40:2: \tnote: counters count command-line occurrences starting at 0\ninvalid/invalid.go:40:2: \thint: seed a base level with an env or config-file binding, or use OptionalFlag[int] for a numeric default\n"},
+		{name: "invalid fixture reports a hint on its own line", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: invalidFile + ":13:6: struct MissingRunner: runner not implemented\n" + invalidFile + ":13:6: \thint: implement conga.Runner: Run(context.Context, *conga.Session) error\n"},
+		{name: "invalid fixture reports value-receiver lifecycle hook", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: invalidFile + ":1060:6: struct ValueReceiverLeaf: lifecycle hook Run must use a pointer receiver\n"},
+		{name: "invalid fixture names the embedded type declaring a value-receiver hook", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: invalidFile + ":1126:6: struct ValueMixinCommand: lifecycle hook Validate must use a pointer receiver\n" + invalidFile + ":1126:6: \tnote: declared on embedded ValueMixin\n"},
+		{name: "invalid fixture reports a note before its hint", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: invalidFile + ":40:2: struct CounterDefaultApp field Verbose: tag \"default\" is not supported on counter flags\n" + invalidFile + ":40:2: \tnote: counters count command-line occurrences starting at 0\n" + invalidFile + ":40:2: \thint: seed a base level with an env or config-file binding, or use OptionalFlag[int] for a numeric default\n"},
 		{name: "invalid fixture reports throwaway roots", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "conga.New root instance is not referenced outside the app"},
 		{name: "invalid fixture reports unknown tags by default", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "unknown struct tag"},
 		{name: "filterable type without a predict import is matched", arguments: []string{"./enumtarget"}, wantExit: 3, wantMessage: `tag "enum" is not supported on enumtarget.FileFilter`},
 		{name: "enum next to path rules is clean", arguments: []string{"./enumtargetclean"}, wantExit: 0},
-		{name: "already declared note points at the earlier declaration", arguments: []string{"./earlierdeclaration"}, wantExit: 3, wantMessage: "earlierdeclaration/earlierdeclaration.go:53:2: struct DashArgsApp field Second: duplicate DashArgs field\nearlierdeclaration/earlierdeclaration.go:52:2: \tnote: already declared by field First\n"},
-		{name: "already declared note points at a cross-package ancestor", arguments: []string{"./shadowanchor"}, wantExit: 3, wantPattern: `shadowanchor/shadowanchor\.go:12:9: struct Child field Verbose: duplicate flag --verbose\nshadowlib/shadowlib\.go:14:\d+: \tnote: already declared by struct Root field Verbose on an ancestor command\n`},
-		{name: "custom TagSpecs imported provider reports misspelling and hint", arguments: []string{"./tagspecs"}, wantExit: 3, wantMessage: "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n"},
-		{name: "custom TagSpecs loaded by file name reports misspelling and hint", arguments: []string{"./tagspecs/tagspecs.go"}, wantExit: 3, wantMessage: "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n"},
+		{name: "already declared note points at the earlier declaration", arguments: []string{"./earlierdeclaration"}, wantExit: 3, wantMessage: earlierFile + ":53:2: struct DashArgsApp field Second: duplicate DashArgs field\n" + earlierFile + ":52:2: \tnote: already declared by field First\n"},
+		{name: "already declared note points at a cross-package ancestor", arguments: []string{"./shadowanchor"}, wantExit: 3, wantPattern: `shadowanchor` + sepPattern + `shadowanchor\.go:12:9: struct Child field Verbose: duplicate flag --verbose\nshadowlib` + sepPattern + `shadowlib\.go:14:\d+: \tnote: already declared by struct Root field Verbose on an ancestor command\n`},
+		{name: "custom TagSpecs imported provider reports misspelling and hint", arguments: []string{"./tagspecs"}, wantExit: 3, wantMessage: tagspecsFile + ":77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\n" + tagspecsFile + ":77:2: \thint: did you mean \"pattern\"?\n"},
+		{name: "custom TagSpecs loaded by file name reports misspelling and hint", arguments: []string{"./tagspecs/tagspecs.go"}, wantExit: 3, wantMessage: tagspecsFile + ":77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\n" + tagspecsFile + ":77:2: \thint: did you mean \"pattern\"?\n"},
 		{name: "clean custom TagSpecs fixture is clean", arguments: []string{"./tagspecsclean"}, wantExit: 0},
-		{name: "provider with broken test file still reports only importer finding", arguments: []string{"./tagspecsbrokenapp"}, wantExit: 3, wantExact: "tagspecsbrokenapp/tagspecsbrokenapp.go:14:2: struct App field Route: unknown struct tag \"patern\"\ntagspecsbrokenapp/tagspecsbrokenapp.go:14:2: \thint: did you mean \"pattern\"?\n"},
+		{name: "provider with broken test file still reports only importer finding", arguments: []string{"./tagspecsbrokenapp"}, wantExit: 3, wantExact: tagspecsBrokenFile + ":14:2: struct App field Route: unknown struct tag \"patern\"\n" + tagspecsBrokenFile + ":14:2: \thint: did you mean \"pattern\"?\n"},
 		{name: "valid fixture is clean", arguments: []string{"./valid"}, wantExit: 0},
 	}
 
@@ -106,7 +117,7 @@ func TestDriverDiagnostics(t *testing.T) {
 			t.Fatalf("expected non-zero vet exit, got err=%v\n%s", err, output)
 		}
 
-		assert.Contains(t, string(output), "tagspecs/tagspecs.go:77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\ntagspecs/tagspecs.go:77:2: \thint: did you mean \"pattern\"?\n")
+		assert.Contains(t, string(output), tagspecsFile+":77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\n"+tagspecsFile+":77:2: \thint: did you mean \"pattern\"?\n")
 	})
 
 	t.Run("clean and allow TagSpecs fixture apps run", func(t *testing.T) {

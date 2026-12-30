@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"testing"
 
@@ -23,6 +24,15 @@ func TestDescribePathError(t *testing.T) {
 
 	getwdErr := &os.SyscallError{Syscall: "getwd", Err: fs.ErrNotExist}
 	dotErr := &exec.Error{Name: "tool", Err: exec.ErrDot}
+
+	notADirLine := `cannot read config file "config.yaml"`
+	notADirNote := syscall.ENOTDIR.Error()
+
+	if runtime.GOOS == "windows" {
+		// On Windows, syscall.ENOTDIR maps to ERROR_PATH_NOT_FOUND (fs.ErrNotExist).
+		notADirLine = `config file "config.yaml" does not exist`
+		notADirNote = ""
+	}
 
 	testCases := []struct {
 		name  string
@@ -68,8 +78,8 @@ func TestDescribePathError(t *testing.T) {
 			noun:  "config file",
 			typed: "config.yaml",
 			err:   &fs.PathError{Op: "open", Path: "config.yaml", Err: syscall.ENOTDIR},
-			line:  `cannot read config file "config.yaml"`,
-			note:  syscall.ENOTDIR.Error(),
+			line:  notADirLine,
+			note:  notADirNote,
 		},
 		{
 			name:  "too many symbolic links",

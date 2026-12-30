@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -802,8 +803,8 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		t.Parallel()
 
 		tmpDir := t.TempDir()
-		higherPath := tmpDir + "/higher.yaml"
-		lowerPath := tmpDir + "/lower.yaml"
+		higherPath := filepath.Join(tmpDir, "higher.yaml")
+		lowerPath := filepath.Join(tmpDir, "lower.yaml")
 
 		writeFile(t, higherPath, "name: \"\"\n")
 		writeFile(t, lowerPath, "name: x\n")
@@ -869,8 +870,8 @@ func TestRequiredEmptyValue_Cascade(t *testing.T) {
 		t.Parallel()
 
 		tmpDir := t.TempDir()
-		higherPath := tmpDir + "/higher.yaml"
-		lowerPath := tmpDir + "/lower.yaml"
+		higherPath := filepath.Join(tmpDir, "higher.yaml")
+		lowerPath := filepath.Join(tmpDir, "lower.yaml")
 
 		writeFile(t, higherPath, "tags: []\n")
 		writeFile(t, lowerPath, "tags: [a]\n")
@@ -1197,8 +1198,8 @@ func TestOptionalEmptyValue_Groups(t *testing.T) {
 		t.Parallel()
 
 		tmpDir := t.TempDir()
-		higherPath := tmpDir + "/higher.yaml"
-		lowerPath := tmpDir + "/lower.yaml"
+		higherPath := filepath.Join(tmpDir, "higher.yaml")
+		lowerPath := filepath.Join(tmpDir, "lower.yaml")
 
 		writeFile(t, higherPath, "tags: []\n")
 		writeFile(t, lowerPath, "tags: [b]\n")
@@ -1227,8 +1228,8 @@ func TestOptionalEmptyValue_Groups(t *testing.T) {
 		t.Parallel()
 
 		tmpDir := t.TempDir()
-		higherPath := tmpDir + "/higher.yaml"
-		lowerPath := tmpDir + "/lower.yaml"
+		higherPath := filepath.Join(tmpDir, "higher.yaml")
+		lowerPath := filepath.Join(tmpDir, "lower.yaml")
 
 		writeFile(t, higherPath, "tags: []\n")
 		writeFile(t, lowerPath, "tags: [b]\n")

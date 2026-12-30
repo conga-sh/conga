@@ -72,7 +72,7 @@ func TestEnvCandidates_SingleValueKeepsSeparator(t *testing.T) {
 
 	candidates := EnvCandidates("CANDIDATE_SINGLE_", cmd, true)
 
-	assert.Equal(t, []string{"/tmp/x/a,b.json"}, candidates)
+	assert.Equal(t, []string{filepath.FromSlash("/tmp/x/a,b.json")}, candidates)
 }
 
 func TestEnvCandidates_MultiValueSplitsOnSeparator(t *testing.T) {
@@ -82,7 +82,7 @@ func TestEnvCandidates_MultiValueSplitsOnSeparator(t *testing.T) {
 
 	candidates := EnvCandidates("CANDIDATE_MULTI_", cmd, true)
 
-	assert.Equal(t, []string{"/tmp/x/a.json", "/tmp/x/b.json"}, candidates)
+	assert.Equal(t, []string{filepath.FromSlash("/tmp/x/a.json"), filepath.FromSlash("/tmp/x/b.json")}, candidates)
 }
 
 func TestEnvCandidates_ExpandsPaths(t *testing.T) {
@@ -92,7 +92,7 @@ func TestEnvCandidates_ExpandsPaths(t *testing.T) {
 
 	candidates := EnvCandidates("CANDIDATE_CLEAN_", cmd, true)
 
-	assert.Equal(t, []string{"/tmp/a.json"}, candidates)
+	assert.Equal(t, []string{filepath.FromSlash("/tmp/a.json")}, candidates)
 }
 
 func TestEnvCandidates_UnsetReturnsNil(t *testing.T) {
@@ -113,7 +113,7 @@ func TestSkippedTargets_FlagSkipsEnvAndExplicit(t *testing.T) {
 
 	skipped := resolver.SkippedTargets([]string{"/work/ci.json"}, cmd)
 
-	assert.Equal(t, []string{"/work/team.json", "/etc/app.json"}, skipped)
+	assert.Equal(t, []string{filepath.FromSlash("/work/team.json"), filepath.FromSlash("/etc/app.json")}, skipped)
 }
 
 func TestSkippedTargets_EnvSkipsExplicit(t *testing.T) {
@@ -124,7 +124,7 @@ func TestSkippedTargets_EnvSkipsExplicit(t *testing.T) {
 
 	skipped := resolver.SkippedTargets(nil, cmd)
 
-	assert.Equal(t, []string{"/etc/app.json"}, skipped)
+	assert.Equal(t, []string{filepath.FromSlash("/etc/app.json")}, skipped)
 }
 
 func TestSkippedTargets_MultiValueEnvSkippedPerPath(t *testing.T) {
@@ -135,7 +135,7 @@ func TestSkippedTargets_MultiValueEnvSkippedPerPath(t *testing.T) {
 
 	skipped := resolver.SkippedTargets([]string{"/work/ci.json"}, cmd)
 
-	assert.Equal(t, []string{"/work/a.json", "/work/b.json"}, skipped)
+	assert.Equal(t, []string{filepath.FromSlash("/work/a.json"), filepath.FromSlash("/work/b.json")}, skipped)
 }
 
 func TestSkippedTargets_ExplicitAloneSkipsNothing(t *testing.T) {
@@ -370,7 +370,7 @@ func TestResolver_CandidatePaths(t *testing.T) {
 			Registry: testJSONRegistry(t),
 		}
 
-		assert.Equal(t, []string{"/flag/a.json"}, resolver.CandidatePaths([]string{"/flag/a.json"}, &spec.Command{}))
+		assert.Equal(t, []string{filepath.FromSlash("/flag/a.json")}, resolver.CandidatePaths([]string{"/flag/a.json"}, &spec.Command{}))
 	})
 
 	t.Run("explicit path wins when no flag or env target is set", func(t *testing.T) {
@@ -382,7 +382,7 @@ func TestResolver_CandidatePaths(t *testing.T) {
 			Registry: testJSONRegistry(t),
 		}
 
-		assert.Equal(t, []string{"/explicit/app.json"}, explicitOnly.CandidatePaths(nil, &spec.Command{}))
+		assert.Equal(t, []string{filepath.FromSlash("/explicit/app.json")}, explicitOnly.CandidatePaths(nil, &spec.Command{}))
 	})
 
 	t.Run("tier paths skip empty entries and deduplicate", func(t *testing.T) {
@@ -394,7 +394,7 @@ func TestResolver_CandidatePaths(t *testing.T) {
 			Registry: testJSONRegistry(t),
 		}
 
-		assert.Equal(t, []string{"/tier"}, tierOnly.CandidatePaths(nil, &spec.Command{}))
+		assert.Equal(t, []string{filepath.FromSlash("/tier")}, tierOnly.CandidatePaths(nil, &spec.Command{}))
 	})
 }
 
@@ -410,7 +410,7 @@ func TestResolver_CandidatePaths_Sequential(t *testing.T) {
 			Registry:  testJSONRegistry(t),
 		}
 
-		assert.Equal(t, []string{"/env/a.json"}, resolver.CandidatePaths(nil, cmd))
+		assert.Equal(t, []string{filepath.FromSlash("/env/a.json")}, resolver.CandidatePaths(nil, cmd))
 	})
 }
 
