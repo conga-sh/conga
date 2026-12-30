@@ -66,6 +66,9 @@ func TestCodeStyle_Quiet(t *testing.T) {
 	// Non-conga Run is quiet.
 	_ = exec.CommandContext(t.Context(), "true").Run()
 
+	// Non-App conga method named Run with a non-identifier receiver is quiet.
+	_ = (&conga.HelpCommand{}).Run(t.Context(), nil)
+
 	// Helper call is quiet.
 	_ = runPositional(&CLI{})
 }

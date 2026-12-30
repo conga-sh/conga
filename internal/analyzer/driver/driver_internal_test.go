@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,57 @@ import (
 
 	"github.com/conga-sh/conga/internal/assertx"
 )
+
+func TestIsVetInvocation(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		arguments []string
+		want      bool
+	}{
+		{name: "single cfg file", arguments: []string{"vet.cfg"}, want: true},
+		{name: "single package pattern", arguments: []string{"./valid"}, want: false},
+		{name: "flag and cfg file", arguments: []string{"-test=false", "vet.cfg"}, want: false},
+		{name: "empty arguments", arguments: nil, want: false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.want, isVetInvocation(testCase.arguments))
+		})
+	}
+}
+
+func TestNeedFacts(t *testing.T) {
+	t.Parallel()
+
+	leaf := &analysis.Analyzer{Name: "leaf", Doc: "no facts"}
+	factLeaf := &analysis.Analyzer{Name: "factleaf", Doc: "exports facts", FactTypes: []analysis.Fact{(*stubSourceFact)(nil)}}
+	requiresFact := &analysis.Analyzer{Name: "reqfact", Doc: "requires facts", Requires: []*analysis.Analyzer{factLeaf}}
+	requiresPlain := &analysis.Analyzer{Name: "reqplain", Doc: "requires plain", Requires: []*analysis.Analyzer{leaf}}
+
+	testCases := []struct {
+		name      string
+		analyzers []*analysis.Analyzer
+		want      bool
+	}{
+		{name: "no facts", analyzers: []*analysis.Analyzer{leaf}, want: false},
+		{name: "requires analyzer without facts", analyzers: []*analysis.Analyzer{requiresPlain}, want: false},
+		{name: "direct fact type", analyzers: []*analysis.Analyzer{factLeaf}, want: true},
+		{name: "required analyzer has fact type", analyzers: []*analysis.Analyzer{requiresFact}, want: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.want, needFacts(testCase.analyzers))
+		})
+	}
+}
 
 func TestRelativePath_FileBelowDirectory(t *testing.T) {
 	t.Parallel()
@@ -37,6 +89,87 @@ func TestRelativePath_SiblingSharingNamePrefix(t *testing.T) {
 	relative := relativePath(filepath.FromSlash("/work/app"), filepath.FromSlash("/work/application/main.go"))
 
 	assert.Equal(t, filepath.FromSlash("/work/application/main.go"), relative)
+}
+
+func TestRelativePath_ParentDirectory(t *testing.T) {
+	t.Parallel()
+
+	relative := relativePath(filepath.FromSlash("/work/app"), filepath.FromSlash("/work"))
+
+	assert.Equal(t, filepath.FromSlash("/work"), relative)
+}
+
+func TestRunRelative_DiagnosticBeforeCleanPackage(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	cwd, err := os.Getwd()
+	assert.NoError(t, err)
+
+	condFile := relativePath(cwd, filepath.Join(cwd, "..", "..", "cond", "cond.go"))
+	want := condFile + ":18:1: cond diagnostic\n"
+
+	onlyCond := &analysis.Analyzer{
+		Name: "onlycond",
+		Doc:  "reports a diagnostic only on internal/cond",
+		Run: func(pass *analysis.Pass) (any, error) {
+			if pass.Pkg.Name() == "cond" && len(pass.Files) > 0 {
+				pass.Reportf(pass.Files[0].Package, "cond diagnostic")
+			}
+
+			return nil, nil //nolint:nilnil // the analysis driver contract expects a nil result on success
+		},
+	}
+
+	exitCode, handled := runRelative(onlyCond, []string{
+		"-test=false",
+		"github.com/conga-sh/conga/internal/cond",
+		"github.com/conga-sh/conga/internal/sentinel",
+	}, &buffer)
+
+	assert.True(t, handled)
+	assert.Equal(t, exitDiagnostics, exitCode)
+	assert.Equal(t, want, buffer.String())
+}
+
+func TestAnalyzePatterns_ActionErrorReturnsExitFailure(t *testing.T) {
+	t.Parallel()
+
+	var buffer bytes.Buffer
+
+	cwd, err := os.Getwd()
+	assert.NoError(t, err)
+
+	boom := errors.New("boom")
+	failing := &analysis.Analyzer{
+		Name: "failing",
+		Doc:  "always returns an error",
+		Run: func(_ *analysis.Pass) (any, error) {
+			return nil, boom
+		},
+	}
+
+	exitCode := analyzePatterns(failing, []string{"github.com/conga-sh/conga/internal/cond"}, false, cwd, &buffer)
+
+	assert.Equal(t, exitFailure, exitCode)
+	assert.Equal(t, "failing: boom\n", buffer.String())
+}
+
+func TestAnalyzePatterns_NoPackagesReturnsExitFailure(t *testing.T) {
+	t.Parallel()
+
+	cwd, err := os.Getwd()
+	assert.NoError(t, err)
+
+	var buffer bytes.Buffer
+
+	pattern := "github.com/conga-sh/conga/internal/analyzer/no-such-pkg/..."
+
+	exitCode := analyzePatterns(newStubAnalyzer(), []string{pattern}, false, cwd, &buffer)
+
+	assert.Equal(t, exitFailure, exitCode)
+	assert.Equal(t, "stub: "+pattern+" matched no packages\n", buffer.String())
 }
 
 func TestRunRelative_PrintsRelatedInformation(t *testing.T) {
@@ -175,7 +308,7 @@ func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
 
 		exitCode := analyzePatterns(newFactStubAnalyzer(false), []string{"./tagspecs"}, false, testdataDir, &buffer)
 
-		assert.Equal(t, 0, exitCode)
+		assert.Zero(t, exitCode)
 		assert.Equal(t, "", buffer.String())
 	})
 
@@ -209,29 +342,29 @@ func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
 		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "provider"), 0o750))
 		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "app"), 0o750))
 
-		providerSrc := "package provider\n\nimport _ \"github.com/conga-sh/conga\"\n\nvar Broken int = \"not-an-int\"\n"
-		appSrc := "package app\n\nimport _ \"example.com/brokendep/provider\"\n"
+		providerSource := "package provider\n\nimport _ \"github.com/conga-sh/conga\"\n\nvar Broken int = \"not-an-int\"\n"
+		appSource := "package app\n\nimport _ \"example.com/brokendep/provider\"\n"
 
-		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "provider", "provider.go"), []byte(providerSrc), 0o600))
-		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "app", "app.go"), []byte(appSrc), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "provider", "provider.go"), []byte(providerSource), 0o600))
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "app", "app.go"), []byte(appSource), 0o600))
 
 		t.Chdir(tempDir)
 		t.Setenv("GOWORK", "off")
 
 		// Redirect os.Stderr so PrintErrors output can be checked for duplicate printing.
-		origStderr := os.Stderr
+		originalStderr := os.Stderr
 		reader, writer, pipeErr := os.Pipe()
 		assert.NoError(t, pipeErr)
 
 		os.Stderr = writer
-		defer func() { os.Stderr = origStderr }()
+		defer func() { os.Stderr = originalStderr }()
 
 		var buffer bytes.Buffer
 
 		exitCode := analyzePatterns(newFactStubAnalyzer(false), []string{"./app"}, false, tempDir, &buffer)
 
 		_ = writer.Close()
-		os.Stderr = origStderr
+		os.Stderr = originalStderr
 
 		var stderrBuffer bytes.Buffer
 

@@ -83,3 +83,34 @@ func orderedExecution() {
 	app.Run()
 	app.Version("1.0.0")
 }
+
+func repeatedSameRank() {
+	app := conga.New[CLI]().
+		Name("first").
+		Name("second")
+
+	_ = app
+}
+
+func otherAppVariable(other *conga.App[CLI]) {
+	app := conga.New[CLI]()
+	app.Version("1.0.0")
+	other.Name("other")
+
+	_ = app
+}
+
+type fieldCaller struct {
+	fn func()
+}
+
+func fieldCallAfterNew(caller fieldCaller) {
+	app := conga.New[CLI]()
+	caller.fn()
+
+	_ = app
+}
+
+func assignedToSliceElement(apps []*conga.App[CLI]) {
+	apps[0] = conga.New[CLI]().Name("slice-slot")
+}
