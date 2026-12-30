@@ -34,11 +34,11 @@ types:
 
   # Filesystem subcommand
   filesystem:
-    input-file: /etc/hosts
-    output-dir: /tmp
+    input-file: config.toml
+    output-dir: .
     log-file: /var/log/demo.log
     data-dir: /var/lib/demo
-    editor: sh
+    editor: go
     hook: deploy-hook # created by the test suite (symlink)
 
   # Value subcommand

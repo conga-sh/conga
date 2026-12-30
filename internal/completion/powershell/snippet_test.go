@@ -1,6 +1,7 @@
 package powershell_test
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -20,7 +21,13 @@ func TestSnippet_SingleCommand(t *testing.T) {
 	assert.Contains(t, snippet, `& $elems[0] __complete powershell $words`)
 	assert.Contains(t, snippet, "ConvertFrom-Json).candidates | ForEach-Object")
 	assert.Contains(t, snippet, "[CompletionResult]::new($_.value, $_.display.replace('`e[', ($esc + '['))")
-	assert.Contains(t, snippet, `Register-ArgumentCompleter -Native -ScriptBlock (Get-Item "Function:_myapp_completer").ScriptBlock -CommandName 'myapp' # 'myapp.exe'`)
+
+	want := `Register-ArgumentCompleter -Native -ScriptBlock (Get-Item "Function:_myapp_completer").ScriptBlock -CommandName 'myapp' # 'myapp.exe'`
+	if runtime.GOOS == "windows" {
+		want = `Register-ArgumentCompleter -Native -ScriptBlock (Get-Item "Function:_myapp_completer").ScriptBlock -CommandName 'myapp', 'myapp.exe'`
+	}
+
+	assert.Contains(t, snippet, want)
 }
 
 func TestSnippet_EmptyArgumentFollowsArgumentPassingMode(t *testing.T) {
@@ -60,9 +67,20 @@ func TestSnippet_MultiCommand(t *testing.T) {
 
 	assert.Contains(t, snippet, "$_myapp_completer = {")
 	assert.Contains(t, snippet, `& $elems[0] __complete powershell $words $emptyArg`)
-	assert.Contains(t, snippet, "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'myapp' # 'myapp.exe'\n")
-	assert.Contains(t, snippet, "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma' # 'ma.exe'\n")
-	assert.Contains(t, snippet, "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'app' # 'app.exe'\n")
+
+	wantMyApp := "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'myapp' # 'myapp.exe'\n"
+	wantMa := "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma' # 'ma.exe'\n"
+	wantApp := "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'app' # 'app.exe'\n"
+
+	if runtime.GOOS == "windows" {
+		wantMyApp = "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'myapp', 'myapp.exe'\n"
+		wantMa = "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma', 'ma.exe'\n"
+		wantApp = "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'app', 'app.exe'\n"
+	}
+
+	assert.Contains(t, snippet, wantMyApp)
+	assert.Contains(t, snippet, wantMa)
+	assert.Contains(t, snippet, wantApp)
 }
 
 func TestSnippet_SuppressesDefaultFileCompletion(t *testing.T) {
@@ -82,7 +100,13 @@ func TestSnippet_QuotesMetacharacterNames(t *testing.T) {
 
 	assert.Contains(t, snippet, "Function _my_app_completer {")
 	assert.Contains(t, snippet, `& $elems[0] __complete powershell $words $emptyArg`)
-	assert.Contains(t, snippet, `-CommandName 'my app' # 'my app.exe'`)
+
+	want := `-CommandName 'my app' # 'my app.exe'`
+	if runtime.GOOS == "windows" {
+		want = `-CommandName 'my app', 'my app.exe'`
+	}
+
+	assert.Contains(t, snippet, want)
 }
 
 func TestSnippet_PortableAnsiEscape(t *testing.T) {

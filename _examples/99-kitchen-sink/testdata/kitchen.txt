@@ -76,11 +76,11 @@ stdout '--max-size\s+conga\.ByteSize\s+60MB\s+● config config\.json'
 
 # 4. Filesystem domain types (File with existing/executable/symlink tags, Dir)
 exec kitchen-sink --config-file config.toml types filesystem
-stdout '-i, --input-file\s+conga\.File\s+/etc/hosts\s+● config config\.toml'
-stdout '-o, --output-dir\s+conga\.Dir\s+/tmp\s+● config config\.toml'
-stdout '--log-file\s+conga\.File\s+/var/log/demo\.log\s+● config config\.toml'
-stdout '--data-dir\s+conga\.Dir\s+/var/lib/demo\s+● config config\.toml'
-stdout '-e, --editor\s+conga\.File\s+.*sh\s+● config config\.toml'
+stdout '-i, --input-file\s+conga\.File\s+config\.toml\s+● config config\.toml'
+stdout '-o, --output-dir\s+conga\.Dir\s+\.\s+● config config\.toml'
+stdout '--log-file\s+conga\.File\s+[/\\]var[/\\]log[/\\]demo\.log\s+● config config\.toml'
+stdout '--data-dir\s+conga\.Dir\s+[/\\]var[/\\]lib[/\\]demo\s+● config config\.toml'
+stdout '-e, --editor\s+conga\.File\s+.*go(\.exe)?\s+● config config\.toml'
 stdout '--hook\s+conga\.File\s+deploy-hook\s+● config config\.toml'
 
 # 5. Config mapping patterns: native map vs array-of-strings encodings

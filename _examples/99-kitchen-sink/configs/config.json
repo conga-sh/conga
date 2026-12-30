@@ -29,11 +29,11 @@
       "ports": [8081, 8444, 9091]
     },
     "filesystem": {
-      "input-file": "/etc/hosts",
-      "output-dir": "/tmp",
+      "input-file": "config.toml",
+      "output-dir": ".",
       "log-file": "/var/log/demo.log",
       "data-dir": "/var/lib/demo",
-      "editor": "sh",
+      "editor": "go",
       "hook": "deploy-hook"
     },
     "values": {

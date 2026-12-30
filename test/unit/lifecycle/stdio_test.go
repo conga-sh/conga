@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -939,7 +940,7 @@ func assertNamedDashFile(t *testing.T, file conga.File) {
 	t.Helper()
 
 	assert.False(t, file.IsStdio())
-	assert.Equal(t, "./-", file.String())
+	assert.Equal(t, filepath.FromSlash("./-"), file.String())
 	assert.Equal(t, "FILE", readStdioFile(t, file))
 }
 
@@ -1004,7 +1005,7 @@ func TestStdio_FileDotSlashDashIsAFile(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.False(t, cli.O.Get().IsStdio())
-		assert.Equal(t, "./-", cli.O.Get().String())
+		assert.Equal(t, filepath.FromSlash("./-"), cli.O.Get().String())
 
 		writer, err := cli.O.Get().Writer()
 		assert.NoError(t, err)

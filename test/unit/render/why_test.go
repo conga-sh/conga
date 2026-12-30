@@ -26,6 +26,7 @@ import (
 	"github.com/conga-sh/conga/decoder/yaml"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 	"github.com/conga-sh/conga/internal/spec"
 )
 
@@ -1318,7 +1319,15 @@ func TestWhy_ConfigPathsChecked_NothingFound(t *testing.T) {
 	assert.NoError(t, err)
 
 	output := normalizeWhyGolden(buffer.String(), tmpDir, "<TMP>")
-	assert.Equal(t, goldenWhyConfigPathsMissing, output)
+	expected := strings.NewReplacer(
+		"<TMP>/local/config.json", filepath.FromSlash("<TMP>/local/config.json"),
+		"<TMP>/local/whyapp.json", filepath.FromSlash("<TMP>/local/whyapp.json"),
+		"<TMP>/user/config.json", filepath.FromSlash("<TMP>/user/config.json"),
+		"<TMP>/user/whyapp.json", filepath.FromSlash("<TMP>/user/whyapp.json"),
+		"<TMP>/local", filepath.FromSlash("<TMP>/local"),
+		"<TMP>/user", filepath.FromSlash("<TMP>/user"),
+	).Replace(goldenWhyConfigPathsMissing)
+	assert.Equal(t, expected, output)
 }
 
 // TestWhy_ConfigPathsChecked_LoadedTiers pins that a loaded search tier
@@ -1355,7 +1364,12 @@ func TestWhy_ConfigPathsChecked_LoadedTiers(t *testing.T) {
 	assert.NoError(t, err)
 
 	output := normalizeWhyGolden(buffer.String(), tmpDir, "<TMP>")
-	assert.Equal(t, goldenWhyConfigPathsLoaded, output)
+	expected := strings.NewReplacer(
+		"system/config.json", filepath.FromSlash("system/config.json"),
+		"user/whyapp.json", filepath.FromSlash("user/whyapp.json"),
+		"user/whyapp", filepath.FromSlash("user/whyapp"),
+	).Replace(goldenWhyConfigPathsLoaded)
+	assert.Equal(t, expected, output)
 }
 
 func TestWhy_ConfigPathsChecked_ExplicitPath(t *testing.T) {
@@ -1427,8 +1441,13 @@ func TestWhy_ConfigFileRowUnset(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.NewReplacer(
+		"missing/config.json", filepath.FromSlash("missing/config.json"),
+		"missing/app.json", filepath.FromSlash("missing/app.json"),
+	).Replace(goldenWhyConfigFileRowUnset)
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyConfigFileRowUnset, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_OmittedWithoutConfigResolution(t *testing.T) {
@@ -1871,8 +1890,15 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 
 		err := app.Run()
 
+		expected := strings.NewReplacer(
+			"xdg/whyapp/config.json", filepath.FromSlash("xdg/whyapp/config.json"),
+			"xdg/whyapp/whyapp.json", filepath.FromSlash("xdg/whyapp/whyapp.json"),
+			"xdg/whyapp.json", filepath.FromSlash("xdg/whyapp.json"),
+			"xdg/whyapp", filepath.FromSlash("xdg/whyapp"),
+		).Replace(goldenWhyConfigPathsXDGMissing)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyConfigPathsXDGMissing, buffer.String())
+		assert.Equal(t, expected, buffer.String())
 	})
 
 	t.Run("loaded app directory reports the file", func(t *testing.T) {
@@ -1896,8 +1922,13 @@ func TestWhy_ConfigPathsChecked_DefaultXDGTier(t *testing.T) {
 
 		err := app.Run()
 
+		expected := strings.NewReplacer(
+			"xdg/whyapp/config.json", filepath.FromSlash("xdg/whyapp/config.json"),
+			"xdg/whyapp", filepath.FromSlash("xdg/whyapp"),
+		).Replace(goldenWhyConfigPathsXDGLoaded)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyConfigPathsXDGLoaded, buffer.String())
+		assert.Equal(t, expected, buffer.String())
 	})
 }
 
@@ -1915,8 +1946,13 @@ func TestWhy_ConfigDecoders_HeaderSuffixListsRegisteredDecoders(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.NewReplacer(
+		"conf/config.json", filepath.FromSlash("conf/config.json"),
+		"conf/app.json", filepath.FromSlash("conf/app.json"),
+	).Replace(goldenWhyDecodersListed)
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyDecodersListed, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ConfigDecoders_OmittedWithoutRegisteredDecoders(t *testing.T) {
@@ -1955,8 +1991,15 @@ func TestWhy_ProbedFiles_DirectoryTierProbesConfigAndAppStems(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.NewReplacer(
+		"conf/config.json", filepath.FromSlash("conf/config.json"),
+		"conf/config.toml", filepath.FromSlash("conf/config.toml"),
+		"conf/whyapp.json", filepath.FromSlash("conf/whyapp.json"),
+		"conf/whyapp.toml", filepath.FromSlash("conf/whyapp.toml"),
+	).Replace(goldenWhyProbedFilesDirectory)
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyProbedFilesDirectory, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ProbedFiles_LoadedTierOmitted(t *testing.T) {
@@ -1979,8 +2022,10 @@ func TestWhy_ProbedFiles_LoadedTierOmitted(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.ReplaceAll(goldenWhyProbedFilesLoaded, "conf/config.json", filepath.FromSlash("conf/config.json"))
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyProbedFilesLoaded, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ConfigExamples_SuggestedWhenNothingLoaded(t *testing.T) {
@@ -2000,8 +2045,15 @@ func TestWhy_ConfigExamples_SuggestedWhenNothingLoaded(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.NewReplacer(
+		"conf/whyapp/config.json", filepath.FromSlash("conf/whyapp/config.json"),
+		"conf/whyapp/whyapp.json", filepath.FromSlash("conf/whyapp/whyapp.json"),
+		"conf/whyapp.json", filepath.FromSlash("conf/whyapp.json"),
+		"conf/whyapp", filepath.FromSlash("conf/whyapp"),
+	).Replace(goldenWhyConfigExamplesSuggested)
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyConfigExamplesSuggested, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ConfigExamples_ExistingDirectoryOmitsStemSibling(t *testing.T) {
@@ -2895,8 +2947,26 @@ func TestBuiltinWhy_JSONExamples(t *testing.T) {
 
 	err := app.Run()
 
+	jsonPath := func(path string) string {
+		return string(jsonwire.AppendString(nil, filepath.FromSlash(path)))
+	}
+
+	expected := normalizeWhyGolden(
+		goldenWhyExamplesJSON,
+		`"conf/cloudctl"`, jsonPath("conf/cloudctl"),
+		`"conf/cloudctl.json"`, jsonPath("conf/cloudctl.json"),
+		`"conf/cloudctl.yaml"`, jsonPath("conf/cloudctl.yaml"),
+		`"etc/cloudctl"`, jsonPath("etc/cloudctl"),
+		`"etc/cloudctl.json"`, jsonPath("etc/cloudctl.json"),
+		`"etc/cloudctl.yaml"`, jsonPath("etc/cloudctl.yaml"),
+		`"conf/cloudctl/config.json"`, jsonPath("conf/cloudctl/config.json"),
+		`"conf/cloudctl/config.yaml"`, jsonPath("conf/cloudctl/config.yaml"),
+		`"conf/cloudctl/cloudctl.json"`, jsonPath("conf/cloudctl/cloudctl.json"),
+		`"conf/cloudctl/cloudctl.yaml"`, jsonPath("conf/cloudctl/cloudctl.yaml"),
+	)
+
 	assert.NoError(t, err)
-	assertx.EqualJSON(t, goldenWhyExamplesJSON, buffer.String(), whyJSONChecks())
+	assertx.EqualJSON(t, expected, buffer.String(), whyJSONChecks())
 }
 
 type whyNonFiniteFloatsCLI struct {
@@ -3102,8 +3172,10 @@ func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiers(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.ReplaceAll(goldenWhyConfigPathsFirstHit, "local/config.json", filepath.FromSlash("local/config.json"))
+
 	assert.NoError(t, err)
-	assert.Equal(t, goldenWhyConfigPathsFirstHit, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 func TestWhy_ConfigPathsChecked_FirstHitSkipsLaterTiersJSON(t *testing.T) {
@@ -4533,9 +4605,14 @@ func TestWhy_ConfigFailureCascadingPartialReport(t *testing.T) {
 
 	err := app.Run()
 
+	expected := strings.NewReplacer(
+		"lower/config.json", filepath.FromSlash("lower/config.json"),
+		"upper/config.json", filepath.FromSlash("upper/config.json"),
+	).Replace(goldenWhyConfigFailureCascadingPartial)
+
 	assert.Equal(t, `unknown key "nope" in command "whyapp"`, err.Error())
 	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Equal(t, goldenWhyConfigFailureCascadingPartial, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 // In first-hit mode a failing tier counts as the hit, so later tiers read
@@ -4560,9 +4637,12 @@ func TestWhy_ConfigFailureFirstHitTierReport(t *testing.T) {
 
 	err := app.Run()
 
-	assert.Equal(t, `cannot parse config file "first/config.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+	firstConfig := filepath.FromSlash("first/config.json")
+	expected := strings.ReplaceAll(goldenWhyConfigFailureFirstHitTier, "first/config.json", firstConfig)
+
+	assert.Equal(t, `cannot parse config file "`+firstConfig+`": line 1, column 2: invalid character 'b' at start of value`, err.Error())
 	assert.Equal(t, 1, app.ExitCode(err))
-	assert.Equal(t, goldenWhyConfigFailureFirstHitTier, buffer.String())
+	assert.Equal(t, expected, buffer.String())
 }
 
 // A search tier that loads a file other than its own path records the file
@@ -4985,7 +5065,7 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, goldenWhyConfigPathsConflictCascadingGoodBefore, stdoutBuffer.String())
+		assert.Equal(t, strings.ReplaceAll(goldenWhyConfigPathsConflictCascadingGoodBefore, "far/whyapp.json", filepath.FromSlash("far/whyapp.json")), stdoutBuffer.String())
 	})
 
 	t.Run("conflict cascading with good location after", func(t *testing.T) {
@@ -5014,7 +5094,7 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, goldenWhyConfigPathsConflictCascadingGoodAfter, stdoutBuffer.String())
+		assert.Equal(t, strings.ReplaceAll(goldenWhyConfigPathsConflictCascadingGoodAfter, "far/whyapp.json", filepath.FromSlash("far/whyapp.json")), stdoutBuffer.String())
 	})
 
 	t.Run("file and its directory cascading same file", func(t *testing.T) {
@@ -5074,13 +5154,15 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 
 		err := app.Run()
 
+		badFile := filepath.FromSlash("a$b/bad.json")
+
 		assert.Error(t, err)
-		assert.Equal(t, `cannot parse config file "a$b/bad.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+		assert.Equal(t, `cannot parse config file "`+badFile+`": line 1, column 2: invalid character 'b' at start of value`, err.Error())
 		assert.Equal(t, []string(nil), errlines.Origins(err))
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, goldenWhyConfigPathsCLIDollarMalformed, stdoutBuffer.String())
+		assert.Equal(t, strings.ReplaceAll(goldenWhyConfigPathsCLIDollarMalformed, "a$b/bad.json", badFile), stdoutBuffer.String())
 	})
 
 	t.Run("malformed file reached by file then dir cascading", func(t *testing.T) {
@@ -5162,7 +5244,7 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 		assert.Equal(t, "", errlines.Note(err))
 		assert.Equal(t, "", errlines.Hint(err))
 		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, goldenWhyConfigPathsTwoConflictsCascading, stdoutBuffer.String())
+		assert.Equal(t, strings.ReplaceAll(goldenWhyConfigPathsTwoConflictsCascading, "far/whyapp.json", filepath.FromSlash("far/whyapp.json")), stdoutBuffer.String())
 	})
 
 	t.Run("search path with dollar in expanded value empty dir", func(t *testing.T) {
@@ -5182,7 +5264,12 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 
 		err := app.Run()
 
+		expected := strings.NewReplacer(
+			"a$b/config.json", filepath.FromSlash("a$b/config.json"),
+			"a$b/whyapp.json", filepath.FromSlash("a$b/whyapp.json"),
+		).Replace(goldenWhyConfigPathsDollarEmptyDir)
+
 		assert.NoError(t, err)
-		assert.Equal(t, goldenWhyConfigPathsDollarEmptyDir, stdoutBuffer.String())
+		assert.Equal(t, expected, stdoutBuffer.String())
 	})
 }

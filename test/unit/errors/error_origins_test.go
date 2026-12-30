@@ -16,6 +16,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
 // originCLI declares scalar, map and feature values that every origin
@@ -815,7 +816,7 @@ func TestErrorOrigins_SelfValidator(t *testing.T) {
 	t.Run("a config value names the file", func(t *testing.T) {
 		t.Parallel()
 		missing := filepath.Join(t.TempDir(), "missing.txt")
-		path := writeConfigFile(t, `{"input": "`+missing+`"}`)
+		path := writeConfigFile(t, `{"input": `+string(jsonwire.AppendString(nil, missing))+`}`)
 
 		app := conga.New[existingCLI]().
 			RegisterDecoder(".json", json.Decode).

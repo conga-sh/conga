@@ -1893,10 +1893,6 @@ func TestConfig_DefaultXDGTierEmptyAndUnsetFallBackToHome(t *testing.T) {
 func TestConfig_NamedFileReadErrors(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS == "windows" {
-		t.Skip("file mode permissions are Unix-specific")
-	}
-
 	type CLI struct {
 		noopRunner
 
@@ -1916,6 +1912,10 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 	t.Run("unreadable parent directory", func(t *testing.T) {
 		t.Parallel()
 
+		if runtime.GOOS == "windows" {
+			t.Skip("file mode permissions are Unix-specific")
+		}
+
 		parent := t.TempDir()
 		path := filepath.Join(parent, "config.json")
 		assert.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
@@ -1934,6 +1934,10 @@ func TestConfig_NamedFileReadErrors(t *testing.T) {
 
 	t.Run("unreadable file", func(t *testing.T) {
 		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("file mode permissions are Unix-specific")
+		}
 
 		path := filepath.Join(t.TempDir(), "config.json")
 		assert.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))

@@ -12,6 +12,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/conga-sh/conga"
+	"github.com/conga-sh/conga/internal/jsonwire"
 	"github.com/conga-sh/conga/predict"
 )
 
@@ -178,7 +179,7 @@ func TestCompletion_PointerFieldReceivesTags(t *testing.T) {
 	assert.NoError(t, err)
 
 	expected := `{"candidates":[` +
-		`{"value":"` + dir + `deploy.yaml","display":"deploy.yaml","style":"yellow","tag":"files"}],` +
+		`{"value":` + string(jsonwire.AppendString(nil, dir+"deploy.yaml")) + `,"display":"deploy.yaml","style":"yellow","tag":"files"}],` +
 		`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Manifest to apply"}`
 
 	assert.Equal(t, expected, buffer.String())
@@ -253,7 +254,7 @@ func TestCompletion_PointerFieldFilters(t *testing.T) {
 		assert.NoError(t, err)
 
 		expected := `{"candidates":[` +
-			`{"value":"` + dir + `api.release","display":"api.release","tag":"files"}],` +
+			`{"value":` + string(jsonwire.AppendString(nil, dir+"api.release")) + `,"display":"api.release","tag":"files"}],` +
 			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Release manifest"}`
 
 		assert.Equal(t, expected, buffer.String())
@@ -279,7 +280,7 @@ func TestCompletion_PointerFieldFilters(t *testing.T) {
 		assert.NoError(t, err)
 
 		expected := `{"candidates":[` +
-			`{"value":"` + dir + `chart-api/","display":"chart-api/","style":"bold blue","tag":"directories"}],` +
+			`{"value":` + string(jsonwire.AppendString(nil, dir+"chart-api/")) + `,"display":"chart-api/","style":"bold blue","tag":"directories"}],` +
 			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":true},"usage":"Chart directory"}`
 
 		assert.Equal(t, expected, buffer.String())
@@ -306,8 +307,8 @@ func TestCompletion_PointerFieldFilters(t *testing.T) {
 		assert.NoError(t, err)
 
 		expected := `{"candidates":[` +
-			`{"value":"` + dir + `backup-daily/","display":"backup-daily/","style":"bold blue","tag":"directories"},` +
-			`{"value":"` + dir + `backup-db.dump","display":"backup-db.dump","tag":"files"}],` +
+			`{"value":` + string(jsonwire.AppendString(nil, dir+"backup-daily/")) + `,"display":"backup-daily/","style":"bold blue","tag":"directories"},` +
+			`{"value":` + string(jsonwire.AppendString(nil, dir+"backup-db.dump")) + `,"display":"backup-db.dump","tag":"files"}],` +
 			`"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":"Backup to restore"}`
 
 		assert.Equal(t, expected, buffer.String())

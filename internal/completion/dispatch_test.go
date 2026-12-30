@@ -2,6 +2,7 @@ package completion_test
 
 import (
 	"fmt"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -407,10 +408,15 @@ func TestSnippetNativePowerShell(t *testing.T) {
 
 	snippet, err := completion.Snippet(opts, "powershell")
 
+	wantRegistration := "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma' # 'ma.exe'"
+	if runtime.GOOS == "windows" {
+		wantRegistration = "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma', 'ma.exe'"
+	}
+
 	assert.NoError(t, err)
 	assert.Contains(t, snippet, "$_myapp_completer = {")
 	assert.Contains(t, snippet, "__complete powershell")
-	assert.Contains(t, snippet, "Register-ArgumentCompleter -Native -ScriptBlock $_myapp_completer -CommandName 'ma' # 'ma.exe'")
+	assert.Contains(t, snippet, wantRegistration)
 }
 
 func TestSnippetNativeZsh(t *testing.T) {

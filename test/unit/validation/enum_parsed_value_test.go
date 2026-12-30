@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os/user"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -1064,6 +1065,10 @@ func TestEnum_ParsedTypes(t *testing.T) {
 
 	t.Run("user", func(t *testing.T) {
 		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip(`enum:"no-such-user,root" is a compile-time struct tag; Windows user lookups are covered in system/`)
+		}
 
 		cli := accept(t, "--owner", "root")
 		assert.Equal(t, "root", cli.Owner.Get().Username)

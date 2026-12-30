@@ -54,6 +54,10 @@ func TestDetectFromChain(t *testing.T) {
 func TestInferBashNeedsUpgrade(t *testing.T) {
 	t.Parallel()
 
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS and Unix bash paths are not used on Windows")
+	}
+
 	cases := []struct {
 		name       string
 		execPath   string
@@ -316,6 +320,10 @@ func TestDetectHomebrew_PrefixUnset(t *testing.T) {
 
 func TestDetectHomebrewPath(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS Homebrew paths are not used on Windows")
+	}
 
 	assert.True(t, isHomebrewPath("/opt/homebrew/bin/myapp"))
 	assert.True(t, isHomebrewPath("/opt/homebrew/Cellar/myapp/1.0/bin/myapp"))

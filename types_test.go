@@ -379,7 +379,7 @@ func TestDomainTypes(t *testing.T) {
 		err := file.UnmarshalText([]byte("/tmp/nonexistent-file.txt"))
 
 		assert.NoError(t, err)
-		assert.Equal(t, "/tmp/nonexistent-file.txt", file.String())
+		assert.Equal(t, filepath.FromSlash("/tmp/nonexistent-file.txt"), file.String())
 
 		var _ conga.TagAwarePredictable = &file
 
@@ -394,7 +394,7 @@ func TestDomainTypes(t *testing.T) {
 		err := dir.UnmarshalText([]byte("/tmp/nonexistent-dir"))
 
 		assert.NoError(t, err)
-		assert.Equal(t, "/tmp/nonexistent-dir", dir.String())
+		assert.Equal(t, filepath.FromSlash("/tmp/nonexistent-dir"), dir.String())
 
 		var _ conga.Predictable = &dir
 
@@ -684,7 +684,13 @@ func TestDomainTypes(t *testing.T) {
 // so it does not run in parallel.
 func TestFileExecutableTagResolvesPathRelativeNames(t *testing.T) {
 	tmpDir := t.TempDir()
-	binPath := filepath.Join(tmpDir, "pathtool")
+
+	toolName := "pathtool"
+	if runtime.GOOS == "windows" {
+		toolName = "pathtool.exe"
+	}
+
+	binPath := filepath.Join(tmpDir, toolName)
 	assert.NoError(t, os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0755))
 	t.Setenv("PATH", tmpDir)
 
@@ -692,7 +698,7 @@ func TestFileExecutableTagResolvesPathRelativeNames(t *testing.T) {
 
 	var exec conga.File
 
-	err := exec.UnmarshalTextWithContext([]byte("pathtool"), decodeContext)
+	err := exec.UnmarshalTextWithContext([]byte(toolName), decodeContext)
 
 	assert.NoError(t, err)
 	assert.Equal(t, binPath, exec.String())
@@ -1205,7 +1211,13 @@ func TestFileHelpers(t *testing.T) {
 		assert.Equal(t, wantErr.Error(), err.Error())
 
 		pathErr := assertx.ErrorAs[*os.PathError](t, err)
-		assert.Equal(t, "stat", pathErr.Op)
+
+		wantOp := "stat"
+		if runtime.GOOS == "windows" {
+			wantOp = "GetFileAttributesEx"
+		}
+
+		assert.Equal(t, wantOp, pathErr.Op)
 		assert.Equal(t, missingPath, pathErr.Path)
 	})
 }
@@ -1387,7 +1399,7 @@ func TestFileStdio(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.False(t, file.IsStdio())
-		assert.Equal(t, "/tmp/input.bin", file.String())
+		assert.Equal(t, filepath.FromSlash("/tmp/input.bin"), file.String())
 	})
 }
 

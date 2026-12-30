@@ -18,6 +18,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
 type FileExistingCLI struct {
@@ -215,7 +216,7 @@ func TestFileExistingValidation(t *testing.T) {
 		cli := new(FileExistingCLI)
 		app := conga.New(cli).
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": "`+missing+`"}`))).
+			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": `+string(jsonwire.AppendString(nil, missing))+`}`))).
 			Args([]string{"--input", testFile})
 
 		err := app.RunContext(t.Context())
@@ -230,7 +231,7 @@ func TestFileExistingValidation(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "config-missing.txt")
-		configPath := writeConfigFile(t, `{"input": "`+missing+`"}`)
+		configPath := writeConfigFile(t, `{"input": `+string(jsonwire.AppendString(nil, missing))+`}`)
 		app := conga.New[FileExistingCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).
@@ -487,7 +488,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		testFile := writeFileForTest(t, "config.txt")
 		app := conga.New[FileConfigCLI]().
 			RegisterDecoder(".json", json.Decode).
-			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": "`+testFile+`"}`))).
+			ConfigOptions(conga.ConfigExplicit(writeConfigFile(t, `{"input": `+string(jsonwire.AppendString(nil, testFile))+`}`))).
 			Args([]string{})
 
 		err := app.Run()
@@ -499,7 +500,7 @@ func TestFileExistingConfigValidation(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "config-missing.txt")
-		configPath := writeConfigFile(t, `{"input": "`+missing+`"}`)
+		configPath := writeConfigFile(t, `{"input": `+string(jsonwire.AppendString(nil, missing))+`}`)
 		app := conga.New[FileConfigCLI]().
 			RegisterDecoder(".json", json.Decode).
 			ConfigOptions(conga.ConfigExplicit(configPath)).

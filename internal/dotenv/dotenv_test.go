@@ -794,16 +794,16 @@ func TestDotenvError_ReadAndParseNameTheFileInTheirMessage(t *testing.T) {
 func TestDotenv_ReadErrors(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS == "windows" {
-		t.Skip("file mode permissions are Unix-specific")
-	}
-
 	load := func(path string) error {
 		return dotenv.LoadWithOrigins(func(string, string) {}, map[string]string{}, true, path)
 	}
 
 	t.Run("unreadable parent directory", func(t *testing.T) {
 		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("file mode permissions are Unix-specific")
+		}
 
 		parent := t.TempDir()
 		path := filepath.Join(parent, "app.env")
@@ -823,6 +823,10 @@ func TestDotenv_ReadErrors(t *testing.T) {
 
 	t.Run("unreadable file", func(t *testing.T) {
 		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("file mode permissions are Unix-specific")
+		}
 
 		path := filepath.Join(t.TempDir(), "app.env")
 		assert.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o600))

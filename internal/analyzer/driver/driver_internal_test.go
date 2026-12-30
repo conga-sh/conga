@@ -165,7 +165,7 @@ func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
 		exitCode := analyzePatterns(newFactStubAnalyzer(true), []string{"./tagspecs"}, false, testdataDir, &buffer)
 
 		assert.Equal(t, exitDiagnostics, exitCode)
-		assert.Equal(t, "tagspecs/tagspecs.go:3:1: loaded congalint.test/fixtures/tagspecslib from source\n", buffer.String())
+		assert.Equal(t, filepath.Join("tagspecs", "tagspecs.go")+":3:1: loaded congalint.test/fixtures/tagspecslib from source\n", buffer.String())
 	})
 
 	t.Run("reloaded clean run exits zero", func(t *testing.T) {
@@ -184,8 +184,28 @@ func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
 		repoRoot, absErr := filepath.Abs(filepath.Join("..", "..", ".."))
 		assert.NoError(t, absErr)
 
-		goMod := "module example.com/brokendep\n\ngo 1.27\n\nrequire github.com/conga-sh/conga v0.0.0\n\nreplace github.com/conga-sh/conga => " + repoRoot + "\n"
+		repoGoMod, readErr := os.ReadFile(filepath.Join(repoRoot, "go.mod"))
+		assert.NoError(t, readErr)
+
+		var xSysRequire string
+
+		for line := range strings.Lines(string(repoGoMod)) {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "golang.org/x/sys ") {
+				xSysRequire = trimmed + " // indirect\n"
+
+				break
+			}
+		}
+
+		assert.NotZero(t, xSysRequire)
+
+		goMod := "module example.com/brokendep\n\ngo 1.27\n\nrequire (\n\tgithub.com/conga-sh/conga v0.0.0\n\t" + xSysRequire + ")\n\nreplace github.com/conga-sh/conga => " + repoRoot + "\n"
 		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "go.mod"), []byte(goMod), 0o600))
+
+		repoGoSum, readSumErr := os.ReadFile(filepath.Join(repoRoot, "go.sum"))
+		assert.NoError(t, readSumErr)
+		assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "go.sum"), repoGoSum, 0o600))
 		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "provider"), 0o750))
 		assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "app"), 0o750))
 
@@ -221,11 +241,13 @@ func TestAnalyzePatterns_ReloadBehaviorSequential(t *testing.T) {
 		stderrOutput := stderrBuffer.String()
 		lines := strings.Split(strings.TrimSpace(stderrOutput), "\n")
 
+		providerFile := filepath.Join("provider", "provider.go")
+
 		assert.Equal(t, exitFailure, exitCode)
 		assertx.Len(t, lines, 3)
 		assert.Equal(t, "-: # example.com/brokendep/provider", lines[0])
-		assert.Contains(t, lines[1], `provider/provider.go:5:18: cannot use "not-an-int"`)
-		assert.Contains(t, lines[2], `provider/provider.go:5:18: cannot use "not-an-int"`)
+		assert.Contains(t, lines[1], providerFile+`:5:18: cannot use "not-an-int"`)
+		assert.Contains(t, lines[2], providerFile+`:5:18: cannot use "not-an-int"`)
 		assert.Equal(t, 1, strings.Count(stderrOutput, "# example.com/brokendep/provider"))
 	})
 }

@@ -3,7 +3,9 @@ package conga_test
 import (
 	"bytes"
 	"os"
+	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -105,7 +107,13 @@ func TestCompletionScriptGeneration_AllShells(t *testing.T) {
 			t.Parallel()
 
 			assertx.MapContainsKey(t, goldens, shell, "missing golden for shell %s", shellName)
+
 			expected := goldens[shell]
+			if shell == completion.ShellPowerShell && runtime.GOOS == "windows" {
+				expected = strings.ReplaceAll(expected, "-CommandName 'myapp' # 'myapp.exe'", "-CommandName 'myapp', 'myapp.exe'")
+				expected = strings.ReplaceAll(expected, "-CommandName 'ma' # 'ma.exe'", "-CommandName 'ma', 'ma.exe'")
+				expected = strings.ReplaceAll(expected, "-CommandName 'app' # 'app.exe'", "-CommandName 'app', 'app.exe'")
+			}
 
 			output, err := completion.Generate(shell, opts)
 
@@ -191,8 +199,13 @@ func TestCompletionCommand_StructBased(t *testing.T) {
 
 		err := app.Run()
 
+		expected := goldenCompletionCommandPowershell
+		if runtime.GOOS == "windows" {
+			expected = strings.ReplaceAll(expected, "-CommandName 'myapp' # 'myapp.exe'", "-CommandName 'myapp', 'myapp.exe'")
+		}
+
 		assert.NoError(t, err)
-		assertGolden(t, "testdata/completion/command_powershell.golden", goldenCompletionCommandPowershell, buffer.String())
+		assertGolden(t, "testdata/completion/command_powershell.golden", expected, buffer.String())
 	})
 }
 
@@ -1129,8 +1142,22 @@ func TestCompletionHelp_PerShell_Sequential(t *testing.T) {
 
 			err := app.Run()
 
+			expected := testCase.golden
+			if testCase.shell == "bash" {
+				if current, ok := completion.DetectCurrentShell(); ok && completion.ShouldWarnBash(current) {
+					expected = strings.Replace(
+						expected,
+						"To load completions in your current shell session, run:",
+						"Bash completion requires bash 4.4+. macOS's bundled /bin/bash is still 3.2.57,\n"+
+							"so install a newer bash via Homebrew (or use zsh, the default since Catalina).\n\n"+
+							"To load completions in your current shell session, run:",
+						1,
+					)
+				}
+			}
+
 			assert.NoError(t, err)
-			assert.Equal(t, testCase.golden, buffer.String())
+			assert.Equal(t, expected, buffer.String())
 		})
 	}
 }

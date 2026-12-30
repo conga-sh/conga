@@ -23,6 +23,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 	"github.com/conga-sh/conga/internal/spec"
 	"github.com/conga-sh/conga/network"
 	"github.com/conga-sh/conga/predict"
@@ -731,7 +732,7 @@ func TestErrorClassificationBySource(t *testing.T) {
 		},
 		{
 			name:       "configuration wrong path kind",
-			config:     `{"in": "` + dirPath + `"}`,
+			config:     `{"in": ` + string(jsonwire.AppendString(nil, dirPath)) + `}`,
 			message:    `"` + dirPath + `" is a directory, but a file was expected for flag --in`,
 			from:       []string{`config key "in"`},
 			causeType:  "*conga.pathKindError",
@@ -1280,7 +1281,7 @@ func TestErrorClassificationCauseReachable(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "missing.txt")
-		path := writeConfigFile(t, `{"in": "`+missing+`"}`)
+		path := writeConfigFile(t, `{"in": `+string(jsonwire.AppendString(nil, missing))+`}`)
 
 		result := runClassification(t, classificationApp().
 			ConfigOptions(conga.ConfigExplicit(path)).
