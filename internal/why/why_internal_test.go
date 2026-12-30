@@ -1,6 +1,7 @@
 package why
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,6 +149,42 @@ func TestReport_Format_ShortensUniqueOriginBasename(t *testing.T) {
 
 	assert.Contains(t, output, "config (config.yaml)")
 	assert.NotContains(t, output, "config (/srv/app/config.yaml)")
+}
+
+func TestReport_Format_DeduplicatesMixedSeparatorOrigins(t *testing.T) {
+	t.Parallel()
+
+	nativeBase := filepath.FromSlash("deploy/base.yaml")
+	nativeProd := filepath.FromSlash("deploy/prod.yaml")
+
+	report := Report{
+		Rows: []Row{
+			{
+				Label:  "-c, --config-files",
+				Value:  "(2 files)",
+				Source: "cli",
+				Detail: "--config-files",
+				SubRows: []SubRow{
+					{Value: "deploy/base.yaml", Source: "cli", Detail: "--config-files"},
+					{Value: "deploy/prod.yaml", Source: "cli", Detail: "--config-files"},
+				},
+			},
+			{Label: "--host", Value: "base.example.com", Source: "config", Detail: nativeBase, Env: "-", ConfigPath: "host"},
+			{Label: "--port", Value: "9443", Source: "config", Detail: nativeProd, Env: "-", ConfigPath: "port"},
+		},
+		ConfigPaths: []ConfigPath{
+			{Path: nativeBase, Status: "loaded"},
+			{Path: nativeProd, Status: "loaded"},
+		},
+		ConfigExamples: []string{"deploy/prod.yaml", "deploy/base.yaml"},
+	}
+
+	output := report.Format()
+
+	assert.Contains(t, output, "config (base.yaml)")
+	assert.Contains(t, output, "config (prod.yaml)")
+	assert.NotContains(t, output, "config ("+nativeBase+")")
+	assert.NotContains(t, output, "config ("+nativeProd+")")
 }
 
 func TestReport_Format_DisambiguatesCollidingBasenames(t *testing.T) {
