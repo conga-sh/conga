@@ -488,7 +488,7 @@ func newOriginShortener(report Report) originShortener {
 }
 
 func (s originShortener) display(origin string) string {
-	if display, ok := s.displays[origin]; ok {
+	if display, ok := s.displays[filepath.FromSlash(origin)]; ok {
 		return display
 	}
 
@@ -663,7 +663,7 @@ func collectReportOrigins(report Report) map[string]struct{} {
 
 	add := func(origin string) {
 		if origin != "" {
-			origins[origin] = struct{}{}
+			origins[filepath.FromSlash(origin)] = struct{}{}
 		}
 	}
 
