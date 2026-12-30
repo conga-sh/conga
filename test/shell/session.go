@@ -654,7 +654,7 @@ func getZshDumpFile(t *testing.T, zshPath string) string {
 		}
 
 		zshDumpPath = filepath.Join(dumpDir, "zcompdump")
-		initScript := fmt.Sprintf(`autoload -Uz compinit; compinit -d %q`, zshDumpPath)
+		initScript := fmt.Sprintf(`autoload -Uz compinit; compinit -u -d %q`, zshDumpPath)
 		cmd := exec.CommandContext(t.Context(), zshPath, "-f", "-d", "-c", initScript) //nolint:gosec // Test harness launches zsh with controlled script.
 
 		cmd.Env = []string{

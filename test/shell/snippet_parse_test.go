@@ -142,7 +142,7 @@ func TestZsh_SnippetParses(t *testing.T) {
 		binDir, markerPath := writePayloadTrap(t)
 		snippetPath := writeSnippetFile(t, t.TempDir(), "snippet.zsh", zsh.Snippet("app;payload", nil, "TEST_"))
 
-		script := fmt.Sprintf("autoload -Uz compinit; compinit -D; source %q; print -r -- \"${_comps[app;payload]}\"", snippetPath)
+		script := fmt.Sprintf("autoload -Uz compinit; compinit -u -D; source %q; print -r -- \"${_comps[app;payload]}\"", snippetPath)
 		cmd := exec.CommandContext(t.Context(), zshPath, "-f", "-d", "-c", script)
 		cmd.Env = payloadEnv(binDir)
 		out, err := cmd.CombinedOutput()

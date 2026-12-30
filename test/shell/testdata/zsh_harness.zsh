@@ -17,7 +17,7 @@ autoload -Uz compinit
 if [[ -n "$CONGA_ZCOMPDUMP" && -f "$CONGA_ZCOMPDUMP" ]]; then
     compinit -C -d "$CONGA_ZCOMPDUMP"
 else
-    compinit -D
+    compinit -u -D
 fi
 
 # Pre-setup hook if specified
