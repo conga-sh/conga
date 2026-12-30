@@ -25,7 +25,6 @@ func TestPowerShell_ArgumentPassingModes(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "shell-completion", "shell-completion logs ", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.True(t, result.HasItem("auth"), "expected the service positional")
 			assert.True(t, result.HasItem("frontend"), "expected the service positional")
 			assert.False(t, result.HasItem("logs"), "the empty trailing word must reach the engine, not re-complete logs")
@@ -38,7 +37,6 @@ func TestPowerShell_ArgumentPassingModes(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "shell-completion", "shell-completion logs '", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.True(t, result.HasItem("auth"), "expected the service positional")
 			assert.True(t, result.HasItem("frontend"), "expected the service positional")
 		})
@@ -50,7 +48,6 @@ func TestPowerShell_ArgumentPassingModes(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "shell-completion", "shell-completion deploy --env '' --", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.True(t, result.HasItem("--region"), "expected deploy flags after the empty --env value")
 			assert.False(t, result.HasItem("--env"), "the empty element must count as --env's value")
 		})

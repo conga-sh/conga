@@ -1,4 +1,10 @@
 {
+  "words": [
+    "deploy",
+    "--timeout",
+    ""
+  ],
+  "compline": "corpusctl deploy --timeout ",
   "items": [],
   "directives": {
     "error": false,

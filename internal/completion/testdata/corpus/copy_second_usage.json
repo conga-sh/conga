@@ -1,4 +1,10 @@
 {
+  "words": [
+    "cp",
+    "a.yaml",
+    ""
+  ],
+  "compline": "corpusctl cp a.yaml ",
   "items": [],
   "directives": {
     "error": false,

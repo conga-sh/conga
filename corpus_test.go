@@ -247,6 +247,8 @@ type corpusDirectives struct {
 }
 
 type corpusResult struct {
+	Words      []string         `json:"words"`
+	CompLine   string           `json:"compline"`
 	Items      []corpusItem     `json:"items"`
 	Directives corpusDirectives `json:"directives"`
 	Usage      string           `json:"usage"`
@@ -489,8 +491,15 @@ func captureCorpusResult[T any](app *conga.App[T], scenario corpusScenario) []by
 		})
 	}
 
+	compLine := scenario.CompLine
+	if compLine == "" {
+		compLine = "corpusctl " + strings.Join(scenario.Words, " ")
+	}
+
 	recorded := corpusResult{
-		Items: items,
+		Words:    scenario.Words,
+		CompLine: compLine,
+		Items:    items,
 		Directives: corpusDirectives{
 			Error:      result.Directive.Has(predict.DirectiveError),
 			KeepOrder:  result.Directive.Has(predict.DirectiveKeepOrder),

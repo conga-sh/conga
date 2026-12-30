@@ -1,4 +1,8 @@
 {
+  "words": [
+    "dep"
+  ],
+  "compline": "corpusctl dep",
   "items": [
     {
       "value": "deploy",

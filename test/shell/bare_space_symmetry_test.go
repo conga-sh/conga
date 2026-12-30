@@ -39,27 +39,37 @@ func TestBareSpaceFlagSymmetry(t *testing.T) {
 			assert.True(t, dash("--env"), "the dash prefix offers flags")
 			assert.True(t, dash("--follow"), "the dash prefix offers flags")
 		})
+
+		t.Run(shellName+"/env_restores_flags_at_bare_space", func(t *testing.T) {
+			t.Parallel()
+
+			restored := runShellCompletion(t, workspace, shellName, "shell-completion logs ", "DEPLOY_COMPLETION_BARE_SPACE_FLAGS=1")
+
+			assert.True(t, restored("auth"), "expected the positional argument at a bare space")
+			assert.True(t, restored("--env"), "DEPLOY_COMPLETION_BARE_SPACE_FLAGS=1 restores flags at a bare space")
+			assert.True(t, restored("--follow"), "DEPLOY_COMPLETION_BARE_SPACE_FLAGS=1 restores flags at a bare space")
+		})
 	}
 }
 
 // runShellCompletion runs one completion through the named shell driver and
 // returns a predicate over the candidate values.
-func runShellCompletion(t *testing.T, workspace *shell.Workspace, shellName, cmdLine string) func(string) bool {
+func runShellCompletion(t *testing.T, workspace *shell.Workspace, shellName, cmdLine string, extraEnv ...string) func(string) bool {
 	t.Helper()
 
 	switch shellName {
 	case "bash":
-		return workspace.RunBashCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunBashCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	case "zsh":
-		return workspace.RunZshCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunZshCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	case "fish":
-		return workspace.RunFishCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunFishCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	case "powershell":
-		return workspace.RunPowerShellCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunPowerShellCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	case "elvish":
-		return workspace.RunElvishCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunElvishCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	case "nushell":
-		return workspace.RunNushellCompletion(t, "shell-completion", cmdLine).HasItem
+		return workspace.RunNushellCompletion(t, "shell-completion", cmdLine, extraEnv...).HasItem
 	default:
 		assertx.Unreachable(t, "unknown shell "+shellName)
 

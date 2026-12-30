@@ -1,2 +1,4 @@
-D	nospace
-C	team=
+D	noprefix
+C	core
+C	frontend
+C	infra

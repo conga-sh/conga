@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--env-vars=FOO="
+  ],
+  "compline": "corpusctl --env-vars=FOO=",
   "items": [],
   "directives": {
     "error": false,

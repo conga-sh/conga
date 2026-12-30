@@ -1,4 +1,9 @@
 {
+  "words": [
+    "deploy",
+    "--no"
+  ],
+  "compline": "corpusctl deploy --no",
   "items": [
     {
       "value": "--no-dry-run",

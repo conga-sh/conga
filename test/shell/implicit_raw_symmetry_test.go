@@ -12,9 +12,10 @@ import (
 // The implicit raw-fallback tests pin that a flag declared only by an implicit
 // leaf selects that leaf's RawArgs predictor exactly like the explicit
 // "rawtool run" form: a dash word offers the forwarded candidates next to the
-// flags, and an unknown flag switches completion into raw mode. Bash and zsh
-// assert the real line-editor buffers; fish and powershell buffers are
-// simulated by the harness, so those tests pin parity with the explicit form.
+// flags, and an unknown flag switches completion into raw mode. Every shell's
+// SimulatedBuffer is produced by the harness (checked against real shells by
+// TestPtyAgreesWithHarness). The fish, powershell, elvish, and nushell
+// subtests pin parity with the explicit form.
 
 func TestBash_ImplicitRawFallback(t *testing.T) {
 	t.Parallel()
@@ -27,8 +28,7 @@ func TestBash_ImplicitRawFallback(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "rawtool", "rawtool -n -")
 
 		assert.Equal(t, []string{"--help", "--script-watch"}, result.Items)
-		assert.Equal(t, "rawtool -n --", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "rawtool -n --", result.SimulatedBuffer)
 	})
 
 	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
@@ -37,8 +37,7 @@ func TestBash_ImplicitRawFallback(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "rawtool", "rawtool -n --unknown-flag -")
 
 		assert.Equal(t, []string{"--script-watch"}, result.Items)
-		assert.Equal(t, "rawtool -n --unknown-flag --script-watch", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "rawtool -n --unknown-flag --script-watch ", result.SimulatedBuffer)
 	})
 }
 
@@ -54,7 +53,7 @@ func TestZsh_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.True(t, result.HasItem("--help"))
-		assert.Equal(t, "rawtool -n --", result.BufferTab1)
+		assert.Equal(t, "rawtool -n --", result.SimulatedBuffer)
 	})
 
 	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
@@ -64,7 +63,7 @@ func TestZsh_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, "rawtool -n --unknown-flag --script-watch ", result.BufferTab1)
+		assert.Equal(t, "rawtool -n --unknown-flag --script-watch ", result.SimulatedBuffer)
 	})
 }
 
@@ -81,8 +80,7 @@ func TestFish_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.True(t, result.HasItem("--help"))
-		assert.Equal(t, implicitFormBuffer(explicit.BufferTab1), result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
 	})
 
 	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
@@ -93,8 +91,7 @@ func TestFish_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, implicitFormBuffer(explicit.BufferTab1), result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
 	})
 }
 
@@ -111,8 +108,7 @@ func TestPowerShell_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.True(t, result.HasItem("--help"))
-		assert.Equal(t, implicitFormBuffer(explicit.BufferTab1), result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
 	})
 
 	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
@@ -123,8 +119,63 @@ func TestPowerShell_ImplicitRawFallback(t *testing.T) {
 
 		assert.True(t, result.HasItem("--script-watch"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, implicitFormBuffer(explicit.BufferTab1), result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
+	})
+}
+
+func TestElvish_ImplicitRawFallback(t *testing.T) {
+	t.Parallel()
+
+	workspace := setupRawtool(t)
+
+	t.Run("flag_selected_leaf_offers_forwarded_dash_candidates", func(t *testing.T) {
+		t.Parallel()
+
+		explicit := workspace.RunElvishCompletion(t, "rawtool", "rawtool run -n -")
+		result := workspace.RunElvishCompletion(t, "rawtool", "rawtool -n -")
+
+		assert.True(t, result.HasItem("--script-watch"))
+		assert.True(t, result.HasItem("--help"))
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
+	})
+
+	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
+		t.Parallel()
+
+		explicit := workspace.RunElvishCompletion(t, "rawtool", "rawtool run -n --unknown-flag -")
+		result := workspace.RunElvishCompletion(t, "rawtool", "rawtool -n --unknown-flag -")
+
+		assert.True(t, result.HasItem("--script-watch"))
+		assert.False(t, result.HasItem("--help"))
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
+	})
+}
+
+func TestNushell_ImplicitRawFallback(t *testing.T) {
+	t.Parallel()
+
+	workspace := setupRawtool(t)
+
+	t.Run("flag_selected_leaf_offers_forwarded_dash_candidates", func(t *testing.T) {
+		t.Parallel()
+
+		explicit := workspace.RunNushellCompletion(t, "rawtool", "rawtool run -n -")
+		result := workspace.RunNushellCompletion(t, "rawtool", "rawtool -n -")
+
+		assert.True(t, result.HasItem("--script-watch"))
+		assert.True(t, result.HasItem("--help"))
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
+	})
+
+	t.Run("unknown_flag_enters_raw_mode", func(t *testing.T) {
+		t.Parallel()
+
+		explicit := workspace.RunNushellCompletion(t, "rawtool", "rawtool run -n --unknown-flag -")
+		result := workspace.RunNushellCompletion(t, "rawtool", "rawtool -n --unknown-flag -")
+
+		assert.True(t, result.HasItem("--script-watch"))
+		assert.False(t, result.HasItem("--help"))
+		assert.Equal(t, implicitFormBuffer(explicit.SimulatedBuffer), result.SimulatedBuffer)
 	})
 }
 

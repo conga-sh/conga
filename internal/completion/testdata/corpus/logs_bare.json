@@ -1,4 +1,9 @@
 {
+  "words": [
+    "logs",
+    ""
+  ],
+  "compline": "corpusctl logs ",
   "items": [
     {
       "value": "api",

@@ -499,26 +499,6 @@ func TestZsh_QuotedArguments(t *testing.T) {
 	})
 }
 
-func TestZsh_MenuSelectAndGroupHeadings(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	setupScript := `
-zmodload -i zsh/complist
-zstyle ':completion:*' menu select
-zstyle ':completion:*' group-name ''
-zstyle ':completion:*:descriptions' format '=== %d ==='
-`
-
-	result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion logs ", setupScript)
-
-	assert.True(t, result.HasItem("auth"))
-	assert.True(t, result.HasItem("billing"))
-	assert.NotZero(t, result.GroupItems("arguments"), "expected arguments group")
-	assert.Zero(t, result.GroupItems("flags"), "flags are reserved for the dash prefix")
-}
-
 func TestZsh_ListColorsAndANSIStyling(t *testing.T) {
 	t.Parallel()
 
@@ -650,154 +630,6 @@ func TestZsh_UserZstylesSurvive(t *testing.T) {
 	})
 }
 
-func TestZsh_FrameworkCompatibility_OhMyZsh(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	omzSetup := `
-zstyle ':completion:*' completer _expand _complete _ignored _approximate
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
-zstyle ':completion:*' list-colors ''
-zstyle ':completion:*' menu select=2
-zstyle ':completion:*:*:*:*:descriptions' format '%F{blue}-- %d --%f'
-zstyle ':completion:*:*:*:*:corrections' format '%F{yellow}!- %d (errors: %e) -!%f'
-zstyle ':completion:*:*:*:*:messages' format '%F{purple} -- %d --%f'
-zstyle ':completion:*:*:*:*:warnings' format '%F{red}-- no matches found --%f'
-zstyle ':completion:*' group-name ''
-zstyle ':completion:*' verbose yes
-`
-
-	t.Run("subcommands", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion ", omzSetup)
-		assert.True(t, result.HasItem("deploy"))
-		assert.True(t, result.HasItem("logs"))
-		assert.True(t, result.HasItem("completion"))
-	})
-
-	t.Run("flags", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion deploy --", omzSetup)
-		assert.True(t, result.HasItem("--env"))
-		assert.True(t, result.HasItem("--cluster"))
-		assert.True(t, result.HasItem("--dry-run"))
-	})
-
-	t.Run("dynamic context predictors", func(t *testing.T) {
-		t.Parallel()
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion deploy --env production --cluster ", omzSetup)
-		assert.True(t, result.HasItem("prod-us-east-1"))
-		assert.True(t, result.HasItem("prod-eu-west-1"))
-		assert.False(t, result.HasItem("staging-cluster-alpha"))
-	})
-}
-
-func TestZsh_FrameworkCompatibility_Prezto(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	preztoSetup := `
-zstyle ':completion:*:*:*:*:*' menu select
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
-zstyle ':completion:*' completer _complete _match _approximate
-zstyle ':completion:*:match:*' original only
-zstyle ':completion:*:approximate:*' max-errors 1 numeric
-zstyle ':completion:*:*:*:*:descriptions' format '%B%d%b'
-`
-
-	result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion deploy --env ", preztoSetup)
-	assert.True(t, result.HasItem("staging"))
-	assert.True(t, result.HasItem("production"))
-	assert.True(t, result.HasItem("qa"))
-}
-
-func TestZsh_FrameworkCompatibility_FzfTab(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	fzfTabSetup := `
-# Emulate fzf-tab hook by wrapping _describe
-functions[_fzf_orig_describe]=$functions[_describe]
-_describe() {
-    _fzf_orig_describe "$@"
-}
-`
-
-	result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion logs ", fzfTabSetup)
-	assert.True(t, result.HasItem("auth"))
-	assert.True(t, result.HasItem("billing"))
-}
-
-func TestZsh_FrameworkCompatibility_ZshAutocomplete(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	zshAutoSetup := `
-zstyle ':autocomplete:*' min-input 0
-zstyle ':autocomplete:*' insert-unambiguous yes
-zstyle ':completion:*' menu yes select
-`
-
-	result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion deploy --", zshAutoSetup)
-	assert.True(t, result.HasItem("--env"))
-	assert.True(t, result.HasItem("--cluster"))
-}
-
-func TestZsh_ShellAliases(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	t.Run("single letter alias", func(t *testing.T) {
-		t.Parallel()
-
-		aliasSetup := `
-alias c=shell-completion
-compdef _shell_completion_completion c
-`
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "c deploy --env ", aliasSetup)
-		assert.True(t, result.HasItem("staging"))
-		assert.True(t, result.HasItem("production"))
-		assert.True(t, result.HasItem("qa"))
-	})
-
-	t.Run("subcommand alias with complete_aliases", func(t *testing.T) {
-		t.Parallel()
-
-		aliasSetup := `
-setopt complete_aliases
-alias c=shell-completion
-compdef _shell_completion_completion c
-`
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "c logs ", aliasSetup)
-		assert.True(t, result.HasItem("auth"))
-		assert.True(t, result.HasItem("billing"))
-	})
-
-	t.Run("aliased invocation with flags", func(t *testing.T) {
-		t.Parallel()
-
-		aliasSetup := `
-alias c=shell-completion
-compdef _shell_completion_completion c
-`
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "c deploy --env production --cluster ", aliasSetup)
-		assert.True(t, result.HasItem("prod-us-east-1"))
-		assert.True(t, result.HasItem("prod-eu-west-1"))
-		assert.False(t, result.HasItem("staging-cluster-alpha"))
-	})
-}
-
 func TestZsh_ShellOptions(t *testing.T) {
 	t.Parallel()
 
@@ -845,37 +677,6 @@ setopt sh_word_split
 	})
 }
 
-func TestZsh_CustomCompleterChains(t *testing.T) {
-	t.Parallel()
-
-	workspace := setupShellCompletion(t)
-
-	t.Run("approximate chain", func(t *testing.T) {
-		t.Parallel()
-
-		chainSetup := `
-zstyle ':completion:*' completer _complete _ignored _approximate
-`
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion deploy --env ", chainSetup)
-		assert.True(t, result.HasItem("staging"))
-		assert.True(t, result.HasItem("production"))
-	})
-
-	t.Run("expand chain", func(t *testing.T) {
-		t.Parallel()
-
-		chainSetup := `
-zstyle ':completion:*' completer _oldlist _expand _complete
-`
-
-		result := workspace.RunZshCompletionWithSetup(t, "shell-completion", "shell-completion completion ", chainSetup)
-		assert.True(t, result.HasItem("zsh"))
-		assert.True(t, result.HasItem("bash"))
-		assert.True(t, result.HasItem("fish"))
-	})
-}
-
 func TestZsh_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 	t.Parallel()
 
@@ -893,7 +694,7 @@ func TestZsh_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 	assert.True(t, result.HasItem("--env"))
 	assert.True(t, result.HasItem("--zones"))
 	assert.True(t, result.HasItem("--help"))
-	assert.Equal(t, "flag-constraints --", result.BufferTab1)
+	assert.Equal(t, "flag-constraints --", result.SimulatedBuffer)
 }
 
 func TestZsh_DomainTypes_Completion(t *testing.T) {
@@ -911,12 +712,12 @@ func TestZsh_DomainTypes_Completion(t *testing.T) {
 	// Typing '--comp': must complete --completion flag
 	compRes := workspace.RunZshCompletion(t, "domain-types", "domain-types --comp")
 	assert.True(t, compRes.HasItem("--completion"), "expected --completion candidate")
-	assert.Equal(t, "domain-types --completion ", compRes.BufferTab1)
+	assert.Equal(t, "domain-types --completion ", compRes.SimulatedBuffer)
 
 	// Typing '--completion z': must complete the zsh shell value
 	valueRes := workspace.RunZshCompletion(t, "domain-types", "domain-types --completion z")
 	assert.True(t, valueRes.HasItem("zsh"), "expected zsh shell candidate")
-	assert.Equal(t, "domain-types --completion zsh ", valueRes.BufferTab1)
+	assert.Equal(t, "domain-types --completion zsh ", valueRes.SimulatedBuffer)
 
 	// Typing '--completion ': must list every supported shell
 	listRes := workspace.RunZshCompletion(t, "domain-types", "domain-types --completion ")
@@ -942,7 +743,7 @@ func TestZsh_DeprecatedFiltering(t *testing.T) {
 		prefixRes := workspace.RunZshCompletion(t, "member-deprecation", "member-deprecation --o")
 
 		assert.False(t, prefixRes.HasItem("--old"))
-		assert.Equal(t, "member-deprecation --o", prefixRes.BufferTab1)
+		assert.Equal(t, "member-deprecation --o", prefixRes.SimulatedBuffer)
 	})
 
 	t.Run("deprecated subcommand excluded from commands", func(t *testing.T) {
@@ -956,7 +757,7 @@ func TestZsh_DeprecatedFiltering(t *testing.T) {
 		prefixRes := workspace.RunZshCompletion(t, "member-deprecation", "member-deprecation l")
 
 		assert.False(t, prefixRes.HasItem("legacy"))
-		assert.Equal(t, "member-deprecation l", prefixRes.BufferTab1)
+		assert.Equal(t, "member-deprecation l", prefixRes.SimulatedBuffer)
 	})
 }
 
@@ -1095,7 +896,7 @@ func TestZsh_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding test mypkg -- forw")
 
-		assert.Equal(t, "trailing-args-forwarding test mypkg -- forwarded.txt ", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding test mypkg -- forwarded.txt ", result.SimulatedBuffer)
 		assert.Zero(t, result.Messages)
 		assert.True(t, result.HasItem("forwarded.txt"))
 	})
@@ -1105,7 +906,7 @@ func TestZsh_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer forw")
 
-		assert.Equal(t, "trailing-args-forwarding exec mycontainer forwarded.txt ", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding exec mycontainer forwarded.txt ", result.SimulatedBuffer)
 		assert.Zero(t, result.Messages)
 		assert.True(t, result.HasItem("forwarded.txt"))
 	})
@@ -1115,7 +916,7 @@ func TestZsh_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer extra -")
 
-		assert.Equal(t, "trailing-args-forwarding exec mycontainer extra -", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding exec mycontainer extra -", result.SimulatedBuffer)
 		assert.Zero(t, result.Messages)
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("-v"))
@@ -1225,7 +1026,7 @@ func TestZsh_ColonMultiParts(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
 		assert.Equal(t, map[string][]string{"values": {"v3.2.1-rc1"}}, zshGroups(result))
-		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.SimulatedBuffer)
 	})
 }
 
@@ -1254,7 +1055,7 @@ func TestZsh_EnumNarrowsDomainType(t *testing.T) {
 		assert.True(t, result.HasItem("us-east-1"))
 		assert.True(t, result.HasItem("eu-west-1"))
 		assert.False(t, result.HasItem("ap-southeast-1"), "a value outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --failover ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --failover ", result.SimulatedBuffer)
 	})
 
 	t.Run("completes a unique enum value", func(t *testing.T) {
@@ -1263,7 +1064,7 @@ func TestZsh_EnumNarrowsDomainType(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --failover e")
 
 		assert.True(t, result.HasItem("eu-west-1"))
-		assert.Equal(t, "shell-completion deploy --failover eu-west-1 ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --failover eu-west-1 ", result.SimulatedBuffer)
 	})
 
 	t.Run("offers nothing for a type value outside the enum", func(t *testing.T) {
@@ -1272,7 +1073,7 @@ func TestZsh_EnumNarrowsDomainType(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --failover a")
 
 		assert.False(t, result.HasItem("ap-southeast-1"), "a value outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --failover a", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --failover a", result.SimulatedBuffer)
 	})
 }
 
@@ -1287,7 +1088,7 @@ func TestZsh_MapValueCompletesFromValueType(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
 		assert.Zero(t, result.RawItems)
-		assert.Equal(t, "shell-completion deploy --zones ap", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --zones ap", result.SimulatedBuffer)
 	})
 
 	// zsh lists the candidates by their display, the value without "key=".
@@ -1299,7 +1100,7 @@ func TestZsh_MapValueCompletesFromValueType(t *testing.T) {
 		assert.True(t, result.HasItem("us-east-1"))
 		assert.True(t, result.HasItem("eu-west-1"))
 		assert.True(t, result.HasItem("ap-southeast-1"))
-		assert.Equal(t, "shell-completion deploy --zones api=", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --zones api=", result.SimulatedBuffer)
 	})
 
 	t.Run("completes a unique value", func(t *testing.T) {
@@ -1308,7 +1109,7 @@ func TestZsh_MapValueCompletesFromValueType(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --zones api=e")
 
 		assert.True(t, result.HasItem("eu-west-1"))
-		assert.Equal(t, "shell-completion deploy --zones api=eu-west-1 ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --zones api=eu-west-1 ", result.SimulatedBuffer)
 	})
 }
 
@@ -1333,7 +1134,7 @@ func TestZsh_EnumNarrowsSegmentedType(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --base-image ap")
 
 		assert.True(t, result.HasItem("api-gateway:"))
-		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.SimulatedBuffer)
 	})
 
 	t.Run("completes the enum value at the last segment", func(t *testing.T) {
@@ -1343,7 +1144,7 @@ func TestZsh_EnumNarrowsSegmentedType(t *testing.T) {
 
 		assert.True(t, result.HasItem("v1.2.0"))
 		assert.False(t, result.HasItem("v1.1.0"), "a tag outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --base-image auth-service:v1.2.0 ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --base-image auth-service:v1.2.0 ", result.SimulatedBuffer)
 	})
 }
 

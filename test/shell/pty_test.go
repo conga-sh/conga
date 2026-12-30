@@ -43,17 +43,191 @@ func ptyHasToken(screen, token string) bool {
 	return slices.Contains(strings.Fields(screen), token)
 }
 
-func TestPtyBash_TabCompletesSingleMatch(t *testing.T) {
+// ptyLineState returns the visible command buffer and cursor column after the
+// prompt. While nushell's menu is open it draws "| " in front of the typed
+// line, so that marker is stripped and 2 subtracted from the column.
+func ptyLineState(result *shell.PtyResult) (string, int) {
+	buffer := result.BufferAfterPrompt()
+
+	cursorX := result.CursorX
+	if stripped, ok := strings.CutPrefix(buffer, "| "); ok {
+		return stripped, cursorX - 2
+	}
+
+	return buffer, cursorX
+}
+
+func ptyHasAll(screen string, items []string) bool {
+	for _, item := range items {
+		if !strings.Contains(screen, item) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func runHarnessSimulatedBuffer(t *testing.T, workspace *shell.Workspace, shellName, line string) string {
+	t.Helper()
+
+	switch shellName {
+	case "bash":
+		return workspace.RunBashCompletion(t, "shell-completion", line).SimulatedBuffer
+	case "zsh":
+		return workspace.RunZshCompletion(t, "shell-completion", line).SimulatedBuffer
+	case "fish":
+		return workspace.RunFishCompletion(t, "shell-completion", line).SimulatedBuffer
+	case "powershell":
+		return workspace.RunPowerShellCompletion(t, "shell-completion", line).SimulatedBuffer
+	case "nushell":
+		return workspace.RunNushellCompletion(t, "shell-completion", line).SimulatedBuffer
+	case "elvish":
+		return workspace.RunElvishCompletion(t, "shell-completion", line).SimulatedBuffer
+	default:
+		t.Fatalf("unknown shell %q", shellName)
+
+		return ""
+	}
+}
+
+// TestPtyAgreesWithHarness drives each command line through both the non-PTY
+// harness and a real interactive PTY shell across all six shells, asserting
+// that the harness SimulatedBuffer matches the real line-editor buffer and
+// cursor column (proving trailing spaces) as well as expected listings.
+func TestPtyAgreesWithHarness(t *testing.T) {
 	t.Parallel()
 
-	session := startShellCompletionPty(t, "bash")
+	allShells := []string{"bash", "zsh", "fish", "powershell", "nushell", "elvish"}
+	allClusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
 
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
+	cases := []struct {
+		name      string
+		line      string
+		expected  string
+		differs   map[string]string
+		skip      map[string]string
+		tabs      map[string]int
+		listed    map[string][]string
+		notListed map[string][]string
+	}{
+		{
+			name:     "single match",
+			line:     "shell-completion de",
+			expected: "shell-completion deploy ",
+		},
+		{
+			name:     "attached flag prefix",
+			line:     "shell-completion deploy --env=pr",
+			expected: "shell-completion deploy --env=production ",
+			skip:     map[string]string{"elvish": "opens a menu with the quoted word; the harness doesn't model quoting"},
+		},
+		{
+			name:     "common prefix cluster",
+			line:     ptyClusterCommandLine,
+			expected: ptyClusterPrefix,
+			differs:  map[string]string{"zsh": ptyClusterCommandLine},
+			listed: map[string][]string{
+				"zsh":     allClusters,
+				"fish":    allClusters,
+				"nushell": allClusters,
+			},
+			notListed: map[string][]string{
+				"bash":       {ptyClusterCandidateUS},
+				"powershell": {ptyClusterCandidateUS},
+				"elvish":     {ptyClusterCandidateUS},
+			},
+		},
+		{
+			name:     "leading segment without space",
+			line:     "shell-completion deploy --base-image ap",
+			expected: "shell-completion deploy --base-image api-gateway:",
+		},
+		{
+			name:     "map value after key",
+			line:     "shell-completion deploy --zones api=e",
+			expected: "shell-completion deploy --zones api=eu-west-1 ",
+			skip:     map[string]string{"elvish": "opens a menu with the quoted word; the harness doesn't model quoting"},
+		},
+		{
+			name:     "logs lists without inserting",
+			line:     "shell-completion logs ",
+			expected: "shell-completion logs ",
+			skip:     map[string]string{"elvish": "inserts the first candidate; the harness doesn't simulate it"},
+			tabs:     map[string]int{"bash": 2},
+			listed: map[string][]string{
+				"bash":       {"api"},
+				"zsh":        {"api"},
+				"fish":       {"api"},
+				"powershell": {"api"},
+				"nushell":    {"api"},
+			},
+		},
+	}
 
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, shellName := range allShells {
+				t.Run(shellName, func(t *testing.T) {
+					t.Parallel()
+
+					if reason, ok := testCase.skip[shellName]; ok {
+						t.Skip(reason)
+					}
+
+					expected := testCase.expected
+					if override, ok := testCase.differs[shellName]; ok {
+						expected = override
+					}
+
+					expectedTrimmed := strings.TrimRight(expected, " ")
+					expectedCursor := len("CONGA> " + expected)
+					listed := testCase.listed[shellName]
+					notListed := testCase.notListed[shellName]
+
+					tabCount := 1
+					if count, ok := testCase.tabs[shellName]; ok {
+						tabCount = count
+					}
+
+					workspace := setupShellCompletion(t)
+					simulated := runHarnessSimulatedBuffer(t, workspace, shellName, testCase.line)
+					assert.Equal(t, expected, simulated, "harness SimulatedBuffer mismatch")
+
+					session := workspace.StartPtySession(t, "shell-completion", shellName)
+					session.Type(testCase.line)
+
+					for range tabCount - 1 {
+						session.Tab()
+						session.Capture()
+					}
+
+					session.Tab()
+
+					result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+						buffer, cursorX := ptyLineState(candidate)
+
+						return buffer == expectedTrimmed &&
+							cursorX == expectedCursor &&
+							ptyHasAll(candidate.Screen, listed)
+					})
+
+					buffer, cursorX := ptyLineState(result)
+					assert.Equal(t, expectedTrimmed, buffer)
+					assert.Equal(t, expectedCursor, cursorX)
+
+					for _, item := range listed {
+						assert.Contains(t, result.Screen, item)
+					}
+
+					for _, item := range notListed {
+						assert.NotContains(t, result.Screen, item)
+					}
+				})
+			}
+		})
+	}
 }
 
 // TestPtyPathQualifiedInvocation pins dispatch for a path-qualified command
@@ -80,25 +254,20 @@ func TestPtyPathQualifiedInvocation(t *testing.T) {
 
 			session.Type("./shell-completion de")
 			session.Tab()
-			result := session.Capture()
 
-			assert.Equal(t, "./shell-completion deploy", result.BufferAfterPrompt())
+			expectedBuffer := "./shell-completion deploy"
+			expectedCursor := len("CONGA> ./shell-completion deploy ")
+			result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+				buffer, cursorX := ptyLineState(candidate)
+
+				return buffer == expectedBuffer && cursorX == expectedCursor
+			})
+
+			buffer, cursorX := ptyLineState(result)
+			assert.Equal(t, expectedBuffer, buffer)
+			assert.Equal(t, expectedCursor, cursorX)
 		})
 	}
-}
-
-func TestPtyBash_TabInsertsCommonPrefix(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "bash")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
 }
 
 func TestPtyBash_TabListsCandidates(t *testing.T) {
@@ -108,11 +277,17 @@ func TestPtyBash_TabListsCandidates(t *testing.T) {
 
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix
+	})
 	session.Tab()
 	session.Capture()
 	session.Tab()
-	result := session.Capture()
+
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix && ptyHasAll(candidate.Screen, clusters)
+	})
 
 	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
@@ -125,25 +300,18 @@ func TestPtyBash_TabCompletesColonCandidate(t *testing.T) {
 
 	session := startShellCompletionPty(t, "bash")
 
+	expectedBuffer := "shell-completion deploy --image api-gateway:v3.2.1-rc1"
+	expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
 	session.Type("shell-completion deploy --image api-gateway:v3.2.1-")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --image api-gateway:v3.2.1-rc1 "), result.CursorX)
-}
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
 
-func TestPtyBash_TabCompletesLeadingSegmentWithoutSpace(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "bash")
-
-	session.Type("shell-completion deploy --base-image ap")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --base-image api-gateway:"), result.CursorX)
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }
 
 func TestPtyBash_TabCompletesEnumValueAtLastSegment(t *testing.T) {
@@ -151,54 +319,18 @@ func TestPtyBash_TabCompletesEnumValueAtLastSegment(t *testing.T) {
 
 	session := startShellCompletionPty(t, "bash")
 
+	expectedBuffer := "shell-completion deploy --base-image auth-service:v1.2.0"
+	expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
 	session.Type("shell-completion deploy --base-image auth-service:")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --base-image auth-service:v1.2.0", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --base-image auth-service:v1.2.0 "), result.CursorX)
-}
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
 
-func TestPtyBash_TabCompletesMapValueAfterKey(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "bash")
-
-	session.Type("shell-completion deploy --zones api=e")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy --zones api=eu-west-1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --zones api=eu-west-1 "), result.CursorX)
-}
-
-func TestPtyZsh_TabCompletesSingleMatch(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "zsh")
-
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
-}
-
-func TestPtyZsh_TabListsCandidatesWithoutInserting(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "zsh")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, strings.TrimRight(ptyClusterCommandLine, " "), result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> "+ptyClusterCommandLine), result.CursorX)
-	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
-	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
-	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }
 
 func TestPtyZsh_SecondTabKeepsListAndBuffer(t *testing.T) {
@@ -206,13 +338,22 @@ func TestPtyZsh_SecondTabKeepsListAndBuffer(t *testing.T) {
 
 	session := startShellCompletionPty(t, "zsh")
 
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
+
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasAll(candidate.Screen, clusters)
+	})
 	session.Tab()
-	result := session.Capture()
+	session.Type("x")
 
-	assert.Equal(t, strings.TrimRight(ptyClusterCommandLine, " "), result.BufferAfterPrompt())
+	expectedBuffer := ptyClusterCommandLine + "x"
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer
+	})
+
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
 	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
 	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
@@ -223,38 +364,80 @@ func TestPtyZsh_TabCompletesColonCandidate(t *testing.T) {
 
 	session := startShellCompletionPty(t, "zsh")
 
+	expectedBuffer := "shell-completion deploy --image api-gateway:v3.2.1-rc1"
+	expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
 	session.Type("shell-completion deploy --image api-gateway:v3.2.1-")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --image api-gateway:v3.2.1-rc1 "), result.CursorX)
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
+
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }
 
-func TestPtyZsh_TabCompletesLeadingSegmentWithoutSpace(t *testing.T) {
+func TestPtyZsh_CompletionStyles(t *testing.T) {
 	t.Parallel()
 
-	session := startShellCompletionPty(t, "zsh")
+	t.Run("menu yes select", func(t *testing.T) {
+		t.Parallel()
 
-	session.Type("shell-completion deploy --base-image ap")
-	session.Tab()
-	result := session.Capture()
+		workspace := setupShellCompletion(t)
+		session := workspace.StartPtySessionWithRC(t, "shell-completion", "zsh", "zstyle ':completion:*' menu yes select")
 
-	assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --base-image api-gateway:"), result.CursorX)
+		expectedBuffer := "shell-completion deploy --base-image"
+		expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
+		session.Type("shell-completion deploy --")
+		session.Tab()
+
+		result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+			return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+		})
+
+		assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+		assert.Equal(t, expectedCursor, result.CursorX)
+	})
+
+	t.Run("group headings", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := setupShellCompletion(t)
+		session := workspace.StartPtySessionWithRC(t, "shell-completion", "zsh", "zstyle ':completion:*:descriptions' format '=== %d ==='")
+
+		session.Type("shell-completion logs ")
+		session.Tab()
+
+		result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+			return strings.Contains(candidate.Screen, "=== arguments ===")
+		})
+
+		assert.Contains(t, result.Screen, "=== arguments ===")
+	})
 }
 
-func TestPtyZsh_TabCompletesMapValueAfterKey(t *testing.T) {
+func TestPtyZsh_CompleteAliases(t *testing.T) {
 	t.Parallel()
 
-	session := startShellCompletionPty(t, "zsh")
+	workspace := setupShellCompletion(t)
+	aliasRC := strings.Join([]string{
+		"setopt complete_aliases",
+		"alias c=shell-completion",
+		"compdef _shell_completion_completion c",
+	}, "\n")
+	session := workspace.StartPtySessionWithRC(t, "shell-completion", "zsh", aliasRC)
 
-	session.Type("shell-completion deploy --zones api=e")
+	session.Type("c logs ")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --zones api=eu-west-1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --zones api=eu-west-1 "), result.CursorX)
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasToken(candidate.Screen, "auth") && ptyHasToken(candidate.Screen, "billing")
+	})
+
+	assert.True(t, ptyHasToken(result.Screen, "auth"))
+	assert.True(t, ptyHasToken(result.Screen, "billing"))
 }
 
 func TestPtyZsh_UserZstylesSurvive(t *testing.T) {
@@ -269,7 +452,9 @@ func TestPtyZsh_UserZstylesSurvive(t *testing.T) {
 
 	session.Type("shell-completion deploy --")
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasToken(candidate.Screen, "--env")
+	})
 	session.CtrlC()
 	session.PressEnter()
 
@@ -293,7 +478,11 @@ func TestPtyZsh_DescriptionsShownByDefault(t *testing.T) {
 	session.Type("shell-completion ")
 	session.Tab()
 
-	assert.Contains(t, session.Capture().Screen, "Deploy service to a cluster")
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return strings.Contains(candidate.Screen, "Deploy service to a cluster")
+	})
+
+	assert.Contains(t, result.Screen, "Deploy service to a cluster")
 }
 
 func TestPtyZsh_VerboseZstyleHidesDescriptions(t *testing.T) {
@@ -306,7 +495,9 @@ func TestPtyZsh_VerboseZstyleHidesDescriptions(t *testing.T) {
 
 	session.Type("shell-completion ")
 	session.Tab()
-	result := session.Capture()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasToken(candidate.Screen, "deploy")
+	})
 
 	assert.NotContains(t, result.Screen, "Deploy service to a cluster")
 	assert.True(t, ptyHasToken(result.Screen, "deploy"))
@@ -320,7 +511,11 @@ func TestPtyZsh_AliasShownByDefault(t *testing.T) {
 	session.Type("shell-completion ")
 	session.Tab()
 
-	assert.True(t, ptyHasToken(session.Capture().Screen, "d"))
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasToken(candidate.Screen, "d")
+	})
+
+	assert.True(t, ptyHasToken(result.Screen, "d"))
 }
 
 func TestPtyZsh_ShowAliasesZstyleHidesAlias(t *testing.T) {
@@ -333,7 +528,9 @@ func TestPtyZsh_ShowAliasesZstyleHidesAlias(t *testing.T) {
 
 	session.Type("shell-completion ")
 	session.Tab()
-	result := session.Capture()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return ptyHasToken(candidate.Screen, "deploy")
+	})
 
 	assert.True(t, ptyHasToken(result.Screen, "deploy"))
 	assert.False(t, ptyHasToken(result.Screen, "d"))
@@ -349,8 +546,11 @@ func TestPtyZsh_DefaultSeparatorColorsBothColumns(t *testing.T) {
 
 	session.Type("shell-completion --")
 	session.Tab()
+	session.Capture()
 	session.Tab()
-	result := session.Capture()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return strings.Contains(candidate.Screen, "-- Path to a file")
+	})
 
 	assert.Contains(t, result.Screen, "-- Path to a file")
 	assert.True(t, ptyStyledBefore(result.ScreenEscaped, "--kubeconfig"), "two-tone entry must color the display column")
@@ -369,8 +569,11 @@ func TestPtyZsh_ListSeparatorColorsBothColumns(t *testing.T) {
 
 	session.Type("shell-completion --")
 	session.Tab()
+	session.Capture()
 	session.Tab()
-	result := session.Capture()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return strings.Contains(candidate.Screen, "<-> Path to a file")
+	})
 
 	assert.Contains(t, result.Screen, "<-> Path to a file")
 	assert.True(t, ptyStyledBefore(result.ScreenEscaped, "--kubeconfig"), "two-tone entry must color the display column")
@@ -389,7 +592,9 @@ func TestPtyZsh_StyleLimitCatchAllColorsDescriptions(t *testing.T) {
 
 	session.Type("shell-completion ")
 	session.Tab()
-	result := session.Capture()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return strings.Contains(candidate.Screen, "-- Stream and export service logs")
+	})
 
 	assert.Contains(t, result.Screen, "-- Stream and export service logs")
 	assert.True(t, ptyDimWithPadding(result.ScreenEscaped, "-- Stream and export service logs"), "the catch-all must color the description column")
@@ -409,45 +614,22 @@ func ptyDimWithPadding(screenEscaped, text string) bool {
 	return regexp.MustCompile(`\x1b\[2m(?:\x1b\[[0-9;]*m)* +` + regexp.QuoteMeta(text)).MatchString(screenEscaped)
 }
 
-func TestPtyFish_TabCompletesSingleMatch(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "fish")
-
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
-}
-
-func TestPtyFish_TabInsertsCommonPrefixAndLists(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "fish")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
-	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
-	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
-}
-
 func TestPtyFish_SecondTabInsertsFirstCandidate(t *testing.T) {
 	t.Parallel()
 
 	session := startShellCompletionPty(t, "fish")
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
 
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix && ptyHasAll(candidate.Screen, clusters)
+	})
 	session.Tab()
-	result := session.Capture()
+
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterFirst && ptyHasAll(candidate.Screen, clusters)
+	})
 
 	assert.Equal(t, ptyClusterFirst, result.BufferAfterPrompt())
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
@@ -460,25 +642,18 @@ func TestPtyFish_TabCompletesColonCandidate(t *testing.T) {
 
 	session := startShellCompletionPty(t, "fish")
 
+	expectedBuffer := "shell-completion deploy --image api-gateway:v3.2.1-rc1"
+	expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
 	session.Type("shell-completion deploy --image api-gateway:v3.2.1-")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --image api-gateway:v3.2.1-rc1 "), result.CursorX)
-}
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
 
-func TestPtyFish_TabCompletesLeadingSegmentWithoutSpace(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "fish")
-
-	session.Type("shell-completion deploy --base-image ap")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --base-image api-gateway:"), result.CursorX)
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }
 
 func TestPtyPowerShell_TabCompletesColonCandidate(t *testing.T) {
@@ -486,64 +661,36 @@ func TestPtyPowerShell_TabCompletesColonCandidate(t *testing.T) {
 
 	session := startShellCompletionPty(t, "powershell")
 
+	expectedBuffer := "shell-completion deploy --image api-gateway:v3.2.1-rc1"
+	expectedCursor := len("CONGA> " + expectedBuffer + " ")
+
 	session.Type("shell-completion deploy --image api-gateway:v3.2.1-")
 	session.Tab()
-	result := session.Capture()
 
-	assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --image api-gateway:v3.2.1-rc1 "), result.CursorX)
-}
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
 
-func TestPtyPowerShell_TabCompletesLeadingSegmentWithoutSpace(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "powershell")
-
-	session.Type("shell-completion deploy --base-image ap")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy --base-image api-gateway:"), result.CursorX)
-}
-
-func TestPtyPowerShell_TabCompletesSingleMatch(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "powershell")
-
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
-}
-
-func TestPtyPowerShell_TabInsertsCommonPrefix(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "powershell")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }
 
 func TestPtyPowerShell_SecondTabListsCandidates(t *testing.T) {
 	t.Parallel()
 
 	session := startShellCompletionPty(t, "powershell")
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
 
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix
+	})
 	session.Tab()
-	result := session.Capture()
+
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix && ptyHasAll(candidate.Screen, clusters)
+	})
 
 	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
@@ -694,91 +841,55 @@ func TestPtyPowerShell_TabNeverInsertsListText(t *testing.T) {
 	}
 }
 
-func TestPtyNushell_TabCompletesSingleMatch(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "nushell")
-
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
-}
-
-func TestPtyNushell_TabInsertsCommonPrefixAndOpensMenu(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "nushell")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	// Reedline renders a "|" insertion marker inside the buffer line while
-	// the menu is open, so assert containment rather than equality.
-	assert.Contains(t, result.BufferAfterPrompt(), ptyClusterPrefix)
-	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
-	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
-	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
-}
-
 func TestPtyNushell_SecondTabKeepsMenuAndBuffer(t *testing.T) {
 	t.Parallel()
 
 	session := startShellCompletionPty(t, "nushell")
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
 
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
-	session.Tab()
-	result := session.Capture()
+	firstResult := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		buffer, _ := ptyLineState(candidate)
 
-	assert.Contains(t, result.BufferAfterPrompt(), ptyClusterPrefix)
-	assert.NotContains(t, result.BufferAfterPrompt(), ptyClusterCandidateAP)
+		return buffer == ptyClusterPrefix && ptyHasAll(candidate.Screen, clusters)
+	})
+	assert.Contains(t, firstResult.Screen, ptyClusterCandidateUS)
+	assert.Contains(t, firstResult.Screen, ptyClusterCandidateEU)
+	assert.Contains(t, firstResult.Screen, ptyClusterCandidateAP)
+
+	session.Tab()
+	session.Type("u")
+
+	expectedBuffer := ptyClusterPrefix + "u"
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		buffer, _ := ptyLineState(candidate)
+
+		return buffer == expectedBuffer && strings.Contains(candidate.Screen, ptyClusterCandidateUS)
+	})
+
+	buffer, _ := ptyLineState(result)
+	assert.Equal(t, expectedBuffer, buffer)
+	assert.NotContains(t, buffer, ptyClusterCandidateAP)
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
-	assert.Contains(t, result.Screen, ptyClusterCandidateEU)
-	assert.Contains(t, result.Screen, ptyClusterCandidateAP)
-}
-
-func TestPtyElvish_TabCompletesSingleMatch(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "elvish")
-
-	session.Type("shell-completion de")
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, "shell-completion deploy", result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> shell-completion deploy "), result.CursorX)
-}
-
-func TestPtyElvish_TabInsertsCommonPrefix(t *testing.T) {
-	t.Parallel()
-
-	session := startShellCompletionPty(t, "elvish")
-
-	session.Type(ptyClusterCommandLine)
-	session.Tab()
-	result := session.Capture()
-
-	assert.Equal(t, ptyClusterPrefix, result.BufferAfterPrompt())
-	assert.Equal(t, len("CONGA> "+ptyClusterPrefix), result.CursorX)
-	assert.NotContains(t, result.Screen, ptyClusterCandidateUS)
 }
 
 func TestPtyElvish_SecondTabOpensMenuAndInsertsFirstCandidate(t *testing.T) {
 	t.Parallel()
 
 	session := startShellCompletionPty(t, "elvish")
+	clusters := []string{ptyClusterCandidateUS, ptyClusterCandidateEU, ptyClusterCandidateAP}
 
 	session.Type(ptyClusterCommandLine)
 	session.Tab()
-	session.Capture()
+	session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterPrefix
+	})
 	session.Tab()
-	result := session.Capture()
+
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == ptyClusterFirst && ptyHasAll(candidate.Screen, clusters)
+	})
 
 	assert.Equal(t, ptyClusterFirst, result.BufferAfterPrompt())
 	assert.Contains(t, result.Screen, ptyClusterCandidateUS)
@@ -821,12 +932,16 @@ func TestPtyKeepOrder(t *testing.T) {
 
 			session.Type(testCase.line)
 
-			var result *shell.PtyResult
-
-			for range testCase.tabs {
+			for range testCase.tabs - 1 {
 				session.Tab()
-				result = session.Capture()
+				session.Capture()
 			}
+
+			session.Tab()
+
+			result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+				return len(ptyTokenOrder(candidate.Screen, testCase.tokens...)) == len(testCase.tokens)
+			})
 
 			assert.Equal(t, testCase.expected, ptyTokenOrder(result.Screen, testCase.tokens...))
 		})
@@ -849,7 +964,9 @@ func TestPtyZshOrder(t *testing.T) {
 		session.Type("shell-completion logs --severity ")
 
 		session.Tab()
-		result := session.Capture()
+		result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+			return len(ptyTokenOrder(candidate.Screen, "debug", "info", "warn", "error")) == 4
+		})
 
 		assert.Equal(t, []string{"debug", "info", "warn", "error"}, ptyTokenOrder(result.Screen, "debug", "info", "warn", "error"))
 	})
@@ -861,7 +978,9 @@ func TestPtyZshOrder(t *testing.T) {
 		session.Type("ordertool --level ")
 
 		session.Tab()
-		result := session.Capture()
+		result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+			return len(ptyTokenOrder(candidate.Screen, "debug", "info", "warn", "error")) == 4
+		})
 
 		assert.Equal(t, []string{"debug", "info", "warn", "error"}, ptyTokenOrder(result.Screen, "debug", "info", "warn", "error"))
 	})
@@ -921,14 +1040,25 @@ func TestPtyWordHandling(t *testing.T) {
 			session.PressEnter()
 			session.Capture()
 
-			for _, text := range testCase.typed {
+			for i, text := range testCase.typed {
 				session.Type(text)
 				session.Tab()
+
+				if i < len(testCase.typed)-1 {
+					session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+						return strings.Contains(candidate.BufferAfterPrompt(), `My\`)
+					})
+				}
 			}
 
-			result := session.Capture()
+			result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+				buffer, _ := ptyLineState(candidate)
 
-			assert.Equal(t, testCase.expected, result.BufferAfterPrompt())
+				return buffer == testCase.expected
+			})
+
+			buffer, _ := ptyLineState(result)
+			assert.Equal(t, testCase.expected, buffer)
 		})
 	}
 }
@@ -968,9 +1098,14 @@ func TestPtyRedirectTarget(t *testing.T) {
 			session.Type(testCase.line)
 
 			session.Tab()
-			result := session.Capture()
+			result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+				buffer, _ := ptyLineState(candidate)
 
-			assert.Contains(t, result.BufferAfterPrompt(), "output.log")
+				return strings.Contains(buffer, "output.log")
+			})
+
+			buffer, _ := ptyLineState(result)
+			assert.Contains(t, buffer, "output.log")
 			assert.False(t, ptyHasToken(result.Screen, "deploy"), "subcommand candidates must not appear at a redirect target")
 			assert.False(t, ptyHasToken(result.Screen, "logs"), "subcommand candidates must not appear at a redirect target")
 		})
@@ -991,9 +1126,14 @@ func TestPtyBash_RedirectTargetQuotesFilename(t *testing.T) {
 	session.Capture()
 	session.Type("shell-completion > my")
 
-	session.Tab()
-	result := session.Capture()
+	expectedBuffer := `shell-completion > my\ notes.txt`
+	expectedCursor := len(`CONGA> shell-completion > my\ notes.txt `)
 
-	assert.Equal(t, `shell-completion > my\ notes.txt`, result.BufferAfterPrompt())
-	assert.Equal(t, len(`CONGA> shell-completion > my\ notes.txt `), result.CursorX)
+	session.Tab()
+	result := session.CaptureWhen(func(candidate *shell.PtyResult) bool {
+		return candidate.BufferAfterPrompt() == expectedBuffer && candidate.CursorX == expectedCursor
+	})
+
+	assert.Equal(t, expectedBuffer, result.BufferAfterPrompt())
+	assert.Equal(t, expectedCursor, result.CursorX)
 }

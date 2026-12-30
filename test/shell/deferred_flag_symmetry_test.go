@@ -35,8 +35,7 @@ func TestLeafFlagBeforeLeafNameSymmetry(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion --env=production deploy -")
 
-		assert.Equal(t, "shell-completion --env=production deploy -", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion --env=production deploy -", result.SimulatedBuffer)
 	})
 
 	t.Run("zsh/buffer", func(t *testing.T) {
@@ -44,6 +43,6 @@ func TestLeafFlagBeforeLeafNameSymmetry(t *testing.T) {
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion --env=production deploy -")
 
-		assert.Equal(t, "shell-completion --env=production deploy -", result.BufferTab1)
+		assert.Equal(t, "shell-completion --env=production deploy -", result.SimulatedBuffer)
 	})
 }

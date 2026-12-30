@@ -1,4 +1,9 @@
 {
+  "words": [
+    "--shards",
+    "cache="
+  ],
+  "compline": "corpusctl --shards cache=",
   "items": [],
   "directives": {
     "error": false,

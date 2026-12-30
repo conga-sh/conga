@@ -1,2 +1,3 @@
-D	nospace
-C	api,
+D	noprefix
+C	api,scheduler
+C	api,worker

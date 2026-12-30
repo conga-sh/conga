@@ -66,20 +66,20 @@ fi
 
 comp_stdout_tmp=$(mktemp)
 if [[ -n "$completer_func" ]] && type "$completer_func" >/dev/null 2>&1; then
-    "$completer_func" >"$comp_stdout_tmp" 2>&1
+    "$completer_func" >"$comp_stdout_tmp"
 fi
 
-comp_leak=$(cat "$comp_stdout_tmp")
+if [[ -s "$comp_stdout_tmp" ]]; then
+    printf 'STDOUT_LEAK:%q\n' "$(cat "$comp_stdout_tmp")"
+fi
 rm -f "$comp_stdout_tmp"
 
-if [[ -n "$comp_leak" ]]; then
-    echo "STDOUT_LEAK:${comp_leak}"
-fi
-
 compopt_default=0
+compopt_nospace=0
 while IFS= read -r compopt_call; do
     echo "COMPOPT:${compopt_call}"
     [[ " ${compopt_call} " == *" -o default "* ]] && compopt_default=1
+    [[ " ${compopt_call} " == *" -o nospace "* ]] && compopt_nospace=1
 done <"$compopt_log"
 rm -f "$compopt_log"
 
@@ -131,12 +131,13 @@ if (( compopt_default )) && (( ${#COMPREPLY[@]} == 0 )); then
     done < <(compgen -f -- "$replaced")
 fi
 
-buffer_tab1="$CMD_LINE"
-buffer_tab2="$CMD_LINE"
+simulated_buffer="$CMD_LINE"
 
 if (( ${#COMPREPLY[@]} == 1 )); then
-    buffer_tab1="${kept}${COMPREPLY[0]}"
-    buffer_tab2="$buffer_tab1"
+    simulated_buffer="${kept}${COMPREPLY[0]}"
+    if (( ! compopt_nospace )) && [[ "${COMPREPLY[0]}" != */ ]]; then
+        simulated_buffer+=" "
+    fi
 elif (( ${#COMPREPLY[@]} > 1 )); then
     lcp="${COMPREPLY[0]}"
     for item in "${COMPREPLY[@]:1}"; do
@@ -145,15 +146,11 @@ elif (( ${#COMPREPLY[@]} > 1 )); then
         done
     done
     if [[ -n "$lcp" && ${#lcp} -gt ${#replaced} ]]; then
-        buffer_tab1="${kept}${lcp}"
+        simulated_buffer="${kept}${lcp}"
     fi
-    buffer_tab2="${kept}${COMPREPLY[0]}"
 fi
 
-echo "BUFFER_TAB1:${buffer_tab1}"
-echo "CURSOR_TAB1:${#buffer_tab1}"
-echo "BUFFER_TAB2:${buffer_tab2}"
-echo "CURSOR_TAB2:${#buffer_tab2}"
+echo "SIMULATED_BUFFER:${simulated_buffer}"
 
 # Print captured COMPREPLY array items
 for item in "${COMPREPLY[@]}"; do

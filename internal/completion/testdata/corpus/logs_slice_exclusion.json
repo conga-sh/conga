@@ -1,4 +1,10 @@
 {
+  "words": [
+    "logs",
+    "--tail",
+    "api,"
+  ],
+  "compline": "corpusctl logs --tail api,",
   "items": [
     {
       "value": "api,scheduler",

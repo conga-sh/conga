@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--"
+  ],
+  "compline": "corpusctl --",
   "items": [
     {
       "value": "--verbose",

@@ -1,4 +1,4 @@
-Dnoprefix
+D
 Cflags--envTarget environment--env 
 Cflags--regionTarget region--region 
 Cflags--dry-runPreview without applying--dry-run 

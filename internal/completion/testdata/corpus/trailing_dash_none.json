@@ -1,4 +1,11 @@
 {
+  "words": [
+    "quiet",
+    "svc",
+    "--",
+    ""
+  ],
+  "compline": "corpusctl quiet svc -- ",
   "items": [],
   "directives": {
     "error": false,

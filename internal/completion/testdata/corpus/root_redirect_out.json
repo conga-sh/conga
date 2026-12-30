@@ -1,4 +1,12 @@
 {
+  "words": [
+    "deploy",
+    "--env",
+    ">",
+    "/tmp/output.log",
+    ""
+  ],
+  "compline": "corpusctl deploy --env > /tmp/output.log ",
   "items": [
     {
       "value": "staging",

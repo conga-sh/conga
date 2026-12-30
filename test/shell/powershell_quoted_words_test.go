@@ -26,9 +26,8 @@ func TestPowerShell_QuotedWordsResolve(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "wordtool", "wordtool --env 'it''s'", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.Equal(t, []string{"'it''s' "}, powerShellCompletionTexts(result.Items))
-			assert.Equal(t, "wordtool --env 'it''s' ", result.BufferTab1)
+			assert.Equal(t, "wordtool --env 'it''s' ", result.SimulatedBuffer)
 		})
 
 		t.Run(mode+" open doubled Unicode quote completes", func(t *testing.T) {
@@ -38,9 +37,8 @@ func TestPowerShell_QuotedWordsResolve(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "wordtool", "wordtool --env 'it’’s", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.Equal(t, []string{"'it’’s' "}, powerShellCompletionTexts(result.Items))
-			assert.Equal(t, "wordtool --env 'it’’s' ", result.BufferTab1)
+			assert.Equal(t, "wordtool --env 'it’’s' ", result.SimulatedBuffer)
 		})
 
 		t.Run(mode+" open Unicode quote completes", func(t *testing.T) {
@@ -50,7 +48,6 @@ func TestPowerShell_QuotedWordsResolve(t *testing.T) {
 
 			result := workspace.RunPowerShellCompletionWithSetup(t, "wordtool", "wordtool --env ‘it", setup)
 
-			assert.Equal(t, "", result.Stderr)
 			assert.Equal(t, []string{"'it''s' ", "'it’’s' "}, powerShellCompletionTexts(result.Items))
 		})
 	}

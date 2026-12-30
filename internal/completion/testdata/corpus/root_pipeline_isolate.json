@@ -1,4 +1,11 @@
 {
+  "words": [
+    "deploy",
+    "|",
+    "corpusctl",
+    "dep"
+  ],
+  "compline": "echo deploy | corpusctl dep",
   "items": [
     {
       "value": "deploy",

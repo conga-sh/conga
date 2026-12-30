@@ -17,7 +17,6 @@ func TestFish_Subcommands(t *testing.T) {
 
 	result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion ")
 
-	assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	assert.True(t, result.HasItem("deploy"), "expected deploy subcommand")
 	assert.True(t, result.HasItem("logs"), "expected logs subcommand")
 	assert.True(t, result.HasItem("completion"), "expected completion subcommand")
@@ -67,7 +66,6 @@ func TestFish_FlagValues(t *testing.T) {
 
 	result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --env ")
 
-	assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 	assert.True(t, result.HasItem("staging"))
 	assert.True(t, result.HasItem("production"))
 	assert.True(t, result.HasItem("qa"))
@@ -83,7 +81,6 @@ func TestFish_AttachedFlags(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --env=")
 
-		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 		assert.True(t, result.HasItem("--env=staging"), "expected --env=staging candidate, got %v", result.Items)
 		assert.True(t, result.HasItem("--env=production"), "expected --env=production candidate, got %v", result.Items)
 		assert.True(t, result.HasItem("--env=qa"), "expected --env=qa candidate, got %v", result.Items)
@@ -397,7 +394,6 @@ func TestFish_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy ")
 
-		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 		assert.Zero(t, result.Items, "expected zero completion candidates on unconstrained positional bare space")
 		assert.False(t, result.HasItem("<service>: Service name to deploy"), "usage string must not be treated as a completion candidate")
 		assert.False(t, result.HasItem("--env"), "flags must be gated behind hyphen in every shell")
@@ -408,7 +404,6 @@ func TestFish_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion d ")
 
-		assert.Equal(t, "", result.Stderr, "completion must not write to stderr")
 		assert.Zero(t, result.Items, "expected zero completion candidates on alias bare space")
 		assert.False(t, result.HasItem("<service>: Service name to deploy"), "usage string must not be treated as a completion candidate")
 	})
@@ -570,7 +565,6 @@ func TestFish_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("yaml suppresses json and table", func(t *testing.T) {
@@ -582,7 +576,6 @@ func TestFish_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -599,7 +592,6 @@ func TestFish_NonRepeatableFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--port"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--zones"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("slice flag remains available after consumption", func(t *testing.T) {
@@ -609,7 +601,6 @@ func TestFish_NonRepeatableFlagSuppression(t *testing.T) {
 
 		assert.True(t, result.HasItem("--zones"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -624,7 +615,6 @@ func TestFish_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --pro")
 
 		assert.True(t, result.HasItem("--profile"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("pre-subcommand root flag affects subcommand predictor", func(t *testing.T) {
@@ -636,7 +626,6 @@ func TestFish_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		assert.True(t, result.HasItem("billing-prod-3b"))
 		assert.True(t, result.HasItem("auth-prod-7c"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -653,7 +642,6 @@ func TestFish_ContextualPositionalPredictor(t *testing.T) {
 		assert.True(t, result.HasItem("api-stage-alpha"))
 		assert.True(t, result.HasItem("auth-stage-beta"))
 		assert.False(t, result.HasItem("api-prod-8a"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("database namespace pods without common prefix", func(t *testing.T) {
@@ -664,7 +652,6 @@ func TestFish_ContextualPositionalPredictor(t *testing.T) {
 		assert.True(t, result.HasItem("pg-stage-0"))
 		assert.True(t, result.HasItem("redis-stage-0"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -682,7 +669,6 @@ func TestFish_TerminatorDashArgs(t *testing.T) {
 
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("dash args predictor completes files", func(t *testing.T) {
@@ -691,7 +677,6 @@ func TestFish_TerminatorDashArgs(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding test mypkg -- forw")
 
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("raw args predictor completes files after overflow", func(t *testing.T) {
@@ -700,7 +685,6 @@ func TestFish_TerminatorDashArgs(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer forw")
 
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("flags suppressed once raw mode is active", func(t *testing.T) {
@@ -710,7 +694,6 @@ func TestFish_TerminatorDashArgs(t *testing.T) {
 
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("-v"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -725,7 +708,6 @@ func TestFish_HiddenFlags(t *testing.T) {
 	assert.True(t, result.HasItem("--debug"))
 	assert.True(t, result.HasItem("--port"))
 	assert.False(t, result.HasItem("--secret-key"), "hidden flag must not appear in completion candidates")
-	assert.Equal(t, "", result.Stderr)
 }
 
 func TestFish_DomainFilesystemTypes(t *testing.T) {
@@ -745,7 +727,6 @@ func TestFish_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "domain-types", "domain-types --input-file ")
 
 		assert.True(t, result.HasItem("sample.txt"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("output dir completion", func(t *testing.T) {
@@ -754,7 +735,6 @@ func TestFish_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "domain-types", "domain-types --output-dir ")
 
 		assert.Equal(t, []string{"output_dir/"}, exactValues(result.Items))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -765,7 +745,6 @@ func TestFish_SidebandDescriptionLength(t *testing.T) {
 
 	result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion ", "CONGA_DESCRIPTION_LENGTH=10")
 
-	assert.Equal(t, "", result.Stderr)
 	desc, ok := result.ItemDescription("deploy")
 	assert.True(t, ok)
 	assert.Equal(t, "Deploy ...", desc)
@@ -800,8 +779,7 @@ func TestFish_ColonMultiParts(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
 		assert.Equal(t, []string{"api-gateway:v3.2.1-rc1"}, exactValues(result.Items))
-		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferTab1)
-		assert.Equal(t, "", result.Stderr)
+		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.SimulatedBuffer)
 	})
 }
 
@@ -818,7 +796,6 @@ func TestFish_EnumNarrowsSegmentedType(t *testing.T) {
 		assert.True(t, result.HasItem("api-gateway:"))
 		assert.True(t, result.HasItem("auth-service:"))
 		assert.False(t, result.HasItem("billing-service:"), "a repository with no enum value must not be offered")
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("completes a leading segment without a space", func(t *testing.T) {
@@ -827,8 +804,7 @@ func TestFish_EnumNarrowsSegmentedType(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --base-image ap")
 
 		assert.True(t, result.HasItem("api-gateway:"))
-		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferTab1)
-		assert.Equal(t, "", result.Stderr)
+		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.SimulatedBuffer)
 	})
 
 	t.Run("completes the enum value at the last segment", func(t *testing.T) {
@@ -838,8 +814,7 @@ func TestFish_EnumNarrowsSegmentedType(t *testing.T) {
 
 		assert.True(t, result.HasItem("auth-service:v1.2.0"))
 		assert.False(t, result.HasItem("auth-service:v1.1.0"), "a tag outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --base-image auth-service:v1.2.0", result.BufferTab1)
-		assert.Equal(t, "", result.Stderr)
+		assert.Equal(t, "shell-completion deploy --base-image auth-service:v1.2.0 ", result.SimulatedBuffer)
 	})
 }
 

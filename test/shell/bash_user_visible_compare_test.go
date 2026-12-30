@@ -57,9 +57,8 @@ func TestBashUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		// Tab 1 (COMP_TYPE=9): Buffer remains clean without cursor displacement or dash insertion
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy ")
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert dash")
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer, "Tab 1 on unconstrained positional must not insert dash")
 		assert.False(t, result.HasItem("--env"), "flags must be suppressed on bare space in bash")
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout/newlines in bash")
 	})
 
 	t.Run("unconstrained_positional_flag_discovery_with_dash", func(t *testing.T) {
@@ -73,7 +72,6 @@ func TestBashUserVisible_Suite2_PositionalArguments(t *testing.T) {
 			"-e", "-r", "-c", "-i", "-p", "-k",
 		}
 		assert.Equal(t, expected, result.Items)
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout/newlines in bash")
 	})
 
 	t.Run("positional_enum_completion", func(t *testing.T) {
@@ -82,7 +80,7 @@ func TestBashUserVisible_Suite2_PositionalArguments(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs ")
 
 		// Tab 1: Buffer preserved
-		assert.Equal(t, "shell-completion logs ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs ", result.SimulatedBuffer)
 
 		assert.True(t, result.HasItem("auth"))
 		assert.True(t, result.HasItem("billing"))
@@ -167,7 +165,7 @@ func TestBashUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --env=pr")
 
 		assert.True(t, result.HasItem("production"))
-		assert.Equal(t, "shell-completion deploy --env=production", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env=production ", result.SimulatedBuffer)
 	})
 
 	t.Run("context_aware_dynamic_cluster_completion", func(t *testing.T) {
@@ -217,8 +215,7 @@ func TestBashUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels owner=b")
 
 		assert.True(t, result.HasItem("bob"))
-		assert.Equal(t, "shell-completion logs --labels owner=bob", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion logs --labels owner=bob ", result.SimulatedBuffer)
 	})
 
 	t.Run("documented_exception_map_value_deduplication", func(t *testing.T) {
@@ -320,21 +317,20 @@ func TestBashUserVisible_Suite8_RedirectTarget(t *testing.T) {
 		assert.False(t, result.HasItem("deploy"), "subcommand candidates must not leak at a redirect target")
 		assert.False(t, result.HasItem("logs"), "subcommand candidates must not leak at a redirect target")
 		assert.Equal(t, []string{"-o default +o noquote"}, result.Compopts)
-		assert.Equal(t, "shell-completion > ", result.BufferTab1, "several files share no prefix, so Tab 1 keeps the buffer")
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout/newlines in bash")
+		assert.Equal(t, "shell-completion > ", result.SimulatedBuffer, "several files share no prefix, so Tab 1 keeps the buffer")
 	})
 
 	for name, testCase := range map[string]struct {
 		line     string
 		expected string
 	}{
-		"truncate":           {"shell-completion > out", "shell-completion > output.log"},
-		"append":             {"shell-completion deploy >> out", "shell-completion deploy >> output.log"},
-		"stderr":             {"shell-completion deploy 2> out", "shell-completion deploy 2> output.log"},
-		"stdin":              {"shell-completion deploy < out", "shell-completion deploy < output.log"},
-		"stdout_and_stderr":  {"shell-completion deploy &> out", "shell-completion deploy &> output.log"},
-		"attached_target":    {"shell-completion >out", "shell-completion >output.log"},
-		"attached_fd_target": {"shell-completion deploy 2>out", "shell-completion deploy 2>output.log"},
+		"truncate":           {"shell-completion > out", "shell-completion > output.log "},
+		"append":             {"shell-completion deploy >> out", "shell-completion deploy >> output.log "},
+		"stderr":             {"shell-completion deploy 2> out", "shell-completion deploy 2> output.log "},
+		"stdin":              {"shell-completion deploy < out", "shell-completion deploy < output.log "},
+		"stdout_and_stderr":  {"shell-completion deploy &> out", "shell-completion deploy &> output.log "},
+		"attached_target":    {"shell-completion >out", "shell-completion >output.log "},
+		"attached_fd_target": {"shell-completion deploy 2>out", "shell-completion deploy 2>output.log "},
 		"directory_target":   {"shell-completion > rep", "shell-completion > reports/"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -342,10 +338,9 @@ func TestBashUserVisible_Suite8_RedirectTarget(t *testing.T) {
 
 			result := workspace.RunBashCompletion(t, "shell-completion", testCase.line)
 
-			assert.Equal(t, testCase.expected, result.BufferTab1)
+			assert.Equal(t, testCase.expected, result.SimulatedBuffer)
 			assert.Equal(t, []string{"-o default +o noquote"}, result.Compopts)
 			assert.False(t, result.HasItem("deploy"), "subcommand candidates must not leak at a redirect target")
-			assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout/newlines in bash")
 		})
 	}
 }

@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--why=j"
+  ],
+  "compline": "corpusctl --why=j",
   "items": [
     {
       "value": "--why=json",

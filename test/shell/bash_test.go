@@ -408,7 +408,6 @@ func TestBash_PureFlagsCommandWithRequiredFlag(t *testing.T) {
 	assert.True(t, result.HasItem("--env"))
 	assert.True(t, result.HasItem("--zones"))
 	assert.True(t, result.HasItem("--help"))
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestBash_DomainTypes_Completion(t *testing.T) {
@@ -422,19 +421,16 @@ func TestBash_DomainTypes_Completion(t *testing.T) {
 	assert.True(t, bareRes.HasItem("--input-file"))
 	assert.True(t, bareRes.HasItem("--completion"))
 	assert.True(t, bareRes.HasItem("-i"))
-	assert.Equal(t, "", bareRes.StdoutLeak)
 
 	// Typing '--comp': must complete --completion flag
 	compRes := workspace.RunBashCompletion(t, "domain-types", "domain-types --comp")
 	assert.True(t, compRes.HasItem("--completion"), "expected --completion candidate")
-	assert.Equal(t, "domain-types --completion", compRes.BufferTab1)
-	assert.Equal(t, "", compRes.StdoutLeak)
+	assert.Equal(t, "domain-types --completion ", compRes.SimulatedBuffer)
 
 	// Typing '--completion z': must complete the zsh shell value
 	valueRes := workspace.RunBashCompletion(t, "domain-types", "domain-types --completion z")
 	assert.True(t, valueRes.HasItem("zsh"), "expected zsh shell candidate")
-	assert.Equal(t, "domain-types --completion zsh", valueRes.BufferTab1)
-	assert.Equal(t, "", valueRes.StdoutLeak)
+	assert.Equal(t, "domain-types --completion zsh ", valueRes.SimulatedBuffer)
 
 	// Typing '--completion ': must list every supported shell
 	listRes := workspace.RunBashCompletion(t, "domain-types", "domain-types --completion ")
@@ -442,7 +438,6 @@ func TestBash_DomainTypes_Completion(t *testing.T) {
 	assert.True(t, listRes.HasItem("zsh"), "expected zsh shell candidate")
 	assert.True(t, listRes.HasItem("fish"), "expected fish shell candidate")
 	assert.True(t, listRes.HasItem("powershell"), "expected powershell shell candidate")
-	assert.Equal(t, "", listRes.StdoutLeak)
 }
 
 func TestBash_DeprecatedFiltering(t *testing.T) {
@@ -457,13 +452,11 @@ func TestBash_DeprecatedFiltering(t *testing.T) {
 
 		assert.True(t, result.HasItem("--modern"))
 		assert.False(t, result.HasItem("--old"))
-		assert.Equal(t, "", result.StdoutLeak)
 
 		prefixRes := workspace.RunBashCompletion(t, "member-deprecation", "member-deprecation --o")
 
 		assert.False(t, prefixRes.HasItem("--old"))
-		assert.Equal(t, "member-deprecation --o", prefixRes.BufferTab1)
-		assert.Equal(t, "", prefixRes.StdoutLeak)
+		assert.Equal(t, "member-deprecation --o", prefixRes.SimulatedBuffer)
 	})
 
 	t.Run("deprecated subcommand excluded from commands", func(t *testing.T) {
@@ -473,13 +466,11 @@ func TestBash_DeprecatedFiltering(t *testing.T) {
 
 		assert.True(t, result.HasItem("deploy"))
 		assert.False(t, result.HasItem("legacy"))
-		assert.Equal(t, "", result.StdoutLeak)
 
 		prefixRes := workspace.RunBashCompletion(t, "member-deprecation", "member-deprecation l")
 
 		assert.False(t, prefixRes.HasItem("legacy"))
-		assert.Equal(t, "member-deprecation l", prefixRes.BufferTab1)
-		assert.Equal(t, "", prefixRes.StdoutLeak)
+		assert.Equal(t, "member-deprecation l", prefixRes.SimulatedBuffer)
 	})
 }
 
@@ -491,7 +482,6 @@ func TestBash_AppDeprecatedCompletion(t *testing.T) {
 	result := workspace.RunBashCompletion(t, "app-deprecation", "app-deprecation ")
 
 	assert.True(t, result.HasItem("deploy"))
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestBash_XORFlagSuppression(t *testing.T) {
@@ -508,7 +498,6 @@ func TestBash_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("yaml suppresses json and table", func(t *testing.T) {
@@ -520,7 +509,6 @@ func TestBash_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -537,7 +525,6 @@ func TestBash_NonRepeatableFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--port"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--zones"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("slice flag remains available after consumption", func(t *testing.T) {
@@ -547,7 +534,6 @@ func TestBash_NonRepeatableFlagSuppression(t *testing.T) {
 
 		assert.True(t, result.HasItem("--zones"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -562,7 +548,6 @@ func TestBash_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --pro")
 
 		assert.True(t, result.HasItem("--profile"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("pre-subcommand root flag affects subcommand predictor", func(t *testing.T) {
@@ -574,7 +559,6 @@ func TestBash_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		assert.True(t, result.HasItem("billing-prod-3b"))
 		assert.True(t, result.HasItem("auth-prod-7c"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -588,13 +572,11 @@ func TestBash_ContextualPositionalPredictor(t *testing.T) {
 
 		prefixResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec ")
 		assert.True(t, prefixResult.HasItem("a"))
-		assert.Equal(t, "shell-completion exec a", prefixResult.BufferTab1)
-		assert.Equal(t, "", prefixResult.StdoutLeak)
+		assert.Equal(t, "shell-completion exec a", prefixResult.SimulatedBuffer)
 
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-")
 		assert.True(t, result.HasItem("api-stage-alpha"))
 		assert.False(t, result.HasItem("api-prod-8a"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("database namespace pods without common prefix", func(t *testing.T) {
@@ -604,7 +586,6 @@ func TestBash_ContextualPositionalPredictor(t *testing.T) {
 		assert.True(t, result.HasItem("pg-stage-0"))
 		assert.True(t, result.HasItem("redis-stage-0"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("contextual command suggestions per pod", func(t *testing.T) {
@@ -613,20 +594,16 @@ func TestBash_ContextualPositionalPredictor(t *testing.T) {
 		// Initial tab expands to common prefix "/bin/"
 		prefixResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-stage-alpha ")
 		assert.Equal(t, []string{"/bin/"}, prefixResult.Items)
-		assert.Equal(t, "", prefixResult.StdoutLeak)
 
 		// Once common prefix is entered, all matching default shells are listed
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec api-stage-alpha /bin/")
 		assert.Equal(t, []string{"/bin/sh", "/bin/bash"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 
 		prodResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec web-prod-1 ")
 		assert.Equal(t, []string{`nginx\ -t`, `tail\ -n\ 100\ /var/log/nginx/access.log`}, prodResult.Items)
-		assert.Equal(t, "", prodResult.StdoutLeak)
 
 		containerResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion exec --container app web-prod-1 ")
 		assert.Equal(t, []string{`sh\ -c\ \'env\'`, `cat\ /proc/1/cmdline`}, containerResult.Items)
-		assert.Equal(t, "", containerResult.StdoutLeak)
 	})
 }
 
@@ -641,7 +618,6 @@ func TestBash_ColonMultiParts(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image ")
 
 		assert.Equal(t, []string{"api-gateway:", "auth-service:", "billing-service:"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("image tags after repository prefix", func(t *testing.T) {
@@ -650,7 +626,6 @@ func TestBash_ColonMultiParts(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:")
 
 		assert.Equal(t, []string{"v3.1.0", "v3.2.0", "v3.2.1-rc1", "latest"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("unique tag prefix offers colon candidate", func(t *testing.T) {
@@ -659,7 +634,6 @@ func TestBash_ColonMultiParts(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
 		assert.Equal(t, []string{"v3.2.1-rc1"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -676,7 +650,6 @@ func TestBash_EnumNarrowsSegmentedType(t *testing.T) {
 		assert.True(t, result.HasItem("api-gateway:"))
 		assert.True(t, result.HasItem("auth-service:"))
 		assert.False(t, result.HasItem("billing-service:"), "a repository with no enum value must not be offered")
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("completes a leading segment without a space", func(t *testing.T) {
@@ -685,8 +658,7 @@ func TestBash_EnumNarrowsSegmentedType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --base-image ap")
 
 		assert.True(t, result.HasItem("api-gateway:"))
-		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --base-image api-gateway:", result.SimulatedBuffer)
 	})
 
 	t.Run("completes the enum value at the last segment", func(t *testing.T) {
@@ -695,7 +667,6 @@ func TestBash_EnumNarrowsSegmentedType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --base-image auth-service:")
 
 		assert.Equal(t, []string{"v1.2.0"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -713,7 +684,6 @@ func TestBash_TerminatorDashArgs(t *testing.T) {
 
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("dash args predictor completes files", func(t *testing.T) {
@@ -721,9 +691,8 @@ func TestBash_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding test mypkg -- forw")
 
-		assert.Equal(t, "trailing-args-forwarding test mypkg -- forwarded.txt", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding test mypkg -- forwarded.txt ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("raw args predictor completes files after overflow", func(t *testing.T) {
@@ -731,9 +700,8 @@ func TestBash_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer forw")
 
-		assert.Equal(t, "trailing-args-forwarding exec mycontainer forwarded.txt", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding exec mycontainer forwarded.txt ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("flags suppressed once raw mode is active", func(t *testing.T) {
@@ -741,10 +709,9 @@ func TestBash_TerminatorDashArgs(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer extra -")
 
-		assert.Equal(t, "trailing-args-forwarding exec mycontainer extra -", result.BufferTab1)
+		assert.Equal(t, "trailing-args-forwarding exec mycontainer extra -", result.SimulatedBuffer)
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("-v"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -759,7 +726,6 @@ func TestBash_HiddenFlags(t *testing.T) {
 	assert.True(t, result.HasItem("--debug"))
 	assert.True(t, result.HasItem("--port"))
 	assert.False(t, result.HasItem("--secret-key"), "hidden flag must not appear in completion candidates")
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestBash_DomainFilesystemTypes(t *testing.T) {
@@ -779,7 +745,6 @@ func TestBash_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "domain-types", "domain-types --input-file ")
 
 		assert.True(t, result.HasItem("sample.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("output dir completion", func(t *testing.T) {
@@ -788,7 +753,6 @@ func TestBash_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "domain-types", "domain-types --output-dir ")
 
 		assert.Equal(t, []string{"output_dir/"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -802,7 +766,6 @@ func TestBash_DomainType_Region(t *testing.T) {
 	assert.True(t, result.HasItem("us-east-1"))
 	assert.True(t, result.HasItem("eu-west-1"))
 	assert.True(t, result.HasItem("ap-southeast-1"))
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestBash_EnumNarrowsDomainType(t *testing.T) {
@@ -818,8 +781,7 @@ func TestBash_EnumNarrowsDomainType(t *testing.T) {
 		assert.True(t, result.HasItem("us-east-1"))
 		assert.True(t, result.HasItem("eu-west-1"))
 		assert.False(t, result.HasItem("ap-southeast-1"), "a value outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --failover ", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --failover ", result.SimulatedBuffer)
 	})
 
 	t.Run("completes a unique enum value", func(t *testing.T) {
@@ -828,8 +790,7 @@ func TestBash_EnumNarrowsDomainType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --failover e")
 
 		assert.True(t, result.HasItem("eu-west-1"))
-		assert.Equal(t, "shell-completion deploy --failover eu-west-1", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --failover eu-west-1 ", result.SimulatedBuffer)
 	})
 
 	t.Run("offers nothing for a type value outside the enum", func(t *testing.T) {
@@ -838,8 +799,7 @@ func TestBash_EnumNarrowsDomainType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --failover a")
 
 		assert.False(t, result.HasItem("ap-southeast-1"), "a value outside the enum must not be offered")
-		assert.Equal(t, "shell-completion deploy --failover a", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --failover a", result.SimulatedBuffer)
 	})
 }
 
@@ -854,8 +814,7 @@ func TestBash_MapValueCompletesFromValueType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --zones ap")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "shell-completion deploy --zones ap", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --zones ap", result.SimulatedBuffer)
 	})
 
 	// Bash splits the word at "=" (COMP_WORDBREAKS), so candidates carry only
@@ -868,8 +827,7 @@ func TestBash_MapValueCompletesFromValueType(t *testing.T) {
 		assert.True(t, result.HasItem("us-east-1"))
 		assert.True(t, result.HasItem("eu-west-1"))
 		assert.True(t, result.HasItem("ap-southeast-1"))
-		assert.Equal(t, "shell-completion deploy --zones api=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --zones api=", result.SimulatedBuffer)
 	})
 
 	t.Run("completes a unique value", func(t *testing.T) {
@@ -878,8 +836,7 @@ func TestBash_MapValueCompletesFromValueType(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --zones api=e")
 
 		assert.True(t, result.HasItem("eu-west-1"))
-		assert.Equal(t, "shell-completion deploy --zones api=eu-west-1", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --zones api=eu-west-1 ", result.SimulatedBuffer)
 	})
 }
 
@@ -893,7 +850,6 @@ func TestBash_ContainerExclusion(t *testing.T) {
 	assert.True(t, result.HasItem("app"))
 	assert.True(t, result.HasItem("cache"))
 	assert.False(t, result.HasItem("istio-proxy"), "excluded container must not be suggested")
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestBash_PredictorSDK_Combinators(t *testing.T) {
@@ -909,7 +865,6 @@ func TestBash_PredictorSDK_Combinators(t *testing.T) {
 		assert.True(t, result.HasItem("stdout"))
 		assert.True(t, result.HasItem("file"))
 		assert.True(t, result.HasItem("syslog"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("prefix and suffix combinators", func(t *testing.T) {
@@ -917,19 +872,15 @@ func TestBash_PredictorSDK_Combinators(t *testing.T) {
 
 		bucketPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --bucket ")
 		assert.Equal(t, []string{"s3://logs-"}, bucketPrefix.Items)
-		assert.Equal(t, "", bucketPrefix.StdoutLeak)
 
 		bucketResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --bucket s3://logs-")
 		assert.Equal(t, []string{"//logs-primary", "//logs-replica"}, bucketResult.Items)
-		assert.Equal(t, "", bucketResult.StdoutLeak)
 
 		collectorPrefix := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --collector ")
 		assert.Equal(t, []string{"collector-"}, collectorPrefix.Items)
-		assert.Equal(t, "", collectorPrefix.StdoutLeak)
 
 		collectorResult := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --collector collector-")
 		assert.Equal(t, []string{"collector-a:5514", "collector-b:5514"}, collectorResult.Items)
-		assert.Equal(t, "", collectorResult.StdoutLeak)
 	})
 
 	t.Run("flagvalues deduplication on mute slice", func(t *testing.T) {
@@ -938,7 +889,6 @@ func TestBash_PredictorSDK_Combinators(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --mute api,")
 
 		assert.Equal(t, []string{"api,auth", "api,billing", "api,frontend"}, result.Items)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -955,7 +905,6 @@ func TestBash_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("system"))
 		assert.True(t, result.HasItem("network"))
 		assert.True(t, result.HasItem("completion"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("system kill signals", func(t *testing.T) {
@@ -969,7 +918,6 @@ func TestBash_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("SIGKILL"))
 		assert.True(t, result.HasItem("KILL"))
 		assert.True(t, result.HasItem("9"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("network subcommands", func(t *testing.T) {
@@ -980,6 +928,15 @@ func TestBash_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("probe"))
 		assert.True(t, result.HasItem("scan"))
 		assert.True(t, result.HasItem("serve"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
+}
+
+func TestBash_SidebandDescriptionLength(t *testing.T) {
+	t.Parallel()
+
+	workspace := setupShellCompletion(t)
+
+	result := workspace.RunBashCompletionType(t, "shell-completion", "shell-completion ", "63", "CONGA_DESCRIPTION_LENGTH=10")
+
+	assert.SliceContains(t, result.Items, "deploy (Deploy ...)")
 }

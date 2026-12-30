@@ -114,7 +114,7 @@ func setupRawtool(t *testing.T) *shell.Workspace {
 }
 
 // exactValues returns each captured value followed by its elvish code suffix,
-// without trimming. The fish harness has already trimmed its values.
+// without trimming.
 func exactValues(candidates []shell.Candidate) []string {
 	return slicex.Map(candidates, func(candidate shell.Candidate) string { return candidate.Value + candidate.CodeSuffix })
 }

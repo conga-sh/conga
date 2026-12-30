@@ -17,7 +17,7 @@ autoload -Uz compinit
 if [[ -n "$CONGA_ZCOMPDUMP" && -f "$CONGA_ZCOMPDUMP" ]]; then
     compinit -C -d "$CONGA_ZCOMPDUMP"
 else
-    compinit -D
+    compinit -u -D
 fi
 
 # Pre-setup hook if specified
@@ -234,8 +234,7 @@ run_test_completion() {
 
     print "COMPSTATE_INSERT:${compstate[insert]}"
 
-    local buffer_tab1="$CMD_LINE"
-    local buffer_tab2="$CMD_LINE"
+    local simulated_buffer="$CMD_LINE"
 
     local -a matching_candidates=()
     for item in "${_all_captured_candidates[@]}"; do
@@ -245,34 +244,24 @@ run_test_completion() {
     done
 
     if [[ -z "${compstate[insert]}" || "${compstate[insert]}" == "0" || "${compstate[insert]}" == "automenu" ]]; then
-        buffer_tab1="$CMD_LINE"
-        if (( ${#matching_candidates[@]} > 0 )); then
-            local first_cand="${matching_candidates[1]}"
-            if [[ "$CMD_LINE" == *" " ]]; then
-                buffer_tab2="${CMD_LINE}${first_cand}"
-            else
-                buffer_tab2="${CMD_LINE%${PREFIX}}${first_cand}"
-            fi
-        fi
+        simulated_buffer="$CMD_LINE"
     elif [[ "${compstate[insert]}" == "menu" ]]; then
         if (( ${#matching_candidates[@]} > 0 )); then
             local first_cand="${matching_candidates[1]}"
             if [[ "$CMD_LINE" == *" " ]]; then
-                buffer_tab1="${CMD_LINE}${first_cand}"
+                simulated_buffer="${CMD_LINE}${first_cand}"
             else
-                buffer_tab1="${CMD_LINE%${PREFIX}}${first_cand}"
+                simulated_buffer="${CMD_LINE%${PREFIX}}${first_cand}"
             fi
-            buffer_tab2="$buffer_tab1"
         fi
     else
         if (( ${#matching_candidates[@]} == 1 )); then
             local only_cand="${matching_candidates[1]}"
             if [[ "$CMD_LINE" == *" " ]]; then
-                buffer_tab1="${CMD_LINE}${only_cand}"
+                simulated_buffer="${CMD_LINE}${only_cand}"
             else
-                buffer_tab1="${CMD_LINE%${PREFIX}}${only_cand}"
+                simulated_buffer="${CMD_LINE%${PREFIX}}${only_cand}"
             fi
-            buffer_tab2="$buffer_tab1"
         elif (( ${#matching_candidates[@]} > 1 )); then
             local lcp="${matching_candidates[1]}"
             for cand in "${matching_candidates[@]:1}"; do
@@ -282,24 +271,15 @@ run_test_completion() {
             done
             if [[ -n "$lcp" && ${#lcp} -gt ${#PREFIX} ]]; then
                 if [[ "$CMD_LINE" == *" " ]]; then
-                    buffer_tab1="${CMD_LINE}${lcp}"
+                    simulated_buffer="${CMD_LINE}${lcp}"
                 else
-                    buffer_tab1="${CMD_LINE%${PREFIX}}${lcp}"
+                    simulated_buffer="${CMD_LINE%${PREFIX}}${lcp}"
                 fi
-            fi
-            local first_cand="${matching_candidates[1]}"
-            if [[ "$CMD_LINE" == *" " ]]; then
-                buffer_tab2="${CMD_LINE}${first_cand}"
-            else
-                buffer_tab2="${CMD_LINE%${PREFIX}}${first_cand}"
             fi
         fi
     fi
 
-    print -r -- "BUFFER_TAB1:${buffer_tab1}"
-    print "CURSOR_TAB1:${#buffer_tab1}"
-    print -r -- "BUFFER_TAB2:${buffer_tab2}"
-    print "CURSOR_TAB2:${#buffer_tab2}"
+    print -r -- "SIMULATED_BUFFER:${simulated_buffer}"
 }
 
 run_test_completion

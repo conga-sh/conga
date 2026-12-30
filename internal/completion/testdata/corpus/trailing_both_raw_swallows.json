@@ -1,4 +1,12 @@
 {
+  "words": [
+    "both",
+    "svc",
+    "extra",
+    "--",
+    ""
+  ],
+  "compline": "corpusctl both svc extra -- ",
   "items": [
     {
       "value": "forwarded.txt",

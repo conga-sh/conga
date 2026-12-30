@@ -1,4 +1,9 @@
 {
+  "words": [
+    "exec",
+    "\"b"
+  ],
+  "compline": "corpusctl exec \"b",
   "items": [
     {
       "value": "bash",

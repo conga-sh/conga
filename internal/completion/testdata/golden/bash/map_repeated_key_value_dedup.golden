@@ -1,2 +1,3 @@
-D	nospace
-C	owner=alice,owner=
+D	noprefix
+C	bob
+C	carol

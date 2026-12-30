@@ -1,4 +1,9 @@
 {
+  "words": [
+    "d",
+    ""
+  ],
+  "compline": "corpusctl d ",
   "items": [
     {
       "value": "--env",

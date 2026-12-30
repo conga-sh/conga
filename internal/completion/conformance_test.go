@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -83,6 +84,8 @@ type conformanceDirectives struct {
 }
 
 type conformanceFixture struct {
+	Words      []string              `json:"words"`
+	CompLine   string                `json:"compline"`
 	Items      []conformanceItem     `json:"items"`
 	Directives conformanceDirectives `json:"directives"`
 	Usage      string                `json:"usage"`
@@ -94,8 +97,6 @@ type conformanceFixture struct {
 // testdata/golden/<mode>/<fixture>.golden. Structural invariants that a
 // snapshot cannot express (the export round-trip, field-presence rules) are
 // covered separately.
-//
-
 func TestConformance_GoldenReplay(t *testing.T) {
 	fixtures := loadCorpusFixtures(t)
 	produced := make(map[string]bool, len(goldenModes)*len(fixtures))
@@ -117,7 +118,7 @@ func TestConformance_GoldenReplay(t *testing.T) {
 					t.Setenv(key, value)
 				}
 
-				formatted := completion.NewSession(mode.shell, "").Format("", resultFromFixture(fixture))
+				formatted := replayFixture(t, mode.shell, fixture)
 
 				if singleLineFramings[mode.shell] {
 					assert.NotContains(t, formatted, "\n", mode.name+" framing must be a single line")
@@ -208,8 +209,6 @@ func TestConformance_ExportReplay(t *testing.T) {
 // disabled and enabled, while zsh merges flag tags by default and keeps the
 // engine's separate tags under CONGA_MERGE_FLAGS=false
 // (docs/completion-wire-protocol.md §4.2).
-//
-
 func TestConformance_MergeFlags(t *testing.T) {
 	fixtures := loadCorpusFixtures(t)
 	assertx.MapContainsKey(t, fixtures, "deploy_bare")
@@ -267,6 +266,75 @@ func TestConformance_MergeFlags(t *testing.T) {
 
 		assert.Equal(t, baseline, merged)
 	})
+}
+
+// TestConformance_BashInsertion pins the bash insertion strings produced by
+// replayFixture for representative fixtures so -update cannot freeze a broken
+// golden when COMP_LINE replay regresses.
+func TestConformance_BashInsertion(t *testing.T) {
+	fixtures := loadCorpusFixtures(t)
+
+	cases := []struct {
+		fixture  string
+		expected []string
+	}{
+		{
+			fixture:  "deploy_enum_attached_filtered",
+			expected: []string{"C\tproduction"},
+		},
+		{
+			fixture:  "deploy_attached_quoted_enum",
+			expected: []string{"C\tproduction\""},
+		},
+		{
+			fixture:  "exec_single_quoted_prefix",
+			expected: []string{"C\tsh'"},
+		},
+		{
+			fixture:  "map_values_separate",
+			expected: []string{"C\tcore", "C\tfrontend", "C\tinfra"},
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.fixture, func(t *testing.T) {
+			for _, key := range driverEnvVars {
+				t.Setenv(key, "")
+			}
+
+			assertx.MapContainsKey(t, fixtures, testCase.fixture)
+			formatted := replayFixture(t, "bash", fixtures[testCase.fixture])
+
+			var candidates []string
+
+			for line := range strings.SplitSeq(formatted, "\n") {
+				if strings.HasPrefix(line, "C\t") {
+					candidates = append(candidates, line)
+				}
+			}
+
+			assert.Equal(t, testCase.expected, candidates)
+		})
+	}
+}
+
+func replayFixture(t *testing.T, targetShell string, fixture conformanceFixture) string {
+	t.Helper()
+
+	t.Setenv("COMP_LINE", fixture.CompLine)
+	t.Setenv("COMP_POINT", strconv.Itoa(len(fixture.CompLine)))
+
+	session := completion.NewSession(targetShell, "")
+
+	patched, err := session.Patch(fixture.Words)
+	assert.NoError(t, err)
+
+	toComplete := ""
+	if len(patched) > 0 {
+		toComplete = patched[len(patched)-1]
+	}
+
+	return session.Format(toComplete, resultFromFixture(fixture))
 }
 
 // loadCorpusFixtures reads every snapshot fixture from the embedded corpus.

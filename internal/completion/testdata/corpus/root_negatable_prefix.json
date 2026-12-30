@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--no"
+  ],
+  "compline": "corpusctl --no",
   "items": [
     {
       "value": "--no-verbose",

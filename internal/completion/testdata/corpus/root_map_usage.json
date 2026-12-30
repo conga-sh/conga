@@ -1,4 +1,9 @@
 {
+  "words": [
+    "--env-vars",
+    ""
+  ],
+  "compline": "corpusctl --env-vars ",
   "items": [],
   "directives": {
     "error": false,
