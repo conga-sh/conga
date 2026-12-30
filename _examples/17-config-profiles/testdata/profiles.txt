@@ -4,7 +4,7 @@
 # 1. Multi-file merge via repeated -c flags: later files override earlier ones
 exec config-profiles -c deploy/base.yaml -c deploy/prod.yaml
 stdout '⚙  config-profiles'
-stdout '-c, --config-files\s+conga\.ConfigFile\s+deploy/base\.yaml, deploy/prod\.yaml\s+● cli --config-file'
+stdout '-c, --config-file\s+conga\.ConfigFile\s+deploy/base\.yaml, deploy/prod\.yaml\s+● cli --config-file'
 stdout '--host\s+string\s+base\.example\.com\s+● config deploy[/\\]base\.yaml'
 stdout '-p, --port\s+int\s+9443\s+● config deploy[/\\]prod\.yaml'
 stdout '--log-level\s+string\s+warn\s+● config deploy[/\\]prod\.yaml'
@@ -20,7 +20,7 @@ stdout 'deploy[/\\]prod\.yaml\s+loaded'
 
 # 3. Comma-separated file list in a single flag
 exec config-profiles -c 'deploy/base.yaml,deploy/prod.yaml'
-stdout '-c, --config-files\s+conga\.ConfigFile\s+deploy/base\.yaml, deploy/prod\.yaml\s+● cli --config-file'
+stdout '-c, --config-file\s+conga\.ConfigFile\s+deploy/base\.yaml, deploy/prod\.yaml\s+● cli --config-file'
 stdout '-p, --port\s+int\s+9443\s+● config deploy[/\\]prod\.yaml'
 
 # 4. Search-path fallback: Cascading() merges all existing fallback files

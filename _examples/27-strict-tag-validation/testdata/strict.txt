@@ -11,5 +11,6 @@ stdout '--retries\s+int\s+3\s+· default'
 
 # 2. Third-party tags are inert: they never surface in help or the inspector
 exec strict-tag-validation --help
+stdout '--email=STRING\s+Contact email$'
 ! stdout 'validate'
 ! stdout 'db:'

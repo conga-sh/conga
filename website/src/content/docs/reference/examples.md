@@ -611,11 +611,11 @@ log-level: warn
 ```
 ```sh label="Run"
 $ go run ./_examples/17-config-profiles -c deploy/base.yaml -c deploy/prod.yaml
-    FIELD                TYPE               VALUE                                SOURCE
-    -c, --config-files   conga.ConfigFile   deploy/base.yaml, deploy/prod.yaml   ● cli --config-file
-    --host               string             base.example.com                     ● config deploy/base.yaml
-    -p, --port           int                9443                                 ● config deploy/prod.yaml
-    --log-level          string             warn                                 ● config deploy/prod.yaml
+    FIELD               TYPE               VALUE                                SOURCE
+    -c, --config-file   conga.ConfigFile   deploy/base.yaml, deploy/prod.yaml   ● cli --config-file
+    --host              string             base.example.com                     ● config deploy/base.yaml
+    -p, --port          int                9443                                 ● config deploy/prod.yaml
+    --log-level         string             warn                                 ● config deploy/prod.yaml
 ```
 :::
 

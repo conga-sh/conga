@@ -60,6 +60,7 @@ go run ./_examples/29-feature-toggles -c features.yaml admin
 
 The complete scenarios live in [`testdata/`](testdata/):
 [`baseline.txt`](testdata/baseline.txt) (default posture and enforcement),
+[`flag.txt`](testdata/flag.txt) (command-line activation and validation),
 [`env.txt`](testdata/env.txt) (environment activation),
 [`config.txt`](testdata/config.txt) (configuration activation and validation),
 and [`completion.txt`](testdata/completion.txt) (completion pruning).

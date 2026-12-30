@@ -27,4 +27,6 @@ stdout '--literal=STRING\s+Literal braces: \{\{not-a-variable\}\}'
 
 # 6. Running with values resolves the flags
 exec help-variables --inlined 9000 --environment prod --zones a --zones b
-stdout 'inlined'
+stdout '--inlined\s+int\s+9000\s+● cli --inlined'
+stdout '--environment\s+string\s+prod\s+● cli --environment'
+stdout '--zones\s+\[\]string\s+\[a, b\]\s+● cli --zones'

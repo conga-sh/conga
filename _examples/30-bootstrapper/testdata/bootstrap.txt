@@ -60,11 +60,11 @@ stderr 'unsupported pipeline file version "2"'
 exit-status 1 bootstrapper -f unknown_key.yaml
 stderr 'field paralelism not found'
 
-# 7. Help does not run Bootstrap: an empty directory has no pipeline file.
+# 7. Help does not run Bootstrap: -f missing.yaml would fail if Bootstrap ran.
 mkdir empty
 cd empty
-exec bootstrapper --help
-stdout 'Usage:'
+exec bootstrapper -f missing.yaml --help
+stdout 'Usage:\n  bootstrapper \[flags\]'
 
 # 8. The default pipeline.yaml is optional: without it the runner falls back
 #    to flag defaults, while a file named with -f or FLOW_FILE must exist.

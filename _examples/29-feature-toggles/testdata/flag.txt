@@ -1,0 +1,29 @@
+# TestScript for 29-feature-toggles — activation from the command line.
+
+# Isolate the conventional XDG config tier from the host machine.
+env HOME=$WORK/home
+env XDG_CONFIG_HOME=$WORK/xdg
+
+# 1. --feature-gates activates a gated flag.
+exec feature-toggles --feature-gates http3=true --quic
+stdout '--feature-gates\s+main\.experiments\s+.*● cli --feature-gates'
+stdout 'listen=:8080 cache=128 quic=true insecure=false'
+stdout 'features: http3=true admin-api=false strict-tls=true metrics=true'
+
+# 2. --feature-gates activates a gated command.
+exec feature-toggles --feature-gates admin-api=true admin
+stdout 'admin: API listening on :9090'
+
+# 3. The command line outranks the environment for each feature it names; the
+#    environment still supplies the rest.
+env API_FEATURES=http3=true,metrics=false
+exec feature-toggles --feature-gates http3=false
+stdout 'features: http3=false admin-api=false strict-tls=true metrics=false'
+exit-status 2 feature-toggles --feature-gates http3=false --quic
+stderr 'flag --quic requires feature "http3"'
+env API_FEATURES=
+
+# 4. An unknown feature on the command line is a usage error.
+exit-status 2 feature-toggles --feature-gates htt3=true
+stderr '^feature-toggles: error: unknown feature "htt3"$'
+stderr 'hint: did you mean "http3"\?'

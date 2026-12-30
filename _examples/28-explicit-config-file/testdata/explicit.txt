@@ -48,6 +48,27 @@ stdout 'Value provenance for'
 stdout 'bootstrap\.yaml\s+does not exist \(named by the application\)'
 stderr 'config file "bootstrap\.yaml" does not exist'
 
+# 8. A file the user names replaces the missing default file
+exec explicit-config-file -c override.yaml
+stdout '--host\s+string\s+override\.example\.com\s+● config override\.yaml'
+
+env WEB_CONFIG=env.yaml
+exec explicit-config-file
+stdout '--host\s+string\s+env\.example\.com\s+● config env\.yaml'
+env WEB_CONFIG=
+
+# 9. A missing file the user names is fatal
+cp override.yaml bootstrap.yaml
+exit-status 1 explicit-config-file -c missing.yaml
+! stdout .
+stderr '^explicit-config-file: error: config file "missing\.yaml" does not exist$'
+
+env WEB_CONFIG=missing.yaml
+exit-status 1 explicit-config-file
+! stdout .
+stderr 'config file "missing\.yaml" does not exist'
+env WEB_CONFIG=
+
 -- bootstrap.yaml --
 host: explicit.example.com
 port: 9100

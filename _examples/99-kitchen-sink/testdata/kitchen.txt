@@ -194,12 +194,15 @@ env KITCHEN_SINK_FEATURE_COMPRESSION=
 #     them while inactive is a usage error (exit 2). The CLI map flag and the
 #     per-feature environment both activate the gate.
 exec kitchen-sink --help
+stdout '--feature-gates'
 ! stdout 'experimental'
 ! stdout 'http3-port'
 
 exec kitchen-sink __complete export --
+stdout '"value":"--feature-gates"'
 ! stdout '"value":"--http3-port"'
 exec kitchen-sink __complete export ''
+stdout '"value":"feature-state"'
 ! stdout '"value":"experimental"'
 
 exit-status 2 kitchen-sink --http3-port 9000
@@ -213,6 +216,14 @@ stdout 'experimental'
 stdout '--http3-port'
 exec kitchen-sink experimental --probe
 stdout 'experimental: QUIC listener on :8443 probe=true'
+env KITCHEN_SINK_FEATURE_HTTP3=
+
+exec kitchen-sink --feature-gates http3=true experimental --probe
+stdout 'experimental: QUIC listener on :8443 probe=true'
+
+env KITCHEN_SINK_FEATURE_HTTP3=true
+exec kitchen-sink --feature-gates http3=false,compression=2 feature-state
+stdout 'features: http3=false strict-tls=true metrics=true compression=2'
 env KITCHEN_SINK_FEATURE_HTTP3=
 
 # 18. The features config section maps onto the same gates in every format.
