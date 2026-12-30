@@ -1,4 +1,10 @@
 {
+  "words": [
+    "exec",
+    "img",
+    ""
+  ],
+  "compline": "corpusctl exec img ",
   "items": [
     {
       "value": "script.sh",

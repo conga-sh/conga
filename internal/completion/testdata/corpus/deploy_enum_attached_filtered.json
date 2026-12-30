@@ -1,4 +1,9 @@
 {
+  "words": [
+    "deploy",
+    "--env=pr"
+  ],
+  "compline": "corpusctl deploy --env=pr",
   "items": [
     {
       "value": "--env=production",

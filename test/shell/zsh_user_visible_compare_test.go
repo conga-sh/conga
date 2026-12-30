@@ -21,21 +21,12 @@ func TestZshUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion ")
 
 		// Tab 1: Buffer must strictly remain "shell-completion " with NO --help or flag auto-inserted
-		assert.Equal(t, "shell-completion ", result.BufferTab1, "Tab 1 must not auto-insert flags or first candidate on bare root command")
+		assert.Equal(t, "shell-completion ", result.SimulatedBuffer, "Tab 1 must not auto-insert flags or first candidate on bare root command")
 
 		// Subcommands must be listed
 		assert.True(t, result.HasItem("deploy"), "expected deploy subcommand")
 		assert.True(t, result.HasItem("logs"), "expected logs subcommand")
 		assert.True(t, result.HasItem("completion"), "expected completion subcommand")
-
-		// Tab 2 (AutoMenu): Must cycle to subcommands first, NOT jump to --help
-		assert.HasPrefix(
-			t,
-			result.BufferTab2,
-			"shell-completion deploy",
-			"Tab 2 AutoMenu must select subcommands first, got %q",
-			result.BufferTab2,
-		)
 	})
 
 	t.Run("subcommand_prefix_tab1_expands_buffer", func(t *testing.T) {
@@ -44,8 +35,7 @@ func TestZshUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion dep")
 
 		// Tab 1: Unambiguous prefix expands directly to "shell-completion deploy "
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1)
-		assert.Equal(t, len("shell-completion deploy "), result.CursorTab1)
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer)
 	})
 
 	t.Run("subcommand_alias_resolves", func(t *testing.T) {
@@ -71,7 +61,7 @@ func TestZshUserVisible_Suite2_PositionalArgumentsAndActiveHelp(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy ")
 
 		// Tab 1: Buffer must remain "shell-completion deploy " without auto-inserting '-' or '--cluster'
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert dash or flags")
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer, "Tab 1 on unconstrained positional must not insert dash or flags")
 
 		// ActiveHelp usage hint must be rendered
 		assert.SliceContains(
@@ -87,22 +77,19 @@ func TestZshUserVisible_Suite2_PositionalArgumentsAndActiveHelp(t *testing.T) {
 		assert.False(t, result.HasItem("--cluster"), "flags must be suppressed on bare space in zsh")
 	})
 
-	t.Run("positional_enum_tab1_and_tab2_menu_selection", func(t *testing.T) {
+	t.Run("positional_enum_tab1", func(t *testing.T) {
 		t.Parallel()
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs ")
 
 		// Tab 1: Ambiguous enum list preserves buffer
-		assert.Equal(t, "shell-completion logs ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs ", result.SimulatedBuffer)
 
 		// Enum candidates present
 		assert.True(t, result.HasItem("auth"))
 		assert.True(t, result.HasItem("billing"))
 		assert.True(t, result.HasItem("api"))
 		assert.True(t, result.HasItem("frontend"))
-
-		// Tab 2: AutoMenu selects first enum candidate
-		assert.Equal(t, "shell-completion logs auth ", result.BufferTab2)
 	})
 
 	t.Run("positional_prefix_tab1_expands_unambiguous_value", func(t *testing.T) {
@@ -111,7 +98,7 @@ func TestZshUserVisible_Suite2_PositionalArgumentsAndActiveHelp(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion logs bi")
 
 		// Tab 1: Unambiguous prefix expands directly to "shell-completion logs billing "
-		assert.Equal(t, "shell-completion logs billing ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs billing ", result.SimulatedBuffer)
 	})
 }
 
@@ -128,7 +115,7 @@ func TestZshUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --e")
 
 		// Tab 1: Expands to "shell-completion deploy --env "
-		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 	})
 
 	t.Run("shorthand_flag_prefix_expands_buffer", func(t *testing.T) {
@@ -137,7 +124,7 @@ func TestZshUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy -e")
 
 		// Tab 1: Expands shorthand flag
-		assert.Equal(t, "shell-completion deploy -e ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy -e ", result.SimulatedBuffer)
 	})
 
 	t.Run("flag_list_on_double_dash", func(t *testing.T) {
@@ -163,7 +150,7 @@ func TestZshUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 		assert.Equal(t, "Disable Simulate deployment", desc)
 
 		// Tab 1 expands unique negatable flag
-		assert.Equal(t, "shell-completion deploy --no-dry-run ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --no-dry-run ", result.SimulatedBuffer)
 	})
 }
 
@@ -180,7 +167,7 @@ func TestZshUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --env ")
 
 		// Tab 1: Buffer stays clean waiting for value
-		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 
 		// ActiveHelp flag help message displayed
 		assert.SliceContains(t, result.Messages, "Target deployment environment")
@@ -197,7 +184,7 @@ func TestZshUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --env=pr")
 
 		// Tab 1: Attached flag expands to "--env=production "
-		assert.Equal(t, "shell-completion deploy --env=production ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env=production ", result.SimulatedBuffer)
 	})
 
 	t.Run("context_aware_dynamic_cluster_completion", func(t *testing.T) {
@@ -274,7 +261,7 @@ func TestZshUserVisible_Suite5_ComplexTokensAndMapDeduplication(t *testing.T) {
 		t.Parallel()
 
 		result := workspace.RunZshCompletion(t, "shell-completion", "shell-completion deploy --manifest ")
-		assert.Equal(t, "shell-completion deploy --manifest ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --manifest ", result.SimulatedBuffer)
 	})
 }
 

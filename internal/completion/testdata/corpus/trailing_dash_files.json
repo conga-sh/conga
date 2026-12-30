@@ -1,4 +1,11 @@
 {
+  "words": [
+    "forward",
+    "svc",
+    "--",
+    ""
+  ],
+  "compline": "corpusctl forward svc -- ",
   "items": [
     {
       "value": "manifest.yaml",

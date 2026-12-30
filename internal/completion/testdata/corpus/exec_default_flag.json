@@ -1,4 +1,10 @@
 {
+  "words": [
+    "exec",
+    "--namespace",
+    ""
+  ],
+  "compline": "corpusctl exec --namespace ",
   "items": [],
   "directives": {
     "error": false,

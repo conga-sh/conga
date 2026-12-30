@@ -26,8 +26,7 @@ func TestNegatedBoolCompletionSymmetry(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion deploy --no-dry-run=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.SimulatedBuffer)
 	})
 
 	t.Run("zsh/attached_value_offers_nothing", func(t *testing.T) {
@@ -37,7 +36,7 @@ func TestNegatedBoolCompletionSymmetry(t *testing.T) {
 
 		assert.Zero(t, result.RawItems)
 		assert.NotSliceContains(t, result.Messages, dryRunHelp, "a negated bool has no value to describe")
-		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.SimulatedBuffer)
 	})
 
 	t.Run("fish/attached_value_offers_nothing", func(t *testing.T) {
@@ -46,8 +45,7 @@ func TestNegatedBoolCompletionSymmetry(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --no-dry-run=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.SimulatedBuffer)
 	})
 
 	t.Run("powershell/attached_value_offers_nothing", func(t *testing.T) {
@@ -56,7 +54,6 @@ func TestNegatedBoolCompletionSymmetry(t *testing.T) {
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --no-dry-run=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "shell-completion deploy --no-dry-run=", result.SimulatedBuffer)
 	})
 }

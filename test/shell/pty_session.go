@@ -130,6 +130,36 @@ func (s *PtySession) CaptureWhen(ready func(*PtyResult) bool) *PtyResult {
 	}
 }
 
+// LookupShell locates the executable for shellName using its CONGA_*_BIN
+// override or PATH lookups. A missing shell skips the test, or fails it when
+// CONGA_REQUIRE_SHELLS=all.
+func LookupShell(t *testing.T, shellName string) string {
+	t.Helper()
+
+	shellSpec, ok := ptyShellSpecs[shellName]
+	if !ok {
+		t.Fatalf("unknown shell %q; supported: %v", shellName, ptySupportedShells())
+	}
+
+	if override := os.Getenv(shellSpec.envOverride); override != "" {
+		return override
+	}
+
+	for _, candidate := range shellSpec.lookups {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+
+	if requireShells() {
+		t.Fatalf("%s binary not found on PATH and CONGA_REQUIRE_SHELLS=all", shellSpec.lookups[0])
+	}
+
+	t.Skipf("%s binary not found on PATH; skipping %s test", shellSpec.lookups[0], shellName)
+
+	return ""
+}
+
 func (s *PtySession) captureNow() *PtyResult {
 	screen := s.tmux("capture-pane", "-p", "-t", s.sessionName)
 	escaped := s.tmux("capture-pane", "-p", "-e", "-t", s.sessionName)
@@ -248,19 +278,27 @@ func (s *PtySession) killServer() {
 func (ws *Workspace) StartPtySession(t *testing.T, binaryName, shellName string) *PtySession {
 	t.Helper()
 
+	return ws.StartPtySessionWithRC(t, binaryName, shellName, "")
+}
+
+// StartPtySessionWithRC starts an interactive PTY shell session like
+// StartPtySession, appending extraRC to the shell's startup file.
+func (ws *Workspace) StartPtySessionWithRC(t *testing.T, binaryName, shellName, extraRC string) *PtySession {
+	t.Helper()
+
 	if _, err := exec.LookPath("tmux"); err != nil {
+		if requireShells() {
+			t.Fatal("tmux binary not found on PATH and CONGA_REQUIRE_SHELLS=all")
+		}
+
 		t.Skip("tmux binary not found on PATH; skipping PTY completion test")
 	}
 
-	shellSpec, ok := ptyShellSpecs[shellName]
-	if !ok {
-		t.Fatalf("unknown PTY shell %q; supported: %v", shellName, ptySupportedShells())
-	}
-
-	shellPath := ws.lookupPtyShell(t, shellSpec)
+	shellPath := LookupShell(t, shellName)
+	shellSpec := ptyShellSpecs[shellName]
 	scriptPath := ws.writePtyCompletionScript(t, binaryName, shellName)
 
-	launchArgs := shellSpec.writeRC(t, ws, shellPath, scriptPath)
+	launchArgs := shellSpec.writeRC(t, ws, shellPath, scriptPath, extraRC)
 
 	socketDir := newTmuxSocketDir(t)
 
@@ -285,24 +323,6 @@ func (ws *Workspace) StartPtySession(t *testing.T, binaryName, shellName string)
 	session.waitForPrompt(ptyPromptDeadline)
 
 	return session
-}
-
-func (ws *Workspace) lookupPtyShell(t *testing.T, shellSpec ptyShellSpec) string {
-	t.Helper()
-
-	if override := os.Getenv(shellSpec.envOverride); override != "" {
-		return override
-	}
-
-	for _, candidate := range shellSpec.lookups {
-		if path, err := exec.LookPath(candidate); err == nil {
-			return path
-		}
-	}
-
-	t.Skipf("%s binary not found on PATH; skipping PTY completion test", shellSpec.lookups[0])
-
-	return ""
 }
 
 // ptyEnvironment builds the tmux client/server environment: the tmux server
@@ -350,6 +370,10 @@ func (ws *Workspace) writePtyCompletionScript(t *testing.T, binaryName, shellNam
 	})
 
 	return scriptPath
+}
+
+func requireShells() bool {
+	return os.Getenv("CONGA_REQUIRE_SHELLS") == "all"
 }
 
 // ptySignificantLines splits a captured pane into trimmed lines with trailing

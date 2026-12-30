@@ -1,4 +1,9 @@
 {
+  "words": [
+    "--features",
+    "net,"
+  ],
+  "compline": "corpusctl --features net,",
   "items": [],
   "directives": {
     "error": false,

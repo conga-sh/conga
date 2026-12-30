@@ -1,2 +1,3 @@
-D	nospace
-C	team=core,
+D	noprefix nospace
+C	core,owner=
+C	core,tier=

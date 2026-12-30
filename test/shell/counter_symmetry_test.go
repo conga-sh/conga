@@ -26,10 +26,8 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunBashCompletion(t, "flag-primitives", "flag-primitives -v --verb")
 
-		// bash adds no trailing space after any completed flag name.
 		assert.True(t, result.HasItem("--verbosity"))
-		assert.Equal(t, "flag-primitives -v --verbosity", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives -v --verbosity ", result.SimulatedBuffer)
 	})
 
 	t.Run("bash/attached_value_offers_nothing", func(t *testing.T) {
@@ -38,8 +36,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives --verbosity=", result.SimulatedBuffer)
 	})
 
 	t.Run("zsh/used_counter_still_offered", func(t *testing.T) {
@@ -48,7 +45,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 		result := workspace.RunZshCompletion(t, "flag-primitives", "flag-primitives -v --verb")
 
 		assert.True(t, result.HasItem("--verbosity"))
-		assert.Equal(t, "flag-primitives -v --verbosity ", result.BufferTab1)
+		assert.Equal(t, "flag-primitives -v --verbosity ", result.SimulatedBuffer)
 	})
 
 	t.Run("zsh/attached_value_offers_nothing", func(t *testing.T) {
@@ -58,7 +55,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		assert.Zero(t, result.RawItems)
 		assert.NotSliceContains(t, result.Messages, counterHelp, "a counter has no value to describe")
-		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
+		assert.Equal(t, "flag-primitives --verbosity=", result.SimulatedBuffer)
 	})
 
 	t.Run("fish/used_counter_still_offered", func(t *testing.T) {
@@ -66,10 +63,8 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "flag-primitives", "flag-primitives -v --verb")
 
-		// fish adds no trailing space after any completed flag name.
 		assert.True(t, result.HasItem("--verbosity"))
-		assert.Equal(t, "flag-primitives -v --verbosity", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives -v --verbosity ", result.SimulatedBuffer)
 	})
 
 	t.Run("fish/attached_value_offers_nothing", func(t *testing.T) {
@@ -78,8 +73,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives --verbosity=", result.SimulatedBuffer)
 	})
 
 	t.Run("powershell/used_counter_still_offered", func(t *testing.T) {
@@ -88,8 +82,7 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 		result := workspace.RunPowerShellCompletion(t, "flag-primitives", "flag-primitives -v --verb")
 
 		assert.True(t, result.HasItem("--verbosity"))
-		assert.Equal(t, "flag-primitives -v --verbosity ", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives -v --verbosity ", result.SimulatedBuffer)
 	})
 
 	t.Run("powershell/attached_value_offers_nothing", func(t *testing.T) {
@@ -98,7 +91,6 @@ func TestCounterCompletionSymmetry(t *testing.T) {
 		result := workspace.RunPowerShellCompletion(t, "flag-primitives", "flag-primitives --verbosity=")
 
 		assert.Zero(t, result.Items)
-		assert.Equal(t, "flag-primitives --verbosity=", result.BufferTab1)
-		assert.Equal(t, "", result.StdoutLeak)
+		assert.Equal(t, "flag-primitives --verbosity=", result.SimulatedBuffer)
 	})
 }

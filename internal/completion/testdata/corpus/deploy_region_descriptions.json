@@ -1,4 +1,10 @@
 {
+  "words": [
+    "deploy",
+    "--region",
+    ""
+  ],
+  "compline": "corpusctl deploy --region ",
   "items": [
     {
       "value": "us-east-1",

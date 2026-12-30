@@ -1,4 +1,4 @@
 D	noprefix
-C	--env=staging
-C	--env=production
-C	--env=qa
+C	staging
+C	production
+C	qa

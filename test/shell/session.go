@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -50,14 +49,10 @@ type Candidate struct {
 
 // BashResult contains completion candidates captured from a real Bash session.
 type BashResult struct {
-	RawOutput  string
-	BufferTab1 string
-	CursorTab1 int
-	BufferTab2 string
-	CursorTab2 int
-	Items      []string
-	Messages   []string
-	StdoutLeak string
+	RawOutput       string
+	SimulatedBuffer string
+	Items           []string
+	Messages        []string
 	// Compopts lists the arguments of each compopt call the completer made,
 	// in order (the harness mocks compopt, which needs a live completion).
 	Compopts []string
@@ -70,11 +65,9 @@ func (r *BashResult) HasItem(value string) bool {
 
 // ElvishResult contains completion candidates captured from an Elvish session.
 type ElvishResult struct {
-	RawOutput  string
-	BufferTab1 string
-	BufferTab2 string
-	Candidates []Candidate
-	StdoutLeak string
+	RawOutput       string
+	SimulatedBuffer string
+	Candidates      []Candidate
 }
 
 // HasItem checks whether the candidate value is present.
@@ -112,14 +105,9 @@ func (r *ElvishResult) ItemCodeSuffix(value string) (string, bool) {
 
 // FishResult contains completion candidates captured from a real Fish session.
 type FishResult struct {
-	RawOutput  string
-	BufferTab1 string
-	CursorTab1 int
-	BufferTab2 string
-	CursorTab2 int
-	Items      []Candidate
-	Stderr     string
-	StdoutLeak string
+	RawOutput       string
+	SimulatedBuffer string
+	Items           []Candidate
 }
 
 // HasItem checks whether the specified candidate value is present.
@@ -154,12 +142,6 @@ type PowerShellItem struct {
 // PowerShellResult contains completion items captured from a real PowerShell session.
 type PowerShellResult struct {
 	RawOutput string
-	// StdoutLeak holds any text PowerShell printed before the harness JSON
-	// payload; the completion function must emit nothing there.
-	StdoutLeak string
-	// Stderr holds everything the PowerShell session wrote to stderr; the
-	// completion function must keep it empty (terminal display purity).
-	Stderr string
 	// CompletionPrefix is the prefix CompleteInput used for filtering (the
 	// word being completed).
 	CompletionPrefix string
@@ -167,10 +149,7 @@ type PowerShellResult struct {
 	// selected candidate; it must always point at the start of the word being
 	// completed so no earlier command-line content is replaced.
 	ReplacementIndex int
-	BufferTab1       string
-	CursorTab1       int
-	BufferTab2       string
-	CursorTab2       int
+	SimulatedBuffer  string
 	Items            []PowerShellItem
 }
 
@@ -212,10 +191,7 @@ type ZshResult struct {
 	GroupName       string
 	GroupNameSet    bool
 	CompstateInsert string
-	BufferTab1      string
-	CursorTab1      int
-	BufferTab2      string
-	CursorTab2      int
+	SimulatedBuffer string
 	Groups          map[string][]Candidate
 	RawItems        []string
 	Messages        []string
@@ -267,15 +243,10 @@ type NushellStyle struct {
 
 // NushellResult contains completion candidates captured from a Nushell session.
 type NushellResult struct {
-	RawOutput  string
-	BufferTab1 string
-	CursorTab1 int
-	BufferTab2 string
-	CursorTab2 int
-	Candidates []Candidate
-	Styles     map[string]NushellStyle
-	Stderr     string
-	StdoutLeak string
+	RawOutput       string
+	SimulatedBuffer string
+	Candidates      []Candidate
+	Styles          map[string]NushellStyle
 }
 
 // HasItem checks whether the candidate value is present. Values carry the
@@ -309,31 +280,11 @@ func (r *NushellResult) ItemStyle(value string) (NushellStyle, bool) {
 	return style, ok
 }
 
-func (r *BashResult) parseLine(line, trimmed string) {
-	if value, cut := strings.CutPrefix(line, "BUFFER_TAB1:"); cut {
-		r.BufferTab1 = value
+func (r *BashResult) parseLine(t *testing.T, line, trimmed string) {
+	t.Helper()
 
-		return
-	}
-
-	if value, cut := strings.CutPrefix(line, "CURSOR_TAB1:"); cut {
-		if c, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
-			r.CursorTab1 = c
-		}
-
-		return
-	}
-
-	if value, cut := strings.CutPrefix(line, "BUFFER_TAB2:"); cut {
-		r.BufferTab2 = value
-
-		return
-	}
-
-	if value, cut := strings.CutPrefix(line, "CURSOR_TAB2:"); cut {
-		if c, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
-			r.CursorTab2 = c
-		}
+	if value, cut := strings.CutPrefix(line, "SIMULATED_BUFFER:"); cut {
+		r.SimulatedBuffer = value
 
 		return
 	}
@@ -351,7 +302,7 @@ func (r *BashResult) parseLine(line, trimmed string) {
 	}
 
 	if leak, cut := strings.CutPrefix(line, "STDOUT_LEAK:"); cut {
-		r.StdoutLeak = leak
+		t.Fatalf("bash completion leaked to stdout: %s\nOutput:\n%s", leak, r.RawOutput)
 
 		return
 	}
@@ -363,7 +314,7 @@ func (r *BashResult) parseLine(line, trimmed string) {
 	}
 
 	clean := stripANSI(trimmed)
-	if clean != "" && !strings.HasPrefix(clean, "BUFFER_") && !strings.HasPrefix(clean, "CURSOR_") {
+	if clean != "" {
 		r.Messages = append(r.Messages, clean)
 	}
 }
@@ -393,15 +344,7 @@ func (ws *Workspace) RunBashCompletionType(t *testing.T, binaryName, cmdLine, co
 func (ws *Workspace) RunBashCompletionWithTypeAndSetup(t *testing.T, binaryName, cmdLine, compType, setupScript string, extraEnv ...string) *BashResult {
 	t.Helper()
 
-	bashPath, err := exec.LookPath("bash")
-	if envBash := os.Getenv("CONGA_BASH_BIN"); envBash != "" {
-		bashPath = envBash
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("bash binary not found on PATH; skipping real Bash completion test")
-	}
+	bashPath := LookupShell(t, "bash")
 
 	harnessPath := ws.createHarnessFile(t, "bash_harness_*.bash", bashHarnessScript, 0o700)
 	defer func() {
@@ -415,22 +358,14 @@ func (ws *Workspace) RunBashCompletionWithTypeAndSetup(t *testing.T, binaryName,
 
 	env := append([]string{"TERM=dumb"}, extraEnv...)
 
-	return parseBashResult(ws.executeShellCommand(t, bashPath, args, env...))
+	return parseBashResult(t, ws.executeShellCommand(t, bashPath, args, env...))
 }
 
 // RunElvishCompletion executes real Elvish completion for a given binary and command line string.
 func (ws *Workspace) RunElvishCompletion(t *testing.T, binaryName, cmdLine string, extraEnv ...string) *ElvishResult {
 	t.Helper()
 
-	elvishPath, err := exec.LookPath("elvish")
-	if envElvish := os.Getenv("CONGA_ELVISH_BIN"); envElvish != "" {
-		elvishPath = envElvish
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("elvish binary not found on PATH; skipping real Elvish completion test")
-	}
+	elvishPath := LookupShell(t, "elvish")
 
 	// Elvish invokes the arg-completer with the command name in front and the
 	// word being completed (possibly an empty string) last; the quote-aware
@@ -454,19 +389,7 @@ func (ws *Workspace) RunElvishCompletion(t *testing.T, binaryName, cmdLine strin
 func (ws *Workspace) RunNushellCompletion(t *testing.T, binaryName, cmdLine string, extraEnv ...string) *NushellResult {
 	t.Helper()
 
-	nuPath, err := exec.LookPath("nu")
-	if err != nil {
-		nuPath, err = exec.LookPath("nushell")
-	}
-
-	if envNu := os.Getenv("CONGA_NU_BIN"); envNu != "" {
-		nuPath = envNu
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("nu/nushell binary not found on PATH; skipping real Nushell completion test")
-	}
+	nuPath := LookupShell(t, "nushell")
 
 	// Nushell passes the spans raw, command name first, word being completed
 	// last (docs/completion-wire-protocol.md §3).
@@ -510,35 +433,21 @@ source %s
 do $%s_completer %s | to json
 `, nuScriptPath, wire.SanitizeIdentifier(binaryName), spansArray)
 
-	stdout, stderr := ws.executeShellCommandSplit(t, nuPath, []string{"-c", nuScript}, extraEnv...)
+	stdout := ws.executeShellCommand(t, nuPath, []string{"-c", nuScript}, extraEnv...)
 
-	result := parseNushellResult(t, stdout, cmdLine, words)
-	result.Stderr = stderr
-
-	return result
+	return parseNushellResult(t, stdout, cmdLine, words)
 }
 
 // RunFishCompletion executes real Fish completion for a given binary and command line string.
 func (ws *Workspace) RunFishCompletion(t *testing.T, binaryName, cmdLine string, extraEnv ...string) *FishResult {
 	t.Helper()
 
-	fishPath, err := exec.LookPath("fish")
-	if envFish := os.Getenv("CONGA_FISH_BIN"); envFish != "" {
-		fishPath = envFish
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("fish binary not found on PATH; skipping real Fish completion test")
-	}
+	fishPath := LookupShell(t, "fish")
 
 	fishScript := fmt.Sprintf(`source (begin; %s completion fish 2>/dev/null; or %s --completion fish; end | psub); complete -C %q`, binaryName, binaryName, cmdLine)
-	stdout, stderr := ws.executeShellCommandSplit(t, fishPath, []string{"-c", fishScript}, extraEnv...)
+	stdout := ws.executeShellCommand(t, fishPath, []string{"-c", fishScript}, extraEnv...)
 
-	result := parseFishResult(stdout, cmdLine)
-	result.Stderr = stderr
-
-	return result
+	return parseFishResult(stdout, cmdLine)
 }
 
 // RunPowerShellCompletion executes real PowerShell completion for a given binary and command line string.
@@ -556,19 +465,7 @@ func (ws *Workspace) RunPowerShellCompletion(t *testing.T, binaryName, cmdLine s
 func (ws *Workspace) RunPowerShellCompletionWithSetup(t *testing.T, binaryName, cmdLine, setupScript string, extraEnv ...string) *PowerShellResult {
 	t.Helper()
 
-	pwshPath, err := exec.LookPath("pwsh")
-	if err != nil {
-		pwshPath, err = exec.LookPath("powershell")
-	}
-
-	if envPwsh := os.Getenv("CONGA_PWSH_BIN"); envPwsh != "" {
-		pwshPath = envPwsh
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("pwsh/powershell binary not found on PATH; skipping real PowerShell completion test")
-	}
+	pwshPath := LookupShell(t, "powershell")
 
 	// The command line is embedded in a single-quoted PowerShell literal, so
 	// every character PowerShell reads as a single quote (ASCII ' and
@@ -579,9 +476,12 @@ func (ws *Workspace) RunPowerShellCompletionWithSetup(t *testing.T, binaryName, 
 	// default file completion); interactive sessions swallow that exception
 	// inside PSReadLine, so the harness mirrors PSReadLine and catches it.
 	psScript := setupScript + "\n" + fmt.Sprintf(`& { $comp = & '%s' completion powershell 2>$null; if (-not $comp) { $comp = & '%s' --completion powershell 2>$null }; $comp | Out-String | Invoke-Expression; $cc = $null; try { $cc = [System.Management.Automation.CommandCompletion]::CompleteInput('%s', %d, $null) } catch { }; $matches = @(); if ($cc) { $matches = @($cc.CompletionMatches) }; [PSCustomObject]@{ completionPrefix = [string]$cc.CompletionPrefix; replacementIndex = $cc.ReplacementIndex; items = @($matches | ForEach-Object { [PSCustomObject]@{ completionText = $_.CompletionText; listItemText = $_.ListItemText; toolTip = $_.ToolTip } }) } | ConvertTo-Json -Depth 6 }`, binaryName, binaryName, psEscapedCmdLine, utf16Length(cmdLine))
-	stdout, stderr := ws.executeShellCommandSplit(t, pwshPath, []string{"-NoProfile", "-NonInteractive", "-Command", psScript}, extraEnv...)
+	stdout := ws.executeShellCommand(t, pwshPath, []string{"-NoProfile", "-NonInteractive", "-Command", psScript}, extraEnv...)
 
 	payload, leak := splitPowerShellPayload(stdout)
+	if leak != "" {
+		t.Fatalf("powershell completion leaked to stdout: %q\nOutput:\n%s", leak, stdout)
+	}
 
 	var parsed struct {
 		CompletionPrefix string           `json:"completionPrefix"`
@@ -597,12 +497,10 @@ func (ws *Workspace) RunPowerShellCompletionWithSetup(t *testing.T, binaryName, 
 
 	// PowerShell offsets count UTF-16 code units; convert to a byte offset.
 	replacementOffset := byteOffsetForUTF16(cmdLine, parsed.ReplacementIndex)
-	bufferTab1 := cmdLine
+	simulatedBuffer := cmdLine
 
-	bufferTab2 := cmdLine
 	if len(parsed.Items) == 1 {
-		bufferTab1 = cmdLine[:replacementOffset] + parsed.Items[0].CompletionText
-		bufferTab2 = bufferTab1
+		simulatedBuffer = cmdLine[:replacementOffset] + parsed.Items[0].CompletionText
 	} else if len(parsed.Items) > 1 {
 		psCandidates := make([]Candidate, len(parsed.Items))
 		for i, it := range parsed.Items {
@@ -611,22 +509,15 @@ func (ws *Workspace) RunPowerShellCompletionWithSetup(t *testing.T, binaryName, 
 
 		lcp := commonCandidatePrefix(psCandidates)
 		if len(lcp) > len(parsed.CompletionPrefix) {
-			bufferTab1 = cmdLine[:replacementOffset] + lcp
+			simulatedBuffer = cmdLine[:replacementOffset] + lcp
 		}
-
-		bufferTab2 = cmdLine[:replacementOffset] + parsed.Items[0].CompletionText
 	}
 
 	return &PowerShellResult{
 		RawOutput:        stdout,
-		StdoutLeak:       leak,
-		Stderr:           stderr,
 		CompletionPrefix: parsed.CompletionPrefix,
 		ReplacementIndex: parsed.ReplacementIndex,
-		BufferTab1:       bufferTab1,
-		CursorTab1:       len(bufferTab1),
-		BufferTab2:       bufferTab2,
-		CursorTab2:       len(bufferTab2),
+		SimulatedBuffer:  simulatedBuffer,
 		Items:            parsed.Items,
 	}
 }
@@ -644,15 +535,7 @@ func (ws *Workspace) RunZshCompletion(t *testing.T, binaryName, cmdLine string, 
 func (ws *Workspace) RunZshCompletionWithSetup(t *testing.T, binaryName, cmdLine, setupScript string, extraEnv ...string) *ZshResult {
 	t.Helper()
 
-	zshPath, err := exec.LookPath("zsh")
-	if envZsh := os.Getenv("CONGA_ZSH_BIN"); envZsh != "" {
-		zshPath = envZsh
-		err = nil
-	}
-
-	if err != nil {
-		t.Skip("zsh binary not found on PATH; skipping real Zsh completion test")
-	}
+	zshPath := LookupShell(t, "zsh")
 
 	harnessPath := ws.createHarnessFile(t, "zsh_harness_*.zsh", zshHarnessScript, 0o600)
 	defer func() {
@@ -666,7 +549,7 @@ func (ws *Workspace) RunZshCompletionWithSetup(t *testing.T, binaryName, cmdLine
 
 	env := append([]string{"ZDOTDIR=" + ws.HomeDir, "TERM=dumb", "CONGA_ZCOMPDUMP=" + getZshDumpFile(t, zshPath)}, extraEnv...)
 
-	return parseZshResult(ws.executeShellCommand(t, zshPath, args, env...))
+	return parseZshResult(t, ws.executeShellCommand(t, zshPath, args, env...))
 }
 
 func (ws *Workspace) createHarnessFile(t *testing.T, pattern string, script []byte, mode os.FileMode) string {
@@ -695,18 +578,9 @@ func (ws *Workspace) createHarnessFile(t *testing.T, pattern string, script []by
 	return harnessPath
 }
 
+// executeShellCommand runs the shell command, fails the test if anything is
+// written to stderr, and returns stdout.
 func (ws *Workspace) executeShellCommand(t *testing.T, binPath string, args []string, extraEnv ...string) string {
-	t.Helper()
-
-	stdout, stderr := ws.executeShellCommandSplit(t, binPath, args, extraEnv...)
-
-	return stdout + stderr
-}
-
-// executeShellCommandSplit runs the shell command and returns its stdout and
-// stderr streams separately so shells whose completer output is not
-// self-framing (fish, PowerShell, nushell) can assert terminal display purity.
-func (ws *Workspace) executeShellCommandSplit(t *testing.T, binPath string, args []string, extraEnv ...string) (string, string) {
 	t.Helper()
 
 	cmd := exec.CommandContext(t.Context(), binPath, args...) //nolint:gosec // Test harness launches shell.
@@ -726,7 +600,11 @@ func (ws *Workspace) executeShellCommandSplit(t *testing.T, binPath string, args
 		t.Fatalf("%s execution failed: %v\nStdout:\n%s\nStderr:\n%s", filepath.Base(binPath), err, stdoutBuffer.String(), stderrBuffer.String())
 	}
 
-	return stdoutBuffer.String(), stderrBuffer.String()
+	if stderrBuffer.Len() > 0 {
+		t.Fatalf("%s wrote to stderr:\n%s\nStdout:\n%s", filepath.Base(binPath), stderrBuffer.String(), stdoutBuffer.String())
+	}
+
+	return stdoutBuffer.String()
 }
 
 func (ws *Workspace) generateCompletionScript(t *testing.T, binaryName, shellName string) string {
@@ -797,7 +675,7 @@ func getZshDumpFile(t *testing.T, zshPath string) string {
 	return zshDumpPath
 }
 
-func resolveTabBuffers(cmdLine string, words []string, candidates []Candidate) (string, string) {
+func resolveSimulatedBuffer(cmdLine string, words []string, candidates []Candidate, singleSuffix func(Candidate) string) string {
 	var lastWord string
 	if !strings.HasSuffix(cmdLine, " ") && len(words) > 0 {
 		lastWord = words[len(words)-1]
@@ -807,19 +685,36 @@ func resolveTabBuffers(cmdLine string, words []string, candidates []Candidate) (
 
 	switch len(candidates) {
 	case 0:
-		return cmdLine, cmdLine
+		return cmdLine
 	case 1:
-		completed := prefix + candidates[0].Value
-
-		return completed, completed
-	default:
-		tab1 := cmdLine
-		if lcp := commonCandidatePrefix(candidates); len(lcp) > len(lastWord) {
-			tab1 = prefix + lcp
+		suffix := ""
+		if singleSuffix != nil {
+			suffix = singleSuffix(candidates[0])
 		}
 
-		return tab1, prefix + candidates[0].Value
+		return prefix + candidates[0].Value + suffix
+	default:
+		if lcp := commonCandidatePrefix(candidates); len(lcp) > len(lastWord) {
+			return prefix + lcp
+		}
+
+		return cmdLine
 	}
+}
+
+// fishAutoSpace mirrors resolve_auto_space in fish 4.2.1's src/complete.rs:
+// a single finished value gets a trailing space unless it ends in one of
+// / = @ : . , -.
+func fishAutoSpace(candidate Candidate) string {
+	if candidate.Value == "" {
+		return ""
+	}
+
+	if strings.ContainsRune("/=@:.,-", rune(candidate.Value[len(candidate.Value)-1])) {
+		return ""
+	}
+
+	return " "
 }
 
 func parseElvishResult(t *testing.T, raw, cmdLine string, words []string) *ElvishResult {
@@ -855,12 +750,14 @@ func parseElvishResult(t *testing.T, raw, cmdLine string, words []string) *Elvis
 		}
 	}
 
+	if len(payload.StdoutLeak) > 0 {
+		t.Fatalf("elvish completion leaked to stdout: %q\nOutput:\n%s", strings.Join(payload.StdoutLeak, "\n"), raw)
+	}
+
 	result := &ElvishResult{
-		RawOutput:  raw,
-		BufferTab1: cmdLine,
-		BufferTab2: cmdLine,
-		Candidates: make([]Candidate, len(payload.Candidates)),
-		StdoutLeak: strings.Join(payload.StdoutLeak, "\n"),
+		RawOutput:       raw,
+		SimulatedBuffer: cmdLine,
+		Candidates:      make([]Candidate, len(payload.Candidates)),
 	}
 
 	for i, candidate := range payload.Candidates {
@@ -871,7 +768,9 @@ func parseElvishResult(t *testing.T, raw, cmdLine string, words []string) *Elvis
 		}
 	}
 
-	result.BufferTab1, result.BufferTab2 = resolveTabBuffers(cmdLine, words, result.Candidates)
+	result.SimulatedBuffer = resolveSimulatedBuffer(cmdLine, words, result.Candidates, func(candidate Candidate) string {
+		return candidate.CodeSuffix
+	})
 
 	return result
 }
@@ -894,7 +793,9 @@ func elvishDescriptionFromDisplay(plainDisplay string) string {
 	return suffix[:len(suffix)-1]
 }
 
-func parseBashResult(raw string) *BashResult {
+func parseBashResult(t *testing.T, raw string) *BashResult {
+	t.Helper()
+
 	result := &BashResult{
 		RawOutput: raw,
 		Items:     make([]string, 0),
@@ -907,7 +808,7 @@ func parseBashResult(raw string) *BashResult {
 			continue
 		}
 
-		result.parseLine(line, trimmed)
+		result.parseLine(t, line, trimmed)
 	}
 
 	return result
@@ -943,11 +844,10 @@ func parseNushellResult(t *testing.T, raw, cmdLine string, words []string) *Nush
 	}
 
 	result := &NushellResult{
-		RawOutput:  raw,
-		BufferTab1: cmdLine,
-		BufferTab2: cmdLine,
-		Candidates: make([]Candidate, len(parsed)),
-		Styles:     make(map[string]NushellStyle),
+		RawOutput:       raw,
+		SimulatedBuffer: cmdLine,
+		Candidates:      make([]Candidate, len(parsed)),
+		Styles:          make(map[string]NushellStyle),
 	}
 
 	for i, candidate := range parsed {
@@ -960,24 +860,20 @@ func parseNushellResult(t *testing.T, raw, cmdLine string, words []string) *Nush
 		}
 	}
 
-	result.BufferTab1, result.BufferTab2 = resolveTabBuffers(cmdLine, words, result.Candidates)
-
-	result.CursorTab1 = len(result.BufferTab1)
-	result.CursorTab2 = len(result.BufferTab2)
+	result.SimulatedBuffer = resolveSimulatedBuffer(cmdLine, words, result.Candidates, nil)
 
 	return result
 }
 
 func parseFishResult(raw, cmdLine string) *FishResult {
 	result := &FishResult{
-		RawOutput:  raw,
-		BufferTab1: cmdLine,
-		BufferTab2: cmdLine,
-		Items:      make([]Candidate, 0),
+		RawOutput:       raw,
+		SimulatedBuffer: cmdLine,
+		Items:           make([]Candidate, 0),
 	}
 
 	for line := range strings.SplitSeq(raw, "\n") {
-		line = strings.TrimSpace(line)
+		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
 		}
@@ -996,15 +892,14 @@ func parseFishResult(raw, cmdLine string) *FishResult {
 	}
 
 	words := lex.WordsUpTo(cmdLine, len(cmdLine))
-	result.BufferTab1, result.BufferTab2 = resolveTabBuffers(cmdLine, words, result.Items)
-
-	result.CursorTab1 = len(result.BufferTab1)
-	result.CursorTab2 = len(result.BufferTab2)
+	result.SimulatedBuffer = resolveSimulatedBuffer(cmdLine, words, result.Items, fishAutoSpace)
 
 	return result
 }
 
-func parseZshResult(raw string) *ZshResult {
+func parseZshResult(t *testing.T, raw string) *ZshResult {
+	t.Helper()
+
 	result := &ZshResult{
 		RawOutput:   raw,
 		Groups:      make(map[string][]Candidate),
@@ -1026,7 +921,9 @@ func parseZshResult(raw string) *ZshResult {
 			continue
 		}
 
-		parseZshBufferLine(result, line)
+		if !parseZshBufferLine(result, line) {
+			t.Fatalf("unexpected zsh stdout line (possible stdout leak): %q\nOutput:\n%s", line, raw)
+		}
 	}
 
 	return result
@@ -1090,29 +987,21 @@ func parseZshMetaLine(result *ZshResult, line string, currentTag *string) bool {
 	return false
 }
 
-func parseZshBufferLine(result *ZshResult, line string) {
+func parseZshBufferLine(result *ZshResult, line string) bool {
 	switch {
 	case strings.HasPrefix(line, "COMPSTATE_INSERT:"):
 		result.CompstateInsert = strings.TrimPrefix(line, "COMPSTATE_INSERT:")
-	case strings.HasPrefix(line, "BUFFER_TAB1:"):
-		result.BufferTab1 = strings.TrimPrefix(line, "BUFFER_TAB1:")
-	case strings.HasPrefix(line, "CURSOR_TAB1:"):
-		var c int
-		if _, err := fmt.Sscanf(strings.TrimPrefix(line, "CURSOR_TAB1:"), "%d", &c); err == nil {
-			result.CursorTab1 = c
-		}
-	case strings.HasPrefix(line, "BUFFER_TAB2:"):
-		result.BufferTab2 = strings.TrimPrefix(line, "BUFFER_TAB2:")
-	case strings.HasPrefix(line, "CURSOR_TAB2:"):
-		var c int
-		if _, err := fmt.Sscanf(strings.TrimPrefix(line, "CURSOR_TAB2:"), "%d", &c); err == nil {
-			result.CursorTab2 = c
-		}
+	case strings.HasPrefix(line, "SIMULATED_BUFFER:"):
+		result.SimulatedBuffer = strings.TrimPrefix(line, "SIMULATED_BUFFER:")
 	case strings.HasPrefix(line, "FILES_CALLED:"):
 		result.FilesCalled = append(result.FilesCalled, strings.TrimPrefix(line, "FILES_CALLED:"))
 	case strings.HasPrefix(line, "DIRS_CALLED:"):
 		result.DirsCalled = append(result.DirsCalled, strings.TrimPrefix(line, "DIRS_CALLED:"))
+	default:
+		return false
 	}
+
+	return true
 }
 
 func stripANSI(s string) string {

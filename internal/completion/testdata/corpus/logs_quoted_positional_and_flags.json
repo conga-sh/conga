@@ -1,4 +1,10 @@
 {
+  "words": [
+    "logs",
+    "'api'",
+    "--"
+  ],
+  "compline": "corpusctl logs 'api' --",
   "items": [
     {
       "value": "--follow",

@@ -1,4 +1,11 @@
 {
+  "words": [
+    "exec",
+    "img",
+    "extra",
+    "-"
+  ],
+  "compline": "corpusctl exec img extra -",
   "items": [],
   "directives": {
     "error": false,

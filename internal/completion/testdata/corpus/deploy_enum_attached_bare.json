@@ -1,4 +1,9 @@
 {
+  "words": [
+    "deploy",
+    "--env="
+  ],
+  "compline": "corpusctl deploy --env=",
   "items": [
     {
       "value": "--env=staging",

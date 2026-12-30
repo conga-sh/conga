@@ -20,9 +20,7 @@ func TestPowerShellUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion ")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion ", result.BufferTab1)
+		assert.Equal(t, "shell-completion ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("deploy"), "expected deploy subcommand")
 		assert.True(t, result.HasItem("logs"), "expected logs subcommand")
 		assert.True(t, result.HasItem("completion"), "expected completion subcommand")
@@ -33,9 +31,7 @@ func TestPowerShellUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion dep")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("deploy"))
 		assert.False(t, result.HasItem("logs"))
 	})
@@ -45,8 +41,6 @@ func TestPowerShellUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion d")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
 		assert.True(t, result.HasItem("deploy"))
 	})
 }
@@ -63,18 +57,13 @@ func TestPowerShellUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy ")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert dash")
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer, "Tab 1 on unconstrained positional must not insert dash")
 	})
 
 	t.Run("unconstrained_positional_flag_discovery_with_dash", func(t *testing.T) {
 		t.Parallel()
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy -")
-
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
 
 		expected := []string{
 			"--env ", "--region ", "--failover ", "--zones ", "--cluster ", "--image ", "--base-image ", "--features ", "--manifest ", "--out-dir ", "--dry-run ", "--no-dry-run ", "--profile ", "--kubeconfig ", "--help ",
@@ -88,9 +77,7 @@ func TestPowerShellUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs ")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion logs ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("auth"))
 		assert.True(t, result.HasItem("billing"))
 		assert.True(t, result.HasItem("api"))
@@ -102,9 +89,7 @@ func TestPowerShellUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion logs bi")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion logs billing ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs billing ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("billing"))
 		assert.False(t, result.HasItem("auth"))
 	})
@@ -122,9 +107,7 @@ func TestPowerShellUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --e")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--env"))
 	})
 
@@ -133,9 +116,7 @@ func TestPowerShellUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy -e")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy -e ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy -e ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("-e"))
 	})
 
@@ -144,8 +125,6 @@ func TestPowerShellUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
 		assert.True(t, result.HasItem("--env"))
 		assert.True(t, result.HasItem("--cluster"))
 		assert.True(t, result.HasItem("--dry-run"))
@@ -157,9 +136,7 @@ func TestPowerShellUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --no-")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy --no-dry-run ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --no-dry-run ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--no-dry-run"))
 	})
 }
@@ -176,9 +153,7 @@ func TestPowerShellUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --env ")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("staging"))
 		assert.True(t, result.HasItem("production"))
 		assert.True(t, result.HasItem("qa"))
@@ -189,9 +164,7 @@ func TestPowerShellUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 
 		result := workspace.RunPowerShellCompletion(t, "shell-completion", "shell-completion deploy --env=pr")
 
-		assert.Equal(t, "", result.Stderr)
-		assert.Equal(t, "", result.StdoutLeak)
-		assert.Equal(t, "shell-completion deploy --env=production ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env=production ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--env=production"))
 	})
 

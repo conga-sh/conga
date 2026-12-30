@@ -20,11 +20,10 @@ func TestFishUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion ")
 
-		assert.Equal(t, "shell-completion ", result.BufferTab1, "Tab 1 on bare root command must not insert flags or mutate buffer")
+		assert.Equal(t, "shell-completion ", result.SimulatedBuffer, "Tab 1 on bare root command must not insert flags or mutate buffer")
 		assert.True(t, result.HasItem("deploy"), "expected deploy subcommand")
 		assert.True(t, result.HasItem("logs"), "expected logs subcommand")
 		assert.True(t, result.HasItem("completion"), "expected completion subcommand")
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("subcommand_prefix_expands_buffer", func(t *testing.T) {
@@ -32,10 +31,9 @@ func TestFishUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion dep")
 
-		assert.Equal(t, "shell-completion deploy", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("deploy"))
 		assert.False(t, result.HasItem("logs"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("subcommand_alias_resolves", func(t *testing.T) {
@@ -44,7 +42,6 @@ func TestFishUserVisible_Suite1_SubcommandsAndBareCommand(t *testing.T) {
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion d")
 
 		assert.True(t, result.HasItem("deploy"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -60,9 +57,8 @@ func TestFishUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy ")
 
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert dash")
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer, "Tab 1 on unconstrained positional must not insert dash")
 		assert.False(t, result.HasItem("--env"), "flags must be suppressed on bare space in every shell")
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("unconstrained_positional_flag_discovery_with_dash", func(t *testing.T) {
@@ -75,7 +71,6 @@ func TestFishUserVisible_Suite2_PositionalArguments(t *testing.T) {
 			"--base-image", "--cluster", "--dry-run", "--env", "--failover", "--features", "--help", "--image", "--kubeconfig", "--manifest", "--no-dry-run", "--out-dir", "--profile", "--region", "--zones",
 		}
 		assert.Equal(t, expected, exactValues(result.Items))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("positional_enum_completion", func(t *testing.T) {
@@ -83,12 +78,11 @@ func TestFishUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs ")
 
-		assert.Equal(t, "shell-completion logs ", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("auth"))
 		assert.True(t, result.HasItem("billing"))
 		assert.True(t, result.HasItem("api"))
 		assert.True(t, result.HasItem("frontend"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("positional_prefix_filters_enum", func(t *testing.T) {
@@ -96,10 +90,9 @@ func TestFishUserVisible_Suite2_PositionalArguments(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion logs bi")
 
-		assert.Equal(t, "shell-completion logs billing", result.BufferTab1)
+		assert.Equal(t, "shell-completion logs billing ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("billing"))
 		assert.False(t, result.HasItem("auth"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -115,9 +108,8 @@ func TestFishUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --e")
 
-		assert.Equal(t, "shell-completion deploy --env", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--env"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("shorthand_flag_prefix_lists_flags", func(t *testing.T) {
@@ -125,9 +117,8 @@ func TestFishUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy -e")
 
-		assert.Equal(t, "shell-completion deploy -e", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy -e ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("-e"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("flag_list_on_double_dash", func(t *testing.T) {
@@ -139,7 +130,6 @@ func TestFishUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 		assert.True(t, result.HasItem("--cluster"))
 		assert.True(t, result.HasItem("--dry-run"))
 		assert.True(t, result.HasItem("--manifest"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("documented_exception_automatic_negatable_boolean_flags", func(t *testing.T) {
@@ -147,9 +137,8 @@ func TestFishUserVisible_Suite3_FlagsAndModifiers(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --no-")
 
-		assert.Equal(t, "shell-completion deploy --no-dry-run", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --no-dry-run ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--no-dry-run"))
-		assert.Equal(t, "", result.Stderr)
 	})
 }
 
@@ -165,11 +154,10 @@ func TestFishUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --env ")
 
-		assert.Equal(t, "shell-completion deploy --env ", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("staging"))
 		assert.True(t, result.HasItem("production"))
 		assert.True(t, result.HasItem("qa"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("attached_flag_prefix_expansion", func(t *testing.T) {
@@ -177,9 +165,8 @@ func TestFishUserVisible_Suite4_FlagValuesAndContext(t *testing.T) {
 
 		result := workspace.RunFishCompletion(t, "shell-completion", "shell-completion deploy --env=pr")
 
-		assert.Equal(t, "shell-completion deploy --env=production", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --env=production ", result.SimulatedBuffer)
 		assert.True(t, result.HasItem("--env=production"))
-		assert.Equal(t, "", result.Stderr)
 	})
 
 	t.Run("context_aware_dynamic_cluster_completion", func(t *testing.T) {

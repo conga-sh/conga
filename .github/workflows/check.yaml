@@ -46,3 +46,26 @@ jobs:
       - run: go test -trimpath ./...
       - run: go test -trimpath ./_examples/[0-9]* ./_examples/internal/...
         if: ${{ !cancelled() }}
+
+  shell:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CONGA_REQUIRE_SHELLS: all
+      NU_VERSION: 0.117.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: arduino/setup-task@v3
+        with:
+          version: 3.52.0
+      - run: sudo apt-get update && sudo apt-get install -y zsh fish elvish tmux
+      - run: |  # nushell has no Ubuntu package
+          file="nu-$NU_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/nushell/nushell/releases/download/$NU_VERSION"
+          curl -fsSLO "$base/$file" -O "$base/SHA256SUMS"
+          grep " \*\?$file\$" SHA256SUMS | sha256sum -c -
+          sudo tar xzf "$file" -C /usr/local/bin --strip-components=1 --wildcards '*/nu'
+      - run: task test:shell

@@ -1,4 +1,9 @@
 {
+  "words": [
+    "deploy",
+    "--"
+  ],
+  "compline": "corpusctl deploy --",
   "items": [
     {
       "value": "--env",

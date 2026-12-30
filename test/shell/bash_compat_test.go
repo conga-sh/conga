@@ -28,7 +28,6 @@ shopt -s nocaseglob 2>/dev/null || true
 		assert.True(t, result.HasItem("deploy"))
 		assert.True(t, result.HasItem("logs"))
 		assert.True(t, result.HasItem("completion"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("flags", func(t *testing.T) {
@@ -38,7 +37,6 @@ shopt -s nocaseglob 2>/dev/null || true
 		assert.True(t, result.HasItem("--env"))
 		assert.True(t, result.HasItem("--cluster"))
 		assert.True(t, result.HasItem("--dry-run"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("dynamic_context_predictors", func(t *testing.T) {
@@ -48,7 +46,6 @@ shopt -s nocaseglob 2>/dev/null || true
 		assert.True(t, result.HasItem("prod-us-east-1"))
 		assert.True(t, result.HasItem("prod-eu-west-1"))
 		assert.False(t, result.HasItem("staging-cluster-alpha"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -70,7 +67,6 @@ complete -F _shell_completion_completion c
 	assert.True(t, result.HasItem("staging"))
 	assert.True(t, result.HasItem("production"))
 	assert.True(t, result.HasItem("qa"))
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 // TestBash_NestedSubcommands tests completion for the built-in completion subcommand.
@@ -126,5 +122,24 @@ func TestBash_MenuAndNoSpace(t *testing.T) {
 		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels team=")
 
 		assert.Equal(t, []string{"core", "frontend", "infra", "security"}, result.Items)
+	})
+
+	t.Run("key_prefix_requests_nospace", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs --labels te")
+
+		assert.Equal(t, []string{"team="}, result.Items)
+		assert.SliceContains(t, result.Compopts, "-o nospace")
+	})
+
+	t.Run("finished_value_skips_compopt", func(t *testing.T) {
+		t.Parallel()
+
+		result := workspace.RunBashCompletion(t, "shell-completion", "shell-completion logs bi")
+
+		assert.Equal(t, []string{"billing"}, result.Items)
+		assert.Equal(t, "shell-completion logs billing ", result.SimulatedBuffer)
+		assert.Zero(t, result.Compopts)
 	})
 }

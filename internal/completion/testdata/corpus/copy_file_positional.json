@@ -1,4 +1,9 @@
 {
+  "words": [
+    "cp",
+    ""
+  ],
+  "compline": "corpusctl cp ",
   "items": [
     {
       "value": "a.yaml",

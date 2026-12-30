@@ -1,4 +1,10 @@
 {
+  "words": [
+    "deploy",
+    "--labels",
+    "team=core,"
+  ],
+  "compline": "corpusctl deploy --labels team=core,",
   "items": [
     {
       "value": "team=core,owner=",

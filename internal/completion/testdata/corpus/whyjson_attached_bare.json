@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--why="
+  ],
+  "compline": "corpusctl --why=",
   "items": [
     {
       "value": "--why=text",

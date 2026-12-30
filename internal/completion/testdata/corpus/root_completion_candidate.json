@@ -1,4 +1,8 @@
 {
+  "words": [
+    "comp"
+  ],
+  "compline": "corpusctl comp",
   "items": [
     {
       "value": "completion",

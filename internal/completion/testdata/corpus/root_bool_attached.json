@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--verbose="
+  ],
+  "compline": "corpusctl --verbose=",
   "items": [
     {
       "value": "--verbose=true",

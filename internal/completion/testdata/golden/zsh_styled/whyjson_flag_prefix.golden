@@ -1,4 +1,4 @@
-Dnoprefix
+D
 L=(#b)(--why=text)([ ]## -- *)=0=34=2:=(#b)(--why=text)=0=34:=(#b)(--why=json)([ ]## -- *)=0=34=2:=(#b)(--why=json)=0=34:=(#b)(*)([ ]## -- *)=0==2
 Cflags--why=textShow resolved values and where they came from--why=text 34
 Cflags--why=jsonShow resolved values and where they came from--why=json 34

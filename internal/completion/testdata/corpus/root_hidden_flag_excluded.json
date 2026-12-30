@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--sec"
+  ],
+  "compline": "corpusctl --sec",
   "items": [],
   "directives": {
     "error": false,

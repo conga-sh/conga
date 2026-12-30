@@ -1,4 +1,10 @@
 {
+  "words": [
+    "deploy",
+    "--manifest",
+    ""
+  ],
+  "compline": "corpusctl deploy --manifest ",
   "items": [
     {
       "value": "deploy.yaml",

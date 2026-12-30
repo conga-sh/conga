@@ -1,4 +1,11 @@
 {
+  "words": [
+    "both",
+    "svc",
+    "--",
+    ""
+  ],
+  "compline": "corpusctl both svc -- ",
   "items": [],
   "directives": {
     "error": false,

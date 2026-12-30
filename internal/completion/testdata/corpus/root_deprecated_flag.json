@@ -1,4 +1,8 @@
 {
+  "words": [
+    "--leg"
+  ],
+  "compline": "corpusctl --leg",
   "items": [],
   "directives": {
     "error": false,

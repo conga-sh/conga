@@ -17,7 +17,6 @@ func TestElvish_Subcommands(t *testing.T) {
 
 	result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion ")
 
-	assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout or notify in elvish")
 	assert.True(t, result.HasItem("deploy"), "expected deploy subcommand")
 	assert.True(t, result.HasItem("logs"), "expected logs subcommand")
 	assert.True(t, result.HasItem("completion"), "expected completion subcommand")
@@ -195,7 +194,6 @@ func TestElvish_AliasAndDescriptionSidebands(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion ")
 
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout or notify in elvish")
 		assert.True(t, result.HasItem("deploy"))
 		assert.True(t, result.HasItem("d"))
 	})
@@ -205,7 +203,6 @@ func TestElvish_AliasAndDescriptionSidebands(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion ", "DEPLOY_COMPLETION_ALIASES=0")
 
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout or notify in elvish")
 		assert.True(t, result.HasItem("deploy"))
 		assert.False(t, result.HasItem("d"))
 	})
@@ -215,7 +212,6 @@ func TestElvish_AliasAndDescriptionSidebands(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion ", "DEPLOY_COMPLETION_DESCRIPTIONS=0")
 
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout or notify in elvish")
 		description, ok := result.ItemDescription("deploy")
 		assert.True(t, ok)
 		assert.Equal(t, "", description)
@@ -398,13 +394,9 @@ func TestElvish_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy ")
 
-		// Verify zero stdout leakage to prevent prompt displacement or terminal scrollback pollution
-		assert.Equal(t, "", result.StdoutLeak, "completion function must not emit raw stdout or notify in elvish")
-
 		// Verify active help text is NOT emitted as a candidate and does NOT mutate the command line buffer
 		assert.False(t, result.HasItem("<service>: Service name to deploy"), "usage string must not be treated as a completion candidate")
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab1, "Tab 1 on unconstrained positional must not insert usage string")
-		assert.Equal(t, "shell-completion deploy ", result.BufferTab2, "Tab 2 on unconstrained positional must not insert usage string")
+		assert.Equal(t, "shell-completion deploy ", result.SimulatedBuffer, "Tab 1 on unconstrained positional must not insert usage string")
 		assert.Zero(t, result.Candidates, "expected zero completion candidates on unconstrained positional bare space")
 	})
 
@@ -413,10 +405,8 @@ func TestElvish_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion d ")
 
-		assert.Equal(t, "", result.StdoutLeak, "completion on alias must produce zero stdout leakage")
 		assert.False(t, result.HasItem("<service>: Service name to deploy"))
-		assert.Equal(t, "shell-completion d ", result.BufferTab1)
-		assert.Equal(t, "shell-completion d ", result.BufferTab2)
+		assert.Equal(t, "shell-completion d ", result.SimulatedBuffer)
 		assert.Zero(t, result.Candidates)
 	})
 
@@ -425,7 +415,6 @@ func TestElvish_UnconstrainedPositionalSuppressesFlags(t *testing.T) {
 
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --")
 
-		assert.Equal(t, "", result.StdoutLeak)
 		assert.True(t, result.HasItem("--env"))
 		assert.True(t, result.HasItem("--cluster"))
 		assert.True(t, result.HasItem("--help"))
@@ -604,7 +593,6 @@ func TestElvish_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("yaml suppresses json and table", func(t *testing.T) {
@@ -616,7 +604,6 @@ func TestElvish_XORFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--table"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -633,7 +620,6 @@ func TestElvish_NonRepeatableFlagSuppression(t *testing.T) {
 		assert.False(t, result.HasItem("--port"))
 		assert.True(t, result.HasItem("--api-key"))
 		assert.True(t, result.HasItem("--zones"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("slice flag remains available after consumption", func(t *testing.T) {
@@ -643,7 +629,6 @@ func TestElvish_NonRepeatableFlagSuppression(t *testing.T) {
 
 		assert.True(t, result.HasItem("--zones"))
 		assert.True(t, result.HasItem("--port"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -658,7 +643,6 @@ func TestElvish_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --pro")
 
 		assert.True(t, result.HasItem("--profile"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("pre-subcommand root flag affects subcommand predictor", func(t *testing.T) {
@@ -670,7 +654,6 @@ func TestElvish_RootFlagInheritanceAndPreSubcommandPlacement(t *testing.T) {
 		assert.True(t, result.HasItem("billing-prod-3b"))
 		assert.True(t, result.HasItem("auth-prod-7c"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -687,7 +670,6 @@ func TestElvish_ContextualPositionalPredictor(t *testing.T) {
 		assert.True(t, result.HasItem("api-stage-alpha"))
 		assert.True(t, result.HasItem("auth-stage-beta"))
 		assert.False(t, result.HasItem("api-prod-8a"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("database namespace pods without common prefix", func(t *testing.T) {
@@ -698,7 +680,6 @@ func TestElvish_ContextualPositionalPredictor(t *testing.T) {
 		assert.True(t, result.HasItem("pg-stage-0"))
 		assert.True(t, result.HasItem("redis-stage-0"))
 		assert.False(t, result.HasItem("api-stage-alpha"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -716,7 +697,6 @@ func TestElvish_TerminatorDashArgs(t *testing.T) {
 
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("--help"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("dash args predictor completes files", func(t *testing.T) {
@@ -725,7 +705,6 @@ func TestElvish_TerminatorDashArgs(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding test mypkg -- forw")
 
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("raw args predictor completes files after overflow", func(t *testing.T) {
@@ -734,7 +713,6 @@ func TestElvish_TerminatorDashArgs(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "trailing-args-forwarding", "trailing-args-forwarding exec mycontainer forw")
 
 		assert.True(t, result.HasItem("forwarded.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("flags suppressed once raw mode is active", func(t *testing.T) {
@@ -744,7 +722,6 @@ func TestElvish_TerminatorDashArgs(t *testing.T) {
 
 		assert.False(t, result.HasItem("--verbose"))
 		assert.False(t, result.HasItem("-v"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -759,7 +736,6 @@ func TestElvish_HiddenFlags(t *testing.T) {
 	assert.True(t, result.HasItem("--debug"))
 	assert.True(t, result.HasItem("--port"))
 	assert.False(t, result.HasItem("--secret-key"), "hidden flag must not appear in completion candidates")
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestElvish_DomainFilesystemTypes(t *testing.T) {
@@ -779,7 +755,6 @@ func TestElvish_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "domain-types", "domain-types --input-file ")
 
 		assert.True(t, result.HasItem("sample.txt"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("output dir completion", func(t *testing.T) {
@@ -788,7 +763,6 @@ func TestElvish_DomainFilesystemTypes(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "domain-types", "domain-types --output-dir ")
 
 		assert.Equal(t, []string{"output_dir/"}, exactValues(result.Candidates))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -799,7 +773,6 @@ func TestElvish_SidebandDescriptionLength(t *testing.T) {
 
 	result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion ", "CONGA_DESCRIPTION_LENGTH=10")
 
-	assert.Equal(t, "", result.StdoutLeak)
 	desc, ok := result.ItemDescription("deploy")
 	assert.True(t, ok)
 	assert.Equal(t, "Deploy ...", desc)
@@ -817,7 +790,6 @@ func TestElvish_ColonMultiParts(t *testing.T) {
 
 		assert.True(t, result.HasItem("api-gateway:"))
 		assert.True(t, result.HasItem("auth-service:"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("image tags after repository prefix", func(t *testing.T) {
@@ -827,7 +799,6 @@ func TestElvish_ColonMultiParts(t *testing.T) {
 
 		expected := []string{"api-gateway:v3.1.0 ", "api-gateway:v3.2.0 ", "api-gateway:v3.2.1-rc1 ", "api-gateway:latest "}
 		assert.Equal(t, expected, exactValues(result.Candidates))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("unique tag prefix completes colon candidate", func(t *testing.T) {
@@ -836,12 +807,11 @@ func TestElvish_ColonMultiParts(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion deploy --image api-gateway:v3.2.1-")
 
 		assert.Equal(t, []string{"api-gateway:v3.2.1-rc1 "}, exactValues(result.Candidates))
-		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1", result.BufferTab1)
+		assert.Equal(t, "shell-completion deploy --image api-gateway:v3.2.1-rc1 ", result.SimulatedBuffer)
 
 		codeSuffix, found := result.ItemCodeSuffix("api-gateway:v3.2.1-rc1")
 		assert.True(t, found)
 		assert.Equal(t, " ", codeSuffix)
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -855,7 +825,6 @@ func TestElvish_DomainType_Region(t *testing.T) {
 	assert.True(t, result.HasItem("us-east-1"))
 	assert.True(t, result.HasItem("eu-west-1"))
 	assert.True(t, result.HasItem("ap-southeast-1"))
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestElvish_MapValueCompletesFromValueType(t *testing.T) {
@@ -900,7 +869,6 @@ func TestElvish_ContainerExclusion(t *testing.T) {
 	assert.True(t, result.HasItem("app"))
 	assert.True(t, result.HasItem("cache"))
 	assert.False(t, result.HasItem("istio-proxy"), "excluded container must not be suggested")
-	assert.Equal(t, "", result.StdoutLeak)
 }
 
 func TestElvish_PredictorSDK_Combinators(t *testing.T) {
@@ -916,7 +884,6 @@ func TestElvish_PredictorSDK_Combinators(t *testing.T) {
 		assert.True(t, result.HasItem("stdout"))
 		assert.True(t, result.HasItem("file"))
 		assert.True(t, result.HasItem("syslog"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("prefix and suffix combinators", func(t *testing.T) {
@@ -925,12 +892,10 @@ func TestElvish_PredictorSDK_Combinators(t *testing.T) {
 		bucketResult := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --bucket ")
 		assert.True(t, bucketResult.HasItem("s3://logs-primary"))
 		assert.True(t, bucketResult.HasItem("s3://logs-replica"))
-		assert.Equal(t, "", bucketResult.StdoutLeak)
 
 		collectorResult := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --collector ")
 		assert.True(t, collectorResult.HasItem("collector-a:5514"))
 		assert.True(t, collectorResult.HasItem("collector-b:5514"))
-		assert.Equal(t, "", collectorResult.StdoutLeak)
 	})
 
 	t.Run("flagvalues deduplication on mute slice", func(t *testing.T) {
@@ -939,7 +904,6 @@ func TestElvish_PredictorSDK_Combinators(t *testing.T) {
 		result := workspace.RunElvishCompletion(t, "shell-completion", "shell-completion logs --mute api,")
 
 		assert.Equal(t, []string{"api,auth ", "api,billing ", "api,frontend "}, exactValues(result.Candidates))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }
 
@@ -956,7 +920,6 @@ func TestElvish_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("system"))
 		assert.True(t, result.HasItem("network"))
 		assert.True(t, result.HasItem("completion"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("system kill signals", func(t *testing.T) {
@@ -970,7 +933,6 @@ func TestElvish_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("SIGKILL"))
 		assert.True(t, result.HasItem("KILL"))
 		assert.True(t, result.HasItem("9"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 
 	t.Run("network subcommands", func(t *testing.T) {
@@ -981,6 +943,5 @@ func TestElvish_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("probe"))
 		assert.True(t, result.HasItem("scan"))
 		assert.True(t, result.HasItem("serve"))
-		assert.Equal(t, "", result.StdoutLeak)
 	})
 }

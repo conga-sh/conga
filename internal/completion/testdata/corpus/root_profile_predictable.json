@@ -1,4 +1,9 @@
 {
+  "words": [
+    "--profile",
+    ""
+  ],
+  "compline": "corpusctl --profile ",
   "items": [
     {
       "value": "production",

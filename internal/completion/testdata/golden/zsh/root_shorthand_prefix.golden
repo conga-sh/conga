@@ -1,4 +1,4 @@
-Dnoprefix
+D
 Cflags--verboseEnable verbose output--verbose 
 Cflags--no-verboseDisable Enable verbose output--no-verbose 
 Cflags--profileCloud profile--profile 
