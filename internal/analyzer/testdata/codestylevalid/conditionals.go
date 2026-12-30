@@ -180,4 +180,45 @@ func condArgumentExclusions(ok bool, m map[string]string, flags []bool, str stri
 
 	// Non-internal/cond If is ignored.
 	_ = other.If(ok, fmt.Sprintf("%s", str), "fallback")
+
+	// Non-If 3-argument function in internal/cond is ignored.
+	_ = cond.Other(ok, fmt.Sprintf("%s", str), "fallback")
+
+	// Non-identifier LHS in zero comparison is not a cmp.Or fallback.
+	fallback := getString()
+	if getString() == "" {
+		fallback = "b"
+	}
+
+	// Different identifier LHS in zero comparison is not a cmp.Or fallback.
+	otherVar := getString()
+	target := getString()
+	if otherVar == "" {
+		target = "b"
+	}
+
+	// Non-constant RHS in zero comparison is not a cmp.Or fallback.
+	compared := getString()
+	if compared == otherVar {
+		compared = "b"
+	}
+
+	_ = fallback
+	_ = target
+	_ = compared
+
+	// Universe interface method (nil Pkg) and function-typed struct fields do not panic.
+	callers := struct {
+		three func(int, int, int) int
+		strFn func() string
+	}{}
+
+	_ = callers.three(1, 2, 3)
+
+	var err error
+	if err != nil {
+		_ = cond.If(ok, err.Error(), "fallback")
+	}
+
+	_ = cond.If(ok, callers.strFn(), "fallback")
 }

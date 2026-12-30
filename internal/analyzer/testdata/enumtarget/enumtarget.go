@@ -33,6 +33,13 @@ func (PathFilter) MatchPath(path string, entry os.DirEntry) bool { return true }
 
 func (f *PathFilter) UnmarshalText(text []byte) error { *f = PathFilter(text); return nil }
 
+// SelfParsingFilter is a slice that parses itself and implements FileFilterable.
+type SelfParsingFilter []byte
+
+func (SelfParsingFilter) MatchFile(path string, entry fs.DirEntry) bool { return true }
+
+func (f *SelfParsingFilter) UnmarshalText(text []byte) error { *f = append((*f)[:0], text...); return nil }
+
 type PathTypes struct {
 	File           conga.OptionalFlag[conga.File]        `enum:"a"`                                 // want `^struct PathTypes field File: tag "enum" is not supported on conga\.File$`
 	FileContent    conga.OptionalFlag[conga.FileContent] `enum:"a"`                                 // want `^struct PathTypes field FileContent: tag "enum" is not supported on conga\.FileContent$`
@@ -46,6 +53,7 @@ type PathTypes struct {
 	FileFilter     conga.OptionalFlag[FileFilter]        `enum:"a"`                                 // want `^struct PathTypes field FileFilter: tag "enum" is not supported on enumtarget\.FileFilter$`
 	DirFilter      conga.OptionalFlag[DirFilter]         `enum:"a"`                                 // want `^struct PathTypes field DirFilter: tag "enum" is not supported on enumtarget\.DirFilter$`
 	PathFilters    conga.OptionalFlag[[]PathFilter]      `enum:"a"`                                 // want `^struct PathTypes field PathFilters: tag "enum" is not supported on enumtarget\.PathFilter$`
+	SelfFilter     conga.OptionalFlag[SelfParsingFilter] `enum:"a"`                                 // want `^struct PathTypes field SelfFilter: tag "enum" is not supported on enumtarget\.SelfParsingFilter$`
 	ExecutableGlob conga.OptionalFlag[conga.File]        `enum:"a" executable:"true" glob:"*.yaml"` // want `^struct PathTypes field ExecutableGlob: tag "executable" cannot be combined with tag "glob"$`
 	PointerTagged  conga.OptionalFlag[*conga.File]       `enum:"a" existing:"true"`                 // want `^struct PathTypes field PointerTagged: tag "enum" is not supported on conga\.File$`
 	ExistingBogus  conga.OptionalFlag[conga.File]        `enum:"a" existing:"bogus"`                // want `^struct PathTypes field ExistingBogus: tag "existing" expects "true" or "false", got "bogus"$`

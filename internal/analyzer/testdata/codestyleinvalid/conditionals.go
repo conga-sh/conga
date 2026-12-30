@@ -121,3 +121,10 @@ func unsafeCondArgumentCases(ok bool, args []string, arr [2]string, str string) 
 
 	_ = cond.If(ok, fmt.Sprintf("%s", args[0]), "fallback") // want `^cond\.If evaluates both values: use an if statement for the fmt\.Sprintf call$`
 }
+
+func finalStatementFallback() {
+	s := getString() // want `^use cmp\.Or for the fallback value of s$`
+	if s == "" {
+		s = "fallback"
+	}
+}

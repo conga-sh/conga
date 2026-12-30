@@ -139,3 +139,32 @@ func quietOtherShapes(rawText string) (int, int, error) {
 		kind:    1,
 	}
 }
+
+func (o stdinOwner) hasName() bool {
+	return o.name != ""
+}
+
+func additionalQuietLiteralShapes() {
+	// Explicit pointer table row (kept with & by using []any).
+	rows := []any{
+		&stdinOwner{name: "ptr", targetType: nil, tags: "t1"},
+	}
+
+	// Struct literal as method receiver inside an if header (not a call arg).
+	if (stdinOwner{
+		name:       "recv",
+		targetType: nil,
+		tags:       "t1",
+	}).hasName() {
+		_ = rows
+	}
+
+	// Struct literal directly assigned in an if init (not a call arg).
+	if bound := (stdinOwner{
+		name:       "init",
+		targetType: nil,
+		tags:       "t1",
+	}); bound.name != "" {
+		_ = bound
+	}
+}

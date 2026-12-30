@@ -57,6 +57,18 @@ func ifHeaderLiteral(cmd string, cmdChain string, flagSpec string, cliValues str
 	return nil
 }
 
+func ifHeaderCondLiteral(cmd string, cmdChain string, flagSpec string, cliValues string, state string) error {
+	if foldMapTiers(flagBinding{cmd: cmd, cmdChain: cmdChain, flagSpec: flagSpec, cliValues: cliValues, state: state}) != nil { // want `^bind the struct literal to a variable before the if$`
+		return nil
+	}
+
+	return nil
+}
+
 func returnAfterBracedLiteral(keyText string, err error) (reflect.Value, reflect.Value, error) {
 	return reflect.Value{}, reflect.Value{}, &mapEntryError{key: keyText, kind: 1, cause: err} // want `^bind the struct literal to a variable before the return$`
+}
+
+func returnAfterAddressedBracedLiteral(keyText string, err error) (*stdinOwner, error) {
+	return &stdinOwner{}, &mapEntryError{key: keyText, kind: 1, cause: err} // want `^bind the struct literal to a variable before the return$`
 }

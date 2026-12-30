@@ -16,7 +16,8 @@ type Deploy struct {
 func (c *Deploy) Run(ctx context.Context, session *conga.Session) error { return nil }
 
 type BootstrapClean struct {
-	Dir    conga.OptionalFlag[string] `bootstrap:"true"`
+	Dir    conga.OptionalFlag[string]            `bootstrap:"true"`
+	Labels conga.OptionalFlag[map[string]string] `bootstrap:"true"`
 	Deploy conga.Command[Deploy]
 }
 
