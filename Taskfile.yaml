@@ -45,9 +45,19 @@ tasks:
       - go test -tags shelltest,sizetest -trimpath {{.CLI_ARGS | default "./..."}}
 
   fuzz:
-    desc: Run fuzz targets briefly (supports custom flags via --, e.g. task fuzz -- -fuzz=FuzzTokenizer -fuzztime=2m)
+    desc: Run every fuzz target briefly (e.g. task fuzz -- -fuzztime=2m, or task fuzz TARGET=FuzzTokenizer)
+    vars:
+      TARGET: '{{.TARGET | default "Fuzz[A-Za-z0-9_]+"}}'
+      TARGETS:
+        sh: grep -rEo --include='*_test.go' '^func {{.TARGET}}\(' . | sed -E 's|^(.*)/[^/]*:func (.*)\($|\1:\2|' | sort
+    preconditions:
+      - sh: case "{{.CLI_ARGS}}" in *-fuzz[=\'\ ]*) false ;; esac
+        msg: choose the target with TARGET=FuzzName, not -fuzz
+      - sh: test -n "{{.TARGETS}}"
+        msg: no fuzz target matches {{.TARGET}}
     cmds:
-      - go test {{.CLI_ARGS | default "-run '^$' -fuzz=FuzzTokenizer -fuzztime=30s"}} ./internal/tokenizer
+      - for: { var: TARGETS, split: "\n" }
+        cmd: go test -run '^$' -fuzz '^{{splitList ":" .ITEM | last}}$' -fuzztime=30s -fuzzminimizetime=20x {{.CLI_ARGS}} {{splitList ":" .ITEM | first}}
 
   generate:
     desc: Regenerate generated test goldens (completion corpus, completion scripts, conformance goldens)
