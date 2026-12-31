@@ -66,8 +66,8 @@ type FeatureField struct {
 	// container's envprefix tag. Empty when the field binds no environment
 	// variable.
 	EnvVars []string
-	// FieldIndex is the index of the feature field inside the inner feature struct.
-	FieldIndex int
+	// FieldIndex is the index path of the feature field inside the inner feature struct.
+	FieldIndex []int
 }
 
 // ListedInHelp reports whether the feature toggle is rendered in the root help
@@ -418,6 +418,18 @@ type featureTerm struct {
 	negated bool
 }
 
+// featureWalk carries the state shared across the recursive traversal of a
+// feature struct and the structs embedded in it by value.
+type featureWalk struct {
+	featureSetName string
+	envPrefix      string
+	// seen maps each feature name to the selector path of the field that
+	// declared it first.
+	seen        map[string]string
+	envDeclarer string
+	fields      []*FeatureField
+}
+
 // featureValueError is a feature value that failed validation. Its text is the
 // reason alone, which is also its note (the detail on line 1's failure).
 type featureValueError struct {
@@ -504,24 +516,57 @@ func (b *schemaBuilder) processFeaturesField(structField reflect.StructField, fi
 }
 
 // buildFeatureFields reflects the exported bool/int fields of the feature
-// struct into feature metadata, deriving the feature key set from the field
-// names; featureSetName names the struct as the owner of each field's errors.
+// struct, and of structs embedded in it by value, into feature metadata,
+// deriving the feature key set from the field names; featureSetName names the
+// struct as the owner of each field's errors.
 // Each field's environment binding resolves against the container's
 // envprefix: an explicit env tag names the variables, env:"-" excludes the
 // field, and an untagged field derives one variable from the prefix when one
 // is declared. The second result names the first field whose env tag declares
 // a variable, so surface validation needs no second reflection walk.
 func (b *schemaBuilder) buildFeatureFields(innerType reflect.Type, featureSetName, envPrefix string) ([]*FeatureField, string, error) {
-	// seen maps each feature name to the field that declared it first.
-	seen := make(map[string]string)
+	state := &featureWalk{
+		featureSetName: featureSetName,
+		envPrefix:      envPrefix,
+		seen:           make(map[string]string),
+	}
 
-	var (
-		envDeclarer string
-		fields      []*FeatureField
-	)
+	if err := b.walkFeatureFields(innerType, "", nil, state); err != nil {
+		return nil, "", err
+	}
 
-	for index := range innerType.NumField() {
-		fieldSpec := innerType.Field(index)
+	if stageless := firstStagelessFeatureField(state.fields); stageless != nil {
+		err := FeatureStageAllOrNothingError(stageless.Name)
+
+		return nil, "", WithOwner(err, featureSetName, state.seen[stageless.Name])
+	}
+
+	return state.fields, state.envDeclarer, nil
+}
+
+func (b *schemaBuilder) walkFeatureFields(current reflect.Type, pathPrefix string, indexPrefix []int, state *featureWalk) error {
+	for index := range current.NumField() {
+		fieldSpec := current.Field(index)
+		fieldSpec.Name = pathPrefix + fieldSpec.Name
+
+		fieldIndex := append(slices.Clone(indexPrefix), index)
+
+		if b.isWalkedEmbed(fieldSpec) {
+			if err := b.validateFieldTags(fieldSpec, "embedded struct", nil); err != nil {
+				return WithOwner(err, state.featureSetName, fieldSpec.Name)
+			}
+
+			if err := b.walkFeatureFields(fieldSpec.Type, fieldSpec.Name+".", fieldIndex, state); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if isEmbeddedStructPointer(fieldSpec) {
+			return WithOwner(EmbeddedPointerFeatureStructError(), state.featureSetName, fieldSpec.Name)
+		}
+
 		if !fieldSpec.IsExported() {
 			continue
 		}
@@ -529,31 +574,25 @@ func (b *schemaBuilder) buildFeatureFields(innerType reflect.Type, featureSetNam
 		// Feature field errors are attributed to the feature struct and its
 		// field, the way a subcommand field's errors name the subcommand struct.
 		if err := b.validateFieldTags(fieldSpec, "feature", featureFieldTagCandidates); err != nil {
-			return nil, "", WithOwner(err, featureSetName, fieldSpec.Name)
+			return WithOwner(err, state.featureSetName, fieldSpec.Name)
 		}
 
-		field, err := b.buildSingleFeatureField(fieldSpec, index, seen, envPrefix)
+		field, err := b.buildSingleFeatureField(fieldSpec, fieldIndex, state.seen, state.envPrefix)
 		if err != nil {
-			return nil, "", WithOwner(err, featureSetName, fieldSpec.Name)
+			return WithOwner(err, state.featureSetName, fieldSpec.Name)
 		}
 
-		if envDeclarer == "" && FeatureFieldDeclaresEnv(fieldSpec.Tag) {
-			envDeclarer = fieldSpec.Name
+		if state.envDeclarer == "" && FeatureFieldDeclaresEnv(fieldSpec.Tag) {
+			state.envDeclarer = fieldSpec.Name
 		}
 
-		fields = append(fields, field)
+		state.fields = append(state.fields, field)
 	}
 
-	if stageless := firstStagelessFeatureField(fields); stageless != nil {
-		err := FeatureStageAllOrNothingError(stageless.Name)
-
-		return nil, "", WithOwner(err, featureSetName, innerType.Field(stageless.FieldIndex).Name)
-	}
-
-	return fields, envDeclarer, nil
+	return nil
 }
 
-func (b *schemaBuilder) buildSingleFeatureField(fieldSpec reflect.StructField, index int, seen map[string]string, envPrefix string) (*FeatureField, error) {
+func (b *schemaBuilder) buildSingleFeatureField(fieldSpec reflect.StructField, index []int, seen map[string]string, envPrefix string) (*FeatureField, error) {
 	var (
 		isInt      bool
 		isUnsigned bool
@@ -570,7 +609,7 @@ func (b *schemaBuilder) buildSingleFeatureField(fieldSpec reflect.StructField, i
 		return nil, FeatureFieldTypeError(fieldSpec.Type.String())
 	}
 
-	name, err := FeatureFieldName(fieldSpec.Name, fieldSpec.Tag)
+	name, err := FeatureFieldName(leafFieldName(fieldSpec), fieldSpec.Tag)
 	if err != nil {
 		return nil, err
 	}
@@ -1034,4 +1073,8 @@ func joinList(names []string) string {
 	default:
 		return strings.Join(names[:len(names)-1], ", ") + ", and " + names[len(names)-1]
 	}
+}
+
+func isEmbeddedStructPointer(fieldSpec reflect.StructField) bool {
+	return fieldSpec.Anonymous && fieldSpec.Type.Kind() == reflect.Pointer && fieldSpec.Type.Elem().Kind() == reflect.Struct
 }

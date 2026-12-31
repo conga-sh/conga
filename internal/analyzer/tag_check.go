@@ -193,8 +193,9 @@ func (w *walker) checkConfigFileField(node *commandNode, field *commandField, ta
 
 // checkFeaturesField validates a root feature-declaration field
 // (conga.Features[T]): the container tag vocabulary and, for every exported
-// inner field, the per-feature tag vocabulary, the scalar kind, and the
-// enum/default contract through the shared spec validators. Feature-name
+// field of T and of structs embedded in T by value, the per-feature tag
+// vocabulary, the scalar kind, and the enum/default contract through the
+// shared spec validators. Feature-name
 // reference validation is left to schema build, which has the fully reflected
 // declaration set. A CLI-exposed container registers its synthesized flag name
 // in the branch shadow maps, and a second container on the root reports the
@@ -260,12 +261,13 @@ func (w *walker) checkFeaturesField(node *commandNode, field *commandField, tag 
 	}
 }
 
-// checkFeatureFields validates every exported inner field of a feature struct
-// and reports whether the container is valid. It also returns the first valid
-// field whose env tag declares a variable, so surface validation and the env
-// binding pass need no additional scan for the declarer.
+// checkFeatureFields validates every exported field of a feature struct, and
+// of structs embedded in it by value, and reports whether the container is
+// valid. It also returns the first valid field whose env tag declares a
+// variable, so surface validation and the env binding pass need no additional
+// scan for the declarer.
 //
-//nolint:funlen // linear per-field validation loop plus stage check
+//nolint:funlen,gocyclo,cyclop // linear per-field validation loop plus stage check
 func (w *walker) checkFeatureFields(node *commandNode, field *commandField, innerType types.Type, structType *types.Struct) (bool, string) {
 	// An anonymous feature struct is named by the path of its declaring
 	// field, mirroring the runtime schema builder.
@@ -276,8 +278,8 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 
 	// Feature field errors name the feature struct and its field, mirroring
 	// the runtime schema builder.
-	// A feature struct's fields are not fields of the command. Each keeps its
-	// own name and position.
+	// A feature struct's fields (direct or embedded) are not fields of the
+	// command. Each keeps its own selector path and position.
 	reportFeatureFieldError := func(featureField *commandField, err error) {
 		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.path))
 	}
@@ -301,17 +303,31 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 
 	var stagedFields []stagedField
 
-	for index := range structType.NumFields() {
-		innerField := structType.Field(index)
-		if !innerField.Exported() {
+	for _, inner := range w.commandFields(structType) {
+		innerField := inner.object
+		innerTag := inner.tag
+
+		if inner.walked {
+			_, tagErr := fieldTagsError(innerTag, "embedded struct", nil, w.options.validationOptionsFor(node))
+			reportFeatureFieldError(inner, tagErr)
+
+			if tagErr != nil {
+				valid = false
+			}
+
 			continue
 		}
 
-		innerTag := reflect.StructTag(structType.Tag(index))
-		inner := &commandField{
-			object: innerField,
-			tag:    innerTag,
-			path:   innerField.Name(),
+		if isEmbeddedStructPointer(innerField) {
+			reportFeatureFieldError(inner, spec.EmbeddedPointerFeatureStructError())
+
+			valid = false
+
+			continue
+		}
+
+		if !innerField.Exported() {
+			continue
 		}
 
 		_, tagErr := fieldTagsError(innerTag, "feature", nil, w.options.validationOptionsFor(node))
@@ -325,7 +341,7 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 
 		feature, ok := featureField(innerField.Type(), w.pass.TypesSizes)
 		if !ok {
-			reportFeatureFieldError(inner, spec.FeatureFieldTypeError(innerField.Type().String()))
+			reportFeatureFieldError(inner, spec.FeatureFieldTypeError(types.TypeString(types.Unalias(innerField.Type()), shortPackageQualifier)))
 
 			valid = false
 
@@ -343,7 +359,7 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 
 		if firstField, ok := seen[name]; ok {
 			duplicateErr := spec.DuplicateFeatureError(name, firstField.path)
-			ownedErr := spec.WithOwner(duplicateErr, innerStructName, innerField.Name())
+			ownedErr := spec.WithOwner(duplicateErr, innerStructName, inner.path)
 			w.reportFieldErrorAt(node, inner, firstField, ownedErr)
 
 			valid = false
@@ -363,7 +379,7 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 		}
 
 		if envDeclarer == "" && spec.FeatureFieldDeclaresEnv(innerTag) {
-			envDeclarer = innerField.Name()
+			envDeclarer = inner.path
 		}
 
 		stagedFields = append(stagedFields, stagedField{
@@ -1240,6 +1256,23 @@ func isStaticBootstrapTypeVisiting(targetType types.Type, visiting map[types.Typ
 	default:
 		return false
 	}
+}
+
+// isEmbeddedStructPointer reports whether object is an embedded field whose
+// type is a pointer to a struct.
+func isEmbeddedStructPointer(object *types.Var) bool {
+	if !object.Embedded() {
+		return false
+	}
+
+	pointer, ok := types.Unalias(object.Type()).(*types.Pointer)
+	if !ok {
+		return false
+	}
+
+	_, isStruct := types.Unalias(pointer.Elem()).Underlying().(*types.Struct)
+
+	return isStruct
 }
 
 // featureField mirrors the runtime feature-field kind switch: a feature field

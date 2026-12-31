@@ -466,7 +466,7 @@ func materializeFeatureValues(target any, fields []*spec.FeatureField, values ma
 			continue
 		}
 
-		field := inner.Field(feature.FieldIndex)
+		field := inner.FieldByIndex(feature.FieldIndex)
 
 		if !feature.IsInt {
 			field.SetBool(value == "true")

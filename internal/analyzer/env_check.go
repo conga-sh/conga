@@ -48,13 +48,13 @@ func (w *walker) recordFeatureEnvBindings(node *commandNode, field *commandField
 
 	envPrefix := strings.TrimSpace(tag.Get("envprefix"))
 
-	for index := range structType.NumFields() {
-		innerField := structType.Field(index)
-		if !innerField.Exported() {
+	for _, inner := range w.commandFields(structType) {
+		innerField := inner.object
+		if inner.walked || !innerField.Exported() {
 			continue
 		}
 
-		innerTag := reflect.StructTag(structType.Tag(index))
+		innerTag := inner.tag
 
 		name, err := spec.FeatureFieldName(innerField.Name(), innerTag)
 		if err != nil {

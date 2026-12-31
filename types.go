@@ -915,7 +915,8 @@ func (c *CompletionCommand) Run(ctx context.Context, session *Session) error {
 
 // Features declares the application's feature toggles through the fields of T.
 //
-// Each exported field of T declares one feature: the field name, converted to
+// Each exported field of T declares one feature. A struct embedded in T by
+// value adds its exported fields, with no prefix. The field name, converted to
 // kebab-case (or overridden with the name tag), is the feature name. A bool
 // field is an on/off toggle; an integer field is a leveled toggle where 0 means
 // off and the enum tag lists the other levels, each positive.

@@ -125,9 +125,10 @@ func TagCandidatesForRole(role string) ([]string, bool) {
 		return featureFieldTagCandidates, true
 	case "dash args", "raw args":
 		return dashRawTagCandidates, true
-	case "blank field":
-		// Known with no candidates: blank fields accept no CONGA tags, and the
-		// analyzer only runs ValidateFieldTags (and its role rules) for known roles.
+	case "blank field", "embedded struct":
+		// Known with no candidates: blank fields and structs embedded in a
+		// feature struct accept no CONGA tags, and the analyzer only runs
+		// ValidateFieldTags (and its role rules) for known roles.
 		return nil, true
 	default:
 		return nil, false
@@ -500,9 +501,9 @@ func ValidatePredictorTag(tag reflect.StructTag, isBool bool, registeredNames []
 // domain types, so user-defined TagSpecProviders stay runtime-only, and it
 // skips the key rejection when it cannot prove the allow-list
 // (SkipUnknownTagKeyCheck), so it never invents a diagnostic. It checks the
-// plain fields of a command struct and every embedded struct field that is
-// walked, unexported ones included. Plain fields inside an embedded struct
-// and unexported named fields never reach it.
+// plain fields of a command struct and every embedded struct field of a
+// command struct that is walked, unexported ones included. Plain fields inside
+// an embedded struct and unexported named fields never reach it.
 func ValidateNonContainerFieldTags(tag reflect.StructTag, fieldTagKeys []string, opts ValidationOptions) error {
 	keys, err := parseStructTagKeys(tag)
 	if err != nil {
@@ -545,6 +546,13 @@ func NamedStructContainersError() error {
 // struct that holds containers.
 func EmbeddedPointerContainersError() error {
 	return schemaError("struct with containers must be embedded by value")
+}
+
+// EmbeddedPointerFeatureStructError builds the error for an embedded pointer
+// to a struct inside a feature struct. The runtime schema builder and the
+// static analyzer share it as the single source of truth.
+func EmbeddedPointerFeatureStructError() error {
+	return schemaError("struct embedded in a feature struct must be embedded by value")
 }
 
 // UnexportedContainerError builds the error for an unexported container field.

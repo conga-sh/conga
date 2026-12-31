@@ -292,8 +292,8 @@ func (w *walker) walkCommand(node *commandNode, ancestorNames map[string]shadowO
 	}
 }
 
-// commandFields lists the fields of a command struct in declaration order, each
-// embedded struct the runtime walks followed by its fields.
+// commandFields lists the fields of a command or feature struct in declaration
+// order, each embedded struct the runtime walks followed by its fields.
 func (w *walker) commandFields(structType *types.Struct) []*commandField {
 	var fields []*commandField
 
@@ -327,9 +327,9 @@ func (w *walker) commandFields(structType *types.Struct) []*commandField {
 }
 
 // walkedEmbed returns the struct type of a field whose fields the runtime
-// processes as fields of the command. That is every struct embedded by
-// value, unless it is a CONGA container itself, or is exported and binds as
-// a container.
+// processes as fields of the command or feature struct that embeds it. That is
+// every struct embedded by value, unless it is a CONGA container itself, or is
+// exported and binds as a container.
 func (w *walker) walkedEmbed(object *types.Var) (*types.Struct, bool) {
 	if !object.Embedded() {
 		return nil, false

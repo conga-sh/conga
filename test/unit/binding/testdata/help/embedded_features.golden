@@ -1,0 +1,14 @@
+Usage:
+  app [flags]
+
+Flags:
+      --feature=KEY=VALUE,...  Enable or disable features (name=value)
+      --help                   Show help
+      --version                Show version
+
+Features:
+  fast     Fast path [default: false]
+  trace    Trace level [levels: 0, 1, 2] [default: 1]
+  retries  Retry level [levels: 0, 1, 2, 3]
+  cache    Cache results
+  audit    Audit logging
