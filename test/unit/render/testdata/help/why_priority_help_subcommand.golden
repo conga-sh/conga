@@ -1,0 +1,11 @@
+Deploy service
+
+Usage:
+  whyapp deploy [flags]
+
+Flags:
+      --why   Show resolved values and where they came from
+      --help  Show help
+
+Global Flags:
+      --port=INT  Listen port

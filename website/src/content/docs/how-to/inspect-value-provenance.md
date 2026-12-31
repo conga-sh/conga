@@ -271,6 +271,7 @@ listening on 0.0.0.0:8080
 | `--why=json` without `conga.WhyOptionJSON()` | Usage error, exit 2: `flag --why does not take a value` (and the same for any attached value such as `--why=text`) |
 | `--why=xml` with `conga.WhyOptionJSON()` enabled | Usage error, exit 2: `invalid value "xml" for flag --why`, with a `note: accepted values: text, json` line |
 | `--why` with an unknown command | Usage error, exit 2: `unknown command "oops"` |
+| `--why` with an extra argument | Usage error, exit 2: `unexpected argument "extra"` (no report). If a config file fails to load, the report prints first, then the config error, exit 1. |
 | `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown key, an unknown feature name, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, an unsupported format, conflicting files, or a search directory that cannot be read) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
 | `--why` while a config file holds a value that fails to parse or sets a map key under two spellings | The same error a normal run gives, exit 1, and no report |
 | `--why` without a required flag | The report, with the flag `unset`, exit 0 |

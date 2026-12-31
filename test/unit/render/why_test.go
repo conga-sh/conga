@@ -1543,6 +1543,251 @@ func TestWhy_BuiltinPriority(t *testing.T) {
 		assert.Equal(t, goldenWhyNoPositionalArgs, buffer.String())
 	})
 
+	t.Run("--why help renders help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhyCLI struct {
+			Port conga.OptionalFlag[int] `help:"Listen port"`
+			Help conga.HelpCommand       `summary:"Show help"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhyCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why", "help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpCommand, buffer.String())
+	})
+
+	t.Run("--why help subcommand renders subcommand help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhySubCLI struct {
+			Port   conga.OptionalFlag[int]   `help:"Listen port"`
+			Deploy conga.Command[noopRunner] `summary:"Deploy service"`
+			Help   conga.HelpCommand         `summary:"Show help"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhySubCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why", "help", "deploy"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpSubcommand, buffer.String())
+	})
+
+	t.Run("--why help nosuch reports unknown command", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhySubCLI struct {
+			Deploy conga.Command[noopRunner] `summary:"Deploy service"`
+			Help   conga.HelpCommand         `summary:"Show help"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhySubCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why", "help", "nosuch"})
+
+		err := app.Run()
+
+		assert.Error(t, err)
+		assertx.ErrorAs[*conga.UsageError](t, err)
+		assert.Equal(t, 2, app.ExitCode(err))
+		assert.Equal(t, `unknown command "nosuch"`, err.Error())
+		assert.Zero(t, errlines.Origins(err))
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+		assert.Equal(t, "", buffer.String())
+	})
+
+	t.Run("--why help with unparseable config renders help without features", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "bad.json")
+		assert.NoError(t, os.WriteFile(configPath, []byte("{bad"), 0o600))
+
+		type helpWhyCLI struct {
+			Port conga.OptionalFlag[int] `help:"Listen port"`
+			Help conga.HelpCommand       `summary:"Show help"`
+		}
+
+		var (
+			stdoutBuffer bytes.Buffer
+			stderrBuffer bytes.Buffer
+		)
+
+		app := conga.New[helpWhyCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Stdout(&stdoutBuffer).
+			Stderr(&stderrBuffer).
+			EnableWhy().
+			Args([]string{"--why", "help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpCommand, stdoutBuffer.String())
+		assert.Equal(t, "", stderrBuffer.String())
+	})
+
+	t.Run("--why help with unparseable config renders help with features", func(t *testing.T) {
+		t.Parallel()
+
+		configPath := filepath.Join(t.TempDir(), "bad.json")
+		assert.NoError(t, os.WriteFile(configPath, []byte("{bad"), 0o600))
+
+		type helpWhyFeatures struct {
+			Alpha bool `help:"Alpha gate"`
+		}
+
+		type helpWhyFeaturesCLI struct {
+			Features conga.Features[helpWhyFeatures] `config:"experiments"`
+			Port     conga.OptionalFlag[int]         `help:"Listen port"`
+			Help     conga.HelpCommand               `summary:"Show help"`
+		}
+
+		var (
+			stdoutBuffer bytes.Buffer
+			stderrBuffer bytes.Buffer
+		)
+
+		app := conga.New[helpWhyFeaturesCLI]().
+			Name("whyapp").
+			RegisterDecoder(".json", json.Decode).
+			ConfigOptions(conga.ConfigExplicit(configPath)).
+			Stdout(&stdoutBuffer).
+			Stderr(&stderrBuffer).
+			EnableFeatures().
+			EnableWhy().
+			Args([]string{"--why", "help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpCommandFeatures, stdoutBuffer.String())
+		assert.Equal(t, "", stderrBuffer.String())
+	})
+
+	t.Run("deploy bogus --why --help renders deploy help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhySubCLI struct {
+			Port   conga.OptionalFlag[int]   `help:"Listen port"`
+			Deploy conga.Command[noopRunner] `summary:"Deploy service"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhySubCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"deploy", "bogus", "--why", "--help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpSubcommand, buffer.String())
+	})
+
+	t.Run("deploy --help --why bogus renders deploy help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhySubCLI struct {
+			Port   conga.OptionalFlag[int]   `help:"Listen port"`
+			Deploy conga.Command[noopRunner] `summary:"Deploy service"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhySubCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"deploy", "--help", "--why", "bogus"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpSubcommand, buffer.String())
+	})
+
+	t.Run("--why deploy bogus --help renders deploy help", func(t *testing.T) {
+		t.Parallel()
+
+		type helpWhySubCLI struct {
+			Port   conga.OptionalFlag[int]   `help:"Listen port"`
+			Deploy conga.Command[noopRunner] `summary:"Deploy service"`
+		}
+
+		var buffer bytes.Buffer
+
+		app := conga.New[helpWhySubCLI]().
+			Name("whyapp").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--why", "deploy", "bogus", "--help"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, goldenHelpWhyPriorityHelpSubcommand, buffer.String())
+	})
+
+	t.Run("extra --why --version renders version", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFlatCLI]().
+			Name("whyapp").
+			Version("1.0.0").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"extra", "--why", "--version"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, fmt.Sprintf("whyapp has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
+	})
+
+	t.Run("--version --why extra renders version", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := conga.New[whyFlatCLI]().
+			Name("whyapp").
+			Version("1.0.0").
+			Stdout(&buffer).
+			EnableWhy().
+			Args([]string{"--version", "--why", "extra"})
+
+		err := app.Run()
+
+		assert.NoError(t, err)
+		assert.Equal(t, fmt.Sprintf("whyapp has version 1.0.0 built with %s\n", runtime.Version()), buffer.String())
+	})
+
 	t.Run("--completion --why renders bare completion help", func(t *testing.T) {
 		t.Parallel()
 
@@ -5272,4 +5517,369 @@ func TestWhy_ConfigPathsNameTheirOwnFile_Sequential(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, expected, stdoutBuffer.String())
 	})
+}
+
+type whyScaleCmd struct {
+	noopRunner
+
+	Count conga.RequiredArg[int] `help:"Replica count"`
+}
+
+type whyTagsCmd struct {
+	noopRunner
+
+	Items conga.RequiredArg[[]string] `help:"Tags"`
+}
+
+type whyLabelsCmd struct {
+	noopRunner
+
+	Pairs conga.RequiredArg[map[string]string] `help:"Labels"`
+}
+
+type whyRawCmd struct {
+	noopRunner
+
+	Rest conga.RawArgs `help:"Raw arguments"`
+}
+
+type whyDashCmd struct {
+	noopRunner
+
+	Extra conga.DashArgs `help:"Dash arguments"`
+}
+
+type whyShowCmd struct {
+	noopRunner
+
+	File conga.RequiredArg[conga.FileContent] `help:"Input file"`
+}
+
+type whyCommandWordsCLI struct {
+	noopRunner
+
+	Port       conga.OptionalFlag[int]     `default:"8080"   help:"Listen port" safe:"true"`
+	Deploy     conga.Command[noopRunner]   `summary:"Deploy"`
+	Scale      conga.Command[whyScaleCmd]  `summary:"Scale"`
+	Tags       conga.Command[whyTagsCmd]   `summary:"Tags"`
+	Labels     conga.Command[whyLabelsCmd] `summary:"Labels"`
+	Raw        conga.Command[whyRawCmd]    `summary:"Raw"`
+	Dash       conga.Command[whyDashCmd]   `summary:"Dash"`
+	Show       conga.Command[whyShowCmd]   `summary:"Show"`
+	Version    conga.VersionCommand
+	Completion conga.CompletionCommand
+}
+
+func TestWhy_UnexpectedArgument(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+		useJSON bool
+	}{
+		{
+			name:    "no-arg command with --why before",
+			args:    []string{"--why", "deploy", "bogus"},
+			wantErr: `unexpected argument "bogus"`,
+		},
+		{
+			name:    "no-arg command with --why after",
+			args:    []string{"deploy", "bogus", "--why"},
+			wantErr: `unexpected argument "bogus"`,
+		},
+		{
+			name:    "no-arg command with --why=json",
+			args:    []string{"deploy", "bogus", "--why=json"},
+			wantErr: `unexpected argument "bogus"`,
+			useJSON: true,
+		},
+		{
+			name:    "filled arg with --why before",
+			args:    []string{"--why", "scale", "2", "3"},
+			wantErr: `unexpected argument "3"`,
+		},
+		{
+			name:    "filled arg with --why after",
+			args:    []string{"scale", "2", "3", "--why"},
+			wantErr: `unexpected argument "3"`,
+		},
+		{
+			name:    "word after -- with --why before command",
+			args:    []string{"--why", "deploy", "--", "a"},
+			wantErr: `unexpected argument "a"`,
+		},
+		{
+			name:    "word after -- with --why before --",
+			args:    []string{"deploy", "--why", "--", "a"},
+			wantErr: `unexpected argument "a"`,
+		},
+		{
+			name:    "version extra with --why before",
+			args:    []string{"--why", "version", "extra"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "version extra with --why after",
+			args:    []string{"version", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "completion bash extra with --why before",
+			args:    []string{"--why", "completion", "bash", "extra"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "completion bash extra with --why after",
+			args:    []string{"completion", "bash", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "completion bogus extra with --why before",
+			args:    []string{"--why", "completion", "bogus", "extra"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "completion bogus extra with --why after",
+			args:    []string{"completion", "bogus", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "branch command word after --",
+			args:    []string{"--why", "--", "a"},
+			wantErr: `unexpected argument "a"`,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			var whyOptions []conga.WhyOption
+			if testCase.useJSON {
+				whyOptions = append(whyOptions, conga.WhyOptionJSON())
+			}
+
+			app := conga.New[whyCommandWordsCLI]().
+				Name("whyapp").
+				EnableCompletion().
+				EnableWhy(whyOptions...).
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, testCase.wantErr, err.Error())
+			assert.Zero(t, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+
+	autoCases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "auto-mounted completion bash extra",
+			args:    []string{"completion", "bash", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "auto-mounted completion bogus extra",
+			args:    []string{"completion", "bogus", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+	}
+
+	for _, testCase := range autoCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			type autoCompletionCLI struct {
+				noopRunner
+
+				Deploy conga.Command[noopRunner] `summary:"Deploy"`
+			}
+
+			var buffer bytes.Buffer
+
+			app := conga.New[autoCompletionCLI]().
+				Name("whyapp").
+				EnableCompletion().
+				EnableWhy().
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, testCase.wantErr, err.Error())
+			assert.Zero(t, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+}
+
+func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
+	t.Parallel()
+
+	reportCases := []struct {
+		name    string
+		args    []string
+		command string
+	}{
+		{
+			name:    "slice positional with multiple words",
+			args:    []string{"tags", "a", "b", "--why"},
+			command: "tags",
+		},
+		{
+			name:    "map positional with multiple words",
+			args:    []string{"labels", "a=1", "b=2", "--why"},
+			command: "labels",
+		},
+		{
+			name:    "raw args",
+			args:    []string{"raw", "--why", "extra", "--unknown"},
+			command: "raw",
+		},
+		{
+			name:    "dash args allowed",
+			args:    []string{"dash", "--why", "--", "a", "b"},
+			command: "dash",
+		},
+		{
+			name:    "missing file content positional is not read",
+			args:    []string{"show", "missing.txt", "--why"},
+			command: "show",
+		},
+		{
+			name:    "bare completion",
+			args:    []string{"completion", "--why"},
+			command: "completion",
+		},
+		{
+			name:    "completion bash",
+			args:    []string{"completion", "bash", "--why"},
+			command: "completion",
+		},
+		{
+			name:    "completion bogus without extra",
+			args:    []string{"completion", "bogus", "--why"},
+			command: "completion",
+		},
+	}
+
+	for _, testCase := range reportCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[whyCommandWordsCLI]().
+				Name("whyapp").
+				EnableCompletion().
+				EnableWhy().
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			err := app.Run()
+
+			expected := strings.Replace(goldenWhyCommandWordsUnchanged, "<COMMAND>", testCase.command, 1)
+
+			assert.NoError(t, err)
+			assert.Equal(t, expected, buffer.String())
+		})
+	}
+
+	errCases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "dash args rejects positional before --",
+			args:    []string{"dash", "--why", "extra", "--", "a", "b"},
+			wantErr: `unexpected argument "extra"`,
+		},
+		{
+			name:    "missing file content positional rejects extra word",
+			args:    []string{"show", "missing.txt", "extra", "--why"},
+			wantErr: `unexpected argument "extra"`,
+		},
+	}
+
+	for _, testCase := range errCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := conga.New[whyCommandWordsCLI]().
+				Name("whyapp").
+				EnableCompletion().
+				EnableWhy().
+				Stdout(&buffer).
+				Args(testCase.args)
+
+			err := app.Run()
+
+			assert.Error(t, err)
+			assertx.ErrorAs[*conga.UsageError](t, err)
+			assert.Equal(t, 2, app.ExitCode(err))
+			assert.Equal(t, testCase.wantErr, err.Error())
+			assert.Zero(t, errlines.Origins(err))
+			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, "", errlines.Hint(err))
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+}
+
+func TestWhy_UnexpectedArgumentWithConfigFailure(t *testing.T) {
+	t.Chdir(t.TempDir())
+	assert.NoError(t, os.WriteFile("bad.json", []byte("{bad"), 0o600))
+
+	var (
+		stdoutBuffer bytes.Buffer
+		stderrBuffer bytes.Buffer
+		exitCode     int
+	)
+
+	app := conga.New[whyCommandWordsCLI]().
+		Name("whyapp").
+		EnableCompletion().
+		RegisterDecoder(".json", json.Decode).
+		ConfigOptions(conga.ConfigExplicit("bad.json")).
+		Stdout(&stdoutBuffer).
+		Stderr(&stderrBuffer).
+		ExitFunc(func(code int) { exitCode = code }).
+		EnableWhy().
+		Args([]string{"deploy", "bogus", "--why"})
+
+	err := app.Run()
+	app.Exit(err)
+
+	assert.Error(t, err)
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, exitCode)
+	assert.Equal(t, `cannot parse config file "bad.json": line 1, column 2: invalid character 'b' at start of value`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, goldenWhyUnexpectedArgConfigFailure, stdoutBuffer.String())
+	assert.Equal(t, "whyapp: error: cannot parse config file \"bad.json\": line 1, column 2: invalid character 'b' at start of value\n", stderrBuffer.String())
 }

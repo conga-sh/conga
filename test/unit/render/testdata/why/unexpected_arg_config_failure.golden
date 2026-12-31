@@ -1,0 +1,11 @@
+Value provenance for "whyapp deploy":
+
+Global Flags:
+
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --port   8080    default   -     port
+
+Config decoders: .json
+
+Config paths:
+  bad.json   invalid (named by the application)

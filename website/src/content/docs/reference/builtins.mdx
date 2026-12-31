@@ -95,7 +95,7 @@ Completion help screens add two sections. A per-shell screen such as `--completi
 
 ### Help on a command line with mistakes
 
-`--help` anywhere before the `--` terminator prints the help screen of the deepest command selected so far and exits 0. It does so even when the same command line has an unknown flag, a flag missing its value, a value that fails to parse, a missing required argument or flag, or an unknown subcommand name. On the root command, `--version` prints the version line the same way. When both appear, help prints. `--why` and `--completion` stop at the first error. Both flags take a bool value like any bool flag. A false value (`--help=false`, `--version=0`) makes no request, and an invalid value is a usage error.
+`--help` anywhere before the `--` terminator prints the help screen of the deepest command selected so far and exits 0. It does so even when the same command line has an unknown flag, a flag missing its value, a value that fails to parse, a missing required argument or flag, or an unknown subcommand name. On the root command, `--version` prints the version line the same way. When both appear, help prints. Both flags take a bool value like any bool flag. A false value (`--help=false`, `--version=0`) makes no request, and an invalid value is a usage error. `--why` and `--completion` stop at the first error. `--why` paired with the `help` subcommand prints help (or the unknown-command error for a bad path), just like `help` alone, even when a config file fails to load.
 
 | Command line | Result |
 |---|---|
@@ -104,6 +104,7 @@ Completion help screens add two sections. A per-shell screen such as `--completi
 | `deploy --target prod --help` | The root help screen, exit 0. The unknown `--target` takes no value, so `prod` is read as a subcommand name and matches none. |
 | `deploy --bogus --version` | The version line, exit 0. |
 | `deploy --why --bogus` | `unknown flag "--bogus"`, exit 2. |
+| `deploy rollout v1.4 extra --why` | `unexpected argument "extra"`, exit 2. When a config file fails to load, the report prints first, then the config error, exit 1. |
 | `deploy rollout --region=--help v1.4` | Runs `rollout` with the region `--help`. |
 | `deploy rollout -- --help` | Runs `rollout` with `--help` as its release argument. |
 | `deploy rollout --help=false v1.4` | Runs `rollout`. |

@@ -1686,8 +1686,9 @@ func (a *appCore) mountCompletionSubcommand(cmd *spec.Command) {
 // prepareFeatures resolves feature gating before builtin rendering: it resolves
 // configuration, binds and materializes the feature map, prunes inactive flags
 // and subcommands, and rejects a gated flag supplied on the command line (a
-// usage error even under --help, symmetric with a gated subcommand). The help,
-// version and completion commands count as their flags unless --why is given.
+// usage error even under --help, symmetric with a gated subcommand). The help
+// command counts as its flag; version and completion commands count as theirs
+// unless --why is given.
 // A lone --version or version command skips configuration. Gated input is not
 // rejected then, or while configuration does not resolve. It returns the pruned
 // flags.
@@ -1697,10 +1698,11 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 	continuation := false
 
 	// A built-in command counts as its flag, so that a broken configuration
-	// cannot stop it either. --why is excluded because it reports on that
-	// configuration, and must show its failure.
+	// cannot stop it either. --why is excluded for version and completion
+	// because it reports on that configuration, and must show its failure.
+	request.hasHelp = request.hasHelp || invocation.leaf.IsHelpCmd
+
 	if !request.hasWhy {
-		request.hasHelp = request.hasHelp || invocation.leaf.IsHelpCmd
 		request.hasVersion = request.hasVersion || invocation.leaf.IsVersionCmd
 		request.hasCompletion = request.hasCompletion || invocation.leaf.IsCompletionCmd
 	}
@@ -1966,6 +1968,9 @@ func (a *appCore) prepare(ctx context.Context) (*Session, bool, error) {
 // reports those from the command line as a [UsageError].
 func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocation parsedInvocation) (bool, error) {
 	request := scanBuiltinRequest(invocation.flagValues)
+	if invocation.leaf.IsHelpCmd {
+		request.hasWhy = false
+	}
 
 	featureBinding, prunedFlags, err := a.resolveFeatureState(ctx, invocation, request)
 	if err != nil {
@@ -1993,17 +1998,8 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		}
 	}
 
-	if request.hasWhy && a.whyHooks != nil {
-		a.whyHooks.render(session, request.whyValue)
-
-		// A report rendered over a failed configuration file returns the
-		// kept failure after rendering, so its exit code and stderr line
-		// match a run without --why.
-		if a.configResolution != nil && a.configResolution.failure != nil {
-			return true, a.configResolution.err
-		}
-
-		return true, nil
+	if handled, err := a.handleWhyRequest(session, invocation, request); handled || err != nil {
+		return handled, err
 	}
 
 	if invocation.leaf.IsHelpCmd || invocation.leaf.IsCompletionCmd {
@@ -2029,6 +2025,32 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 	bindSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens)
 
 	return false, a.validateExecution(ctx, session, invocation.leaf, invocation.cmdChain)
+}
+
+// handleWhyRequest renders the --why report when requested, after rejecting
+// leftover positional arguments unless a configuration-file failure is already
+// being reported.
+func (a *appCore) handleWhyRequest(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error) {
+	if !request.hasWhy || a.whyHooks == nil {
+		return false, nil
+	}
+
+	if !a.whyContinuesPastConfigFailure(request.hasWhy) {
+		if err := rejectUnusedArguments(invocation); err != nil {
+			return false, err
+		}
+	}
+
+	a.whyHooks.render(session, request.whyValue)
+
+	// A report rendered over a failed configuration file returns the
+	// kept failure after rendering, so its exit code and stderr line
+	// match a run without --why.
+	if a.configResolution != nil && a.configResolution.failure != nil {
+		return true, a.configResolution.err
+	}
+
+	return true, nil
 }
 
 // shouldPrepareNonBuiltinExecution reports whether the regular binding
@@ -2664,6 +2686,25 @@ func validateBuiltinCommandOperands(invocation parsedInvocation) error {
 	operands := invocation.posTokens
 	if len(operands) > 1 && (invocation.leaf.Shell != "" || operands[0] == "") {
 		return handleUnexpectedPositional(invocation.cmdChain, operands[1])
+	}
+
+	return nil
+}
+
+// rejectUnusedArguments reports the first positional token left over after
+// matching invocation.leaf.Args, without converting any value.
+func rejectUnusedArguments(invocation parsedInvocation) error {
+	tokens := invocation.posTokens
+	for _, arg := range invocation.leaf.Args {
+		if arg.IsSlice || arg.IsMap || len(tokens) == 0 {
+			return nil
+		}
+
+		tokens = tokens[1:]
+	}
+
+	if len(tokens) > 0 {
+		return handleUnexpectedPositional(invocation.cmdChain, tokens[0])
 	}
 
 	return nil
