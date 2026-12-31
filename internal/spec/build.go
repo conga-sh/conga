@@ -753,7 +753,7 @@ func (b *schemaBuilder) buildConfigFileFlagSpec(structField reflect.StructField,
 func (b *schemaBuilder) processFlag(structField reflect.StructField, flagHandle any, classification container.Classification, fieldTags FieldTags) error {
 	innerType := extractGenericType(structField.Type)
 	if hasTag(structField.Tag, "negatable") && innerType.Kind() != reflect.Bool {
-		return schemaErrorf(`tag "negatable" is only valid on boolean flags, got %s`, innerType.String())
+		return NegatableFlagTypeError(innerType.String())
 	}
 
 	if err := b.validateValueTarget(structField, innerType); err != nil {

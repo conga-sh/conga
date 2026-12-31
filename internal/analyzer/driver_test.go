@@ -38,6 +38,7 @@ func TestDriverDiagnostics(t *testing.T) {
 	sepPattern := regexp.QuoteMeta(string(filepath.Separator))
 	invalidFile := filepath.FromSlash("invalid/invalid.go")
 	earlierFile := filepath.FromSlash("earlierdeclaration/earlierdeclaration.go")
+	negatableFile := filepath.FromSlash("negatable/negatable.go")
 	tagspecsFile := filepath.FromSlash("tagspecs/tagspecs.go")
 	tagspecsBrokenFile := filepath.FromSlash("tagspecsbrokenapp/tagspecsbrokenapp.go")
 
@@ -59,6 +60,7 @@ func TestDriverDiagnostics(t *testing.T) {
 		{name: "invalid fixture reports unknown tags by default", arguments: []string{"./invalid"}, wantExit: 3, wantMessage: "unknown struct tag"},
 		{name: "filterable type without a predict import is matched", arguments: []string{"./enumtarget"}, wantExit: 3, wantMessage: `tag "enum" is not supported on enumtarget.FileFilter`},
 		{name: "enum next to path rules is clean", arguments: []string{"./enumtargetclean"}, wantExit: 0},
+		{name: "negatable tag on non-bool flag reports the runtime message", arguments: []string{"./negatable"}, wantExit: 3, wantMessage: negatableFile + ":24:2: struct NegatableNonBoolApp field Port: tag \"negatable\" is only valid on boolean flags, got int\n"},
 		{name: "already declared note points at the earlier declaration", arguments: []string{"./earlierdeclaration"}, wantExit: 3, wantMessage: earlierFile + ":53:2: struct DashArgsApp field Second: duplicate DashArgs field\n" + earlierFile + ":52:2: \tnote: already declared by field First\n"},
 		{name: "already declared note points at a cross-package ancestor", arguments: []string{"./shadowanchor"}, wantExit: 3, wantPattern: `shadowanchor` + sepPattern + `shadowanchor\.go:12:9: struct Child field Verbose: duplicate flag --verbose\nshadowlib` + sepPattern + `shadowlib\.go:14:\d+: \tnote: already declared by struct Root field Verbose on an ancestor command\n`},
 		{name: "custom TagSpecs imported provider reports misspelling and hint", arguments: []string{"./tagspecs"}, wantExit: 3, wantMessage: tagspecsFile + ":77:2: struct MisspellApp field Imported: unknown struct tag \"patern\"\n" + tagspecsFile + ":77:2: \thint: did you mean \"pattern\"?\n"},

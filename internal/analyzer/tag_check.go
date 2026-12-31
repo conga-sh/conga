@@ -461,6 +461,14 @@ func (w *walker) checkFlagField(node *commandNode, field *commandField, tag refl
 
 	flagName := cmp.Or(tag.Get("name"), casing.Kebab(field.object.Name()))
 
+	guardRejected := false
+
+	if _, hasNegatable := tag.Lookup("negatable"); hasNegatable && !isBool {
+		guardRejected = true
+
+		w.reportFieldError(node, field, spec.NegatableFlagTypeError(types.TypeString(targetType, shortPackageQualifier)))
+	}
+
 	// The runtime parses the domain-type tags, then checks the tags against the
 	// value type before any other flag guard, and stops at the first error.
 	// A value-type rejection skips the remaining value checks but still
@@ -473,8 +481,6 @@ func (w *walker) checkFlagField(node *commandNode, field *commandField, tag refl
 	}
 
 	wrapperName := w.congaWrapperName(field.object.Type())
-
-	guardRejected := false
 
 	if wrapperName == "Counter" {
 		if err := spec.ValidateCounterTags(tag); err != nil {
