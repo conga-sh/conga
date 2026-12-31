@@ -87,6 +87,27 @@ func TestTokenize_POSIXCompliance(t *testing.T) {
 			},
 		},
 		{
+			name: "short flag with no letter before the value",
+			args: []string{"-=v"},
+			expected: []tokenizer.Token{
+				{Type: tokenizer.TokenTypeShortFlag, Raw: "-=v", Name: "=", Value: "v", HasAttachedValue: true, ShortRunes: []rune{'='}, Index: 0},
+			},
+		},
+		{
+			name: "short flag with no letter and an empty value",
+			args: []string{"-="},
+			expected: []tokenizer.Token{
+				{Type: tokenizer.TokenTypeShortFlag, Raw: "-=", Name: "=", Value: "", HasAttachedValue: true, ShortRunes: []rune{'='}, Index: 0},
+			},
+		},
+		{
+			name: "short flag with no letter and an equals sign as the value",
+			args: []string{"-=="},
+			expected: []tokenizer.Token{
+				{Type: tokenizer.TokenTypeShortFlag, Raw: "-==", Name: "=", Value: "=", HasAttachedValue: true, ShortRunes: []rune{'='}, Index: 0},
+			},
+		},
+		{
 			name: "interleaved positional and flags",
 			args: []string{"build", "-v", "main.go", "--output=bin", "extra.go"},
 			expected: []tokenizer.Token{

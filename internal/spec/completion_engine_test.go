@@ -2655,12 +2655,15 @@ func TestComplete_AttachedShortValueOnRawArgs(t *testing.T) {
 		{name: "unknown letter with a partial value", words: []string{"exec", "-x=v"}, expected: []string{"-x=vv"}},
 		{name: "unknown letter leading a cluster", words: []string{"exec", "-xv="}, expected: []string{"-xv=b"}},
 		{name: "unknown letter after a declared one", words: []string{"exec", "-vx="}, expected: []string{}},
-		{name: "no letter", words: []string{"exec", "-=v"}, expected: []string{}},
+		{name: "no letter", words: []string{"exec", "-=v"}, expected: []string{"-=vd"}},
 		{name: "required argument filled", words: []string{"target", "host", "-x="}, expected: []string{"-x=a", "-x=vv"}},
 		{name: "required argument filled with a partial value", words: []string{"target", "host", "-x=v"}, expected: []string{"-x=vv"}},
 		{name: "required argument filled before a cluster", words: []string{"target", "host", "-xv="}, expected: []string{"-xv=b"}},
 		{name: "required argument missing", words: []string{"target", "-x="}, expected: []string{}},
 		{name: "command without raw args", words: []string{"plain", "-x="}, expected: []string{}},
+		{name: "no letter after a filled required argument", words: []string{"target", "host", "-=v"}, expected: []string{"-=vd"}},
+		{name: "no letter with the required argument missing", words: []string{"target", "-=v"}, expected: []string{}},
+		{name: "no letter on a command without raw args", words: []string{"plain", "-=v"}, expected: []string{}},
 	}
 
 	for _, testCase := range cases {
@@ -2676,6 +2679,25 @@ func TestComplete_AttachedShortValueOnRawArgs(t *testing.T) {
 			assert.Equal(t, testCase.expected, values)
 		})
 	}
+}
+
+type letterlessImplicitRawExecCmd struct {
+	Raw mockRawArgs
+}
+
+type letterlessImplicitRawRoot struct {
+	Exec   mockCmd[letterlessImplicitRawExecCmd] `implicit:"true" name:"exec"`
+	Deploy mockCmd[descendantFlagDeployCmd]      `name:"deploy"`
+}
+
+// In -=e the = is the unknown letter and e is its attached value, so the e flag
+// of the sibling command does not await a value.
+func TestComplete_WordAfterShortFlagWithoutLetter(t *testing.T) {
+	t.Parallel()
+
+	values := completeFlagPlacement(t, &letterlessImplicitRawRoot{}, []string{"-=e", ""})
+
+	assert.Equal(t, []string{"exec", "deploy"}, values)
 }
 
 func TestComplete_RepeatedScalarFlagValuesStillOffered(t *testing.T) {

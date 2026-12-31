@@ -504,6 +504,37 @@ func TestCompletion_ImplicitSiblingFlagBeforeRawCommand(t *testing.T) {
 	assert.Equal(t, "", errlines.Note(err))
 }
 
+func TestCompletion_ShortFlagWithoutLetterStartsRawArgs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("run", func(t *testing.T) {
+		t.Parallel()
+
+		var cli rawBesideImplicitSiblingCLI
+
+		app := conga.New(&cli).
+			EnableCompletion().
+			Name("app").
+			Args([]string{"exec", "-=v", "x"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"-=v", "x"}, cli.Exec.Get().words)
+	})
+
+	t.Run("completing the word after it", func(t *testing.T) {
+		t.Parallel()
+
+		var cli rawBesideImplicitSiblingCLI
+
+		got := runCompleteExport(t, &cli, "exec", "-=v", "x", "")
+
+		assert.Equal(t, `{"candidates":[],"directives":{"keeporder":false,"messages":[],"noprefix":false,"nospace":false},"usage":""}`, got)
+		assert.Equal(t, []string{"-=v", "x"}, cli.Exec.Get().words)
+	})
+}
+
 type dashManifestCLI struct {
 	Deploy conga.Command[dashManifestDeploy]
 }

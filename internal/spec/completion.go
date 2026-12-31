@@ -309,15 +309,16 @@ func (c *completer) completeAttachedFlag(toComplete string, compCtx predict.Cont
 		// earlier value-taking rune already consumed the rest offers nothing.
 		// An unresolved rune after the first offers nothing, while an
 		// unresolved first rune leaves the word unhandled, so that a RawArgs
-		// command can complete it.
+		// command can complete it. A word with no letter before the = is left
+		// unhandled the same way.
 		runes := []rune(shortName)
 		walk := WalkShorthand(runes, true, c.scope.short)
 
-		if walk.UnresolvedAt == 0 {
+		if len(runes) == 0 || walk.UnresolvedAt == 0 {
 			return predict.Result{}, false
 		}
 
-		if len(walk.Steps) == 0 || walk.UnresolvedAt != -1 || len(walk.Steps) != len(runes) {
+		if walk.UnresolvedAt != -1 || len(walk.Steps) != len(runes) {
 			return predict.Result{}, true
 		}
 

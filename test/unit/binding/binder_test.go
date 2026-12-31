@@ -493,6 +493,100 @@ func TestRawArgs(t *testing.T) {
 	assert.Equal(t, "psql -h localhost -U postgres", cli.Command.String())
 }
 
+type letterlessRawCLI struct {
+	Exec   conga.Command[letterlessRawExec]
+	Target conga.Command[letterlessRawTarget]
+}
+
+type letterlessRawExec struct {
+	noopRunner
+
+	Verbose conga.Counter `short:"v"`
+	Words   conga.RawArgs
+}
+
+type letterlessRawTarget struct {
+	noopRunner
+
+	Host  conga.RequiredArg[string]
+	Words conga.RawArgs
+}
+
+type letterlessImplicitRawCLI struct {
+	Exec conga.Command[letterlessRawExec] `implicit:"true"`
+}
+
+func TestRawArgs_ShortFlagWithoutLetter(t *testing.T) {
+	t.Parallel()
+
+	t.Run("first word", func(t *testing.T) {
+		t.Parallel()
+
+		var cli letterlessRawCLI
+
+		app := conga.New(&cli).Args([]string{"exec", "-=v", "x"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"-=v", "x"}, cli.Exec.Get().Words.Get())
+	})
+
+	t.Run("after a declared flag", func(t *testing.T) {
+		t.Parallel()
+
+		var cli letterlessRawCLI
+
+		app := conga.New(&cli).Args([]string{"exec", "-v", "-=v", "-v"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"-=v", "-v"}, cli.Exec.Get().Words.Get())
+		assert.Equal(t, 1, cli.Exec.Get().Verbose.Get())
+	})
+
+	t.Run("after a filled required argument", func(t *testing.T) {
+		t.Parallel()
+
+		var cli letterlessRawCLI
+
+		app := conga.New(&cli).Args([]string{"target", "web", "-=v"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "web", cli.Target.Get().Host.Get())
+		assert.Equal(t, []string{"-=v"}, cli.Target.Get().Words.Get())
+	})
+
+	t.Run("on an implicit command", func(t *testing.T) {
+		t.Parallel()
+
+		var cli letterlessImplicitRawCLI
+
+		app := conga.New(&cli).Args([]string{"-=v", "x"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"-=v", "x"}, cli.Exec.Get().Words.Get())
+	})
+
+	t.Run("before help", func(t *testing.T) {
+		t.Parallel()
+
+		var cli letterlessRawCLI
+
+		app := conga.New(&cli).Args([]string{"exec", "-=v", "--help"})
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"-=v", "--help"}, cli.Exec.Get().Words.Get())
+	})
+}
+
 func TestAppConfigFile(t *testing.T) {
 	t.Parallel()
 
