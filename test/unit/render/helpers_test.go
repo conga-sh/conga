@@ -95,6 +95,12 @@ var (
 	//go:embed testdata/help/why_priority_help_command.golden
 	goldenHelpWhyPriorityHelpCommand string
 
+	//go:embed testdata/help/why_priority_help_command_features.golden
+	goldenHelpWhyPriorityHelpCommandFeatures string
+
+	//go:embed testdata/help/why_priority_help_subcommand.golden
+	goldenHelpWhyPriorityHelpSubcommand string
+
 	//go:embed testdata/help/why_root_help.golden
 	goldenHelpWhyRootHelp string
 
@@ -125,6 +131,9 @@ var (
 
 	//go:embed testdata/why/bootstrap_config_path_omitted_json.golden
 	goldenWhyBootstrapConfigPathOmittedJSON string
+
+	//go:embed testdata/why/command_words_unchanged.golden
+	goldenWhyCommandWordsUnchanged string
 
 	//go:embed testdata/why/config_examples_existing.golden
 	goldenWhyConfigExamplesExisting string
@@ -404,6 +413,9 @@ var (
 
 	//go:embed testdata/why/synthesized_completion_report.golden
 	goldenWhySynthesizedCompletionReport string
+
+	//go:embed testdata/why/unexpected_arg_config_failure.golden
+	goldenWhyUnexpectedArgConfigFailure string
 
 	//go:embed testdata/why/unset_rows.golden
 	goldenWhyUnsetRows string
