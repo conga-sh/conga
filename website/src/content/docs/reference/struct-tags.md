@@ -49,7 +49,7 @@ A struct type that holds exactly one container, reached through embedded fields 
 
 Schema build rejects a container that CONGA can't bind: an unexported container field, an exported pointer to a container (named or embedded), a named struct field that holds containers by value without counting as one, and an embedded pointer to a struct that holds containers. [Schema errors](/reference/errors/#schema-errors) lists the messages. CONGA ignores an unexported pointer to a container, a named pointer to a struct that doesn't count as a container, and a slice, array, or map of containers, so a command can keep them as state.
 
-Schema build binds no other field. It rejects CONGA tags and malformed tag syntax on an exported plain field or a blank `_` field of the command struct, and on an embedded field whose struct's fields CONGA reads. Remove a rejected CONGA tag or list its key in `app.AllowTags(...)`, and correct malformed syntax. A plain field inside an embedded struct gets no tag check, so tags that another library reads there are left alone. Unexported embedded behavior mixins remain supported.
+Schema build binds no other field. It rejects CONGA tags and malformed tag syntax on an exported plain field or a blank `_` field of the command struct, and on an embedded field of a command struct whose fields CONGA reads. Remove a rejected CONGA tag or list its key in `app.AllowTags(...)`, and correct malformed syntax. A plain field inside a struct embedded in a command struct gets no tag check, so tags that another library reads there are left alone. Unexported embedded behavior mixins remain supported.
 
 A map flag merges key by key across sources. A config value written as a nested map binds per key without `sep` splitting, so a `labels` section containing `hosts: a,b` keeps `a,b` as one value, while the string value `labels: hosts=a,b` is split on `sep` (`none`, `off`, `-` and `""` stop the split). An empty map or list (`labels: {}`, `labels: []`) fails `empty value for flag --labels`. An empty string, an empty item (`labels: "a=1,"`) and a token without a key or without `=` fail when the config file loads, naming the key and, for JSON, YAML and HCL files, the line and column. A list item that is empty fails `invalid key-value pair for flag --labels` with `note: item 2 is empty`, and an empty or whitespace-only key in a nested map fails `invalid string key for flag --labels` with `note: key is empty`. On the command line, `--labels =1` fails `empty key in key-value pair "=1" for flag --labels`. See [About value precedence](/explanation/value-precedence/).
 
@@ -325,7 +325,7 @@ The `default` tag is rejected on `ConfigFile` flags. Declare default search path
 
 ## Feature toggles (`conga.Features[T]`)
 
-`conga.Features[T]` declares feature toggles on the root command struct. Each exported field of `T` is one feature. The field name converts to kebab-case (or is overridden with the `name` tag), a `bool` field is an on/off toggle, and an integer field is a leveled toggle where `0` means off and the `enum` tag lists the other levels, each positive.
+`conga.Features[T]` declares feature toggles on the root command struct. Each exported field of `T` is one feature. A struct embedded in `T` by value adds its exported fields, with no prefix, at any depth. The field name converts to kebab-case (or is overridden with the `name` tag), a `bool` field is an on/off toggle, and an integer field is a leveled toggle where `0` means off and the `enum` tag lists the other levels, each positive.
 
 ```go
 type Experiments struct {

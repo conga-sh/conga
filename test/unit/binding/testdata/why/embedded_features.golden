@@ -1,0 +1,12 @@
+Value provenance for "app":
+
+Features:
+
+  FEATURE   VALUE   SOURCE
+  fast      false   default
+  trace     1       default
+  retries   0       unset
+  cache     false   unset
+  audit     false   unset
+
+Set with --feature key=value or the "features" config section.

@@ -15,7 +15,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./cascadingoff", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./completionotherapp", "./completionconstarg", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configenvambiguous", "./configenvsubcmd", "./configenvinvalidroot", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsambiguousconflict", "./shortsambiguouspair", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./shortrepeated", "./shortsnegativerune", "./shortszerorune", "./shortsmaxrune", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean", "./embeddedstructs", "./embeddedstructsclean", "./tagspecsclean", "./tagspecs", "./tagspecsallow", "./shadowalias", "./mutationedges", "./constenvprefix", "./rawargsselfmap")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./valid", "./invalid", "./anchorpkg", "./cascading", "./cascadingclean", "./cascadingnoflag", "./cascadingmasked", "./cascadinginnocent", "./cascadingambiguous", "./cascadingoff", "./envprefixambiguous", "./completiondisabled", "./completionenabled", "./completionenabledstmt", "./completionmulti", "./completionescape", "./completionargeak", "./completionforeign", "./completionotherapp", "./completionconstarg", "./featuretypes", "./featurechecks", "./featureenabled", "./featuredisabled", "./featureenvvalid", "./featureenvabsence", "./featureenvconflict", "./featureenvcollision", "./featureimplicit", "./configconflict", "./configenvcollision", "./configenvdecoder", "./configenvnodecoder", "./configenvclean", "./configenvambiguous", "./configenvsubcmd", "./configenvinvalidroot", "./configconflictsiblings", "./bootstrapclean", "./bootstrapnobootstrapper", "./bootstrapfeature", "./bootstrapconfig", "./bootstraptype", "./bootstraprecursive", "./sessionroot", "./shortsambiguous", "./shortsambiguousconflict", "./shortsambiguouspair", "./shortsdisabled", "./shortcollisions", "./shortpaircollision", "./shortsinnocent", "./shortversionlegal", "./shortrepeated", "./shortsnegativerune", "./shortszerorune", "./shortsmaxrune", "./versionchecks", "./enumtarget", "./enumtargetclean", "./rangewidths", "./invalidnames", "./negatedflags", "./plainbytes", "./plainbytesclean", "./embeddedstructs", "./embeddedstructsclean", "./embeddedfeatures", "./embeddedfeaturesclean", "./tagspecsclean", "./tagspecs", "./tagspecsallow", "./shadowalias", "./mutationedges", "./constenvprefix", "./rawargsselfmap")
 }
 
 func TestAnalyzer_LeadingZeroBoundReportsNoteAsRelatedLine(t *testing.T) {
@@ -277,6 +277,54 @@ func TestAnalyzer_EmbeddedConflictsReportAtLaterFieldWithNoteAtEarlier(t *testin
 		"struct DeployCmd field Zone: duplicate flag --zone": {
 			"74:2",
 			"78:2 note: already declared by struct Reused field DeployCmd.Zone on an ancestor command",
+		},
+	}, conflicts)
+}
+
+func TestAnalyzer_EmbeddedFeaturePositionsReportExpectedLocations(t *testing.T) {
+	t.Parallel()
+
+	results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./embeddedfeatures")
+
+	assertx.Len(t, results, 1)
+
+	conflicts := map[string][]string{}
+
+	for _, result := range results {
+		for _, diagnostic := range result.Diagnostics {
+			switch diagnostic.Message {
+			case `struct diamond field secondEmbed.sharedBase.Fast: duplicate feature "fast"`,
+				`struct foreignEmbedSet field BadTypeEmbed.Name: feature fields must be a bool or an integer, got string`,
+				`struct ForeignFeatureSet field Second: duplicate feature "first"`:
+			default:
+				continue
+			}
+
+			position := result.Pass.Fset.Position(diagnostic.Pos)
+			lines := make([]string, 0, 1+len(diagnostic.Related))
+			lines = append(lines, fmt.Sprintf("%s:%d:%d", filepath.Base(position.Filename), position.Line, position.Column))
+
+			for _, information := range diagnostic.Related {
+				notePosition := result.Pass.Fset.Position(information.Pos)
+
+				lines = append(lines, fmt.Sprintf("%s:%d:%d %s", filepath.Base(notePosition.Filename), notePosition.Line, notePosition.Column, information.Message))
+			}
+
+			conflicts[diagnostic.Message] = lines
+		}
+	}
+
+	assert.Equal(t, map[string][]string{
+		`struct diamond field secondEmbed.sharedBase.Fast: duplicate feature "fast"`: {
+			"embeddedfeatures.go:44:2",
+			"embeddedfeatures.go:43:2 note: already declared by field firstEmbed.sharedBase.Fast",
+		},
+		`struct foreignEmbedSet field BadTypeEmbed.Name: feature fields must be a bool or an integer, got string`: {
+			"embeddedfeatures.go:200:22",
+		},
+		`struct ForeignFeatureSet field Second: duplicate feature "first"`: {
+			"embeddedfeatures.go:217:9",
+			"embeddedfeatureslib.go:12:2 note: already declared by field First",
 		},
 	}, conflicts)
 }

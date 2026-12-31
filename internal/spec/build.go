@@ -290,8 +290,9 @@ func (b *schemaBuilder) processFields(structValue reflect.Value, pathPrefix stri
 }
 
 // isWalkedEmbed reports whether the fields of structField are processed as
-// fields of the command. They are for every struct embedded by value, unless
-// it is a CONGA container itself, or is exported and binds as a container.
+// fields of the command or feature struct that embeds it. They are for every
+// struct embedded by value, unless it is a CONGA container itself, or is
+// exported and binds as a container.
 func (b *schemaBuilder) isWalkedEmbed(structField reflect.StructField) bool {
 	embedded := structField.Type
 	if !structField.Anonymous || embedded.Kind() != reflect.Struct || b.isCongaContainer(embedded) {
