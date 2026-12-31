@@ -3,6 +3,7 @@
 package tokenizer
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
@@ -160,6 +161,10 @@ func tokenizeShortFlag(arg string, index int) Token {
 	before, after, ok := strings.Cut(body, "=")
 
 	if ok {
+		// In -=v nothing stands before the =, so the = itself is the unknown
+		// letter.
+		before = cmp.Or(before, "=")
+
 		return Token{
 			Type:             TokenTypeShortFlag,
 			Raw:              arg,

@@ -511,3 +511,62 @@ func TestLeadingOperandBeforeCommand(t *testing.T) {
 		assert.Equal(t, "", buffer.String())
 	})
 }
+
+type shortFlagWithoutLetterCLI struct {
+	noopRunner
+
+	Wrap conga.Command[leadingOperandWrap]
+}
+
+func newShortFlagWithoutLetterApp(buffer *bytes.Buffer, args ...string) *conga.App[shortFlagWithoutLetterCLI] {
+	return conga.New[shortFlagWithoutLetterCLI]().
+		Name("app").
+		EnableWhy().
+		Stdout(buffer).
+		Args(args)
+}
+
+func TestShortFlagWithoutLetter(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "with a value", args: []string{"-=v"}},
+		{name: "with an empty value", args: []string{"-="}},
+		{name: "with an equals sign as the value", args: []string{"-=="}},
+		{name: "before a command name", args: []string{"-=v", "wrap", "ls"}},
+		{name: "before an unknown command", args: []string{"-=v", "bogus"}},
+		{name: "with why", args: []string{"-=v", "--why"}},
+		{name: "with a required argument missing on a raw command", args: []string{"wrap", "-=v"}},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			app := newShortFlagWithoutLetterApp(&buffer, testCase.args...)
+
+			err := app.RunContext(t.Context())
+
+			assertUsageError(t, err, `unknown flag "-="`, "")
+			assert.Equal(t, "", buffer.String())
+		})
+	}
+
+	t.Run("help renders", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := newShortFlagWithoutLetterApp(&buffer, "-=v", "--help")
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, "Usage:\n  app [<command>]\n\nCommands:\n  wrap\n\nFlags:\n      --why      Show resolved values and where they came from\n      --help     Show help\n      --version  Show version\n", buffer.String())
+	})
+}
