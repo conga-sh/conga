@@ -362,6 +362,14 @@ func XorAndOverlapError(xorGroup, andGroup, firstFlag, secondFlag string) error 
 		withNote("supplying either flag forces the other, so the mutually-exclusive group can never be satisfied")
 }
 
+// NegatableFlagTypeError builds the schema error for a negatable tag on a
+// non-boolean flag: only boolean flags can be negated with a --no- prefix. The
+// runtime schema builder and the static analyzer share it as the single source
+// of truth.
+func NegatableFlagTypeError(typeName string) error {
+	return schemaErrorf(`tag "negatable" is only valid on boolean flags, got %s`, typeName)
+}
+
 // BuiltinShortConflictError builds the schema error for a user-declared short
 // flag rune that claims the rune assigned to a built-in flag the command
 // offers: the parser would keep the user flag while the help screen still

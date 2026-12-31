@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -50,6 +51,70 @@ func (l *LeafTestCmd) Run(ctx context.Context) error {
 
 type ContextInvalidNegatableNonBoolCLI struct {
 	Port mockFlag[int] `help:"Port" negatable:"true"`
+}
+
+type negatableNamedInt int
+
+type negatableNamedBool bool
+
+type ContextNegatableDurationCLI struct {
+	Wait mockFlag[time.Duration] `help:"Wait" negatable:"true"`
+}
+
+type ContextNegatableSliceCLI struct {
+	Tags mockFlag[[]string] `help:"Tags" negatable:"true"`
+}
+
+type ContextNegatableMapCLI struct {
+	Labels mockFlag[map[string]string] `help:"Labels" negatable:"true"`
+}
+
+type ContextNegatableNamedIntCLI struct {
+	Count mockFlag[negatableNamedInt] `help:"Count" negatable:"true"`
+}
+
+type ContextNegatableRequiredCLI struct {
+	Port mockReqFlag[int] `help:"Port" negatable:"true"`
+}
+
+type ContextNegatableRequiredBoolCLI struct {
+	Debug mockReqFlag[bool] `help:"Debug" negatable:"true"`
+}
+
+type ContextNegatableCounterCLI struct {
+	Verbose mockCounter `help:"Verbose" negatable:"true"`
+}
+
+type ContextNegatableFalseCLI struct {
+	Port mockFlag[int] `help:"Port" negatable:"false"`
+}
+
+type ContextNegatableEmptyCLI struct {
+	Port mockFlag[int] `help:"Port" negatable:""`
+}
+
+type ContextNegatableTypoIntCLI struct {
+	Port mockFlag[int] `help:"Port" negatable:"ture"`
+}
+
+type ContextNegatableTypoBoolCLI struct {
+	Debug mockFlag[bool] `help:"Debug" negatable:"ture"`
+}
+
+type ContextNegatableBoolCLI struct {
+	Debug mockFlag[bool] `help:"Debug" negatable:"true"`
+}
+
+type ContextNegatableNamedBoolCLI struct {
+	Debug mockFlag[negatableNamedBool] `help:"Debug" negatable:"true"`
+}
+
+type ContextNegatableBoolFalseCLI struct {
+	Debug mockFlag[bool] `help:"Debug" negatable:"false"`
+}
+
+type ContextNegatableBoolEmptyCLI struct {
+	Debug mockFlag[bool] `help:"Debug" negatable:""`
 }
 
 type ContextDashArgsHelpCLI struct {
@@ -167,6 +232,16 @@ func TestStrictTagLinter_TypoDetection(t *testing.T) {
 	})
 }
 
+// TestStrictTagLinter_ContextValidation covers each context-specific tag rule.
+// The negatable cases are a shape matrix over wrapper shape (OptionalFlag,
+// RequiredFlag, Counter), value kind (bool, named bool, int, named int,
+// time.Duration, []string, map[string]string) and tag value ("true", "false",
+// "", "ture"). Plain struct fields are not flags, and Counter's value type is
+// always int. Every non-bool kind rejects `negatable:"true"` with the same
+// diagnostic, and `"false"` and `""` hit the same presence check, exercised on
+// int and bool. "ture" is rejected by strict-boolean validation before the
+// non-bool guard on both int and bool. Bool and named bool accept "true",
+// "false" and "".
 func TestStrictTagLinter_ContextValidation(t *testing.T) {
 	t.Parallel()
 
@@ -232,6 +307,213 @@ func TestStrictTagLinter_ContextValidation(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, spec.IsSchemaError(err))
 		assert.Equal(t, `struct ContextInvalidNegatableNonBoolCLI field Port: tag "negatable" is only valid on boolean flags, got int`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on duration flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableDurationCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableDurationCLI field Wait: tag "negatable" is only valid on boolean flags, got time.Duration`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on slice flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableSliceCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableSliceCLI field Tags: tag "negatable" is only valid on boolean flags, got []string`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on map flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableMapCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableMapCLI field Labels: tag "negatable" is only valid on boolean flags, got map[string]string`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on named int flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableNamedIntCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableNamedIntCLI field Count: tag "negatable" is only valid on boolean flags, got spec_test.negatableNamedInt`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on required int flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableRequiredCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableRequiredCLI field Port: tag "negatable" is only valid on boolean flags, got int`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on required bool flag is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableRequiredBoolCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.NoError(t, err)
+		assertx.Len(t, cmdSpec.Flags, 1)
+		assert.Equal(t, "debug", cmdSpec.Flags[0].Name)
+		assert.True(t, cmdSpec.Flags[0].IsNegatable)
+	})
+
+	t.Run("negatable tag on counter flag errors as int", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableCounterCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableCounterCLI field Verbose: tag "negatable" is only valid on boolean flags, got int`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable false on non-bool flag still errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableFalseCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableFalseCLI field Port: tag "negatable" is only valid on boolean flags, got int`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable empty value on non-bool flag errors", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableEmptyCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableEmptyCLI field Port: tag "negatable" is only valid on boolean flags, got int`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable typo value on non-bool flag reports only strict-bool error", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableTypoIntCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableTypoIntCLI field Port: tag "negatable" expects "true" or "false", got "ture"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable typo value on bool flag reports strict-bool error", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableTypoBoolCLI
+
+		_, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.Error(t, err)
+		assert.True(t, spec.IsSchemaError(err))
+		assert.Equal(t, `struct ContextNegatableTypoBoolCLI field Debug: tag "negatable" expects "true" or "false", got "ture"`, err.Error())
+		assert.Equal(t, "", errlines.Note(err))
+		assert.Equal(t, "", errlines.Hint(err))
+	})
+
+	t.Run("negatable tag on bool flag is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableBoolCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.NoError(t, err)
+		assertx.Len(t, cmdSpec.Flags, 1)
+		assert.Equal(t, "debug", cmdSpec.Flags[0].Name)
+		assert.True(t, cmdSpec.Flags[0].IsNegatable)
+	})
+
+	t.Run("negatable tag on named bool flag is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableNamedBoolCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.NoError(t, err)
+		assertx.Len(t, cmdSpec.Flags, 1)
+		assert.Equal(t, "debug", cmdSpec.Flags[0].Name)
+		assert.True(t, cmdSpec.Flags[0].IsNegatable)
+	})
+
+	t.Run("negatable false on bool flag is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableBoolFalseCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.NoError(t, err)
+		assertx.Len(t, cmdSpec.Flags, 1)
+		assert.Equal(t, "debug", cmdSpec.Flags[0].Name)
+		assert.False(t, cmdSpec.Flags[0].IsNegatable)
+	})
+
+	t.Run("negatable empty value on bool flag is accepted", func(t *testing.T) {
+		t.Parallel()
+
+		var cli ContextNegatableBoolEmptyCLI
+
+		cmdSpec, err := buildSchema(&cli, "app", spec.Options{})
+
+		assert.NoError(t, err)
+		assertx.Len(t, cmdSpec.Flags, 1)
+		assert.Equal(t, "debug", cmdSpec.Flags[0].Name)
+		assert.True(t, cmdSpec.Flags[0].IsNegatable)
 	})
 
 	t.Run("help tag on dash args is stored", func(t *testing.T) {
