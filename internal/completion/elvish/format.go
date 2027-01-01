@@ -94,13 +94,14 @@ func sanitizeField(s string) string {
 }
 
 // normalizeStyle translates a style token string to elvish's `styled`
-// vocabulary: the attribute, named-color, bright-*, bg-*, and colorN tokens
-// pass through verbatim (elvish's styling parser accepts them), while
-// truecolor tokens (#rrggbb, rgb(r,g,b), including bg- prefixed forms)
+// vocabulary. Tokens outside the style vocabulary are dropped, because most of
+// them make `styled` throw. The others are lower-cased: the attribute,
+// named-color, bright-*, bg-*, and colorN tokens are then used as they are,
+// while truecolor tokens (#rrggbb, rgb(r,g,b), including bg- prefixed forms)
 // normalize to the nearest indexed color, which elvish renders as
-// colorN/bg-colorN. An empty style renders as "default".
+// colorN/bg-colorN. A style with no token left renders as "default".
 func normalizeStyle(s string) string {
-	if wire.ColorDisabled() || strings.TrimSpace(s) == "" {
+	if wire.ColorDisabled() {
 		return "default"
 	}
 
@@ -108,10 +109,12 @@ func normalizeStyle(s string) string {
 
 	normalized := make([]string, 0, len(tokens))
 	for _, token := range tokens {
-		normalized = append(normalized, normalizeStyleToken(token))
+		if style.Parse(token) != (style.Style{}) {
+			normalized = append(normalized, normalizeStyleToken(strings.ToLower(token)))
+		}
 	}
 
-	return strings.Join(normalized, " ")
+	return cmp.Or(strings.Join(normalized, " "), "default")
 }
 
 // normalizeStyleToken translates one style token to elvish vocabulary.

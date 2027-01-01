@@ -192,6 +192,7 @@ func TestFormat_StyleRecords(t *testing.T) {
 		{Value: "magentabright", Display: "magentabright", Style: "bright-magenta"},
 		{Value: "cyanbright", Display: "cyanbright", Style: "bright-cyan"},
 		{Value: "unknown", Display: "unknown", Style: "notacolor"},
+		{Value: "unknownbackground", Display: "unknownbackground", Style: "bg-colorbad"},
 	})
 
 	var parsed []map[string]any
@@ -212,6 +213,7 @@ func TestFormat_StyleRecords(t *testing.T) {
 	assert.Equal(t, any(map[string]any{"fg": "light_magenta"}), parsed[11]["style"])
 	assert.Equal(t, any(map[string]any{"fg": "light_cyan"}), parsed[12]["style"])
 	assert.Equal(t, any(map[string]any{}), parsed[13]["style"])
+	assert.Equal(t, any(map[string]any{}), parsed[14]["style"])
 }
 
 func TestFormat_EmptyCandidateList(t *testing.T) {

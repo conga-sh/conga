@@ -226,6 +226,36 @@ func TestFormat_StyleVocabularyPassesThrough(t *testing.T) {
 	}
 }
 
+func TestFormat_UnknownStyleTokensIgnored(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		style    string
+		expected string
+	}{
+		{style: "bg-colorbad", expected: "default"},
+		{style: "colorbad", expected: "default"},
+		{style: "fg-red", expected: "default"},
+		{style: "red bogus", expected: "red"},
+		{style: "Red", expected: "red"},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.style, func(t *testing.T) {
+			t.Parallel()
+
+			output := elvish.Format("", wire.Directives{}, []wire.Candidate{{Value: "v", Display: "v", Style: testCase.style}})
+
+			var parsed struct {
+				Candidates []map[string]any `json:"candidates"`
+			}
+
+			assert.NoError(t, json.Unmarshal([]byte(output), &parsed))
+			assert.Equal(t, any(testCase.expected), parsed.Candidates[0]["style"])
+		})
+	}
+}
+
 func TestFormat_TruecolorNormalizesToNearestIndexed(t *testing.T) {
 	t.Parallel()
 

@@ -113,6 +113,15 @@ func setupRawtool(t *testing.T) *shell.Workspace {
 	return workspace
 }
 
+func setupUnknownStyle(t *testing.T) *shell.Workspace {
+	t.Helper()
+
+	workspace := shell.NewWorkspace(t)
+	workspace.BuildBinary(t, "./testdata/unknownstyle", "unknownstyle")
+
+	return workspace
+}
+
 // exactValues returns each captured value followed by its elvish code suffix,
 // without trimming.
 func exactValues(candidates []shell.Candidate) []string {

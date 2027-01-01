@@ -157,6 +157,8 @@ func TestParseUnknownTokensIgnored(t *testing.T) {
 		"fg:red", "default", "bogus", "color256", "color-1", "color",
 		"#fff", "#gg0000", "rgb(1,2)", "rgb(r,2,3)", "rgb(1,g,3)", "rgb(1,2,b)",
 		"rgb(256,0,0)", "rgb(-1,0,0)",
+		"bg-colorbad", "bg-123", "bg-color256", "bg-#fff", "bg-rgb(1,2)",
+		"bg-bg-red", "bg-fg-default",
 	}
 
 	for _, token := range tests {
@@ -164,6 +166,20 @@ func TestParseUnknownTokensIgnored(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, style.Style{}, style.Parse(token), "expected %q to be ignored by the closed vocabulary", token)
+		})
+	}
+}
+
+func TestParseUnknownBackgroundKeepsEarlierOne(t *testing.T) {
+	t.Parallel()
+
+	tests := []string{"bg-red bg-colorbad", "bg-red bg-"}
+
+	for _, input := range tests {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, style.Style{Background: "red"}, style.Parse(input))
 		})
 	}
 }
@@ -291,6 +307,7 @@ func TestSGRCombined(t *testing.T) {
 		"inverse #00ff00 bg-color17":  "7;38;2;0;255;0;48;5;17",
 		"bold   red":                  "1;31",
 		"BOLD RED":                    "1;31",
+		"bg-red bg-colorbad":          "41",
 		"bold dim":                    "1;2",
 		"":                            "",
 	}
