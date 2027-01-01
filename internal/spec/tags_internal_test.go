@@ -884,7 +884,7 @@ func TestParseBootstrapTag(t *testing.T) {
 		assert.Error(t, err)
 		assert.True(t, IsSchemaError(err))
 		assert.Equal(t, `tag "bootstrap" cannot be combined with tag "feature"`, err.Error())
-		assert.Equal(t, `the bootstrap phase runs before feature gates are resolved`, errlines.Note(err))
+		assert.Equal(t, `bootstrap fields bind before feature gates are resolved`, errlines.Note(err))
 	})
 
 	t.Run("accepted with Bootstrapper", func(t *testing.T) {

@@ -209,9 +209,20 @@ func (p *bootstrapPass) bindSpecialArgs() {
 	}
 }
 
-// runBootstrap binds bootstrap-tagged fields and runs every [Bootstrapper] in
-// the selected command chain top-down, then validates the document supplied via
-// [Bootstrap.SetConfig]. It returns a zero result when no command in the chain
+// supplied returns the document the hooks have supplied so far, as a result
+// with no error and nothing to restore.
+func (b *Bootstrap) supplied() bootstrapResult {
+	return bootstrapResult{
+		document:    b.document,
+		validateDoc: b.validateDoc,
+		configSet:   b.configSet,
+	}
+}
+
+// runBootstrap binds bootstrap-tagged fields and runs the [Bootstrapper] hooks
+// of the selected command chain top-down, stopping before the first hook whose
+// command is gated off at that point. It returns the document supplied via
+// [Bootstrap.SetConfig], or a zero result when no command in the chain
 // implements [Bootstrapper], leaving the configuration tier to file
 // resolution. It is pure: it never mutates App state, so completion can run it
 // as an observation.
@@ -222,22 +233,23 @@ func (a *appCore) runBootstrap(ctx context.Context, request configRequest) boots
 	}
 
 	restore, err := a.bindBootstrapFields(request.invocation, request.tolerateBootstrap)
-
-	result := bootstrapResult{restore: restore}
 	if err != nil {
 		// Binder errors reach prepare unchanged, which reports a command-line
 		// value as a usage error.
-		result.err = err
-
-		return result
+		return bootstrapResult{restore: restore, err: err}
 	}
 
 	var bootstrapErr error
 
-	for _, cmd := range request.invocation.cmdChain {
+	for index, cmd := range request.invocation.cmdChain {
 		bootstrapper, ok := getCmdTarget(cmd).(Bootstrapper)
 		if !ok {
 			continue
+		}
+
+		chain := request.invocation.cmdChain[:index+1]
+		if a.bootstrapGatedOff != nil && a.bootstrapGatedOff(a, request.invocation, handle.supplied(), chain) {
+			break
 		}
 
 		if err := bootstrapper.Bootstrap(ctx, handle); err != nil {
@@ -247,15 +259,9 @@ func (a *appCore) runBootstrap(ctx context.Context, request configRequest) boots
 		}
 	}
 
-	result.configSet = handle.configSet
-	result.document = handle.document
-	result.validateDoc = handle.validateDoc
-
-	if bootstrapErr != nil {
-		result.err = bootstrapErr
-
-		return result
-	}
+	result := handle.supplied()
+	result.restore = restore
+	result.err = bootstrapErr
 
 	return result
 }

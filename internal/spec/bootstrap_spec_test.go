@@ -51,7 +51,7 @@ func TestBuild_BootstrapRejectsFeatureTag(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, spec.IsSchemaError(err))
 	assert.Equal(t, `struct featureCLI field Dir: tag "bootstrap" cannot be combined with tag "feature"`, err.Error())
-	assert.Equal(t, `the bootstrap phase runs before feature gates are resolved`, errlines.Note(err))
+	assert.Equal(t, `bootstrap fields bind before feature gates are resolved`, errlines.Note(err))
 }
 
 func TestBuild_BootstrapRejectsConfigTag(t *testing.T) {

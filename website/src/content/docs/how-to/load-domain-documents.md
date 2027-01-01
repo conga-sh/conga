@@ -9,7 +9,7 @@ A domain document, such as a Taskfile, a `docker-compose.yml`, or a pipeline man
 func (c *CLI) Bootstrap(ctx context.Context, handle *conga.Bootstrap) error
 ```
 
-CONGA calls `Bootstrap` once per run, after it binds the flags tagged `bootstrap:"true"` and before it reads config files. To load a domain document, the method reads the file and hands its settings to CONGA with `handle.SetConfig`. Those settings rank like a config file, below the command line and environment and above defaults.
+CONGA calls `Bootstrap` once per run, after it binds the flags tagged `bootstrap:"true"` and before it binds values from config files. With [feature toggles](/how-to/gate-behind-features/#gate-a-subcommand), the hook of a gated-off command and every hook below it are skipped. To load a domain document, the method reads the file and hands its settings to CONGA with `handle.SetConfig`. Those settings rank like a config file, below the command line and environment and above defaults.
 
 `Bootstrap` also runs for `--why` and shell completion, so keep it to quick local reads. During completion its errors stay quiet, and the real run reports them.
 

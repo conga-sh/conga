@@ -1019,6 +1019,7 @@ type appCore struct {
 	renderCompletionScript     func(app *appCore, cmdChain []*spec.Command, shell string) (bool, error)
 	featurePreparer            func(app *appCore, ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
 	dropGatedSuggestion        func(app *appCore, err error, flagValues map[*spec.Flag][]string) error
+	bootstrapGatedOff          func(app *appCore, invocation parsedInvocation, supplied bootstrapResult, chain []*spec.Command) bool
 	processFeatures            func(builder any, structField reflect.StructField, fieldHandle any, classification container.Classification) error
 	validateFeatures           func(root *spec.Command) error
 	parseFeatureTag            func(feature string, required bool) (string, error)
@@ -1327,8 +1328,9 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 	}
 
 	// Bootstrap runs as an observation: bind bootstrap fields tolerantly, run
-	// every Bootstrapper, then restore container snapshots before candidate
-	// generation. Errors are tolerated because the real run surfaces them.
+	// the Bootstrapper hooks above the first gated-off command, then restore
+	// container snapshots before candidate generation. Errors are tolerated
+	// because the real run surfaces them.
 	bootResult := a.runBootstrap(ctx, configRequest{
 		invocation:        invocation,
 		tolerateBootstrap: true,
@@ -1339,7 +1341,7 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 
 	if a.featurePreparer != nil {
 		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
-			configData := a.configDataForCompletion(invocation, bootResult, cmd)
+			configData := a.lenientConfigData(invocation, bootResult, cmd)
 
 			featureBinding.pruneForCompletion(cmd, line.Flags, &bindingState{
 				ConfigData:            configData,
@@ -1361,12 +1363,13 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 	return invoked, formatted
 }
 
-// configDataForCompletion loads the configuration data used to prune gated
-// candidates during completion. When the bootstrap phase supplied a document,
-// it is overlaid onto the file-based tier; a bootstrap or overlay failure
-// discards the data entirely.
-func (a *appCore) configDataForCompletion(invocation parsedInvocation, bootResult bootstrapResult, cmd *spec.Command) *configdata.Data {
-	configData := a.loadConfigDataForCompletion(invocation)
+// lenientConfigData loads the configuration data that resolves gates without
+// reporting errors: to prune completion candidates and to decide whether a
+// Bootstrap hook runs. A document supplied by the bootstrap phase is overlaid
+// onto the file-based tier; a bootstrap or overlay failure discards the data
+// entirely.
+func (a *appCore) lenientConfigData(invocation parsedInvocation, bootResult bootstrapResult, cmd *spec.Command) *configdata.Data {
+	configData := a.loadLenientConfigData(invocation)
 
 	if !bootResult.configSet {
 		return configData
@@ -1387,9 +1390,9 @@ func (a *appCore) configDataForCompletion(invocation parsedInvocation, bootResul
 	return configData
 }
 
-// loadConfigDataForCompletion resolves the file-based configuration tier for
-// feature pruning during completion.
-func (a *appCore) loadConfigDataForCompletion(invocation parsedInvocation) *configdata.Data {
+// loadLenientConfigData resolves the file-based configuration tier, returning
+// nil when it does not load.
+func (a *appCore) loadLenientConfigData(invocation parsedInvocation) *configdata.Data {
 	if a.configEngine == nil {
 		return nil
 	}
@@ -1799,6 +1802,26 @@ func (a *appCore) clearGatedSuggestion(err error, flagValues map[*spec.Flag][]st
 	cleared.suggestionFeature = ""
 
 	return &cleared
+}
+
+// gatedOffBeforeBootstrap reports whether a feature gate in chain, the selected
+// path down to a command whose Bootstrap hook is about to run, is off. It
+// resolves the gates leniently, as completion does, from the sources available
+// at this point, including the document supplied by the hooks above.
+func (a *appCore) gatedOffBeforeBootstrap(invocation parsedInvocation, supplied bootstrapResult, chain []*spec.Command) bool {
+	gated := func(cmd *spec.Command) bool { return cmd.Feature != "" }
+	if !slices.ContainsFunc(chain, gated) {
+		return false
+	}
+
+	binding := &bindingState{
+		ConfigData:            a.lenientConfigData(invocation, supplied, invocation.root),
+		TypeParsers:           a.collectTypeParsers(),
+		TolerateFeatureErrors: true,
+	}
+	gates := completionFeatureGates(invocation.root, invocation.flagValues, binding)
+
+	return validateSubcommandFeatures(chain, gates) != nil
 }
 
 func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Session, invocation parsedInvocation, featureBinding featureState, prunedFlags []prunedFlag, whyReport bool) error {
@@ -2356,14 +2379,15 @@ func (a *appCore) usageBlockText(usage *UsageError, options help.Options) string
 	}
 }
 
-// resolveConfig resolves the run's configuration exactly once, memoizing the
+// resolveConfig resolves the run's configuration once, memoizing the
 // outcome on the App. It runs the bootstrap phase, resolves and loads
 // configuration files for config-capable applications, then overlays any
 // programmatic document supplied by [Bootstrap.SetConfig] key by key so the
 // document wins the keys it names while file keys it does not name survive.
 // Feature-capable applications resolve configuration before builtin rendering
-// (gating needs the config tier) and the --why report reuses the memo, so
-// configuration files are probed, decoded, and validated a single time per run.
+// (gating needs the config tier) and the --why report reuses the memo. The
+// bootstrap phase reads the files itself before each hook at or below a gated
+// command, to decide whether that hook runs.
 func (a *appCore) resolveConfig(ctx context.Context, request configRequest) *configResolution {
 	if a.configResolution != nil {
 		return a.configResolution
@@ -2495,6 +2519,7 @@ func (a *appCore) installCompletionHooks() {
 func (a *appCore) installFeatureHooks() {
 	a.featurePreparer = (*appCore).prepareFeatures
 	a.dropGatedSuggestion = (*appCore).clearGatedSuggestion
+	a.bootstrapGatedOff = (*appCore).gatedOffBeforeBootstrap
 	a.processFeatures = spec.ProcessFeaturesField
 	a.validateFeatures = spec.ValidateFeatureReferences
 	a.parseFeatureTag = spec.ParseFeatureTag

@@ -283,6 +283,7 @@ func TestMinimalHello_FeatureResolutionPayloadEliminated(t *testing.T) {
 		"github.com/conga-sh/conga.pruneInactiveFeatures",
 		"github.com/conga-sh/conga.collectPrunedSubtree",
 		"github.com/conga-sh/conga.validateSubcommandFeatures",
+		"gatedOffBeforeBootstrap",
 		"github.com/conga-sh/conga.checkFeatureFlagCLIRestrictions",
 		"github.com/conga-sh/conga.checkFeatureConfigRestrictions",
 		"github.com/conga-sh/conga/internal/spec.MatchFeature",

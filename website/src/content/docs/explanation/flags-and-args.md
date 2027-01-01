@@ -76,4 +76,4 @@ A group name belongs to the command that declares it. A parent's `xor:"output"` 
 
 ## Values fixed for the run
 
-By the time the lifecycle hooks run, every container holds its final value. A handler can read a container but can't change it or ask CONGA to resolve it again, and config files are read once per run. A changed config file takes effect on the next run.
+By the time the lifecycle hooks run, every container holds its final value. A handler can read a container but can't change it or ask CONGA to resolve it again. A changed config file takes effect on the next run.

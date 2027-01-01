@@ -102,6 +102,8 @@ Usage:
 Run 'feature-toggles admin --help' for more information.
 ```
 
+While the feature is off, the [`Bootstrap` hooks](/how-to/load-domain-documents/) of the subcommand and of the commands beneath it are skipped, so a setting that turns the feature on from a document or `.env` file belongs in the root command's `Bootstrap`.
+
 ## Show a flag only while a feature is off
 
 Prefix the feature name with `!`. The example keeps a plaintext escape hatch that exists only while strict TLS is off:
