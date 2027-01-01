@@ -945,3 +945,15 @@ func TestElvish_ModularPredictors(t *testing.T) {
 		assert.True(t, result.HasItem("serve"))
 	})
 }
+
+// A style token that elvish's `styled` rejects must not hide the candidate, or
+// the ones after it.
+func TestElvish_UnknownStyleToken(t *testing.T) {
+	t.Parallel()
+
+	workspace := setupUnknownStyle(t)
+
+	result := workspace.RunElvishCompletion(t, "unknownstyle", "unknownstyle --env ")
+
+	assert.Equal(t, []string{"prod ", "staging "}, exactValues(result.Candidates))
+}

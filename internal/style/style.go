@@ -252,8 +252,10 @@ func applyToken(style *Style, token string) {
 	case fgDefault:
 		style.Foreground = "default"
 	default:
-		if bg, ok := strings.CutPrefix(token, bgPrefix); ok {
-			style.Background = bg
+		if background, ok := strings.CutPrefix(token, bgPrefix); ok {
+			if colorSGR(background, true) != "" {
+				style.Background = background
+			}
 		} else if isForegroundColor(token) {
 			style.Foreground = token
 		}
