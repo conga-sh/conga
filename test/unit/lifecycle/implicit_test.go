@@ -1120,14 +1120,41 @@ func TestImplicitCommand_MidFlagVersionReachesRunnableLeaf(t *testing.T) {
 func TestImplicitCommand_VersionBeforeChildFlagStaysUnknown(t *testing.T) {
 	t.Parallel()
 
+	var stdoutBuffer bytes.Buffer
+
 	cli := new(implicitRunnableRootCLI)
-	app := conga.New(cli).Name("tool").Version("1.0.0").Args([]string{"--version", "-n"})
+	app := conga.New(cli).
+		Name("tool").
+		Version("1.0.0").
+		Stdout(&stdoutBuffer).
+		Args([]string{"--version", "-n"})
 
 	err := app.Run()
 
-	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, `unknown flag "--version"`, err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, 0, app.ExitCode(err))
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
+	assert.False(t, cli.executed)
+	assert.False(t, cli.Exec.Get().executed)
+}
+
+func TestImplicitCommand_VersionBeforeOperandStaysInactive(t *testing.T) {
+	t.Parallel()
+
+	var stdoutBuffer bytes.Buffer
+
+	cli := new(implicitRunnableRootCLI)
+	app := conga.New(cli).
+		Name("tool").
+		Version("1.0.0").
+		Stdout(&stdoutBuffer).
+		Args([]string{"--version", "script.ts"})
+
+	err := app.Run()
+
+	assert.NoError(t, err)
+	assert.Equal(t, 0, app.ExitCode(err))
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
 }
@@ -1512,14 +1539,20 @@ func TestImplicitCommand_ImplicitHelpOmitsRootVersion(t *testing.T) {
 func TestImplicitCommand_VersionBeforeExplicitNameStaysUnknown(t *testing.T) {
 	t.Parallel()
 
+	var stdoutBuffer bytes.Buffer
+
 	cli := new(implicitRunnableRootCLI)
-	app := conga.New(cli).Name("tool").Version("1.0.0").Args([]string{"--version", "run"})
+	app := conga.New(cli).
+		Name("tool").
+		Version("1.0.0").
+		Stdout(&stdoutBuffer).
+		Args([]string{"--version", "run"})
 
 	err := app.Run()
 
-	assert.Error(t, err)
-	assertx.ErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, `unknown flag "--version"`, err.Error())
+	assert.NoError(t, err)
+	assert.Equal(t, 0, app.ExitCode(err))
+	assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
 	assert.False(t, cli.executed)
 	assert.False(t, cli.Exec.Get().executed)
 }
@@ -1702,4 +1735,90 @@ func TestImplicitCommand_HelpUnknownSubcommandSuggests(t *testing.T) {
 	assert.Equal(t, `unknown command "instal"`, err.Error())
 	assert.Equal(t, `did you mean "install"?`, usage.Hint())
 	assert.Equal(t, 2, usage.ExitCode())
+}
+
+type implicitVersionHookRunCmd struct {
+	DryRun conga.OptionalFlag[bool] `help:"Dry run" short:"n"`
+	File   conga.RequiredArg[string]
+
+	calls []string
+}
+
+func (c *implicitVersionHookRunCmd) Bootstrap(_ context.Context, _ *conga.Bootstrap) error {
+	c.record("Bootstrap")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) Validate(_ context.Context, _ *conga.Session) error {
+	c.record("Validate")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) PreRun(_ context.Context, _ *conga.Session) error {
+	c.record("PreRun")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) Run(_ context.Context, _ *conga.Session) error {
+	c.record("Run")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) PostRun(_ context.Context, _ *conga.Session) error {
+	c.record("PostRun")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) Finally(_ context.Context, _ *conga.Session, _ error) error {
+	c.record("Finally")
+
+	return nil
+}
+
+func (c *implicitVersionHookRunCmd) record(call string) {
+	c.calls = append(c.calls, call)
+}
+
+type implicitVersionHookRootCLI struct {
+	Exec conga.Command[implicitVersionHookRunCmd] `implicit:"true" name:"run"`
+}
+
+func TestImplicitCommand_VersionBeforeSelectionSkipsChildLifecycle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "before explicit name", args: []string{"--version", "run"}},
+		{name: "before implicit operand", args: []string{"--version", "script.ts"}},
+		{name: "before implicit child-only flag", args: []string{"--version", "-n"}},
+		{name: "before negative operand", args: []string{"--version", "-5"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdoutBuffer bytes.Buffer
+
+			cli := new(implicitVersionHookRootCLI)
+			app := conga.New(cli).
+				Name("tool").
+				Version("1.0.0").
+				Stdout(&stdoutBuffer).
+				Args(test.args)
+
+			err := app.Run()
+
+			assert.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("tool has version 1.0.0 built with %s\n", runtime.Version()), stdoutBuffer.String())
+			assert.Zero(t, cli.Exec.Get().calls)
+		})
+	}
 }

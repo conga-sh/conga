@@ -290,8 +290,23 @@ func TestUndeclaredFlagBeforeRawCommand(t *testing.T) {
 
 		err := app.RunContext(t.Context())
 
-		assertUsageError(t, err, `unknown flag "--version"`, "")
-		assert.Equal(t, "", buffer.String())
+		assert.NoError(t, err)
+		assert.Equal(t, 0, app.ExitCode(err))
+		assert.Equal(t, fmt.Sprintf("app has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
+	})
+
+	t.Run("stray word before version before command", func(t *testing.T) {
+		t.Parallel()
+
+		var buffer bytes.Buffer
+
+		app := newFlagBeforeRawApp(&buffer, "oops", "--version", "exec")
+
+		err := app.RunContext(t.Context())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 0, app.ExitCode(err))
+		assert.Equal(t, fmt.Sprintf("app has version 1.2.3 built with %s\n", runtime.Version()), buffer.String())
 	})
 
 	t.Run("stray word", func(t *testing.T) {

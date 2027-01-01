@@ -50,7 +50,7 @@ exec implicit-command -n --help
 stdout 'Usage:\n  implicit-command run'
 ! stdout '--version'
 
-# 12. --version is root-only: a child-only flag selects the child and rejects it.
+# 12. A child-only flag selects the child, and a later --version is not a built-in.
 exit-status 2 implicit-command -n --version
 stderr 'unknown flag "--version"'
 
@@ -61,14 +61,18 @@ stdout 'run file=script.ts dry-run=false args=\[--version\]'
 exec implicit-command run ./script.ts --version
 stdout 'run file=script.ts dry-run=false args=\[--version\]'
 
-# 14. Explicit naming keeps --version root-only.
+# 14. Explicit naming keeps --version unknown after selection.
 exit-status 2 implicit-command run --version
 stderr 'unknown flag "--version"'
 
-# 15. Naming the child anywhere keeps --version unknown, even before the flag.
-exit-status 2 implicit-command --version run
-stderr 'unknown flag "--version"'
+# 15. --version before the selected command prints the version summary.
+exec implicit-command --version run
+stdout 'implicit-command has version 1.0.0'
 
 # 16. The bare root invocation accepts it.
 exec implicit-command --version
+stdout 'implicit-command has version 1.0.0'
+
+# 17. A --version before a child-only flag wins over the implicit child.
+exec implicit-command --version -n
 stdout 'implicit-command has version 1.0.0'

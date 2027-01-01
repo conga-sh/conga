@@ -16,6 +16,11 @@ type Route struct {
 	Tokens []tokenizer.Token
 	// CommandIndex is the token index of the last command word, 0 when none.
 	CommandIndex int
+	// SelectionIndex is the token index of the earliest token that selects a
+	// subcommand beyond the root, or len(tokens) when no token does. A zero
+	// value (with zero-based token indexes) precedes no token, so a parser
+	// scope that leaves it unset accepts no pre-selection built-in flag.
+	SelectionIndex int
 	// Help reports that a help command ended routing. HelpPath holds the
 	// positional words after it. Flags there are ignored.
 	Help     bool
@@ -147,7 +152,20 @@ func (route *Route) enterNamed(tok tokenizer.Token) bool {
 // command only for an operand. The rule for the end of the line is in
 // enterTerminalImplicit.
 func routeTokens(root *Command, tokens []tokenizer.Token) Route {
-	route := Route{Chain: []*Command{root}}
+	route := Route{
+		Chain:          []*Command{root},
+		SelectionIndex: len(tokens),
+	}
+	selected := false
+
+	noteSelection := func(tok tokenizer.Token) {
+		if selected {
+			return
+		}
+
+		route.SelectionIndex = tok.Index
+		selected = true
+	}
 
 	for position := 0; position < len(tokens); position++ {
 		tok := tokens[position]
@@ -159,20 +177,37 @@ func routeTokens(root *Command, tokens []tokenizer.Token) Route {
 			break
 		}
 
-		if RoutingFlagConsumesNext(route.Chain, tok) && position+1 < len(tokens) && tokens[position+1].CanBindAsFlagValue() {
+		operand := route.isOperand(tok)
+
+		consumesNext, depth := flagTokenDepth(route.Chain, routingLevelChains(route.Chain), tok)
+
+		// A flag token that resolves only on an implicit descendant selects
+		// that descendant at its position.
+		if !operand && !selected && depth > 0 {
+			noteSelection(tok)
+		}
+
+		if consumesNext && position+1 < len(tokens) && tokens[position+1].CanBindAsFlagValue() {
 			route.Tokens = append(route.Tokens, tok, tokens[position+1])
 			position++
 
 			continue
 		}
 
-		if !route.isOperand(tok) {
+		if !operand {
 			route.Tokens = append(route.Tokens, tok)
 
 			continue
 		}
 
-		if route.enterNamed(tok) {
+		chainLength := len(route.Chain)
+		matched := route.enterNamed(tok)
+
+		if len(route.Chain) > chainLength {
+			noteSelection(tok)
+		}
+
+		if matched {
 			if route.Help {
 				route.HelpPath = positionalWords(tokens[position+1:])
 

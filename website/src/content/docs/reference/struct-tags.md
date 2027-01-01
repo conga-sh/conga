@@ -288,16 +288,19 @@ Routing reads tokens left to right, but a subcommand's value-taking flag may app
 
 #### `--version` after selection
 
-`--version` is a root-only built-in. Once an invocation resolves to a subcommand, implicitly or by name, the token is not a built-in. Until the subcommand's declared positionals are full it is an unknown flag. After that, a subcommand that declares `RawArgs` receives it as a trailing argument. A word typed before the subcommand's name never starts `RawArgs`, so `--version` typed there is an unknown flag.
+The built-in `--version` flag is accepted before the token that selects a subcommand beyond the root, whether a name, alias, operand, or child-only flag selects it. The earliest selecting token's index is the boundary. A `--version` token before it prints the version summary and exits 0, and the selected command's lifecycle hooks and `Run` do not execute unless a user-declared `version` flag on the selected chain shadows the built-in `--version` (see below). A `--version` token at or after the boundary is not the built-in. Without a user-declared `version` flag on the chain, until the subcommand's declared positionals are full it is an unknown flag. After that, a subcommand that declares `RawArgs` receives it as a trailing argument, and a word typed before the subcommand's name never starts `RawArgs`. A built-in `help`, `version`, or `completion` command leaf does not accept it either. `tool --version help`, `tool --version help sub`, `tool --version completion zsh`, and `tool --version version --json` stay `unknown flag "--version"`, exit 2. The short rune assigned with `app.VersionShortFlag` follows the same boundary.
 
 | Invocation | Result |
 |------------|--------|
 | `tool --version` | Prints the version summary |
+| `tool --version run` | Prints the version summary; `run` does not execute |
+| `tool --version -n` | Prints the version summary; `run` does not execute |
+| `tool --version script.ts` | Prints the version summary; `run` does not execute |
+| `tool run --version` | Fails: `unknown flag "--version"` |
 | `tool -n --version` | Fails: `unknown flag "--version"`, same as `tool run --version` |
-| `tool --version run` | Fails: `unknown flag "--version"` |
 | `tool ./script.ts --version` | `run` receives `--version` in `RawArgs`, same as `tool run ./script.ts --version` |
 
-An implicit subcommand may declare its own `version` flag or claim the `app.VersionShortFlag` rune. The root built-in still decides routing. A bare `tool --version` prints the summary, and an operand after it selects the subcommand, which then binds exactly like the named form. With a value-taking `version` flag on `run`, `tool --version script.ts` behaves like `tool run --version script.ts`, and `script.ts` becomes the flag's value.
+An implicit subcommand may declare its own `version` flag or claim the `app.VersionShortFlag` rune. The root built-in still decides routing. A bare `tool --version` prints the summary, and an operand after it selects the subcommand, which then binds exactly like the named form. With a value-taking `version` flag on `run`, `tool --version script.ts` behaves like `tool run --version script.ts`, and `script.ts` becomes the flag's value. A user-declared short rune on the selected chain shadows the built-in short rune the same way; a `version` flag with no short rune leaves that rune unknown.
 
 Help and shell completion advertise `--version` only while the invocation resolves to the root command. A bound child-only flag removes it from flag-name candidates.
 

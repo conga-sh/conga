@@ -72,15 +72,22 @@ func ParseTokens(root *Command, tokens []tokenizer.Token) (Route, Line) {
 	route := routeTokens(root, tokens)
 	route.enterTerminalImplicit(route.operandsAfterTerminator())
 
-	return route, parseLine(flagScope{chain: route.Chain}, route.Tokens, route.CommandIndex)
+	scope := flagScope{
+		chain:          route.Chain,
+		selectionIndex: route.SelectionIndex,
+	}
+
+	return route, parseLine(scope, route.Tokens, route.CommandIndex)
 }
 
 // flagScope resolves flags on chain, then on the implicit commands below it that
 // levelChains holds (none for ParseTokens, which has entered the ones the line
-// selects).
+// selects). selectionIndex is the token index of the earliest token that selects a
+// subcommand beyond the root; its zero value precedes no token (completion).
 type flagScope struct {
-	chain       []*Command
-	levelChains [][]*Command
+	chain          []*Command
+	levelChains    [][]*Command
+	selectionIndex int
 }
 
 // long resolves a long flag, and reports whether name is its no- form.
@@ -106,6 +113,42 @@ func (scope flagScope) exactLong(name string) *Flag {
 
 func (scope flagScope) short(r rune) (*Flag, int) {
 	return resolveShortFlagInChain(scope.chain, scope.levelChains, r)
+}
+
+// preselectionVersionFlag resolves the built-in --version flag for tok when it
+// precedes the selection boundary and normal long and short lookup has already
+// found nothing. The rule requires an enabled root version flag, no declared
+// CLI version flag on the chain, a leaf that is not a built-in command, and,
+// for a short token, the root's configured VersionShort rune. shortRune is ignored
+// for a long token.
+func (scope flagScope) preselectionVersionFlag(tok tokenizer.Token, shortRune rune) *Flag {
+	if len(scope.chain) == 0 || tok.Index >= scope.selectionIndex {
+		return nil
+	}
+
+	root := scope.chain[0]
+	if !root.VersionFlagVisible(true) || findCLIFlagInChain(scope.chain, "version") != nil {
+		return nil
+	}
+
+	if scope.chain[len(scope.chain)-1].IsBuiltin() {
+		return nil
+	}
+
+	switch tok.Type {
+	case tokenizer.TokenTypeLongFlag:
+		if tok.Name == "version" {
+			return BuiltinVersionFlag
+		}
+	case tokenizer.TokenTypeShortFlag:
+		if root.VersionShort != 0 && shortRune == root.VersionShort {
+			return BuiltinVersionFlag
+		}
+	case tokenizer.TokenTypePositional, tokenizer.TokenTypeTerminator, tokenizer.TokenTypeUnknown:
+		// Only flag tokens can request the built-in version flag.
+	}
+
+	return nil
 }
 
 type lineParser struct {
@@ -171,6 +214,10 @@ func (parser *lineParser) parseTerminator() {
 
 func (parser *lineParser) parseLong(tok tokenizer.Token) {
 	flag, negated := parser.long(tok.Name)
+	if flag == nil {
+		flag = parser.preselectionVersionFlag(tok, 0)
+	}
+
 	spelling := "--" + tok.Name
 
 	if flag == nil {
@@ -276,10 +323,19 @@ func (parser *lineParser) bindNext(tok tokenizer.Token, flag *Flag, spelling str
 }
 
 func (parser *lineParser) parseShort(tok tokenizer.Token) {
+	resolve := func(r rune) (*Flag, int) {
+		flag, depth := parser.short(r)
+		if flag == nil {
+			return parser.preselectionVersionFlag(tok, r), depth
+		}
+
+		return flag, depth
+	}
+
 	registered := false
 
 	if len(tok.ShortRunes) > 0 {
-		flag, _ := parser.short(tok.ShortRunes[0])
+		flag, _ := resolve(tok.ShortRunes[0])
 		registered = flag != nil
 	}
 
@@ -293,7 +349,7 @@ func (parser *lineParser) parseShort(tok tokenizer.Token) {
 		return
 	}
 
-	walk := WalkShorthand(tok.ShortRunes, tok.HasAttachedValue, parser.short)
+	walk := WalkShorthand(tok.ShortRunes, tok.HasAttachedValue, resolve)
 
 	for index, step := range walk.Steps {
 		parser.bindRune(tok, index, step.Flag)

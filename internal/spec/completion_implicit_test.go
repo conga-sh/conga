@@ -188,6 +188,11 @@ type completionRawImplicitRoot struct {
 	Install mockCmd[completionRawSiblingLeaf]  `name:"install"`
 }
 
+type completionVersionBoundaryRoot struct {
+	Verbose mockFlag[bool]                     `short:"v"`
+	Exec    mockCmd[completionRawImplicitLeaf] `implicit:"true" name:"run"`
+}
+
 func buildCompletionImplicitRoot(t *testing.T, root any) *spec.Command {
 	t.Helper()
 
@@ -593,6 +598,239 @@ func TestParseTokens_VersionBuiltinNotShadowedByImplicitCommand(t *testing.T) {
 	})
 }
 
+func TestParseTokens_VersionBeforeSelectionBindsBuiltin(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bare root version accepts at root", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"--version", ""})
+
+		assert.Equal(t, []string{"tool"}, commandNames(route.Chain))
+		assert.Equal(t, 1, route.SelectionIndex)
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+	})
+
+	t.Run("before child-only flag", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionRunnableImplicitRoot(t)
+
+		route, line := parseTyped(root, []string{"--version", "-n", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 1, route.SelectionIndex)
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"true"}, line.Flags[spec.FindFlagInChain(route.Chain, "dry-run")])
+	})
+
+	t.Run("before implicit operand", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"--version", "script.ts", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 1, route.SelectionIndex)
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"script.ts"}, line.Positionals)
+	})
+
+	t.Run("before explicit name", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"--version", "run", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 1, route.SelectionIndex)
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+		assert.Zero(t, line.Positionals)
+	})
+
+	t.Run("short rune before explicit name", func(t *testing.T) {
+		t.Parallel()
+
+		root, err := spec.Build(&completionImplicitRoot{}, "tool", spec.Options{
+			ClassifyContainer: classifyTestContainer,
+			VersionShort:      'V',
+		})
+		assert.NoError(t, err)
+
+		route, line := parseTyped(root, []string{"-V", "run", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+	})
+
+	t.Run("short rune before child-only flag", func(t *testing.T) {
+		t.Parallel()
+
+		root, err := spec.Build(&completionRunnableImplicitRoot{}, "tool", spec.Options{
+			ClassifyContainer: classifyTestContainer,
+			VersionShort:      'V',
+			IsRunner: func(target any) bool {
+				_, ok := target.(*completionRunnableImplicitRoot)
+
+				return ok
+			},
+		})
+		assert.NoError(t, err)
+
+		route, line := parseTyped(root, []string{"-V", "-n", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"true"}, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"true"}, line.Flags[spec.FindFlagInChain(route.Chain, "dry-run")])
+	})
+
+	t.Run("attached false value before implicit operand", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"--version=false", "script.ts", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"false"}, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"script.ts"}, line.Positionals)
+	})
+
+	t.Run("short zero value before explicit name", func(t *testing.T) {
+		t.Parallel()
+
+		root, err := spec.Build(&completionImplicitRoot{}, "tool", spec.Options{
+			ClassifyContainer: classifyTestContainer,
+			VersionShort:      'V',
+		})
+		assert.NoError(t, err)
+
+		route, line := parseTyped(root, []string{"-V=0", "run", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, []string{"0"}, line.Flags[spec.BuiltinVersionFlag])
+	})
+}
+
+func TestParseTokens_VersionAfterSelectionStaysUnresolved(t *testing.T) {
+	t.Parallel()
+
+	t.Run("after child-only flag", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionRunnableImplicitRoot(t)
+
+		route, line := parseTyped(root, []string{"-n", "--version", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 0, route.SelectionIndex)
+		assert.Zero(t, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"true"}, line.Flags[spec.FindFlagInChain(route.Chain, "dry-run")])
+		assert.Equal(t, []string{"--version"}, unresolvedRaw(line))
+	})
+
+	t.Run("after implicit operand", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"script.ts", "--version", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 0, route.SelectionIndex)
+		assert.Zero(t, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"script.ts"}, line.Positionals)
+		assert.Equal(t, []string{"--version"}, unresolvedRaw(line))
+	})
+
+	t.Run("after explicit name", func(t *testing.T) {
+		t.Parallel()
+
+		root := buildCompletionImplicitRoot(t, &completionImplicitRoot{})
+
+		route, line := parseTyped(root, []string{"run", "--version", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Equal(t, 0, route.SelectionIndex)
+		assert.Zero(t, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"--version"}, unresolvedRaw(line))
+	})
+
+	t.Run("short rune after explicit name", func(t *testing.T) {
+		t.Parallel()
+
+		root, err := spec.Build(&completionImplicitRoot{}, "tool", spec.Options{
+			ClassifyContainer: classifyTestContainer,
+			VersionShort:      'V',
+		})
+		assert.NoError(t, err)
+
+		route, line := parseTyped(root, []string{"run", "-V", ""})
+
+		assert.Equal(t, []string{"tool", "run"}, commandNames(route.Chain))
+		assert.Zero(t, line.Flags[spec.BuiltinVersionFlag])
+		assert.Equal(t, []string{"-V"}, unresolvedRaw(line))
+	})
+}
+
+func TestParseTokens_SelectionIndexKeepsEarliestChildFlag(t *testing.T) {
+	t.Parallel()
+
+	root := buildCompletionRunnableSiblingRoot(t)
+
+	route, line := parseTyped(root, []string{"-n", "--version", "build", ""})
+
+	assert.Equal(t, []string{"tool", "build"}, commandNames(route.Chain))
+	assert.Equal(t, 0, route.SelectionIndex)
+	assert.Zero(t, line.Flags[spec.BuiltinVersionFlag])
+	assert.Equal(t, []string{"-n", "--version"}, unresolvedRaw(line))
+}
+
+func TestComplete_VersionBeforeSelectionLeavesBoundaryUnset(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		versionShort rune
+		args         []string
+	}{
+		{name: "long flag before explicit name", args: []string{"-v", "--version", "run", ""}},
+		{name: "short rune before explicit name", versionShort: 'V', args: []string{"-v", "-V", "run", ""}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var captured predict.Context
+
+			predictors := map[string]predict.Predictor{
+				"leaf-raw": predict.Callback(func(ctx predict.Context) predict.Predictor {
+					captured = ctx
+
+					return predict.Values("RAW")
+				}),
+			}
+
+			root, err := spec.Build(&completionVersionBoundaryRoot{}, "tool", spec.Options{
+				ClassifyContainer:    classifyTestContainer,
+				RegisteredPredictors: predictors,
+				VersionShort:         test.versionShort,
+			})
+			assert.NoError(t, err)
+
+			result := spec.Complete(root, test.args, spec.CompleteOptions{RegisteredPredictors: predictors})
+
+			assert.Equal(t, []string{"RAW"}, itemValues(result.Items))
+			assert.Equal(t, map[string]string{"verbose": "true", "v": "true"}, captured.Flags)
+		})
+	}
+}
+
 func TestComplete_DeepImplicitChainFlag(t *testing.T) {
 	t.Parallel()
 
@@ -994,6 +1232,15 @@ func itemValues(items []predict.Item) []string {
 	}
 
 	return values
+}
+
+func unresolvedRaw(line spec.Line) []string {
+	raws := make([]string, 0, len(line.Unresolved))
+	for _, tok := range line.Unresolved {
+		raws = append(raws, tok.Raw)
+	}
+
+	return raws
 }
 
 // parseTyped reads every word but the last, the word at the cursor, as the run

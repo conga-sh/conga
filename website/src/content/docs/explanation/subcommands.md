@@ -70,7 +70,7 @@ A flag declared only by the implicit subcommand or its implicit descendants sele
 
 `--help`, `--why`, and `--completion` do not select a subcommand. `tool --help` renders the parent's help screen, which lists the implicit subcommand and its siblings. After an operand or child-only flag has selected the implicit subcommand, help renders for that subcommand.
 
-`--version` is root-only. Once a subcommand is selected, by name or implicitly, `--version` is no longer the built-in, so `tool ./script.ts --version` and `tool run ./script.ts --version` parse identically. Consistency between implicit and named selection takes priority over a version summary inside a subcommand.
+The built-in `--version` is accepted before the earliest token that selects a subcommand, whether that token is a name, an implicit operand, or a child-only flag. Once a subcommand is selected, `--version` is no longer the built-in, so `tool ./script.ts --version` and `tool run ./script.ts --version` parse identically. `tool --version run` and `tool --version script.ts` print the version summary because `--version` precedes the selection. Built-in `help`, `version`, and `completion` commands do not accept it, so `tool --version help` is an unknown flag. Consistency between implicit and named selection takes priority over a version summary inside a subcommand.
 
 ### The parent's role decides the bare invocation
 
