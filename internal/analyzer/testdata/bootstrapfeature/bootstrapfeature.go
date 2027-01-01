@@ -1,5 +1,5 @@
 // Package bootstrapfeature covers a bootstrap field that is also
-// feature-gated: the bootstrap phase runs before feature gates resolve, so the
+// feature-gated: bootstrap fields bind before feature gates resolve, so the
 // combination is rejected.
 package bootstrapfeature
 

@@ -310,7 +310,7 @@ cloudctl __complete bash "dep"
 
 The driver prints the candidates for the last word in the shell's format and exits 0. A completion invocation does not count as the app's one execution.
 
-If an application implements [`conga.Bootstrapper`](/how-to/load-domain-documents/), the completion driver binds fields tagged `bootstrap:"true"` from the command line, environment, and defaults, and runs `Bootstrap` before candidate generation. Predictors and feature gates therefore see the values `Bootstrap` loads from `.env` files or a document. The driver restores bootstrap and selection state before returning candidates.
+If an application implements [`conga.Bootstrapper`](/how-to/load-domain-documents/), the completion driver binds fields tagged `bootstrap:"true"` from the command line, environment, and defaults, and runs `Bootstrap` before candidate generation. Predictors and feature gates therefore see the values `Bootstrap` loads from `.env` files or a document. As on a normal run, the hook of a [gated-off command](/reference/struct-tags/#feature-runtime-behavior) and every hook below it are skipped. The driver restores bootstrap and selection state before returning candidates.
 
 With completion enabled, several elements complete without custom code:
 

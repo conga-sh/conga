@@ -153,7 +153,7 @@ type CLI struct {
 Constraints:
 
 - The root command, or an ancestor command, must implement `conga.Bootstrapper`, or schema build rejects the tag.
-- `bootstrap` cannot be combined with `feature`, because the bootstrap phase runs before feature gates resolve.
+- `bootstrap` cannot be combined with `feature`, because bootstrap flags bind before feature gates resolve.
 - `bootstrap` cannot be combined with a `config` tag other than `config:"-"`, because bootstrap fields are read before config files load. A config file or `SetConfig` key naming a bootstrap flag is an error (exit 1).
 - Allowed types are bool, string, signed/unsigned integers, floats, `time.Duration`, and slices or maps of those. Structs, pointers, and interfaces are rejected so the extra coercion stays cheap. To read a file in `Bootstrap`, declare its path as a `string` field.
 - Value constraints (`range`, `len`, `items`, `enum`) and the required empty-value check run in the bootstrap pass before `Bootstrap` executes. Bootstrap errors are fatal for normal runs and `--why`. Completion tolerates them. `--help` and the `help` and `completion` commands run the hook only when features are enabled. A lone `--version` and the `version` command skip it. A tolerated failure restores the field to its pre-bootstrap state, and `Bootstrap` sees it unset.
@@ -403,7 +403,13 @@ Every source contributes `name=value` pairs, merged key by key. The command line
 
 ### Feature runtime behavior
 
-Inactive gated flags and subcommands are left out of `--help`, `--why`, and shell completion. Input that cannot be applied fails by source:
+Inactive gated flags and subcommands are left out of `--help`, `--why`, and shell completion.
+
+CONGA checks the gate of a subcommand just before it would run a [`Bootstrap`](/how-to/load-domain-documents/) hook at or below that subcommand. The check uses the defaults, config files, the documents and `.env` files of the hooks above, the environment, and the command line. When the gate is off, that hook and every hook below it are skipped, while the hooks above it run. A command's own hook therefore can't turn its gate on. A hook that turns its own gate off runs, and the command is then rejected.
+
+The check also runs when some input is wrong, and the run still fails on the error as usual. An invalid feature value is ignored, and so is an unknown feature name on the command line or in the environment. When any config file does not load, for example because of a syntax error, an unknown key, or an unknown feature name, CONGA uses no values from config files, including the files that did load. A document supplied by a hook above still counts. When a `ConfigDocument` does not load, CONGA uses no config values at all, so only the defaults, the environment, and the command line decide the gate. Flags tagged `bootstrap:"true"` bind before any hook, so a bad value for one on a gated-off command is reported as a value error.
+
+Input that cannot be applied fails by source:
 
 | Input | Command line | Environment | Config file |
 |---|---|---|---|

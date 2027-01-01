@@ -344,9 +344,15 @@ type Finalizer interface {
 // come from flags, or to prepare app state consumed by Run.
 //
 // Bootstrap is the earliest lifecycle stage: it runs after the bootstrap pass
-// binds fields tagged bootstrap and before configuration resolution, feature
-// gating, built-in rendering, and the normal binding pass. Hooks run top-down
-// from root to leaf along the selected command chain.
+// binds fields tagged bootstrap and before configuration resolution, built-in
+// rendering, and the normal binding pass. Hooks run top-down from root to leaf
+// along the selected command chain.
+//
+// With feature toggles, CONGA checks a gated command just before its hook, from
+// the defaults, config files, the documents and .env files of the hooks above
+// it, the environment, and the command line. When the gate is off, that hook and
+// every hook below it are skipped. A command's own hook can't turn its gate on;
+// supply the setting from a hook above it.
 //
 // A field tagged bootstrap is bound twice on a normal run: in the bootstrap
 // pass from the command line, environment, and default tags; and again in the
@@ -967,6 +973,8 @@ func (c *CompletionCommand) Run(ctx context.Context, session *Session) error {
 //
 // Flags and subcommands gated by the feature tag are pruned from help, why, and
 // completion when their feature is inactive, and invoking them is a usage error.
+// The [Bootstrapper] hook of a gated-off subcommand, and every hook below it,
+// is skipped.
 //
 // Gating enforcement is symmetric for explicit inputs: a gated flag supplied on
 // the command line is a usage error even when only help was requested, and a

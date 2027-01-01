@@ -426,10 +426,10 @@ func BootstrapRequiresBootstrapperError() error {
 }
 
 // BootstrapFeatureConflictError builds the schema error for a bootstrap field
-// that is also feature-gated. The bootstrap phase runs before feature gates
+// that is also feature-gated. Bootstrap fields bind before feature gates
 // resolve, so a gated bootstrap field cannot be evaluated reliably.
 func BootstrapFeatureConflictError() error {
-	return schemaError(`tag "bootstrap" cannot be combined with tag "feature"`).withNote("the bootstrap phase runs before feature gates are resolved")
+	return schemaError(`tag "bootstrap" cannot be combined with tag "feature"`).withNote("bootstrap fields bind before feature gates are resolved")
 }
 
 // BootstrapConfigConflictError builds the schema error for a bootstrap field
