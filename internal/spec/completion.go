@@ -514,7 +514,8 @@ func (c *completer) appendBuiltinFlags(longItems, shortItems *[]predict.Item, se
 	// Root-only built-ins are advertised only while the invocation still routes
 	// to the literal root command. A bound child-only flag already selects the
 	// implicit child at runtime, so --version is not offered at the root
-	// surface: the parser rejects it once the child is routed.
+	// surface: the parser accepts it only before the token that selects the
+	// child.
 	if c.leaf().VersionFlagVisible(len(c.route.Chain) == 1) &&
 		ImplicitFlagDepth(c.route.Chain, c.route.Tokens) == 0 && !seenLong["--version"] {
 		seenLong["--version"] = true

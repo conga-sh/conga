@@ -174,11 +174,15 @@ func (c *Command) HasCompletionCommand() bool {
 	return false
 }
 
-// VersionFlagVisible reports whether the built-in --version flag is offered for
-// this command: version information describes the whole application, so the
-// flag exists only on the root command unless explicitly disabled. It is the
-// single authority used by flag lookup, the help renderer, and the completion
-// engine so --version handling stays consistent.
+// VersionFlagVisible reports whether the built-in --version flag is advertised
+// for this command: version information describes the whole application, so
+// the root screen and root-scoped completion offer the flag only on the root
+// command unless explicitly disabled. It is the single authority used by the
+// help renderer and the completion engine so advertised --version visibility
+// stays consistent. Advertised visibility is distinct from parser acceptance:
+// the token parser also accepts --version before any subcommand is selected
+// when the root version flag is enabled, unless the line ends on a built-in
+// command or a declared CLI version flag on the chain shadows it.
 func (c *Command) VersionFlagVisible(isRoot bool) bool {
 	return isRoot && !c.DisableVersion
 }
@@ -710,8 +714,11 @@ func PreferNonDeprecated(flags []*Flag) []*Flag {
 }
 
 // FindFlagInChain searches backwards through chain for a CLI-routable flag
-// matching name or alias, falling back to the built-in --help, --version,
-// --completion, and --why flags. NoCLI engine flags are excluded.
+// matching name or alias. When none matches, it falls back to the synthetic
+// built-in flag for --help, --version, --completion, or --why when the leaf
+// command advertises it: --help and --why on every command unless disabled, and
+// --version and --completion only on the root command. NoCLI engine flags are
+// excluded.
 func FindFlagInChain(chain []*Command, name string) *Flag {
 	if flag := findCLIFlagInChain(chain, name); flag != nil {
 		return flag
@@ -743,10 +750,12 @@ func FindFlagInChain(chain []*Command, name string) *Flag {
 }
 
 // FindShortFlagInChain searches backwards through chain for a CLI-routable flag
-// matching short rune r, falling back to the built-in --help and --version flags
-// when r is the rune assigned to them through app.HelpShortFlag/app.VersionShortFlag
-// and no declared CLI flag shadows the corresponding built-in long name. NoCLI
-// engine flags are excluded.
+// matching short rune r. When none matches, it falls back to the synthetic
+// built-in --help or --version flag when r is the rune assigned to it through
+// app.HelpShortFlag/app.VersionShortFlag and the leaf command advertises it: --help
+// on every command unless disabled, and --version only on the root command
+// unless disabled. A declared CLI flag with the corresponding long name
+// shadows the built-in. NoCLI engine flags are excluded.
 func FindShortFlagInChain(chain []*Command, r rune) *Flag {
 	if flag := findCLIShortFlagInChain(chain, r); flag != nil {
 		return flag

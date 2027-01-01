@@ -40,33 +40,34 @@ implicit-command -n ./script.ts
 Without a file, `implicit-command -n` reports the missing required argument instead of
 an unknown flag. Help follows the selected command, so `implicit-command -n --help`
 renders `run`'s help screen. That screen mirrors `implicit-command run --help`, so it
-does not list the root-only `--version`; the root help documents it.
+does not list `--version`. The root help documents it.
 
-`--version` belongs to the root invocation. Once a command is selected, the
-flag is no longer a builtin: `implicit-command -n --version` fails with
-`unknown flag "--version"` because the raw-args fallback has not started yet
-(`run` still needs its file argument), and these reject it because they name
-the child explicitly:
+`--version` is the built-in before a command is selected. Each of these prints
+the version summary, and `run` does not execute, because `--version` comes
+before the operand, child-only flag, or name that selects it:
 
 ```sh
-implicit-command run --version
+implicit-command --version
 implicit-command --version run
+implicit-command --version -n
+implicit-command --version ./script.ts
 ```
 
-After the operand fills the declared positionals, the token is a raw argument
-for `run`, identical to the named form:
+Once a command is selected, `--version` is no longer the built-in.
+`implicit-command -n --version` fails with `unknown flag "--version"` because
+the raw-args fallback has not started yet (`run` still needs its file argument).
+`implicit-command run --version` fails with the same message because it names
+the child explicitly.
+
+After the operand fills the declared positionals, the token is a raw argument for
+`run`, identical to the named form:
 
 ```sh
 implicit-command ./script.ts --version
 implicit-command run ./script.ts --version
 ```
 
-Both print `run file=script.ts dry-run=false args=[--version]`. Use the bare
-root form for the version summary:
-
-```sh
-implicit-command --version
-```
+Both print `run file=script.ts dry-run=false args=[--version]`.
 
 A dash-prefixed operand needs the terminator; it still reaches `run`:
 
