@@ -25,7 +25,8 @@ type whyJSONFormatterFunc func(report *why.Report) string
 type whyRowTypeFunc func(flagSpec *spec.Flag) string
 
 type whyHooks struct {
-	render        func(session *Session, format string)
+	checkOperands func(invocation parsedInvocation, request builtinRequest) error
+	handle        func(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error)
 	bindSession   func(session *Session)
 	jsonFormatter whyJSONFormatterFunc
 	rowType       whyRowTypeFunc
@@ -61,7 +62,8 @@ func (s *Session) lookupMapProvenance(flag *spec.Flag) (map[string]ValueSource, 
 
 func (a *appCore) installWhyRenderer(settings whySettings) {
 	a.whyHooks = &whyHooks{
-		render:        a.renderWhy,
+		checkOperands: a.checkBuiltinOperands,
+		handle:        a.handleWhyRequest,
 		bindSession:   a.bindWhySession,
 		jsonFormatter: settings.jsonFormatter,
 		rowType:       settings.rowType,
@@ -330,6 +332,61 @@ func (a *appCore) bindWhySession(session *Session) {
 	session.whyRenderer = a.renderWhyString
 }
 
+// checkBuiltinOperands rejects, before the --why report, the operands that a
+// built-in command or --completion rejects in a run of its own.
+func (a *appCore) checkBuiltinOperands(invocation parsedInvocation, request builtinRequest) error {
+	shell := request.completionValue
+
+	switch leaf := invocation.leaf; {
+	case leaf.IsCompletionCmd:
+		if err := validateBuiltinCommandOperands(invocation); err != nil {
+			return err
+		}
+
+		if command, ok := getCmdTarget(leaf).(*CompletionCommand); ok {
+			shell = command.shell
+		}
+	case leaf.IsBuiltin():
+		if err := rejectUnusedArguments(invocation); err != nil {
+			return err
+		}
+	}
+
+	// Only an app with completion enabled can name a shell.
+	if shell == "" {
+		return nil
+	}
+
+	return a.checkCompletionShell(invocation.cmdChain, shell)
+}
+
+// handleWhyRequest renders the --why report and returns the first failure that
+// configuration loading or binding gave, if any. Arguments bind only when
+// nothing has failed yet, as in the run, so a failed line never waits for
+// standard input. An argument no command declares returns its error with no
+// report. A built-in command's own run binds nothing, so its report returns no
+// binding error.
+func (a *appCore) handleWhyRequest(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error) {
+	failures := session.whyFailures
+
+	if !invocation.leaf.IsBuiltin() && failures.first == nil {
+		unused, err := a.argResolver(session, invocation).bindAll(invocation.leaf, invocation.posTokens)
+		if err == nil && len(unused) > 0 {
+			return false, handleUnexpectedPositional(invocation.cmdChain, unused[0])
+		}
+
+		failures.first = err
+	}
+
+	a.renderWhy(session, request.whyValue)
+
+	if invocation.leaf.IsBuiltin() {
+		return true, nil
+	}
+
+	return true, failures.first
+}
+
 // applyWhyFailureOrigin attributes a flag whose conversion failed (so its
 // container was never set) to the origin recorded for the failure.
 func applyWhyFailureOrigin(input *why.FlagInput, origin valueOrigin) {
@@ -436,4 +493,23 @@ func whyFailureKind(kind configengine.FailureKind) why.FailureKind {
 	}
 
 	return why.FailureInvalid
+}
+
+// rejectUnusedArguments reports the first positional token left over after
+// matching invocation.leaf.Args, without converting any value.
+func rejectUnusedArguments(invocation parsedInvocation) error {
+	tokens := invocation.posTokens
+	for _, arg := range invocation.leaf.Args {
+		if arg.IsSlice || arg.IsMap || len(tokens) == 0 {
+			return nil
+		}
+
+		tokens = tokens[1:]
+	}
+
+	if len(tokens) > 0 {
+		return handleUnexpectedPositional(invocation.cmdChain, tokens[0])
+	}
+
+	return nil
 }

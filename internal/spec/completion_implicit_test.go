@@ -790,7 +790,7 @@ func TestParseTokens_SelectionIndexKeepsEarliestChildFlag(t *testing.T) {
 	assert.Equal(t, []string{"-n", "--version"}, unresolvedRaw(line))
 }
 
-func TestComplete_VersionBeforeSelectionLeavesBoundaryUnset(t *testing.T) {
+func TestComplete_VersionBeforeSelectionBindsVersionFlag(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -826,7 +826,7 @@ func TestComplete_VersionBeforeSelectionLeavesBoundaryUnset(t *testing.T) {
 			result := spec.Complete(root, test.args, spec.CompleteOptions{RegisteredPredictors: predictors})
 
 			assert.Equal(t, []string{"RAW"}, itemValues(result.Items))
-			assert.Equal(t, map[string]string{"verbose": "true", "v": "true"}, captured.Flags)
+			assert.Equal(t, map[string]string{"verbose": "true", "v": "true", "version": "true"}, captured.Flags)
 		})
 	}
 }
@@ -1214,6 +1214,39 @@ func TestComplete_UnknownFlagBeforeExplicitRawSiblingDoesNotStartRawMode(t *test
 	values := completeRawImplicit(t, []string{"--unknown-flag", "install", "-"})
 
 	assert.Equal(t, []string{"--help", "--why", "-SIBLING-RAW"}, values)
+}
+
+func TestComplete_VersionBeforeImplicitRawLeafDoesNotStartRawMode(t *testing.T) {
+	t.Parallel()
+
+	type rawLeaf struct {
+		Child mockFlag[string] `name:"child"`
+		Extra mockFlag[bool]   `name:"extra"`
+		Raw   mockRawArgs      `predictor:"raw"`
+	}
+
+	type rootCLI struct {
+		Run mockCmd[rawLeaf] `implicit:"true" name:"run"`
+	}
+
+	predictors := map[string]predict.Predictor{
+		"raw": predict.Values("raw-candidate"),
+	}
+
+	root, err := spec.Build(&rootCLI{}, "tool", spec.Options{
+		ClassifyContainer:    classifyTestContainer,
+		RegisteredPredictors: predictors,
+	})
+	assert.NoError(t, err)
+
+	result := spec.Complete(root, []string{"--version", "--child", "a", "--"}, spec.CompleteOptions{
+		RegisteredPredictors: predictors,
+	})
+	values := itemValues(result.Items)
+
+	assert.SliceContains(t, values, "--extra")
+	assert.NotSliceContains(t, values, "raw-candidate")
+	assert.NotSliceContains(t, values, "--version")
 }
 
 func commandNames(commands []*spec.Command) []string {

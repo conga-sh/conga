@@ -120,6 +120,9 @@ func TestMinimalHello_WhyEliminated(t *testing.T) {
 		whyExamplePath,
 		"internal/why.",
 		"github.com/conga-sh/conga/internal/why.Report.Format",
+		"github.com/conga-sh/conga.(*appCore).handleWhyRequest",
+		"github.com/conga-sh/conga.(*appCore).checkBuiltinOperands",
+		"github.com/conga-sh/conga.rejectUnusedArguments",
 	)
 }
 

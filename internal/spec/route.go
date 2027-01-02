@@ -183,7 +183,7 @@ func routeTokens(root *Command, tokens []tokenizer.Token) Route {
 
 		// A flag token that resolves only on an implicit descendant selects
 		// that descendant at its position.
-		if !operand && !selected && depth > 0 {
+		if !operand && depth > 0 {
 			noteSelection(tok)
 		}
 

@@ -27,6 +27,15 @@ var congaBuiltinTaggedTypes = map[string]spec.TagSpecProvider{
 	"ByteSize":    new(conga.ByteSize),
 }
 
+// stagedFeatureField holds a validated feature field so the all-or-nothing
+// stage guard can report the first stage-less field after the whole struct is
+// inspected.
+type stagedFeatureField struct {
+	obj   *commandField
+	name  string
+	stage string
+}
+
 // validateNodeFieldTags runs the shared tag-validation facade for a field of
 // the command node and reports whether role-specific checks should proceed.
 // tagSpecs are the field's domain-type tag registrations; their keys join the
@@ -266,22 +275,12 @@ func (w *walker) checkFeaturesField(node *commandNode, field *commandField, tag 
 // valid. It also returns the first valid field whose env tag declares a
 // variable, so surface validation and the env binding pass need no additional
 // scan for the declarer.
-//
-//nolint:funlen,gocyclo,cyclop // linear per-field validation loop plus stage check
 func (w *walker) checkFeatureFields(node *commandNode, field *commandField, innerType types.Type, structType *types.Struct) (bool, string) {
 	// An anonymous feature struct is named by the path of its declaring
 	// field, mirroring the runtime schema builder.
 	innerStructName := node.named.Obj().Name() + "." + field.path
 	if named, ok := types.Unalias(innerType).(*types.Named); ok {
 		innerStructName = named.Obj().Name()
-	}
-
-	// Feature field errors name the feature struct and its field, mirroring
-	// the runtime schema builder.
-	// A feature struct's fields (direct or embedded) are not fields of the
-	// command. Each keeps its own selector path and position.
-	reportFeatureFieldError := func(featureField *commandField, err error) {
-		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.path))
 	}
 
 	var (
@@ -292,107 +291,31 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 	// seen maps each feature name to the field that declared it first.
 	seen := make(map[string]*commandField)
 
-	// stagedFields accumulates the fields that survived validation so the
-	// all-or-nothing stage guard can report the first stage-less field after
-	// the whole struct is inspected.
-	type stagedField struct {
-		obj   *commandField
-		name  string
-		stage string
-	}
-
-	var stagedFields []stagedField
+	var stagedFields []stagedFeatureField
 
 	for _, inner := range w.commandFields(structType) {
-		innerField := inner.object
-		innerTag := inner.tag
-
-		if inner.walked {
-			_, tagErr := fieldTagsError(innerTag, "embedded struct", nil, w.options.validationOptionsFor(node))
-			reportFeatureFieldError(inner, tagErr)
-
-			if tagErr != nil {
-				valid = false
-			}
-
-			continue
-		}
-
-		if isEmbeddedStructPointer(innerField) {
-			reportFeatureFieldError(inner, spec.EmbeddedPointerFeatureStructError())
-
-			valid = false
-
-			continue
-		}
-
-		if !innerField.Exported() {
-			continue
-		}
-
-		_, tagErr := fieldTagsError(innerTag, "feature", nil, w.options.validationOptionsFor(node))
-		reportFeatureFieldError(inner, tagErr)
-
-		if tagErr != nil {
-			valid = false
-
-			continue
-		}
-
-		feature, ok := featureField(innerField.Type(), w.pass.TypesSizes)
+		staged, ok := w.checkSingleFeatureField(node, innerStructName, inner, seen)
 		if !ok {
-			reportFeatureFieldError(inner, spec.FeatureFieldTypeError(types.TypeString(types.Unalias(innerField.Type()), shortPackageQualifier)))
-
 			valid = false
 
 			continue
 		}
 
-		name, err := spec.FeatureFieldName(innerField.Name(), innerTag)
-		reportFeatureFieldError(inner, err)
-
-		if err != nil {
-			valid = false
-
+		if staged == nil {
 			continue
 		}
 
-		if firstField, ok := seen[name]; ok {
-			duplicateErr := spec.DuplicateFeatureError(name, firstField.path)
-			ownedErr := spec.WithOwner(duplicateErr, innerStructName, inner.path)
-			w.reportFieldErrorAt(node, inner, firstField, ownedErr)
-
-			valid = false
-
-			continue
-		}
-
-		seen[name] = inner
-		feature.Name = name
-
-		if err := spec.ValidateFeatureFieldTags(feature, innerTag); err != nil {
-			reportFeatureFieldError(inner, err)
-
-			valid = false
-
-			continue
-		}
-
-		if envDeclarer == "" && spec.FeatureFieldDeclaresEnv(innerTag) {
+		if envDeclarer == "" && spec.FeatureFieldDeclaresEnv(inner.tag) {
 			envDeclarer = inner.path
 		}
 
-		stagedFields = append(stagedFields, stagedField{
-			obj:   inner,
-			name:  name,
-			stage: feature.Stage,
-		})
+		stagedFields = append(stagedFields, *staged)
 	}
 
-	if slices.ContainsFunc(stagedFields, func(entry stagedField) bool { return entry.stage != "" }) {
+	if slices.ContainsFunc(stagedFields, func(entry stagedFeatureField) bool { return entry.stage != "" }) {
 		for _, entry := range stagedFields {
 			if entry.stage == "" {
-				reportFeatureFieldError(entry.obj, spec.FeatureStageAllOrNothingError(entry.name))
+				w.reportFieldError(node, entry.obj, spec.WithOwner(spec.FeatureStageAllOrNothingError(entry.name), innerStructName, entry.obj.path))
 
 				valid = false
 
@@ -402,6 +325,83 @@ func (w *walker) checkFeatureFields(node *commandNode, field *commandField, inne
 	}
 
 	return valid, envDeclarer
+}
+
+// checkSingleFeatureField validates one field inside a feature struct. It
+// returns (nil, true) for fields that should be skipped without error (such as
+// valid embedded structs and unexported fields).
+func (w *walker) checkSingleFeatureField(node *commandNode, innerStructName string, inner *commandField, seen map[string]*commandField) (*stagedFeatureField, bool) {
+	// Feature field errors name the feature struct and its field, mirroring
+	// the runtime schema builder.
+	// A feature struct's fields (direct or embedded) are not fields of the
+	// command. Each keeps its own selector path and position.
+	reportFeatureFieldError := func(featureField *commandField, err error) {
+		w.reportFieldError(node, featureField, spec.WithOwner(err, innerStructName, featureField.path))
+	}
+
+	innerField := inner.object
+	innerTag := inner.tag
+
+	if inner.walked {
+		_, tagErr := fieldTagsError(innerTag, "embedded struct", nil, w.options.validationOptionsFor(node))
+		reportFeatureFieldError(inner, tagErr)
+
+		return nil, tagErr == nil
+	}
+
+	if isEmbeddedStructPointer(innerField) {
+		reportFeatureFieldError(inner, spec.EmbeddedPointerFeatureStructError())
+
+		return nil, false
+	}
+
+	if !innerField.Exported() {
+		return nil, true
+	}
+
+	_, tagErr := fieldTagsError(innerTag, "feature", nil, w.options.validationOptionsFor(node))
+	reportFeatureFieldError(inner, tagErr)
+
+	if tagErr != nil {
+		return nil, false
+	}
+
+	feature, ok := featureField(innerField.Type(), w.pass.TypesSizes)
+	if !ok {
+		reportFeatureFieldError(inner, spec.FeatureFieldTypeError(types.TypeString(types.Unalias(innerField.Type()), shortPackageQualifier)))
+
+		return nil, false
+	}
+
+	name, err := spec.FeatureFieldName(innerField.Name(), innerTag)
+	reportFeatureFieldError(inner, err)
+
+	if err != nil {
+		return nil, false
+	}
+
+	if firstField, ok := seen[name]; ok {
+		duplicateErr := spec.DuplicateFeatureError(name, firstField.path)
+		ownedErr := spec.WithOwner(duplicateErr, innerStructName, inner.path)
+		w.reportFieldErrorAt(node, inner, firstField, ownedErr)
+
+		return nil, false
+	}
+
+	seen[name] = inner
+	feature.Name = name
+
+	if err := spec.ValidateFeatureFieldTags(feature, innerTag); err != nil {
+		reportFeatureFieldError(inner, err)
+
+		return nil, false
+	}
+
+	return &stagedFeatureField{
+		obj:   inner,
+		name:  name,
+		stage: feature.Stage,
+	}, true
 }
 
 // trackRootConfigFileArity records the root command's config-file flag arity

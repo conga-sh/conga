@@ -28,24 +28,6 @@ func ImplicitFlagDepth(chain []*Command, tokens []tokenizer.Token) int {
 	return flagDepthInLevels(chain, levelChains, tokens)
 }
 
-// RoutingFlagConsumesNext reports whether the token parser takes the token
-// after tok as tok's value, resolved the way subcommand routing sees the
-// invocation before an implicit command is entered: CLI flags declared on
-// chain first, then the built-ins visible on chain, then CLI flags declared by
-// the implicit descendants of chain's leaf, nearest first. It shares
-// flagTokenDepth with TerminalImplicitLevels, so routing lookahead and terminal
-// implicit selection agree on every token's arity; a value-taking implicit
-// flag never shadows a built-in visible on chain.
-func RoutingFlagConsumesNext(chain []*Command, tok tokenizer.Token) bool {
-	if len(chain) == 0 {
-		return false
-	}
-
-	consumesNext, _ := flagTokenDepth(chain, routingLevelChains(chain), tok)
-
-	return consumesNext
-}
-
 // RoutingLeadingShortRegistered reports whether the first shorthand of tok
 // resolves on chain, as a built-in visible on chain, or on an implicit
 // descendant of chain's leaf. The token parser classifies a negative number as

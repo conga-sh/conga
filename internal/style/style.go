@@ -235,6 +235,23 @@ func TruecolorRGB(token string) (int, int, int, bool) {
 	return 0, 0, 0, false
 }
 
+// IsValidToken reports whether token belongs to the closed style vocabulary
+// (matched case-insensitively).
+func IsValidToken(token string) bool {
+	lower := strings.ToLower(token)
+
+	switch lower {
+	case Bold, Dim, Italic, Underlined, Blink, Inverse, fgDefault:
+		return true
+	}
+
+	if background, ok := strings.CutPrefix(lower, bgPrefix); ok {
+		return isValidColor(background, true)
+	}
+
+	return isValidColor(lower, false)
+}
+
 func applyToken(style *Style, token string) {
 	switch token {
 	case Bold:
@@ -253,21 +270,36 @@ func applyToken(style *Style, token string) {
 		style.Foreground = "default"
 	default:
 		if background, ok := strings.CutPrefix(token, bgPrefix); ok {
-			if colorSGR(background, true) != "" {
+			if isValidColor(background, true) {
 				style.Background = background
 			}
-		} else if isForegroundColor(token) {
+		} else if isValidColor(token, false) {
 			style.Foreground = token
 		}
 	}
 }
 
-func isForegroundColor(token string) bool {
-	if token == "default" {
-		return false
+func isValidColor(name string, allowDefault bool) bool {
+	if name == "default" {
+		return allowDefault
 	}
 
-	return colorSGR(token, false) != ""
+	if bright, ok := strings.CutPrefix(name, brightPrefix); ok {
+		return colorIndex(bright) >= 0
+	}
+
+	if colorIndex(name) >= 0 {
+		return true
+	}
+
+	if _, ok := parseIndexedColor(name); ok {
+		return true
+	}
+
+	//nolint:dogsled // TruecolorRGB returns (r, g, b, ok); only ok is needed here
+	_, _, _, ok := TruecolorRGB(name)
+
+	return ok
 }
 
 func colorSGR(name string, background bool) string {
@@ -323,13 +355,8 @@ func colorIndex(name string) int {
 }
 
 func indexedColorSGR(name string, background bool) (string, bool) {
-	index, ok := strings.CutPrefix(name, "color")
+	number, ok := parseIndexedColor(name)
 	if !ok {
-		return "", false
-	}
-
-	number, err := strconv.Atoi(index)
-	if err != nil || number < 0 || number > 255 {
 		return "", false
 	}
 
@@ -338,6 +365,34 @@ func indexedColorSGR(name string, background bool) (string, bool) {
 	}
 
 	return "38;5;" + strconv.Itoa(number), true
+}
+
+func parseIndexedColor(name string) (int, bool) {
+	index, ok := strings.CutPrefix(name, "color")
+	if !ok || !isASCIIDigits(index) {
+		return 0, false
+	}
+
+	number, err := strconv.Atoi(index)
+	if err != nil || number > 255 {
+		return 0, false
+	}
+
+	return number, true
+}
+
+func isASCIIDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+
+	for i := range len(text) {
+		if text[i] < '0' || text[i] > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func trueColorSGR(name string, background bool) (string, bool) {

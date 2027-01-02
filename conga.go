@@ -1353,7 +1353,7 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 
 	if a.featurePreparer != nil {
 		if featureBinding := featureStateOfCommand(cmd); featureBinding != nil {
-			configData := a.lenientConfigData(invocation, bootResult, cmd)
+			configData := a.lenientConfigData(invocation, bootResult)
 
 			featureBinding.pruneForCompletion(cmd, line.Flags, &bindingState{
 				ConfigData:            configData,
@@ -1380,7 +1380,7 @@ func (a *appCore) completeForShell(ctx context.Context, targetShell string, args
 // Bootstrap hook runs. A document supplied by the bootstrap phase is overlaid
 // onto the file-based tier; a bootstrap or overlay failure discards the data
 // entirely.
-func (a *appCore) lenientConfigData(invocation parsedInvocation, bootResult bootstrapResult, cmd *spec.Command) *configdata.Data {
+func (a *appCore) lenientConfigData(invocation parsedInvocation, bootResult bootstrapResult) *configdata.Data {
 	configData := a.loadLenientConfigData(invocation)
 
 	if !bootResult.configSet {
@@ -1395,7 +1395,7 @@ func (a *appCore) lenientConfigData(invocation parsedInvocation, bootResult boot
 		return nil
 	}
 
-	if _, err := overlayBootstrapDocument(bootResult, cmd, configData); err != nil {
+	if _, err := overlayBootstrapDocument(bootResult, invocation.root, configData); err != nil {
 		return nil
 	}
 
@@ -1834,7 +1834,7 @@ func (a *appCore) gatedOffBeforeBootstrap(invocation parsedInvocation, supplied 
 	}
 
 	binding := &bindingState{
-		ConfigData:            a.lenientConfigData(invocation, supplied, invocation.root),
+		ConfigData:            a.lenientConfigData(invocation, supplied),
 		TypeParsers:           a.collectTypeParsers(),
 		TolerateFeatureErrors: true,
 	}
@@ -2015,7 +2015,8 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		request.hasWhy = false
 	}
 
-	if request.hasWhy && a.whyHooks != nil {
+	whyEnabled := request.hasWhy && a.whyHooks != nil
+	if whyEnabled {
 		session.whyFailures = &reportFailures{}
 	}
 
@@ -2039,8 +2040,8 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		return false, handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
 	}
 
-	if request.hasWhy {
-		if err := a.checkBuiltinOperands(invocation, request); err != nil {
+	if whyEnabled {
+		if err := a.whyHooks.checkOperands(invocation, request); err != nil {
 			return false, err
 		}
 	}
@@ -2051,8 +2052,8 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		}
 	}
 
-	if request.hasWhy && a.whyHooks != nil {
-		return a.handleWhyRequest(session, invocation, request)
+	if whyEnabled {
+		return a.whyHooks.handle(session, invocation, request)
 	}
 
 	if err := a.bindArguments(session, invocation); err != nil {
@@ -2072,61 +2073,6 @@ func (a *appCore) bindArguments(session *Session, invocation parsedInvocation) e
 	}
 
 	return a.argResolver(session, invocation).resolve(invocation.leaf, invocation.posTokens)
-}
-
-// checkBuiltinOperands rejects, before the --why report, the operands that a
-// built-in command or --completion rejects in a run of its own.
-func (a *appCore) checkBuiltinOperands(invocation parsedInvocation, request builtinRequest) error {
-	shell := request.completionValue
-
-	switch leaf := invocation.leaf; {
-	case leaf.IsCompletionCmd:
-		if err := validateBuiltinCommandOperands(invocation); err != nil {
-			return err
-		}
-
-		if command, ok := getCmdTarget(leaf).(*CompletionCommand); ok {
-			shell = command.shell
-		}
-	case leaf.IsBuiltin():
-		if err := rejectUnusedArguments(invocation); err != nil {
-			return err
-		}
-	}
-
-	// Only an app with completion enabled can name a shell.
-	if shell == "" {
-		return nil
-	}
-
-	return a.checkCompletionShell(invocation.cmdChain, shell)
-}
-
-// handleWhyRequest renders the --why report and returns the first failure that
-// configuration loading or binding gave, if any. Arguments bind only when
-// nothing has failed yet, as in the run, so a failed line never waits for
-// standard input. An argument no command declares returns its error with no
-// report. A built-in command's own run binds nothing, so its report returns no
-// binding error.
-func (a *appCore) handleWhyRequest(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error) {
-	failures := session.whyFailures
-
-	if !invocation.leaf.IsBuiltin() && failures.first == nil {
-		unused, err := a.argResolver(session, invocation).bindAll(invocation.leaf, invocation.posTokens)
-		if err == nil && len(unused) > 0 {
-			return false, handleUnexpectedPositional(invocation.cmdChain, unused[0])
-		}
-
-		failures.first = err
-	}
-
-	a.whyHooks.render(session, request.whyValue)
-
-	if invocation.leaf.IsBuiltin() {
-		return true, nil
-	}
-
-	return true, failures.first
 }
 
 // argResolver returns the resolver that binds invocation's arguments.
@@ -2778,25 +2724,6 @@ func validateBuiltinCommandOperands(invocation parsedInvocation) error {
 	operands := invocation.posTokens
 	if len(operands) > 1 && (invocation.leaf.Shell != "" || operands[0] == "") {
 		return handleUnexpectedPositional(invocation.cmdChain, operands[1])
-	}
-
-	return nil
-}
-
-// rejectUnusedArguments reports the first positional token left over after
-// matching invocation.leaf.Args, without converting any value.
-func rejectUnusedArguments(invocation parsedInvocation) error {
-	tokens := invocation.posTokens
-	for _, arg := range invocation.leaf.Args {
-		if arg.IsSlice || arg.IsMap || len(tokens) == 0 {
-			return nil
-		}
-
-		tokens = tokens[1:]
-	}
-
-	if len(tokens) > 0 {
-		return handleUnexpectedPositional(invocation.cmdChain, tokens[0])
 	}
 
 	return nil

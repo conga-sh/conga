@@ -57,7 +57,11 @@ type completer struct {
 }
 
 func newCompleter(route Route, opts CompleteOptions) *completer {
-	scope := flagScope{chain: route.Chain, levelChains: routingLevelChains(route.Chain)}
+	scope := flagScope{
+		chain:          route.Chain,
+		levelChains:    routingLevelChains(route.Chain),
+		selectionIndex: route.SelectionIndex,
+	}
 
 	return &completer{
 		opts:  opts,
@@ -312,9 +316,12 @@ func (c *completer) completeAttachedFlag(toComplete string, compCtx predict.Cont
 		// command can complete it. A word with no letter before the = is left
 		// unhandled the same way.
 		runes := []rune(shortName)
-		walk := WalkShorthand(runes, true, c.scope.short)
+		if len(runes) == 0 {
+			return predict.Result{}, false
+		}
 
-		if len(runes) == 0 || walk.UnresolvedAt == 0 {
+		walk := WalkShorthand(runes, true, c.scope.short)
+		if walk.UnresolvedAt == 0 {
 			return predict.Result{}, false
 		}
 
