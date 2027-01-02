@@ -20,6 +20,7 @@ import (
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
 	"github.com/conga-sh/conga/internal/errlines"
+	"github.com/conga-sh/conga/internal/jsonwire"
 )
 
 // whyFailure is what a failing command line gives with and without --why. The
@@ -1111,7 +1112,7 @@ func TestWhy_UnreadConfig(t *testing.T) {
 
 		flags := whyFlagsJSON(t, app, "--config-file", path, "--labels=a=1")
 
-		assert.Equal(t, `[{"name":"config-file","type":"string","value":["`+path+`"],"source":"cli"},`+
+		assert.Equal(t, `[{"name":"config-file","type":"string","value":[`+string(jsonwire.AppendString(nil, path))+`],"source":"cli"},`+
 			`{"name":"port","type":"int","value":null,"source":"unknown","configPath":"port"},`+
 			`{"name":"labels","type":"map","configPath":"labels","entries":[`+
 			`{"key":"a","value":"1","source":"cli"},{"key":"d","value":null,"source":"unknown"}]}]`, flags)
