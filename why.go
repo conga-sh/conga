@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/conga-sh/conga/internal/configdata"
 	"github.com/conga-sh/conga/internal/configengine"
@@ -71,10 +72,10 @@ func (a *appCore) installWhyRenderer(settings whySettings) {
 // whyContinuesPastConfigFailure reports whether a --why report renders over
 // the memoized configuration resolution: whyReport is set and the resolution
 // failed on a configuration file. Binding then continues without
-// configuration data, the report renders, and the failure is returned after
-// it.
+// configuration data, and the report renders. handleWhyRequest decides whether
+// the failure is returned.
 func (a *appCore) whyContinuesPastConfigFailure(whyReport bool) bool {
-	return whyReport && a.configResolution != nil && a.configResolution.failure != nil
+	return whyReport && a.whyConfigUnread()
 }
 
 func (a *appCore) renderWhy(session *Session, format string) {
@@ -132,7 +133,9 @@ func (a *appCore) buildWhyReport(session *Session) why.Report {
 		}
 	}
 
-	features := whyFeatureRows(root)
+	configUnread := a.whyConfigUnread()
+
+	features := whyFeatureRows(root, configUnread)
 
 	configDecoders, configExamples, configPathsInput := a.whyConfigPathInputs(session, root)
 
@@ -271,6 +274,12 @@ func (a *appCore) whyFailure(root *spec.Command) (*why.Failure, map[string]strin
 	}, unread, failure.Conflicts
 }
 
+// whyConfigUnread reports whether a configuration file failed to load, so the
+// values it holds are unknown.
+func (a *appCore) whyConfigUnread() bool {
+	return a.configResolution != nil && a.configResolution.failure != nil
+}
+
 func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*spec.Command, cmdIndex int, flagSpec *spec.Flag, rowType whyRowTypeFunc) why.FlagInput {
 	target := flagStateOf(flagSpec.Handle)
 	source := target.Source()
@@ -282,9 +291,17 @@ func (a *appCore) whyFlagInput(session *Session, cmd *spec.Command, cmdChain []*
 		Flag:         flagSpec,
 		Source:       source,
 		RowType:      rowType,
+		ConfigUnread: a.whyConfigUnread(),
 	}
 
+	failedOrigin, failed := session.whyFailures.flagOrigin(flagSpec)
+	input.Invalid = failed
+
 	if source == SourceNone {
+		if failed {
+			applyWhyFailureOrigin(&input, failedOrigin)
+		}
+
 		return input
 	}
 
@@ -313,9 +330,24 @@ func (a *appCore) bindWhySession(session *Session) {
 	session.whyRenderer = a.renderWhyString
 }
 
+// applyWhyFailureOrigin attributes a flag whose conversion failed (so its
+// container was never set) to the origin recorded for the failure.
+func applyWhyFailureOrigin(input *why.FlagInput, origin valueOrigin) {
+	input.Source = origin.source
+
+	if origin.source == SourceConfig {
+		input.ConfigOrigin = cmp.Or(strings.TrimSuffix(origin.file, configdata.ScopeSeparator+origin.scope), origin.name)
+		input.ConfigScope = origin.scope
+	}
+
+	if origin.source == SourceEnv {
+		input.EnvOrigin = origin.dotenv
+	}
+}
+
 // whyFeatureRows builds the feature-toggle rows for the root command, or nil
 // when the root declares no feature fields or no resolved feature state.
-func whyFeatureRows(root *spec.Command) []why.FeatureRow {
+func whyFeatureRows(root *spec.Command, configUnread bool) []why.FeatureRow {
 	if root.FeatureFields == nil || root.FeatureFlag == nil {
 		return nil
 	}
@@ -328,10 +360,12 @@ func whyFeatureRows(root *spec.Command) []why.FeatureRow {
 	sources, origins := featureTarget.mapProvenance()
 
 	return why.BuildFeatureRows(why.FeatureInput{
-		Fields:  root.FeatureFields,
-		Sources: sources,
-		Origins: origins,
-		Values:  featureTarget.resolvedValues(),
+		Fields:       root.FeatureFields,
+		Sources:      sources,
+		Origins:      origins,
+		Values:       featureTarget.resolvedValues(),
+		ConfigKey:    root.FeatureFlag.ConfigKey,
+		ConfigUnread: configUnread,
 	})
 }
 

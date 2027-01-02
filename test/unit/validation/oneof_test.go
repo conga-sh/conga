@@ -548,7 +548,7 @@ func TestOneOf_RequiredFlagAndGroupErrorsAreReportedTogether(t *testing.T) {
 	assert.Equal(t, "flag --key is required\none of --json or --yaml is required", err.Error())
 }
 
-func TestOneOf_WhySkipsMissingGroup(t *testing.T) {
+func TestOneOf_WhyReportsMissingGroup(t *testing.T) {
 	t.Parallel()
 
 	var buffer bytes.Buffer
@@ -560,7 +560,13 @@ func TestOneOf_WhySkipsMissingGroup(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.NoError(t, err)
+	assert.Error(t, err)
+	assert.Equal(t, "one of --json or --yaml is required", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t,
 		"Value provenance for \"app\":\n\n"+
 			"  FLAG     VALUE   SOURCE   ENV   CONFIG PATH\n"+
@@ -582,7 +588,13 @@ func TestOneOf_WhyRendersOnConflict(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.NoError(t, err)
+	assert.Error(t, err)
+	assert.Equal(t, "flags --json and --yaml are mutually exclusive", err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 2, app.ExitCode(err))
 	assert.Equal(t,
 		"Value provenance for \"app\":\n\n"+
 			"  FLAG     VALUE   SOURCE   ENV   CONFIG PATH\n"+

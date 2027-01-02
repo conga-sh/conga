@@ -74,6 +74,12 @@ type bindingState struct {
 	// map records none. Post-bind constraint validation rejects them after
 	// the field's own constraints.
 	EmptyRequired map[*spec.Flag]bool
+	// Failures lets a --why run bind on after a failure. It is nil in a run
+	// without --why, where the first failure is returned.
+	Failures *reportFailures
+	// attemptOrigin is the origin of the value the current flag is converting.
+	// An error can name another origin: a second read of stdin names the first.
+	attemptOrigin valueOrigin
 }
 
 // recordEnumSpellings remembers the input text of a flag's winning value
@@ -211,6 +217,55 @@ func (b *bindingState) decodeContext(tags spec.FieldTags) coerce.DecodeContext {
 	}
 }
 
+// reportFailures records the first failure of a --why run and every flag whose
+// value failed. A nil record returns every error unchanged, so a run without
+// --why stops at its first failure.
+type reportFailures struct {
+	first   error
+	origins map[*spec.Flag]valueOrigin
+}
+
+// keep records err, when it is the first failure, and returns nil so binding
+// continues. On a nil record it returns err unchanged.
+func (r *reportFailures) keep(err error) error {
+	if r == nil {
+		return err
+	}
+
+	if r.first == nil {
+		r.first = err
+	}
+
+	return nil
+}
+
+// keepFlag is keep for a failed value of flag. origin is where a value that did
+// not convert came from. A value that converted and broke a rule needs none,
+// because its container records the source.
+func (r *reportFailures) keepFlag(flag *spec.Flag, err error, origin valueOrigin) error {
+	if r != nil {
+		if r.origins == nil {
+			r.origins = make(map[*spec.Flag]valueOrigin)
+		}
+
+		r.origins[flag] = origin
+	}
+
+	return r.keep(err)
+}
+
+// flagOrigin returns the origin of flag's failed value, and false when flag did
+// not fail.
+func (r *reportFailures) flagOrigin(flag *spec.Flag) (valueOrigin, bool) {
+	if r == nil {
+		return valueOrigin{}, false
+	}
+
+	origin, ok := r.origins[flag]
+
+	return origin, ok
+}
+
 type constraintSet struct {
 	enum []string
 	// parseEnum reads one enum value as an input of the field, or of its element
@@ -280,9 +335,9 @@ func (r builtinRequest) toleratesFeatureErrors() bool {
 
 // toleratesConfigErrors reports whether the request is a builtin rendering
 // request whose output must survive configuration resolution errors. Unlike
-// toleratesFeatureErrors it includes --why, whose report renders (and then
-// returns the error) when a configuration file fails to load. It gates only
-// the resolution-error early return in prepareFeatures.
+// toleratesFeatureErrors it includes --why, whose report renders when a
+// configuration file fails to load. It gates only the resolution-error early
+// return in prepareFeatures.
 func (r builtinRequest) toleratesConfigErrors() bool {
 	return r.hasHelp || r.hasVersion || r.hasCompletion || r.hasWhy
 }
@@ -410,6 +465,9 @@ type mapMergeResult struct {
 	highestTier   ValueSource
 	highestName   string
 	highestConfig configdata.Value
+	// failureOrigin is the origin of the tier or entry that failed to fold. A
+	// --why report names it on the map's row.
+	failureOrigin valueOrigin
 	// highestOrigins lists the distinct configuration origins contributing to
 	// the merged map, in load order, when the config tier is the highest
 	// contributor. Empty for other highest tiers.
@@ -578,6 +636,8 @@ func (fold *mapFold) values(rawValues []string, origin valueOrigin) error {
 
 	pairs, err := coerce.MapEntries(rawValues, separator)
 	if err != nil {
+		fold.result.failureOrigin = origin
+
 		return &conversionError{
 			field:  fold.field,
 			value:  strings.Join(rawValues, separator),
@@ -662,6 +722,8 @@ func (fold *mapFold) add(entries []mapFoldEntry, source ValueSource, name string
 
 		key, value, err := fold.decoder.decode(entry.key, entry.value)
 		if err != nil {
+			fold.result.failureOrigin = entry.origin
+
 			return mapDecodeError(&conversionError{
 				field:  fold.field,
 				value:  entry.key + "=" + entry.value,
@@ -676,6 +738,8 @@ func (fold *mapFold) add(entries []mapFoldEntry, source ValueSource, name string
 
 		if source == SourceConfig {
 			if first, exists := spellings[key.String()]; exists {
+				fold.result.failureOrigin = entry.origin
+
 				return &inputError{
 					field:  fold.field,
 					origin: entry.origin,
@@ -1077,9 +1141,24 @@ type argResolver struct {
 // resolve binds cmd's positional arguments from posTokens and reports a
 // token left over after the last argument.
 func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error {
+	unused, err := resolver.bindAll(cmd, posTokens)
+	if err != nil {
+		return err
+	}
+
+	if len(unused) > 0 {
+		return handleUnexpectedPositional(resolver.cmdChain, unused[0])
+	}
+
+	return nil
+}
+
+// bindAll binds cmd's positional arguments from posTokens and returns the
+// tokens left over after the last argument.
+func (resolver argResolver) bindAll(cmd *spec.Command, posTokens []string) ([]string, error) {
 	missingChecked := false
 
-	unused, err := assignArgs(cmd.Args, posTokens, func(arg *spec.Arg, tokens []string) error {
+	return assignArgs(cmd.Args, posTokens, func(arg *spec.Arg, tokens []string) error {
 		// Once the tokens run out, every required argument left without a
 		// default is reported together, before any default is bound.
 		if len(tokens) == 0 && !missingChecked {
@@ -1092,15 +1171,6 @@ func (resolver argResolver) resolve(cmd *spec.Command, posTokens []string) error
 
 		return resolver.bind(arg, tokens)
 	})
-	if err != nil {
-		return err
-	}
-
-	if len(unused) > 0 {
-		return handleUnexpectedPositional(resolver.cmdChain, unused[0])
-	}
-
-	return nil
 }
 
 // bind binds arg from its tokens, or from its default when it has none.
@@ -1856,6 +1926,8 @@ func applyFlagValue(binding flagBinding) error {
 	if flagSpec.IsMap {
 		var result mapMergeResult
 		if err := foldMapTiers(binding, nil, &result); err != nil {
+			state.attemptOrigin = result.failureOrigin
+
 			return err
 		}
 
@@ -1881,6 +1953,8 @@ func applyFlagValue(binding flagBinding) error {
 			detail: flagToken,
 		}
 
+		state.attemptOrigin = input.origin
+
 		return applyFlagCoercion(binding, input)
 	}
 
@@ -1892,6 +1966,8 @@ func applyFlagValue(binding flagBinding) error {
 			origin: origin,
 			detail: envName,
 		}
+
+		state.attemptOrigin = input.origin
 
 		return applyFlagCoercion(binding, input)
 	}
@@ -1910,6 +1986,8 @@ func applyFlagValue(binding flagBinding) error {
 			input.values, input.separate = configValue.Items, true
 		}
 
+		state.attemptOrigin = input.origin
+
 		return applyFlagCoercion(binding, input)
 	}
 
@@ -1920,6 +1998,8 @@ func applyFlagValue(binding flagBinding) error {
 			origin: valueOrigin{source: SourceDefault, name: flagSpec.Default},
 			detail: flagSpec.Default,
 		}
+
+		state.attemptOrigin = input.origin
 
 		return applyFlagCoercion(binding, input)
 	}
@@ -2114,7 +2194,9 @@ func resolveFlags(cmdChain []*spec.Command, cliValues map[*spec.Flag][]string, s
 				state:     state,
 			}
 			if err := applyFlagValue(binding); err != nil {
-				return err
+				if err := state.Failures.keepFlag(flagSpec, err, state.attemptOrigin); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -2387,7 +2469,9 @@ func validateFlagValueConstraints(cmdChain []*spec.Command, state *bindingState)
 			}
 
 			if err := validateFlagValueConstraint(flagSpec, state); err != nil {
-				return err
+				if err := state.Failures.keepFlag(flagSpec, err, valueOrigin{}); err != nil {
+					return err
+				}
 			}
 		}
 	}

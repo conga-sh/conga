@@ -6652,7 +6652,7 @@ func TestFeature_HelpCommandKeepsGateChecks(t *testing.T) {
 func TestFeature_VersionCommandWhy_ConfigFails(t *testing.T) {
 	t.Parallel()
 
-	t.Run("malformed file prints the report before the error", func(t *testing.T) {
+	t.Run("malformed file shows in the report and is not an error", func(t *testing.T) {
 		t.Parallel()
 
 		var buffer bytes.Buffer
@@ -6665,15 +6665,9 @@ func TestFeature_VersionCommandWhy_ConfigFails(t *testing.T) {
 
 		err := app.Run()
 
-		assert.Error(t, err)
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, `cannot parse config file "`+configPath+`": line 1, column 2: unexpected EOF`, err.Error())
-		assert.Zero(t, errlines.Origins(err))
-		assert.Equal(t, "", errlines.Note(err))
-		assert.Equal(t, "", errlines.Hint(err))
-		assert.Equal(t, 1, app.ExitCode(err))
-
 		report := strings.NewReplacer("SEARCH_DIR", searchDir, "CONFIG_PATH", configPath)
+
+		assert.NoError(t, err)
 		assert.Equal(t, report.Replace(goldenWhyBuiltinSurvivalVersion), buffer.String())
 	})
 

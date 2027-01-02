@@ -37,6 +37,9 @@ type Session struct {
 	// SelfValidator failure that surfaces after binding, or an error built with
 	// [Session.Error], names the file or .env file behind it.
 	flagOrigins map[*spec.Flag]valueOrigin
+	// whyFailures holds the first binding failure and the failed flags of a --why
+	// run. It is nil in a run without --why.
+	whyFailures *reportFailures
 }
 
 // Stdout returns the configured standard output writer for this session.

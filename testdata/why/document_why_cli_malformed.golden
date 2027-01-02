@@ -1,8 +1,8 @@
 Value provenance for "app":
 
-  FLAG            VALUE      SOURCE   ENV   CONFIG PATH
-  --config-file   bad.json   cli      -     -
-  --labels                   unset    -     labels
+  FLAG            VALUE      SOURCE    ENV   CONFIG PATH
+  --config-file   bad.json   cli       -     -
+  --labels                   unknown   -     labels
 
 Config decoders: .json
 

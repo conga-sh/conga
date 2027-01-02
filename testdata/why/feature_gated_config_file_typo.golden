@@ -1,14 +1,14 @@
 Value provenance for "task":
 
-  FLAG     VALUE   SOURCE   ENV   CONFIG PATH
-  --host           unset    -     host
+  FLAG     VALUE   SOURCE    ENV   CONFIG PATH
+  --host           unknown   -     host
 
 Features:
 
   FEATURE        VALUE   SOURCE
-  gentle-force   false   default
-  packages       false   unset
-  syntax         0       unset
+  gentle-force           unknown
+  packages               unknown
+  syntax                 unknown
 
 Set with --feature-gates key=value or the "experiments" config section.
 

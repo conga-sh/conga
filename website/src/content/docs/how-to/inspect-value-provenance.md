@@ -58,7 +58,7 @@ labels:
   team: payments
 ```
 
-A user who sets the token in the environment and the port on the command line, and adds `--why`, sees [all four sources](/reference/builtins/#the---why-report):
+A user who sets the token in the environment and the port on the command line, and adds `--why`, sees [the source of each value](/reference/builtins/#the---why-report):
 
 ```sh
 $ SERVER_TOKEN=hunter2 server --why --port 9003
@@ -151,6 +151,59 @@ Config paths:
 
 `team=core` from the environment replaced `team=payments` from the file, and `region` kept its value from the file. The map flag row carries no source of its own. Each entry row shows the source that set that key.
 
+## Find the setting that stops a run
+
+When a flag is missing, conflicts with another, or has a value that fails to parse or breaks a tag such as `range`, `--why` prints the report, then the error the program gives without `--why`, with the same exit code. Here a variable holds a port that isn't a number:
+
+```sh error={16}
+$ SERVER_PORT=eighty server --why
+Value provenance for "server":
+
+  FLAG       VALUE      SOURCE                 ENV             CONFIG PATH
+  --host     0.0.0.0    config (server.yaml)   SERVER_HOST     host
+  --port     invalid    env                    SERVER_PORT     port
+  --token               unset                  SERVER_TOKEN    token
+  --labels   (2 keys)                          SERVER_LABELS   labels
+             ├─ region=eu-west-1   config (server.yaml)
+             └─ team=payments      config (server.yaml)
+
+Config decoders: .yaml
+
+Config paths:
+  .   loaded: server.yaml
+server: error: invalid integer value "eighty" for flag --port
+  from: environment variable SERVER_PORT
+```
+
+The `--port` row shows `invalid` and the source to fix.
+
+:::caution
+The error goes to stderr and can quote the value of a flag the report hides. Check it before pasting both into a bug report.
+:::
+
+`--why` stops before the checks in your own code, `SelfValidator` and `Validator`, and before a `conga.File` flag checks that its path exists. When only one of those fails, the report shows the value and exits 0.
+
+A config file that fails to load could have set any flag that the command line and environment leave alone, so those rows show `unknown`. Here `server.yaml` gained the misspelled key `prot`:
+
+```sh error={14}
+$ server --why
+Value provenance for "server":
+
+  FLAG       VALUE   SOURCE    ENV             CONFIG PATH
+  --host             unknown   SERVER_HOST     host
+  --port             unknown   SERVER_PORT     port
+  --token            unknown   SERVER_TOKEN    token
+  --labels           unknown   SERVER_LABELS   labels
+
+Config decoders: .yaml
+
+Config paths:
+  .   invalid: server.yaml
+server: error: unknown key "prot" in command "server"
+  from: config file "server.yaml", line 5, column 1
+  hint: did you mean "port"?
+```
+
 ## Offer the report as JSON
 
 For scripts and CI checks, pass `conga.WhyOptionJSON()` to `EnableWhy`:
@@ -213,6 +266,8 @@ $ SERVER_TOKEN=hunter2 server --why=json --port 9003 | jq '.flags'
 ]
 ```
 
+A flag that shows `invalid` in the table has `"value": null` and `"invalid": true`. The error itself goes to stderr only, so stdout stays one JSON document.
+
 The rest of the document records the command, the working directory, a timestamp, and the config search. [The `--why` report](/reference/builtins/#the---why-report) lists every property. Bare `--why` and `--why=text` both print the table, and `--help` now lists the flag as `--why[=FORMAT]`.
 
 ## Print the report from your own code
@@ -271,18 +326,13 @@ listening on 0.0.0.0:8080
 | `--why=json` without `conga.WhyOptionJSON()` | Usage error, exit 2: `flag --why does not take a value` (and the same for any attached value such as `--why=text`) |
 | `--why=xml` with `conga.WhyOptionJSON()` enabled | Usage error, exit 2: `invalid value "xml" for flag --why`, with a `note: accepted values: text, json` line |
 | `--why` with an unknown command | Usage error, exit 2: `unknown command "oops"` |
-| `--why` with an extra argument | Usage error, exit 2: `unexpected argument "extra"` (no report). If a config file fails to load, the report prints first, then the config error, exit 1. |
-| `--why` when a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown key, an unknown feature name, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, an unsupported format, conflicting files, or a search directory that cannot be read) | The report with no flag values bound from configuration files, the failing entry marked in Config paths, then the error on stderr, exit 1 |
-| `--why` while a config file holds a value that fails to parse or sets a map key under two spellings | The same error a normal run gives, exit 1, and no report |
-| `--why` without a required flag | The report, with the flag `unset`, exit 0 |
-| `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, exit 0 |
+| `--why` with an extra argument | Usage error, exit 2: `unexpected argument "extra"`. When something fails first, such as a flag value, the report and that error print instead |
+| `--why` with a value that fails to parse or breaks a rule such as `range` | The report, with the flag `invalid`, then the error. Exit 2 for a command-line value, exit 1 for any other source |
+| `--why` without a required flag | The report, with the flag `unset`, then the error naming the missing flag, exit 2 |
+| `--why` with two flags of one `xor` or `oneof` group, or part of an `and` group | The report, showing each flag's value and source, then the group error. Exit 2 when one of them came from the command line, otherwise exit 1 |
+| `--why` when a config file fails to load | The report, with `unknown` for each flag the file could have set, then the error, exit 1 |
 
-A config value that fails to parse stops the report. The error exits 1 because the value came from the file:
-
-```text no-copy error={1}
-server: error: invalid integer value "eighty" for flag --port
-  from: config key "port" in config file "/etc/server/server.yaml", line 3, column 7
-```
+[Reports for a run that fails](/reference/builtins/#reports-for-a-run-that-fails) lists every case, including the errors that print without a report.
 
 The report also lists [feature toggles](/how-to/gate-behind-features/#check-which-source-set-each-feature) and the flags of parent commands. Color and markers appear only on a terminal.
 

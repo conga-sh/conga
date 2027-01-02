@@ -69,12 +69,13 @@
 //   - --version: prints version and build information. Enabled by
 //     default; disable with [App.DisableVersionFlag].
 //   - --why: prints a provenance report showing where every flag resolved
-//     from (CLI flag, environment variable, configuration file, or default tag)
-//     and which competing values were overridden. Useful when debugging complex
-//     configurations. Enable with [App.EnableWhy].
+//     from (CLI flag, environment variable, configuration file, or default tag).
+//     Useful when debugging complex configurations. Enable with
+//     [App.EnableWhy].
 //
 // When a built-in flag is passed, CONGA prints the output to standard output
-// and exits immediately without running command logic; [App.Run] returns nil.
+// and exits without running command logic; [App.Run] returns nil. With --why, it
+// returns the error when a configuration file fails to load or binding fails.
 //
 // For applications that prefer subcommands over flags, CONGA also provides
 // [HelpCommand], [VersionCommand], and [CompletionCommand]. Declare them

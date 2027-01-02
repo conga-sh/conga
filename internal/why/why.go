@@ -70,6 +70,13 @@ const (
 	headerConfigPath = "CONFIG PATH"
 )
 
+// valueInvalid is the VALUE text of a row whose value failed to bind.
+const valueInvalid = "invalid"
+
+// sourceUnknown is the SOURCE word of a row that only an unread configuration
+// file could have set.
+const sourceUnknown = "unknown"
+
 // rowIndent is the leading indentation shared by every rendered table row.
 const rowIndent = 2
 
@@ -106,6 +113,9 @@ type Row struct {
 	RawValue any
 	// Redacted marks this individual row's value as sensitive/redacted.
 	Redacted bool
+	// Invalid marks this row's value as failed to bind: conversion or a
+	// constraint/required-empty rule. Its display value is "invalid".
+	Invalid bool
 	// Label is the flag display label (e.g. "--port").
 	Label string
 	// Value is the formatted or redacted display value; empty for unset
@@ -115,18 +125,16 @@ type Row struct {
 	// "(2 files)" or "(3 values)".
 	Value string
 	// Source is the bare source-tier word ("cli", "env", "config", "default",
-	// "unset"). A map row with entries carries none of Source, Detail or
-	// Scope. The sub-rows state each key's tier.
+	// "unset", "unknown"). A map row with entries renders Source, Detail
+	// and Scope only when it is Invalid. The sub-rows state each key's tier.
 	Source string
 	// Detail optionally annotates the source with the concrete origin, e.g.
 	// the configuration file that supplied the value. Rendered in parentheses
 	// after the source word; empty renders the bare word. Detail is always the
-	// pure origin; Scope carries any region within it. A map row with entries
-	// carries none of Source, Detail or Scope.
+	// pure origin; Scope carries any region within it.
 	Detail string
 	// Scope optionally names a region within Detail. Rendered after Detail
-	// inside the same parentheses; empty renders Detail alone. A map row with
-	// entries carries none of Source, Detail or Scope.
+	// inside the same parentheses; empty renders Detail alone.
 	Scope string
 	// Env lists the environment variables that can set the flag, or "-" when
 	// none apply.
@@ -184,7 +192,7 @@ type FeatureRow struct {
 	// Value is the canonical resolved value ("true"/"false" or a decimal level).
 	Value string
 	// Source is the bare source-tier word ("cli", "env", "config", "default",
-	// "unset").
+	// "unset", "unknown").
 	Source string
 	// Detail optionally annotates the source with the concrete origin, e.g.
 	// the configuration file that contributed the toggle. Detail is always the
@@ -531,13 +539,18 @@ func (rc renderContext) rowCells(row Row) ([]string, []string) {
 
 	if len(row.Entries) > 0 {
 		count := len(row.Entries)
-
 		keyLabel := cond.If(count == 1, "key", "keys")
 
 		value := "(" + strconv.Itoa(count) + " " + keyLabel + ")"
+		srcPlain, srcStyled := "", ""
 
-		return []string{lbl, value, "", row.Env, row.ConfigPath},
-			[]string{styledLbl, value, "", row.Env, row.ConfigPath}
+		if row.Invalid {
+			value = row.Value
+			srcPlain, srcStyled = rc.sourceText(row.Source, row.Detail, row.Scope)
+		}
+
+		return []string{lbl, value, srcPlain, row.Env, row.ConfigPath},
+			[]string{styledLbl, value, srcStyled, row.Env, row.ConfigPath}
 	} else if len(row.SubRows) > 0 {
 		value := subRowValue(row)
 		srcPlain, srcStyled := rc.sourceText(row.Source, row.Detail, row.Scope)
@@ -874,7 +887,7 @@ func renderMapSubRows(builder *strings.Builder, entries []MapEntry, widths []int
 	maxTokenWidth := 0
 
 	for _, entry := range entries {
-		token := entry.Key + "=" + entry.Value
+		token := mapEntryToken(entry)
 		maxTokenWidth = max(maxTokenWidth, utf8.RuneCountInString(token))
 	}
 
@@ -883,7 +896,7 @@ func renderMapSubRows(builder *strings.Builder, entries []MapEntry, widths []int
 	for entryIdx, entry := range entries {
 		branch := cond.If(entryIdx == len(entries)-1, "└─ ", "├─ ")
 
-		token := entry.Key + "=" + entry.Value
+		token := mapEntryToken(entry)
 		_, srcStyled := renderCtx.sourceText(entry.Source, entry.Detail, entry.Scope)
 
 		styledToken := token
@@ -1284,6 +1297,16 @@ func failureStatus(kind FailureKind) string {
 	}
 }
 
+// mapEntryToken returns an entry as key=value, or its key alone when an unread
+// configuration file leaves the value unknown.
+func mapEntryToken(entry MapEntry) string {
+	if entry.Source == sourceUnknown {
+		return entry.Key
+	}
+
+	return entry.Key + "=" + entry.Value
+}
+
 func appendRowJSON(buffer []byte, row Row) []byte {
 	buffer = append(buffer, '{')
 	buffer = append(buffer, `"name":`...)
@@ -1309,14 +1332,14 @@ func appendRowJSON(buffer []byte, row Row) []byte {
 		buffer = append(buffer, `,"value":`...)
 
 		value := row.RawValue
-		if value == nil && row.Value != "" {
+		if !row.Invalid && value == nil && row.Value != "" {
 			value = row.Value
 		}
 
 		buffer = appendValueJSON(buffer, value)
 	}
 
-	if len(row.Entries) == 0 && row.Source != "" {
+	if row.Source != "" && (len(row.Entries) == 0 || row.Invalid) {
 		buffer = append(buffer, `,"source":`...)
 		buffer = jsonwire.AppendString(buffer, row.Source)
 
@@ -1330,6 +1353,10 @@ func appendRowJSON(buffer []byte, row Row) []byte {
 }
 
 func appendRowMetadataJSON(buffer []byte, row Row) []byte {
+	if row.Invalid {
+		buffer = append(buffer, `,"invalid":true`...)
+	}
+
 	if row.Env != "" && row.Env != "-" {
 		buffer = append(buffer, `,"env":`...)
 		buffer = jsonwire.AppendString(buffer, row.Env)
@@ -1395,7 +1422,13 @@ func appendFeatureJSON(buffer []byte, feat FeatureRow) []byte {
 	buffer = append(buffer, `{"name":`...)
 	buffer = jsonwire.AppendString(buffer, feat.Name)
 	buffer = append(buffer, `,"value":`...)
-	buffer = jsonwire.AppendString(buffer, feat.Value)
+
+	if feat.Value == "" {
+		buffer = append(buffer, "null"...)
+	} else {
+		buffer = jsonwire.AppendString(buffer, feat.Value)
+	}
+
 	buffer = append(buffer, `,"source":`...)
 	buffer = jsonwire.AppendString(buffer, feat.Source)
 

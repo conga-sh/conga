@@ -890,29 +890,7 @@ func TestWhy_HiddenFlagMarked(t *testing.T) {
 	assert.Equal(t, goldenWhyHiddenFlag, buffer.String())
 }
 
-func TestWhy_ScalarCoercionErrorFailsFast(t *testing.T) {
-	t.Setenv("CONGA_TEST_WHY_PORT", "not-a-number")
-
-	type envPortCLI struct {
-		Port conga.OptionalFlag[int] `env:"CONGA_TEST_WHY_PORT" help:"Listen port"`
-	}
-
-	app := conga.New[envPortCLI]().
-		EnableWhy().
-		Args([]string{"--why"})
-
-	err := app.Run()
-
-	assert.Error(t, err)
-	assert.Equal(t, `invalid integer value "not-a-number" for flag --port`, err.Error())
-	assert.Equal(t, []string{"environment variable CONGA_TEST_WHY_PORT"}, errlines.Origins(err))
-	assert.Equal(t, "", errlines.Note(err))
-	assert.Equal(t, "", errlines.Hint(err))
-	assertx.NotErrorAs[*conga.UsageError](t, err)
-	assert.Equal(t, 1, app.ExitCode(err))
-}
-
-func TestWhy_MapCoercionErrorFailsFast(t *testing.T) {
+func TestWhy_MapCoercionErrorRendersReport(t *testing.T) {
 	t.Parallel()
 
 	type mapCLI struct {
@@ -935,7 +913,12 @@ func TestWhy_MapCoercionErrorFailsFast(t *testing.T) {
 	assert.Equal(t, "", errlines.Hint(err))
 	assertx.ErrorAs[*conga.UsageError](t, err)
 	assert.Equal(t, 2, app.ExitCode(err))
-	assert.Equal(t, "", buffer.String())
+	assert.Equal(t, []string{
+		`Value provenance for "app":`,
+		"",
+		"FLAG VALUE SOURCE ENV CONFIG PATH",
+		"--headers invalid cli - headers",
+	}, normalizeWhyLines(buffer.String(), ""))
 }
 
 func TestWhy_ConfigFileReadFailureError(t *testing.T) {
@@ -4614,7 +4597,7 @@ func TestWhy_ConfigFailureRenamedFlag(t *testing.T) {
 	assert.Equal(t, want, whyJSONPaths(t, buffer.String()))
 }
 
-func TestWhy_ConfigFailureBadCLIValueWins(t *testing.T) {
+func TestWhy_ConfigFailureWinsOverBadCLIValue(t *testing.T) {
 	t.Parallel()
 
 	var buffer bytes.Buffer
@@ -4628,9 +4611,25 @@ func TestWhy_ConfigFailureBadCLIValueWins(t *testing.T) {
 
 	err := app.Run()
 
-	assert.Equal(t, `invalid integer value "abc" for flag --port`, err.Error())
-	assert.Equal(t, 2, app.ExitCode(err))
-	assert.Equal(t, "", buffer.String())
+	assert.Equal(t, `config file "nope.json" does not exist`, err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
+	assert.Equal(t, []string{
+		`Value provenance for "whyapp":`,
+		"",
+		"FLAG VALUE SOURCE ENV CONFIG PATH",
+		"--config-file nope.json cli - -",
+		"--port invalid cli - port",
+		"--region unknown - region",
+		"",
+		"Config decoders: .json",
+		"",
+		"Config paths:",
+		"nope.json does not exist (named by --config-file)",
+	}, normalizeWhyLines(buffer.String(), ""))
 }
 
 func TestWhy_ConfigFailurePathMatching(t *testing.T) {
@@ -4928,9 +4927,9 @@ type whyValueFailureCLI struct {
 }
 
 // A config value that fails to convert or breaks a bound is a binding
-// failure, not a config-file failure: --why gives the normal error, exit 1,
-// and no report.
-func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
+// failure, not a config-file failure: --why prints the report, then the
+// normal error, exit 1.
+func TestWhy_ConfigValueFailureRendersReport(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -4975,7 +4974,18 @@ func TestWhy_ConfigValueFailureRendersNoReport(t *testing.T) {
 			assert.Equal(t, 1, app.ExitCode(err))
 
 			assertx.NotErrorAs[*conga.UsageError](t, err)
-			assert.Equal(t, "", buffer.String())
+			assert.Equal(t, []string{
+				`Value provenance for "whyapp":`,
+				"",
+				"FLAG VALUE SOURCE ENV CONFIG PATH",
+				"--config-file <config> cli - -",
+				"--port invalid config (config.json) - port",
+				"",
+				"Config decoders: .json",
+				"",
+				"Config paths:",
+				"<config> loaded",
+			}, normalizeWhyLines(buffer.String(), configPath))
 		})
 	}
 }
@@ -5181,7 +5191,11 @@ func normalizeWhyLines(output, configPath string) []string {
 	lines := make([]string, len(rawLines))
 
 	for i, line := range rawLines {
-		replaced := strings.ReplaceAll(line, configPath, "<config>")
+		replaced := line
+		if configPath != "" {
+			replaced = strings.ReplaceAll(line, configPath, "<config>")
+		}
+
 		lines[i] = strings.Join(strings.Fields(replaced), " ")
 	}
 
@@ -5636,16 +5650,6 @@ func TestWhy_UnexpectedArgument(t *testing.T) {
 			wantErr: `unexpected argument "extra"`,
 		},
 		{
-			name:    "completion bogus extra with --why before",
-			args:    []string{"--why", "completion", "bogus", "extra"},
-			wantErr: `unexpected argument "extra"`,
-		},
-		{
-			name:    "completion bogus extra with --why after",
-			args:    []string{"completion", "bogus", "extra", "--why"},
-			wantErr: `unexpected argument "extra"`,
-		},
-		{
 			name:    "branch command word after --",
 			args:    []string{"--why", "--", "a"},
 			wantErr: `unexpected argument "a"`,
@@ -5684,9 +5688,10 @@ func TestWhy_UnexpectedArgument(t *testing.T) {
 	}
 
 	autoCases := []struct {
-		name    string
-		args    []string
-		wantErr string
+		name     string
+		args     []string
+		wantErr  string
+		wantNote string
 	}{
 		{
 			name:    "auto-mounted completion bash extra",
@@ -5694,9 +5699,10 @@ func TestWhy_UnexpectedArgument(t *testing.T) {
 			wantErr: `unexpected argument "extra"`,
 		},
 		{
-			name:    "auto-mounted completion bogus extra",
-			args:    []string{"completion", "bogus", "extra", "--why"},
-			wantErr: `unexpected argument "extra"`,
+			name:     "auto-mounted completion bogus extra",
+			args:     []string{"completion", "bogus", "extra", "--why"},
+			wantErr:  `unknown shell "bogus"`,
+			wantNote: "supported shells: bash, elvish, fish, nushell, powershell, zsh",
 		},
 	}
 
@@ -5726,7 +5732,7 @@ func TestWhy_UnexpectedArgument(t *testing.T) {
 			assert.Equal(t, 2, app.ExitCode(err))
 			assert.Equal(t, testCase.wantErr, err.Error())
 			assert.Zero(t, errlines.Origins(err))
-			assert.Equal(t, "", errlines.Note(err))
+			assert.Equal(t, testCase.wantNote, errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
 			assert.Equal(t, "", buffer.String())
 		})
@@ -5762,11 +5768,6 @@ func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
 			command: "dash",
 		},
 		{
-			name:    "missing file content positional is not read",
-			args:    []string{"show", "missing.txt", "--why"},
-			command: "show",
-		},
-		{
 			name:    "bare completion",
 			args:    []string{"completion", "--why"},
 			command: "completion",
@@ -5774,11 +5775,6 @@ func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
 		{
 			name:    "completion bash",
 			args:    []string{"completion", "bash", "--why"},
-			command: "completion",
-		},
-		{
-			name:    "completion bogus without extra",
-			args:    []string{"completion", "bogus", "--why"},
 			command: "completion",
 		},
 	}
@@ -5806,9 +5802,10 @@ func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
 	}
 
 	errCases := []struct {
-		name    string
-		args    []string
-		wantErr string
+		name       string
+		args       []string
+		wantErr    string
+		wantReport []string // nil when the error prints alone
 	}{
 		{
 			name:    "dash args rejects positional before --",
@@ -5818,7 +5815,15 @@ func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
 		{
 			name:    "missing file content positional rejects extra word",
 			args:    []string{"show", "missing.txt", "extra", "--why"},
-			wantErr: `unexpected argument "extra"`,
+			wantErr: `file "missing.txt" does not exist for argument <file>`,
+			wantReport: []string{
+				`Value provenance for "whyapp show":`,
+				"",
+				"Global Flags:",
+				"",
+				"FLAG VALUE SOURCE ENV CONFIG PATH",
+				"--port 8080 default - port",
+			},
 		},
 	}
 
@@ -5844,7 +5849,14 @@ func TestWhy_UnexpectedArgument_UnchangedShapes(t *testing.T) {
 			assert.Zero(t, errlines.Origins(err))
 			assert.Equal(t, "", errlines.Note(err))
 			assert.Equal(t, "", errlines.Hint(err))
-			assert.Equal(t, "", buffer.String())
+
+			if testCase.wantReport == nil {
+				assert.Equal(t, "", buffer.String())
+
+				return
+			}
+
+			assert.Equal(t, testCase.wantReport, normalizeWhyLines(buffer.String(), ""))
 		})
 	}
 }

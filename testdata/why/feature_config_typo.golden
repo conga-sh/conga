@@ -1,15 +1,15 @@
 Value provenance for "task":
 
-  FLAG       VALUE   SOURCE   ENV   CONFIG PATH
-  --force            unset    -     force
-  --legacy           unset    -     legacy
+  FLAG       VALUE   SOURCE    ENV   CONFIG PATH
+  --force            unknown   -     force
+  --legacy           unknown   -     legacy
 
 Features:
 
   FEATURE        VALUE   SOURCE
-  gentle-force   false   default
-  packages       false   unset
-  syntax         0       unset
+  gentle-force           unknown
+  packages               unknown
+  syntax                 unknown
 
 Set with --feature-gates key=value, CONGA_TEST_TASK_X_FEATURES, or the "experiments" config section.
 

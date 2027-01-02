@@ -95,7 +95,7 @@ Completion help screens add two sections. A per-shell screen such as `--completi
 
 ### Help on a command line with mistakes
 
-`--help` anywhere before the `--` terminator prints the help screen of the deepest command selected so far and exits 0. It does so even when the same command line has an unknown flag, a flag missing its value, a value that fails to parse, a missing required argument or flag, or an unknown subcommand name. `--version` prints the version line the same way before a subcommand is selected, whether a name, alias, operand, or child-only flag selects it. The selected command's lifecycle hooks and `Run` do not execute. A user-declared `version` flag on the selected chain shadows the built-in and binds as that command's flag instead. `--version` stays `unknown flag "--version"`, exit 2, before a built-in `help`, `version`, or `completion` command and stops being a built-in once a subcommand is selected. When both appear, help prints. Both flags take a bool value like any bool flag. For the built-in flags, a false value (`--help=false`, `--version=0`) makes no request, and an invalid value is a usage error. `--why` and `--completion` stop at the first error. `--why` paired with the `help` subcommand prints help (or the unknown-command error for a bad path), just like `help` alone, even when a config file fails to load.
+`--help` anywhere before the `--` terminator prints the help screen of the deepest command selected so far and exits 0. It does so even when the same command line has an unknown flag, a flag missing its value, a value that fails to parse, a missing required argument or flag, or an unknown subcommand name. `--version` prints the version line the same way before a subcommand is selected, whether a name, alias, operand, or child-only flag selects it. The selected command's lifecycle hooks and `Run` do not execute. A user-declared `version` flag on the selected chain shadows the built-in and binds as that command's flag instead. `--version` stays `unknown flag "--version"`, exit 2, before a built-in `help`, `version`, or `completion` command and stops being a built-in once a subcommand is selected. When both appear, help prints. Both flags take a bool value like any bool flag. For the built-in flags, a false value (`--help=false`, `--version=0`) makes no request, and an invalid value is a usage error. `--completion` stops at the first error. `--why` prints [the report and then the error](#reports-for-a-run-that-fails) when a value fails, and the error alone when a word on the command line is unknown. `--why` paired with the `help` subcommand prints help (or the unknown-command error for a bad path), just like `help` alone, even when a config file fails to load.
 
 | Command line | Result |
 |---|---|
@@ -104,7 +104,7 @@ Completion help screens add two sections. A per-shell screen such as `--completi
 | `deploy --target prod --help` | The root help screen, exit 0. The unknown `--target` takes no value, so `prod` is read as a subcommand name and matches none. |
 | `deploy --bogus --version` | The version line, exit 0. |
 | `deploy --why --bogus` | `unknown flag "--bogus"`, exit 2. |
-| `deploy rollout v1.4 extra --why` | `unexpected argument "extra"`, exit 2. When a config file fails to load, the report prints first, then the config error, exit 1. |
+| `deploy rollout v1.4 extra --why` | `unexpected argument "extra"`, exit 2. When something fails first, such as a config file, a flag value, or a missing flag, the report prints, then that error. |
 | `deploy rollout --region=--help v1.4` | Runs `rollout` with the region `--help`. |
 | `deploy rollout -- --help` | Runs `rollout` with `--help` as its release argument. |
 | `deploy rollout --help=false v1.4` | Runs `rollout`. |
@@ -234,9 +234,9 @@ hello:
 
 ## The `--why` report
 
-`app.EnableWhy()` enables `--why`, which prints a per-field provenance report. It lists every resolved value in the active command chain with its [source](/explanation/value-precedence/), one of `cli`, `env`, `config (file)`, `default`, or `unset`. Configuration origins render as the file basename when it is unambiguous, or as the shortest unique directory prefix followed by `...` when basenames collide, and the JSON report keeps the resolved paths verbatim. A multi-file `ConfigFile` row renders `(N files)` and lists each path as a tree sub-row (`├─ `, `└─ `), while any other slice flag with more than one item renders `(N values)` and lists each item vertically.
+`app.EnableWhy()` enables `--why`, which prints a per-field provenance report. It lists every resolved value in the active command chain with its [source](/explanation/value-precedence/), one of `cli`, `env`, `config (file)`, `default`, or `unset`. A source of `unknown` appears only when [a config file failed to load](#reports-for-a-run-that-fails). Configuration origins render as the file basename when it is unambiguous, or as the shortest unique directory prefix followed by `...` when basenames collide, and the JSON report keeps the resolved paths verbatim. A multi-file `ConfigFile` row renders `(N files)` and lists each path as a tree sub-row (`├─ `, `└─ `), while any other slice flag with more than one item renders `(N values)` and lists each item vertically.
 
-A map flag's row shows `(N keys)` and, when it has entries, no source, detail, or scope of its own (the text `SOURCE` column is empty, and JSON omits the row `source` and `detail`). An unset map with no entries keeps the source `unset`. A sub-row for each key shows its value and the highest source that sets it, with its config file, and JSON `entries` keep their own `source` and `detail`. The `CONFIG PATH` column names the config-document key, and shows `-` for a field with no config key, such as a `bootstrap` flag. The `--feature-gates` flag has no row in the flag table or in JSON `flags`. The Features table and the JSON `featureSurface` object below report it instead. The report code is linked only when `app.EnableWhy()` is called, and otherwise `--why` is an unknown flag.
+A map flag's row shows `(N keys)` and, when it has entries, no source, detail, or scope of its own (the text `SOURCE` column is empty, and JSON omits the row `source` and `detail`). A map whose value is `invalid` does name its source. An unset map with no entries keeps the source `unset`. A sub-row for each key shows its value and the highest source that sets it, with its config file, and JSON `entries` keep their own `source` and `detail`. The `CONFIG PATH` column names the config-document key, and shows `-` for a field with no config key, such as a `bootstrap` flag. The `--feature-gates` flag has no row in the flag table or in JSON `flags`. The Features table and the JSON `featureSurface` object below report it instead. The report code is linked only when `app.EnableWhy()` is called, and otherwise `--why` is an unknown flag.
 
 The text report has these parts, in this order, and leaves out any part with nothing to show:
 
@@ -265,7 +265,37 @@ A visible `float` value that is infinite or NaN is also `null`, without `"redact
 
 When connected to an interactive terminal, the report uses color, and each source gets a marker and a color (`● cli` cyan, `● env` yellow, `● config` green, `○ default` grey, `unset` dim). When piped, redirected, or running under `NO_COLOR=1` or `TERM=dumb`, it prints plain text with no markers, as shown on the how-to pages. Output color can also be forced with `CONGA_COLOR=1` or disabled with `CONGA_COLOR=0`.
 
-`--why` binds values as a normal run does, except that a missing required flag and a failed `xor`, `oneof`, or `and` group are not errors. When a config file fails to load (a missing named file, a malformed, unreadable, or over-limit file, an unknown key, an unknown feature name, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, an unsupported format, conflicting files, or a search directory that cannot be read), `--why` prints the report without flag values bound from configuration files, marks the failing entry in Config paths, then prints the error and exits 1. While a config file does not load, the report ignores the feature settings of every config file, and feature gates are not checked. A gated flag whose feature is off then has no row, unless it is declared inside a gated-off command that is being run. A value that fails to parse, or a value outside its `enum`, `range`, `len`, or `items` bound, produces the normal error, and no report. Two spellings of one map key in a single config file or `ConfigDocument` call fail when values are bound, so `--why` prints the error without a report. A later binding failure wins over a config-file failure.
+When the root command declares `conga.Features[T]`, the report includes a `Features:` table listing every declared feature, its resolved value, and its source. When any feature has environment variables, the table gains an `ENV` column showing each feature's variables joined with `", "`, or `-` for a feature with none (JSON omits `env` for those). A `Set with ...` footer after the table names the declared surfaces in flag, environment, then config order, for example `Set with --feature-gates key=value, API_FEATURES, or the "features" config section.`, omitting absent clauses and appearing only when at least one surface is declared. JSON carries the same surfaces as the `featureSurface` object. Each feature reports the source that last wrote its key. Keys no source sets fall back to the field default (`default`) or render `unset`. See [Feature toggles](/reference/struct-tags/#feature-toggles-congafeaturest).
+
+### Reports for a run that fails
+
+`--why` binds flags, checks required flags and flag groups, and binds arguments as a run without it does. When one of these steps fails, the report prints on stdout, then the error that run gives prints on stderr, with the same exit code. Every flag is bound even after one fails, so a flag set to `-` still reads standard input. Arguments are bound only when everything before them succeeded. `SelfValidator`, `Validator`, and later hooks don't run, so exit 0 means that the values bind.
+
+The report marks the rows it has no value for:
+
+| Cause | `VALUE` | `SOURCE` | JSON |
+|---|---|---|---|
+| The value fails to parse, breaks an `enum`, `range`, `len`, or `items` rule, is empty on a required flag, or is a config map that sets one key under two spellings | `invalid` | The source that set it | `"value": null` and `"invalid": true` |
+| A config file failed to load, and no command-line or environment value set the flag. A flag whose `CONFIG PATH` is `-` keeps `default` or `unset` | Blank | `unknown` | `"value": null` and `"source": "unknown"` |
+
+A map whose entries parse but break a rule also lists them, and so does a `safe:"true"` list with more than one item. In JSON, both keep their `entries` or `value` beside `"invalid": true`. A list without `safe:"true"` has `"value": null`. When a config file failed to load, a default map entry shows its key with the source `unknown`, and so does a feature that no command-line or environment value set, when its `Features` field has a config section.
+
+A config file fails to load when it is named but missing, malformed, unreadable, or over the size limit, when it has an unknown key, an unknown feature name, a key repeated with the same spelling, a key naming a bootstrap field, a wrong shape, or an unsupported format, and when files conflict or a search directory can't be read. The report then leaves out the values of every config file, marks the failing entry in Config paths, and ends with the config error, exit 1, even when a flag value is also invalid. It also ignores the feature settings of every config file, and feature gates are not checked. A gated flag whose feature is off then has no row, unless it is declared inside a gated-off command that is being run.
+
+These errors stop the run before there is anything to report, so they print alone:
+
+- an unknown flag or command, a flag missing its value, or an unexpected argument when nothing before it failed
+- a `.env` file that is missing or malformed
+- a failing `Bootstrap` hook, or an invalid value for a `bootstrap:"true"` flag
+- a `ConfigDocument` with an unknown key, a key naming a bootstrap field, or a value of the wrong shape, such as a list for an `int` flag
+- an invalid feature value, or a flag or command on the command line whose feature is off. When a config file also fails to load, its error prints in place of the feature value's
+- an empty `--config-file=`, a `<PREFIX>_CONFIG` variable that holds only spaces, or a config file named by either in a program with no config decoder or config options
+
+`version` and `completion` bind no application flags when they run. With `--why`, they print the report and exit 0 even when a flag value is invalid or a config file fails to load. The errors listed above, an invalid `version --json` value, and an unknown shell name still print alone.
+
+`--why` prints the report and exits 0 when the command line names a command that needs a subcommand. Without `--why`, that is a usage error.
+
+### Output formats
 
 Bare `--why` renders the report as formatted human-readable tables. Pass `conga.WhyOptionJSON()` to `EnableWhy` (`app.EnableWhy(conga.WhyOptionJSON())`) to accept `--why=text` and `--why=json`, where `--why=json` emits a versioned machine-readable document:
 
@@ -278,7 +308,7 @@ Bare `--why` renders the report as formatted human-readable tables. Pass `conga.
 | `timestamp` | `string` | RFC 3339 timestamp of the invocation; omitted when empty |
 | `workingDirectory` | `string` | Current working directory; omitted when empty |
 | `redacted` | `bool` | True if one or more values were masked |
-| `flags` | `[]object` | Resolved flags for the active command: `name` (without `--`), `type`, `value`, `source`, and, when present, `detail`, `env`, `configPath`, `redacted: true`, `hidden: true`, and `entries` (for maps). The flags of built-in commands, such as `version --json`, and the synthesized `--feature-gates` flag are left out. A map row with entries omits `source` and `detail`. Its `entries` keep theirs. A redacted value is `null`. |
+| `flags` | `[]object` | Resolved flags for the active command: `name` (without `--`), `type`, `value`, `source`, and, when present, `detail`, `env`, `configPath`, `redacted: true`, `hidden: true`, and `entries` (for maps). A flag whose value failed to bind has `invalid: true`. The flags of built-in commands, such as `version --json`, and the synthesized `--feature-gates` flag are left out. A map row with entries omits `source` and `detail` unless it is `invalid`. Its `entries` keep theirs. A redacted value is `null`. |
 | `globalFlags` | `[]object` | Resolved flags from ancestor commands, in the same form; omitted when empty |
 | `features` | `[]object` | Feature toggles: `name`, `value`, `source`, `detail` when present, and `env` (the feature's environment variables joined with `", "`) when it has any, as the last key after `detail`; omitted when empty |
 | `featureSurface` | `object` | The declared feature surfaces, after `features` and before `config`: `flag` (the `--feature-gates` flag name, without `--`), `env` (the combined-map environment variable names joined with `", "`), and `configSection`. Each field is omitted when absent, and the whole object is omitted when no field is present |
@@ -287,8 +317,6 @@ Bare `--why` renders the report as formatted human-readable tables. Pass `conga.
 Without `conga.WhyOptionJSON()`, `--why` is a plain toggle. Any attached value (such as `--why=text` or `--why=json`) fails as a `*conga.UsageError` (exit 2, `flag --why does not take a value`), help shows `--why`, and completion offers `--why` with no candidates after `--why=`.
 
 With `conga.WhyOptionJSON()`, `--why` accepts only `text` and `json` (bare `--why` still selects `text`). Any other attached value fails as a `*conga.UsageError` (exit 2, `invalid value ... for flag --why`), help renders `--why[=FORMAT]` with `[enum: text, json]`, and completion offers `--why=text` and `--why=json` both at the flag name and after `--why=`. Repeated `--why` flags validate each occurrence and apply the last one.
-
-When the root command declares `conga.Features[T]`, the report includes a `Features:` table listing every declared feature, its resolved value, and its source. When any feature has environment variables, the table gains an `ENV` column showing each feature's variables joined with `", "`, or `-` for a feature with none (JSON omits `env` for those). A `Set with ...` footer after the table names the declared surfaces in flag, environment, then config order, for example `Set with --feature-gates key=value, API_FEATURES, or the "features" config section.`, omitting absent clauses and appearing only when at least one surface is declared. JSON carries the same surfaces as the `featureSurface` object. Each feature reports the source that last wrote its key. Keys no source sets fall back to the field default (`default`) or render `unset`. See [Feature toggles](/reference/struct-tags/#feature-toggles-congafeaturest).
 
 ## Completion
 

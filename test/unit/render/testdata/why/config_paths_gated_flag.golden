@@ -3,8 +3,8 @@ Value provenance for "whyapp":
 Features:
 
   FEATURE        VALUE   SOURCE
-  gentle-force   false   unset
-  packages       false   unset
+  gentle-force           unknown
+  packages               unknown
 
 Set with --feature-gates key=value or the "experiments" config section.
 
