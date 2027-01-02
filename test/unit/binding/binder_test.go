@@ -4825,7 +4825,7 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 		assert.Equal(t, samePath, cli.Limits.SourceDetail())
 	})
 
-	t.Run("--why on a file with two spellings prints error and no report", func(t *testing.T) {
+	t.Run("--why on a file with two spellings prints the report, then the error", func(t *testing.T) {
 		t.Parallel()
 
 		path := writeConfigFixture(t, "both.json", []byte(`{"limits": {"CPU": 1, "cpu": 2}}`))
@@ -4840,7 +4840,24 @@ func TestBinder_ConfigMapKeySpellings_DuplicatesAndCalls(t *testing.T) {
 			Args([]string{"--why"})
 
 		assertDuplicateKeyError(t, app, "cpu", "CPU", `config key "limits" in config file "`+path+`", line 1, column 30`)
-		assert.Equal(t, "", stdoutBuffer.String())
+
+		lines := strings.Split(strings.TrimSuffix(stdoutBuffer.String(), "\n"), "\n")
+		for i := range lines {
+			lines[i] = strings.ReplaceAll(strings.Join(strings.Fields(lines[i]), " "), path, "<config>")
+		}
+
+		assert.Equal(t, []string{
+			`Value provenance for "app":`,
+			"",
+			"FLAG VALUE SOURCE ENV CONFIG PATH",
+			"--config-file <config> config - -",
+			"--limits invalid config (both.json) - limits",
+			"",
+			"Config decoders: .json",
+			"",
+			"Config paths:",
+			"<config> loaded",
+		}, lines)
 	})
 
 	t.Run("one Map call with two bad values reports first key in sort order", func(t *testing.T) {

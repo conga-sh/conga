@@ -958,49 +958,6 @@ func writeFile(t *testing.T, path, content string) {
 func TestRequiredEmptyValue_Why(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty scalar flag stops why", func(t *testing.T) {
-		t.Parallel()
-
-		type cli struct {
-			noopRunner
-
-			Name conga.RequiredFlag[string] `name:"name"`
-		}
-
-		app := conga.New[cli]().EnableWhy().Args([]string{"--name=", "--why"})
-		err := app.RunContext(t.Context())
-
-		checkEmptyError(t, err, `empty value for flag --name`, nil, true, 2, app.ExitCode)
-	})
-
-	t.Run("empty list flag stops why", func(t *testing.T) {
-		t.Parallel()
-
-		type cli struct {
-			noopRunner
-
-			Tags conga.RequiredFlag[[]string] `name:"tags"`
-		}
-
-		cfgPath := writeConfigFixture(t, "cfg.yaml", []byte("tags: []\n"))
-		app := conga.New[cli]().
-			EnableWhy().
-			RegisterDecoder(".yaml", yaml.Decode).
-			ConfigOptions(conga.ConfigExplicit(cfgPath)).
-			Args([]string{"--why"})
-		err := app.RunContext(t.Context())
-
-		assert.Error(t, err)
-		assert.Equal(t, `empty value for flag --tags`, err.Error())
-		diagnostic := conga.DiagnosticOf(err)
-		assertx.Len(t, diagnostic.Origins(), 1)
-		assert.Contains(t, diagnostic.Origins()[0], `config key "tags"`, "origin %q", diagnostic.Origins()[0])
-		assert.Equal(t, "", diagnostic.Note())
-		assert.Equal(t, "", diagnostic.Hint())
-		assertx.NotErrorAs[*conga.UsageError](t, err)
-		assert.Equal(t, 1, app.ExitCode(err))
-	})
-
 	t.Run("non-bootstrap argument renders report", func(t *testing.T) {
 		t.Parallel()
 
@@ -1012,11 +969,12 @@ func TestRequiredEmptyValue_Why(t *testing.T) {
 
 		var output strings.Builder
 
-		app := conga.New[cli]().EnableWhy().Stdout(&output).Args([]string{"", "--why"})
+		app := conga.New[cli]().Name("app").EnableWhy().Stdout(&output).Args([]string{"", "--why"})
+
 		err := app.RunContext(t.Context())
 
-		assert.NoError(t, err)
-		assertx.Greater(t, output.Len(), 0, "why report rendered")
+		checkEmptyError(t, err, `empty value for argument <name>`, nil, true, 2, app.ExitCode)
+		assert.Equal(t, "Value provenance for \"app\":\n", output.String())
 	})
 
 	t.Run("bootstrap argument fails in bootstrap pass", func(t *testing.T) {

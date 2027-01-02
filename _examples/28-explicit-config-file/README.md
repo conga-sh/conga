@@ -31,9 +31,9 @@ The complete scenarios, fixtures included, live in
 - `WEB_CONFIG` replaces it, and `--config-file` replaces both.
 - A missing explicit file is a runtime error (exit code 1), not usage exit 2.
 - `--why` shows the loaded explicit candidate. With the file missing, it
-  prints the report without flag values bound from configuration files,
-  marks the missing entry in Config paths, then stops with the same read
-  error and exit code 1.
+  prints the report, with `unknown` for each flag the file could have set
+  and the missing entry marked in Config paths, then stops with the same
+  read error and exit code 1.
 
 ## Test
 

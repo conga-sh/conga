@@ -82,7 +82,7 @@ Missing input errors come after coercion, value-constraint, and group-conflict e
 | One required argument | `argument <source> is required` |
 | Several required arguments | `arguments <source> and <target> are required` |
 
-A `oneof` group with one visible member (a single-member group, or one narrowed by `hidden`, `deprecated`, or a feature gate) counts as that flag being required and joins the flag list in command-chain declaration order. A required argument with a `default` tag is satisfied by it. Positional arguments are converted only after flags and groups succeed, so none reads a file or standard input while a flag or group is missing. `--why` ignores missing flags and group errors.
+A `oneof` group with one visible member (a single-member group, or one narrowed by `hidden`, `deprecated`, or a feature gate) counts as that flag being required and joins the flag list in command-chain declaration order. A required argument with a `default` tag is satisfied by it. Positional arguments are converted only after flags and groups succeed, so none reads a file or standard input while a flag or group is missing. `--why` prints its report before any of these errors.
 
 A flag group conflict adds one `from:` line per member that did not come from the command line, flag first:
 
@@ -135,7 +135,7 @@ When `app.Run()`'s own signal handler caught a signal, a non-nil error exits wit
 
 `app.ExitCode(err)` returns the status `app.Exit` exits with, and `app.UsageBlock(err)` returns the usage block `app.Exit` prints after the lines, without printing anything, so a program that reports errors itself matches `app.Exit`.
 
-Built-in requests (`--help`, `help`, `--version`, `version`, and opt-in `--why` and `--completion <shell>`) write to stdout during `app.Run()` and return `nil` on clean completion.
+Built-in requests (`--help`, `help`, `--version`, `version`, and opt-in `--why` and `--completion <shell>`) write to stdout during `app.Run()` and return `nil` on clean completion. When a config file fails to load or a flag or argument fails to bind, `--why` writes its report and returns [the error the run gives](/reference/builtins/#reports-for-a-run-that-fails).
 
 ## ExitCoder
 
@@ -218,7 +218,7 @@ $ app --exe /usr/local/bin/nosuchtool
 app: error: executable "/usr/local/bin/nosuchtool" does not exist for flag --exe
 ```
 
-Both exit 2 because the value came from the command line. `--why` makes the difference between the two stages visible. A conversion-time `$PATH` miss aborts before the report renders, while the post-coercion `File.Validate` error is skipped when `--why` renders the report.
+Both exit 2 because the value came from the command line. `--why` makes the difference between the two stages visible. A `$PATH` miss fails during conversion, so `--exe` shows `invalid` and the error follows the report. `File.Validate` doesn't run under `--why`, so the absolute path shows as a normal value and the exit code is 0.
 
 ## Validate and Bootstrap errors
 

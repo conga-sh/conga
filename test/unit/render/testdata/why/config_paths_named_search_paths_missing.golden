@@ -4,8 +4,8 @@ Value provenance for "whyapp":
   --config-file   (2 files)   cli       -     -
                   ├─ a.json
                   └─ b.json
-  --port          8080        default   -     port
-  --region                    unset     -     region
+  --port                      unknown   -     port
+  --region                    unknown   -     region
 
 Config decoders: .json
 

@@ -36,6 +36,7 @@ func TestAppConfig_ConfigHooks_NilByDefault(t *testing.T) {
 	assertx.Nil(t, app.handleCompletionInvocation)
 	assertx.Nil(t, app.completionHelp)
 	assertx.Nil(t, app.renderCompletionScript)
+	assertx.Nil(t, app.checkCompletionShell)
 	assertx.Nil(t, app.completionShells)
 }
 

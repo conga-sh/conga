@@ -64,8 +64,8 @@ var (
 	//go:embed testdata/errors/missing_inputs_help.golden
 	goldenErrorsMissingInputsHelp string
 
-	//go:embed testdata/errors/why_skips_missing_inputs.golden
-	goldenErrorsWhySkipsMissingInputs string
+	//go:embed testdata/errors/why_missing_inputs.golden
+	goldenErrorsWhyMissingInputs string
 )
 
 // outputCLI declares flags whose failures cover each layout shape.

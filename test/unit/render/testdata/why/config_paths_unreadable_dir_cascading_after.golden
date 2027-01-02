@@ -2,8 +2,8 @@ Value provenance for "whyapp":
 
   FLAG            VALUE   SOURCE    ENV   CONFIG PATH
   --config-file           unset     -     -
-  --port          8080    default   -     port
-  --region                unset     -     region
+  --port                  unknown   -     port
+  --region                unknown   -     region
 
 Config decoders: .json
 

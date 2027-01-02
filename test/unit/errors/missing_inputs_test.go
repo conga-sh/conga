@@ -12,6 +12,7 @@ import (
 	"github.com/conga-sh/conga"
 	"github.com/conga-sh/conga/decoder/json"
 	"github.com/conga-sh/conga/internal/assertx"
+	"github.com/conga-sh/conga/internal/errlines"
 )
 
 type missingEverythingCLI struct {
@@ -274,7 +275,7 @@ func TestMissingInputs_NoStdinIsReadWhileFlagsAreMissing(t *testing.T) {
 	assert.Equal(t, 0, reader.reads)
 }
 
-func TestMissingInputs_WhySkipsMissingInputs(t *testing.T) {
+func TestMissingInputs_WhyReportsMissingInputs(t *testing.T) {
 	t.Parallel()
 
 	var buffer bytes.Buffer
@@ -286,8 +287,19 @@ func TestMissingInputs_WhySkipsMissingInputs(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.NoError(t, err)
-	assert.Equal(t, goldenErrorsWhySkipsMissingInputs, buffer.String())
+	assert.Error(t, err)
+	assertx.ErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, strings.Join([]string{
+		"flags --host, --user, --database and --verbose are required",
+		"one of --json, --yaml or --toml is required",
+		"one of --mode or --plain is required",
+		"arguments <source> and <target> are required",
+	}, "\n"), err.Error())
+	assert.Zero(t, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assert.Equal(t, 2, app.ExitCode(err))
+	assert.Equal(t, goldenErrorsWhyMissingInputs, buffer.String())
 }
 
 type missingValueCLI struct {

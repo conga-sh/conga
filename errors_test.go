@@ -1355,7 +1355,27 @@ func TestErrorClassificationExecutableBoundary(t *testing.T) {
 		assert.Error(t, err)
 		assertx.ErrorAs[*conga.UsageError](t, err)
 		assert.Equal(t, `executable "nosuchtool" not found in $PATH for flag --exe`, err.Error())
-		assert.Equal(t, "", stdoutBuffer.String())
+		assert.Equal(t, 2, app.ExitCode(err))
+
+		lines := strings.Split(strings.TrimSuffix(stdoutBuffer.String(), "\n"), "\n")
+		for i := range lines {
+			lines[i] = strings.Join(strings.Fields(lines[i]), " ")
+		}
+
+		assert.Equal(t, []string{
+			`Value provenance for "app":`,
+			"",
+			"FLAG VALUE SOURCE ENV CONFIG PATH",
+			"--port unset APP_PORT port",
+			"--mode unset APP_MODE mode",
+			"--workers unset - workers",
+			"--in unset APP_IN in",
+			"--exe invalid cli - exe",
+			"--body unset - body",
+			"--labels unset APP_LABELS labels",
+			"--counts unset - counts",
+			"--verbose unset - verbose",
+		}, lines)
 	})
 
 	t.Run("absolute missing path converts and --why skips validation", func(t *testing.T) {

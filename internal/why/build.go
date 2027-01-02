@@ -48,6 +48,12 @@ type FlagInput struct {
 	// when JSON output is not enabled, keeping the reflection machinery
 	// unreferenced.
 	RowType func(*spec.Flag) string
+	// Invalid marks the flag row as failed to bind: conversion or a
+	// constraint/required-empty rule.
+	Invalid bool
+	// ConfigUnread reports that a configuration file failed to load, so a row
+	// whose source would be default or unset becomes unknown.
+	ConfigUnread bool
 }
 
 // FeatureInput carries the engine-extracted provenance for the feature-toggle
@@ -62,6 +68,12 @@ type FeatureInput struct {
 	Origins map[string]configdata.Value
 	// Values holds the canonical resolved value of each feature toggle.
 	Values map[string]string
+	// ConfigKey is the feature flag's configuration section, or "-" when no
+	// configuration section can set the toggles.
+	ConfigKey string
+	// ConfigUnread reports that a configuration file failed to load, so a row
+	// whose source would be default or unset becomes unknown.
+	ConfigUnread bool
 }
 
 // ConfigPathsInput carries the configuration-path provenance inputs for
@@ -107,6 +119,7 @@ func BuildFlagRow(input FlagInput) Row {
 		Env:        envColumn(input.Flag.EnvVars),
 		ConfigPath: configPath(input.Flag, input.CommandChain, input.CommandIndex),
 		Source:     sourceWord(source),
+		Invalid:    input.Invalid,
 	}
 
 	if includeJSON {
@@ -115,6 +128,26 @@ func BuildFlagRow(input FlagInput) Row {
 	}
 
 	row.Detail, row.Scope = flagRowDetail(input, source)
+
+	isMapRow := input.Flag.IsMap && input.Flag != input.Command.FeatureFlag
+
+	// The unread file could have replaced a default, including one that fails.
+	if sourceIsUnknown(input.ConfigUnread, row.ConfigPath, source) {
+		row.Source, row.Detail, row.Scope = sourceUnknown, "", ""
+		row.Invalid = false
+
+		if !isMapRow {
+			return row
+		}
+	}
+
+	if isMapRow {
+		return buildMapRow(input, row, includeJSON)
+	}
+
+	if row.Invalid {
+		return buildInvalidRow(input, row, includeJSON)
+	}
 
 	if source == container.SourceNone {
 		return row
@@ -127,10 +160,6 @@ func BuildFlagRow(input FlagInput) Row {
 
 	if input.Flag.IsConfigFile {
 		return buildConfigFileRow(input.Flag, value, row)
-	}
-
-	if input.Flag.IsMap && input.Flag != input.Command.FeatureFlag {
-		return buildMapRow(input.Flag, value, input.MapSources, input.MapOrigins, row, includeJSON)
 	}
 
 	if !input.Flag.Safe && source != container.SourceDefault {
@@ -166,14 +195,22 @@ func BuildFeatureRows(input FeatureInput) []FeatureRow {
 			keySource = container.SourceDefault
 		}
 
-		rows = append(rows, FeatureRow{
+		row := FeatureRow{
 			Name:   feature.Name,
 			Value:  input.Values[fieldName],
 			Source: sourceWord(keySource),
 			Detail: input.Origins[fieldName].Origin,
 			Scope:  input.Origins[fieldName].Scope,
 			Env:    envColumn(feature.EnvVars),
-		})
+		}
+
+		if sourceIsUnknown(input.ConfigUnread, input.ConfigKey, keySource) {
+			row.Value = ""
+			row.Source = sourceUnknown
+			row.Detail, row.Scope = "", ""
+		}
+
+		rows = append(rows, row)
 	}
 
 	return rows
@@ -306,12 +343,47 @@ func flagRowDetail(input FlagInput, source container.Source) (string, string) {
 	return "", ""
 }
 
-func buildMapRow(flagSpec *spec.Flag, value any, sources map[string]container.Source, origins map[string]configdata.Value, row Row, includeJSON bool) Row {
-	if value == nil {
+// sourceIsUnknown reports whether an unread configuration file could have
+// replaced a value from source. configKey is empty or "-" for a value that no
+// file can set.
+func sourceIsUnknown(configUnread bool, configKey string, source container.Source) bool {
+	if !configUnread || configKey == "" || configKey == "-" {
+		return false
+	}
+
+	return source == container.SourceNone || source == container.SourceDefault
+}
+
+// buildInvalidRow completes row for a failed flag. A safe list keeps its items,
+// so the user can see what was counted.
+func buildInvalidRow(input FlagInput, row Row, includeJSON bool) Row {
+	if input.Flag.IsSlice && input.Flag.Safe && input.Value != nil {
+		row = buildSliceRow(input.Flag, input.Value, row)
+
+		if includeJSON {
+			row.RawValue = input.Value
+		}
+	}
+
+	row.Value = valueInvalid
+
+	return row
+}
+
+// buildMapRow completes row for a map flag. The renderers show the source of a
+// row with entries only when it is invalid, because each entry names its own.
+func buildMapRow(input FlagInput, row Row, includeJSON bool) Row {
+	flagSpec := input.Flag
+
+	if row.Invalid {
+		row.Value = valueInvalid
+	}
+
+	if input.Value == nil {
 		return row
 	}
 
-	valueMap := reflect.ValueOf(value)
+	valueMap := reflect.ValueOf(input.Value)
 	if valueMap.Kind() != reflect.Map {
 		return row
 	}
@@ -328,55 +400,42 @@ func buildMapRow(flagSpec *spec.Flag, value any, sources map[string]container.So
 
 	slices.Sort(keys)
 
-	hasNonDefault := false
+	hasNonDefault := slices.ContainsFunc(keys, func(key string) bool {
+		return input.MapSources[key] != container.SourceDefault
+	})
 
-	for _, key := range keys {
-		if sources[key] != container.SourceDefault {
-			hasNonDefault = true
-
-			break
-		}
-	}
-
-	if !flagSpec.Safe && hasNonDefault {
-		row.Redacted = true
-	} else {
-		row.Value = displayValue(flagSpec, value)
-	}
+	row.Redacted = !flagSpec.Safe && hasNonDefault
 
 	entries := make([]MapEntry, len(keys))
 	for i, key := range keys {
 		rawEntryValue := entryValues[key]
-		keySource := sources[key]
+		keySource := input.MapSources[key]
 
 		entry := MapEntry{
 			Key:    key,
 			Source: sourceWord(keySource),
-			Detail: origins[key].Origin,
-			Scope:  origins[key].Scope,
+			Detail: input.MapOrigins[key].Origin,
+			Scope:  input.MapOrigins[key].Scope,
 		}
 
-		if includeJSON {
-			entry.RawValue = rawEntryValue
-		}
-
-		if !flagSpec.Safe && keySource != container.SourceDefault {
+		switch {
+		case input.ConfigUnread && row.ConfigPath != "-" && keySource == container.SourceDefault:
+			entry.Source, entry.Detail, entry.Scope = sourceUnknown, "", ""
+		case !flagSpec.Safe && keySource != container.SourceDefault:
 			entry.Redacted = true
 			entry.Value = Redacted
-		} else {
+		default:
 			entry.Value = stringx.Stringify(rawEntryValue)
+
+			if includeJSON {
+				entry.RawValue = rawEntryValue
+			}
 		}
 
 		entries[i] = entry
 	}
 
 	row.Entries = entries
-
-	if len(entries) > 0 {
-		row.Source = ""
-		row.Detail = ""
-		row.Scope = ""
-	}
 
 	return row
 }

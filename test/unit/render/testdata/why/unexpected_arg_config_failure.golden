@@ -3,7 +3,7 @@ Value provenance for "whyapp deploy":
 Global Flags:
 
   FLAG     VALUE   SOURCE    ENV   CONFIG PATH
-  --port   8080    default   -     port
+  --port           unknown   -     port
 
 Config decoders: .json
 

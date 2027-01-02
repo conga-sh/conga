@@ -445,7 +445,17 @@ func (a *App[T]) EnableFeatures() *App[T] {
 // EnableWhy activates the built-in --why flag. When passed, CONGA skips
 // command execution and prints a provenance report to standard output showing
 // where every flag value originated (CLI, environment, configuration file, or
-// struct default) and why competing sources were overridden.
+// struct default).
+//
+// When a configuration file fails to load or binding fails, which includes a
+// missing or conflicting flag, [App.Run] returns the error the run without --why
+// gives, after printing the report. The report marks a flag whose value failed
+// as invalid, and a flag that an unread configuration file could have set as
+// unknown. For a [VersionCommand] or [CompletionCommand], App.Run prints the
+// report and returns nil.
+//
+// An error that stops the run before there is a report, such as an unknown flag
+// or a failing Bootstrap hook, is returned alone. Validators do not run.
 //
 // By default, [App.EnableWhy] links only the human-readable text table
 // renderer, keeping the binary footprint lean and dead-code eliminating the
@@ -563,6 +573,7 @@ func (a *App[T]) RegisterType[U any](parser TypeParser[U], opts ...RegistrationO
 //
 // Returns:
 //   - nil on successful execution or when handling built-in flags (--help, --version, --why).
+//     --why returns a configuration or binding error, after its report.
 //   - A schema error if the struct tags or command schema are invalid.
 //   - A [*UsageError] if command-line input is invalid.
 //   - An error that is not a [*UsageError] if configuration or .env loading
@@ -1017,6 +1028,7 @@ type appCore struct {
 	handleCompletionInvocation func(app *appCore, ctx context.Context) error
 	completionHelp             func(app *appCore, cmdChain []*spec.Command, completionValue string, withHelp bool) (bool, error)
 	renderCompletionScript     func(app *appCore, cmdChain []*spec.Command, shell string) (bool, error)
+	checkCompletionShell       func(cmdChain []*spec.Command, shell string) error
 	featurePreparer            func(app *appCore, ctx context.Context, featureBinding featureState, invocation parsedInvocation, request builtinRequest) ([]prunedFlag, error)
 	dropGatedSuggestion        func(app *appCore, err error, flagValues map[*spec.Flag][]string) error
 	bootstrapGatedOff          func(app *appCore, invocation parsedInvocation, supplied bootstrapResult, chain []*spec.Command) bool
@@ -1702,7 +1714,7 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 
 	// A built-in command counts as its flag, so that a broken configuration
 	// cannot stop it either. --why is excluded for version and completion
-	// because it reports on that configuration, and must show its failure.
+	// because its report shows that configuration.
 	request.hasHelp = request.hasHelp || invocation.leaf.IsHelpCmd
 
 	if !request.hasWhy {
@@ -1745,7 +1757,14 @@ func (a *appCore) prepareFeatures(ctx context.Context, featureBinding featureSta
 		GatesIncomplete:       request.versionOnly() || a.configResolution != nil && a.configResolution.err != nil,
 	}
 
-	return featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)
+	pruned, err := featureBinding.resolveFeatures(invocation.root, invocation.cmdChain, invocation.flagValues, featureBindingState)
+	if err != nil && a.configResolution != nil && a.configResolution.err != nil {
+		// The run stops at the bootstrap or configuration failure before it
+		// reads features.
+		return nil, a.configResolution.err
+	}
+
+	return pruned, err
 }
 
 // clearGatedSuggestion clears the "did you mean" hint of an unknown-flag or
@@ -1835,19 +1854,25 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 
 	// A --why report over a failed configuration file continues binding with
 	// no configuration data (and no pruned-config rejection, which reads the
-	// partial data). The report renders, then bindInvocation returns the
-	// kept failure. A later binding failure replaces it.
+	// partial data). A later binding failure does not replace the kept one.
 	continuation := a.whyContinuesPastConfigFailure(whyReport)
 
 	if err := resolution.err; err != nil && !continuation {
 		return err
 	}
 
+	failures := session.whyFailures
 	configData := a.configData
 
+	var configErr error
+
 	if continuation {
-		configData = nil
-	} else if err := a.rejectPrunedFeatureConfig(featureBinding, prunedFlags); err != nil {
+		configData, configErr = nil, resolution.err
+	} else {
+		configErr = a.rejectPrunedFeatureConfig(featureBinding, prunedFlags)
+	}
+
+	if err := failures.keep(configErr); err != nil {
 		return err
 	}
 
@@ -1861,6 +1886,7 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		Stdin:             session.stdin,
 		Stdout:            session.stdout,
 		StdinClaim:        &session.stdinClaim,
+		Failures:          failures,
 	}
 
 	err := resolveFlags(invocation.cmdChain, invocation.flagValues, state)
@@ -1882,23 +1908,17 @@ func (a *appCore) prepareNonBuiltinExecution(ctx context.Context, session *Sessi
 		return err
 	}
 
-	// A group conflict does not stop --why: the report shows each member's
-	// value and source, which is what the user needs to resolve it.
-	if whyReport {
-		return nil
-	}
-
 	err = validateFlagGroupConstraints(invocation.cmdChain, flagGroupNaming{
 		spellings: invocation.flagSpellings,
 		origins:   state.Origins,
 	})
-	if err != nil {
+	if err := failures.keep(err); err != nil {
 		return err
 	}
 
 	// Missing inputs come last, so an invalid or conflicting flag value
 	// fails before a missing input.
-	return missingInputsError(invocation.cmdChain, invocation.posTokens)
+	return failures.keep(missingInputsError(invocation.cmdChain, invocation.posTokens))
 }
 
 // rejectPrunedFeatureConfig rejects configuration keys for flags a disabled
@@ -1995,6 +2015,10 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		request.hasWhy = false
 	}
 
+	if request.hasWhy && a.whyHooks != nil {
+		session.whyFailures = &reportFailures{}
+	}
+
 	featureBinding, prunedFlags, err := a.resolveFeatureState(ctx, invocation, request)
 	if err != nil {
 		return false, err
@@ -2015,34 +2039,24 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 		return false, handleUnexpectedPositional(invocation.cmdChain, invocation.posTokens[0])
 	}
 
+	if request.hasWhy {
+		if err := a.checkBuiltinOperands(invocation, request); err != nil {
+			return false, err
+		}
+	}
+
 	if a.shouldPrepareNonBuiltinExecution(invocation.leaf, request) {
 		if err := a.prepareNonBuiltinExecution(ctx, session, invocation, featureBinding, prunedFlags, request.hasWhy); err != nil {
 			return false, err
 		}
 	}
 
-	if handled, err := a.handleWhyRequest(session, invocation, request); handled || err != nil {
-		return handled, err
+	if request.hasWhy && a.whyHooks != nil {
+		return a.handleWhyRequest(session, invocation, request)
 	}
 
-	if invocation.leaf.IsHelpCmd || invocation.leaf.IsCompletionCmd {
-		if err := validateBuiltinCommandOperands(invocation); err != nil {
-			return false, err
-		}
-	} else {
-		resolver := argResolver{
-			cmdChain: invocation.cmdChain,
-			state: &bindingState{
-				TypeParsers: a.collectTypeParsers(),
-				Stdin:       session.stdin,
-				Stdout:      session.stdout,
-				StdinClaim:  &session.stdinClaim,
-			},
-		}
-
-		if err := resolver.resolve(invocation.leaf, invocation.posTokens); err != nil {
-			return false, err
-		}
+	if err := a.bindArguments(session, invocation); err != nil {
+		return false, err
 	}
 
 	bindSpecialArgs(invocation.leaf, invocation.dashTokens, invocation.rawTokens)
@@ -2050,30 +2064,82 @@ func (a *appCore) bindInvocation(ctx context.Context, session *Session, invocati
 	return false, a.validateExecution(ctx, session, invocation.leaf, invocation.cmdChain)
 }
 
-// handleWhyRequest renders the --why report when requested, after rejecting
-// leftover positional arguments unless a configuration-file failure is already
-// being reported.
-func (a *appCore) handleWhyRequest(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error) {
-	if !request.hasWhy || a.whyHooks == nil {
-		return false, nil
+// bindArguments binds invocation's positional arguments. The help and completion
+// commands read their own operands, so theirs are only counted.
+func (a *appCore) bindArguments(session *Session, invocation parsedInvocation) error {
+	if invocation.leaf.IsHelpCmd || invocation.leaf.IsCompletionCmd {
+		return validateBuiltinCommandOperands(invocation)
 	}
 
-	if !a.whyContinuesPastConfigFailure(request.hasWhy) {
-		if err := rejectUnusedArguments(invocation); err != nil {
-			return false, err
+	return a.argResolver(session, invocation).resolve(invocation.leaf, invocation.posTokens)
+}
+
+// checkBuiltinOperands rejects, before the --why report, the operands that a
+// built-in command or --completion rejects in a run of its own.
+func (a *appCore) checkBuiltinOperands(invocation parsedInvocation, request builtinRequest) error {
+	shell := request.completionValue
+
+	switch leaf := invocation.leaf; {
+	case leaf.IsCompletionCmd:
+		if err := validateBuiltinCommandOperands(invocation); err != nil {
+			return err
 		}
+
+		if command, ok := getCmdTarget(leaf).(*CompletionCommand); ok {
+			shell = command.shell
+		}
+	case leaf.IsBuiltin():
+		if err := rejectUnusedArguments(invocation); err != nil {
+			return err
+		}
+	}
+
+	// Only an app with completion enabled can name a shell.
+	if shell == "" {
+		return nil
+	}
+
+	return a.checkCompletionShell(invocation.cmdChain, shell)
+}
+
+// handleWhyRequest renders the --why report and returns the first failure that
+// configuration loading or binding gave, if any. Arguments bind only when
+// nothing has failed yet, as in the run, so a failed line never waits for
+// standard input. An argument no command declares returns its error with no
+// report. A built-in command's own run binds nothing, so its report returns no
+// binding error.
+func (a *appCore) handleWhyRequest(session *Session, invocation parsedInvocation, request builtinRequest) (bool, error) {
+	failures := session.whyFailures
+
+	if !invocation.leaf.IsBuiltin() && failures.first == nil {
+		unused, err := a.argResolver(session, invocation).bindAll(invocation.leaf, invocation.posTokens)
+		if err == nil && len(unused) > 0 {
+			return false, handleUnexpectedPositional(invocation.cmdChain, unused[0])
+		}
+
+		failures.first = err
 	}
 
 	a.whyHooks.render(session, request.whyValue)
 
-	// A report rendered over a failed configuration file returns the
-	// kept failure after rendering, so its exit code and stderr line
-	// match a run without --why.
-	if a.configResolution != nil && a.configResolution.failure != nil {
-		return true, a.configResolution.err
+	if invocation.leaf.IsBuiltin() {
+		return true, nil
 	}
 
-	return true, nil
+	return true, failures.first
+}
+
+// argResolver returns the resolver that binds invocation's arguments.
+func (a *appCore) argResolver(session *Session, invocation parsedInvocation) argResolver {
+	return argResolver{
+		cmdChain: invocation.cmdChain,
+		state: &bindingState{
+			TypeParsers: a.collectTypeParsers(),
+			Stdin:       session.stdin,
+			Stdout:      session.stdout,
+			StdinClaim:  &session.stdinClaim,
+		},
+	}
 }
 
 // shouldPrepareNonBuiltinExecution reports whether the regular binding
@@ -2507,6 +2573,7 @@ func (a *appCore) installCompletionHooks() {
 	a.handleCompletionInvocation = (*appCore).handleComplete
 	a.completionHelp = (*appCore).renderCompletionHelp
 	a.renderCompletionScript = (*appCore).renderCompletionScriptBuiltin
+	a.checkCompletionShell = checkCompletionShellName
 	a.helpOptions.CompletionInstructions = help.RenderCompletionInstructions
 	a.helpOptions.CompletionFooter = func(cmdChain []*spec.Command, useFlag bool, width int) string {
 		return help.RenderCompletionFooter(cmdChain, useFlag, completion.DetectCurrentShell, width)
@@ -2730,6 +2797,15 @@ func rejectUnusedArguments(invocation parsedInvocation) error {
 
 	if len(tokens) > 0 {
 		return handleUnexpectedPositional(invocation.cmdChain, tokens[0])
+	}
+
+	return nil
+}
+
+// checkCompletionShellName reports a shell name that no completion driver serves.
+func checkCompletionShellName(cmdChain []*spec.Command, shell string) error {
+	if _, err := completion.ParseShell(shell); err != nil {
+		return usageErrorFrom(cmdChain, err)
 	}
 
 	return nil

@@ -9,9 +9,9 @@ Global Flags:
 Features:
 
   FEATURE        VALUE   SOURCE
-  gentle-force   false   default
-  packages       false   unset
-  syntax         0       unset
+  gentle-force           unknown
+  packages               unknown
+  syntax                 unknown
 
 Set with --feature-gates key=value, CONGA_TEST_BUILTIN_FEATURES, or the "experiments" config section.
 

@@ -694,6 +694,9 @@ type valueOrigin struct {
 	// value with no origin.
 	file string
 
+	// scope is the part of file that names the document's scope.
+	scope string
+
 	// document reports that file labels a programmatic document, not a path.
 	document bool
 
@@ -851,6 +854,7 @@ func configValueOrigin(key string, value configdata.Value) valueOrigin {
 		source:   SourceConfig,
 		name:     key,
 		file:     value.SourceDetail(),
+		scope:    value.Scope,
 		document: value.Document,
 		line:     value.Line,
 		column:   value.Column,

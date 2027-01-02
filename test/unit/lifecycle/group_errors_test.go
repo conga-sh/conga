@@ -231,7 +231,16 @@ func TestGroupErrors_WhyRendersOnEnvConflict(t *testing.T) {
 
 	err := app.RunContext(t.Context())
 
-	assert.NoError(t, err)
+	assert.Error(t, err)
+	assert.Equal(t, "flags --gzip and --zstd are mutually exclusive", err.Error())
+	assert.Equal(t, []string{
+		"--gzip: environment variable CONGA_TEST_GROUP_GZIP",
+		"--zstd: environment variable CONGA_TEST_GROUP_ZSTD",
+	}, errlines.Origins(err))
+	assert.Equal(t, "", errlines.Note(err))
+	assert.Equal(t, "", errlines.Hint(err))
+	assertx.NotErrorAs[*conga.UsageError](t, err)
+	assert.Equal(t, 1, app.ExitCode(err))
 	assert.Equal(t, goldenLifecycleWhyGroupEnvConflict, buffer.String())
 }
 

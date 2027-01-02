@@ -304,7 +304,7 @@ To omit the usage block on errors, add `UsageOnError(conga.UsageSilence)` so `St
 
 ## Test --help and other built-in flags
 
-`--help`, `--version`, and `--why` write to `Stdout` and return `nil`:
+`--help`, `--version`, and `--why` write to `Stdout` and return `nil`. When a config file fails to load or a flag or argument fails to bind, `--why` writes its report and returns the error the run gives. This test checks `--help`:
 
 ```go title="main_test.go"
 func TestHelpFlagPrintsUsage(t *testing.T) {
