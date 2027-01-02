@@ -109,8 +109,9 @@ func normalizeStyle(s string) string {
 
 	normalized := make([]string, 0, len(tokens))
 	for _, token := range tokens {
-		if style.Parse(token) != (style.Style{}) {
-			normalized = append(normalized, normalizeStyleToken(strings.ToLower(token)))
+		lower := strings.ToLower(token)
+		if style.IsValidToken(lower) {
+			normalized = append(normalized, normalizeStyleToken(lower))
 		}
 	}
 

@@ -235,6 +235,8 @@ func TestFormat_UnknownStyleTokensIgnored(t *testing.T) {
 	}{
 		{style: "bg-colorbad", expected: "default"},
 		{style: "colorbad", expected: "default"},
+		{style: "color+1", expected: "default"},
+		{style: "bg-color+1", expected: "default"},
 		{style: "fg-red", expected: "default"},
 		{style: "red bogus", expected: "red"},
 		{style: "Red", expected: "red"},

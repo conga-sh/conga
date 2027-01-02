@@ -154,10 +154,10 @@ func TestParseUnknownTokensIgnored(t *testing.T) {
 
 	tests := []string{
 		"gray", "grey", "underline", "reverse", "bright_black", "fg-blue",
-		"fg:red", "default", "bogus", "color256", "color-1", "color",
+		"fg:red", "default", "bogus", "color256", "color-1", "color+1", "color-0", "color",
 		"#fff", "#gg0000", "rgb(1,2)", "rgb(r,2,3)", "rgb(1,g,3)", "rgb(1,2,b)",
 		"rgb(256,0,0)", "rgb(-1,0,0)",
-		"bg-colorbad", "bg-123", "bg-color256", "bg-#fff", "bg-rgb(1,2)",
+		"bg-colorbad", "bg-123", "bg-color256", "bg-color+1", "bg-color-0", "bg-#fff", "bg-rgb(1,2)",
 		"bg-bg-red", "bg-fg-default",
 	}
 
@@ -180,6 +180,46 @@ func TestParseUnknownBackgroundKeepsEarlierOne(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, style.Style{Background: "red"}, style.Parse(input))
+		})
+	}
+}
+
+func TestIsValidToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		token string
+		valid bool
+	}{
+		{token: "bold", valid: true},
+		{token: "BOLD", valid: true},
+		{token: "red", valid: true},
+		{token: "Red", valid: true},
+		{token: "bright-cyan", valid: true},
+		{token: "fg-default", valid: true},
+		{token: "bg-default", valid: true},
+		{token: "bg-bright-blue", valid: true},
+		{token: "color0", valid: true},
+		{token: "color255", valid: true},
+		{token: "bg-color42", valid: true},
+		{token: "#ff00aa", valid: true},
+		{token: "rgb(1,2,3)", valid: true},
+		{token: "", valid: false},
+		{token: "default", valid: false},
+		{token: "fg-red", valid: false},
+		{token: "bg-colorbad", valid: false},
+		{token: "color+1", valid: false},
+		{token: "color-0", valid: false},
+		{token: "bg-color+1", valid: false},
+		{token: "bg-color-0", valid: false},
+		{token: "color256", valid: false},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.token, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, testCase.valid, style.IsValidToken(testCase.token))
 		})
 	}
 }

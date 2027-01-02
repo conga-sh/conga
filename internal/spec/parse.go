@@ -83,7 +83,7 @@ func ParseTokens(root *Command, tokens []tokenizer.Token) (Route, Line) {
 // flagScope resolves flags on chain, then on the implicit commands below it that
 // levelChains holds (none for ParseTokens, which has entered the ones the line
 // selects). selectionIndex is the token index of the earliest token that selects a
-// subcommand beyond the root; its zero value precedes no token (completion).
+// subcommand beyond the root; its zero value precedes no token.
 type flagScope struct {
 	chain          []*Command
 	levelChains    [][]*Command
@@ -115,40 +115,21 @@ func (scope flagScope) short(r rune) (*Flag, int) {
 	return resolveShortFlagInChain(scope.chain, scope.levelChains, r)
 }
 
-// preselectionVersionFlag resolves the built-in --version flag for tok when it
-// precedes the selection boundary and normal long and short lookup has already
-// found nothing. The rule requires an enabled root version flag, no declared
-// CLI version flag on the chain, a leaf that is not a built-in command, and,
-// for a short token, the root's configured VersionShort rune. shortRune is ignored
-// for a long token.
-func (scope flagScope) preselectionVersionFlag(tok tokenizer.Token, shortRune rune) *Flag {
-	if len(scope.chain) == 0 || tok.Index >= scope.selectionIndex {
-		return nil
+// allowsPreselectionVersion reports whether a token at index may resolve the
+// built-in --version flag before a subcommand is selected. The rule requires an
+// enabled root version flag, no declared CLI version flag on the chain, and a
+// leaf that is not a built-in command.
+func (scope flagScope) allowsPreselectionVersion(index int) bool {
+	if len(scope.chain) == 0 || index >= scope.selectionIndex {
+		return false
 	}
 
 	root := scope.chain[0]
 	if !root.VersionFlagVisible(true) || findCLIFlagInChain(scope.chain, "version") != nil {
-		return nil
+		return false
 	}
 
-	if scope.chain[len(scope.chain)-1].IsBuiltin() {
-		return nil
-	}
-
-	switch tok.Type {
-	case tokenizer.TokenTypeLongFlag:
-		if tok.Name == "version" {
-			return BuiltinVersionFlag
-		}
-	case tokenizer.TokenTypeShortFlag:
-		if root.VersionShort != 0 && shortRune == root.VersionShort {
-			return BuiltinVersionFlag
-		}
-	case tokenizer.TokenTypePositional, tokenizer.TokenTypeTerminator, tokenizer.TokenTypeUnknown:
-		// Only flag tokens can request the built-in version flag.
-	}
-
-	return nil
+	return !scope.chain[len(scope.chain)-1].IsBuiltin()
 }
 
 type lineParser struct {
@@ -214,8 +195,8 @@ func (parser *lineParser) parseTerminator() {
 
 func (parser *lineParser) parseLong(tok tokenizer.Token) {
 	flag, negated := parser.long(tok.Name)
-	if flag == nil {
-		flag = parser.preselectionVersionFlag(tok, 0)
+	if flag == nil && tok.Name == "version" && parser.allowsPreselectionVersion(tok.Index) {
+		flag = BuiltinVersionFlag
 	}
 
 	spelling := "--" + tok.Name
@@ -323,19 +304,26 @@ func (parser *lineParser) bindNext(tok tokenizer.Token, flag *Flag, spelling str
 }
 
 func (parser *lineParser) parseShort(tok tokenizer.Token) {
-	resolve := func(r rune) (*Flag, int) {
-		flag, depth := parser.short(r)
-		if flag == nil {
-			return parser.preselectionVersionFlag(tok, r), depth
-		}
+	lookup := parser.short
+	if len(parser.chain) > 0 && parser.chain[0].VersionShort != 0 && parser.allowsPreselectionVersion(tok.Index) {
+		versionShort := parser.chain[0].VersionShort
+		lookup = func(r rune) (*Flag, int) {
+			if flag, depth := parser.short(r); flag != nil {
+				return flag, depth
+			}
 
-		return flag, depth
+			if r == versionShort {
+				return BuiltinVersionFlag, 0
+			}
+
+			return nil, 0
+		}
 	}
 
 	registered := false
 
 	if len(tok.ShortRunes) > 0 {
-		flag, _ := resolve(tok.ShortRunes[0])
+		flag, _ := lookup(tok.ShortRunes[0])
 		registered = flag != nil
 	}
 
@@ -349,7 +337,7 @@ func (parser *lineParser) parseShort(tok tokenizer.Token) {
 		return
 	}
 
-	walk := WalkShorthand(tok.ShortRunes, tok.HasAttachedValue, resolve)
+	walk := WalkShorthand(tok.ShortRunes, tok.HasAttachedValue, lookup)
 
 	for index, step := range walk.Steps {
 		parser.bindRune(tok, index, step.Flag)
